@@ -12,11 +12,11 @@ jobs:
   python:
     name: Python tests
     # The engine uses macOS tools such as xattr and sips, so these need a Mac.
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Link rules, site files, error messages, extension build
@@ -25,14 +25,14 @@ jobs:
   javascript:
     name: JavaScript tests
     # Builds the extension first, which resizes the icons with sips.
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Pointer logic
@@ -41,10 +41,10 @@ jobs:
 
   build:
     name: Build the app
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build (without bundled tools, to keep CI fast)
         run: scripts/build-app.sh --no-tools --arch universal
       - name: Check the bundle
