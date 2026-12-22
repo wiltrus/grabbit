@@ -399,8 +399,27 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18",
             kVK_F19: "F19", kVK_F20: "F20",
         ]
-        let label = names[Int(event.keyCode)] ?? event.charactersIgnoringModifiers?.uppercased() ?? ""
+        let label = names[Int(event.keyCode)] ?? keyName(forKeyCode: event.keyCode) ?? ""
         guard !label.isEmpty else { return nil }
         return Shortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers, label: label)
+    }
+
+    /// The letter on the key, read from the keyboard layout. NSEvent's
+    /// charactersIgnoringModifiers can return a control character (or a different
+    /// letter) when Control is held, so we ask the layout directly with no modifiers.
+    private static func keyName(forKeyCode keyCode: UInt16) -> String? {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let layout = unsafeBitCast(raw, to: CFData.self)
+        let data = unsafeBitCast(CFDataGetBytePtr(layout), to: UnsafePointer<UCKeyboardLayout>.self)
+        var deadKeys: UInt32 = 0
+        var chars = [UniChar](repeating: 0, count: 4)
+        var length = 0
+        let status = UCKeyTranslate(data, keyCode, UInt16(kUCKeyActionDisplay), 0,
+                                    UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                    &deadKeys, chars.count, &length, &chars)
+        guard status == noErr, length > 0 else { return nil }
+        let text = String(utf16CodeUnits: chars, count: length).uppercased()
+        return text.unicodeScalars.allSatisfy { $0.value >= 0x20 } ? text : nil
     }
 }
