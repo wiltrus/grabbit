@@ -51,7 +51,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 
 | Browser | What is saved | Setup |
 |---|---|---|
-| Chrome, Arc, Brave, Edge, Vivaldi | What you point at | Once: rabbit → **Settings…** → **Set Up…** |
+| Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | What you point at | Once: rabbit → **Settings…** → **Set Up…** |
 | Firefox | What you point at | Rabbit → **Settings…** → **Set Up…** → **Firefox**. Again after each Firefox restart. |
 | Safari | The page in front | None. Your Mac asks once if Grabbit may read Safari's address. |
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |

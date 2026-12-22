@@ -40,6 +40,23 @@ enum BrowserBridge {
                                      urlScript: chromium),
         "com.microsoft.edgemac": Browser(name: "Edge", family: .chromium, profile: "Microsoft Edge", urlScript: chromium),
         "com.vivaldi.Vivaldi": Browser(name: "Vivaldi", family: .chromium, profile: "Vivaldi", urlScript: chromium),
+        "com.google.Chrome.dev": Browser(name: "Chrome Dev", family: .chromium, profile: "Google/Chrome Dev",
+                                         urlScript: chromium),
+        "com.brave.Browser.beta": Browser(name: "Brave Beta", family: .chromium,
+                                          profile: "BraveSoftware/Brave-Browser-Beta", urlScript: chromium),
+        "com.brave.Browser.nightly": Browser(name: "Brave Nightly", family: .chromium,
+                                             profile: "BraveSoftware/Brave-Browser-Nightly", urlScript: chromium),
+        "com.microsoft.edgemac.Beta": Browser(name: "Edge Beta", family: .chromium, profile: "Microsoft Edge Beta",
+                                              urlScript: chromium),
+        "com.microsoft.edgemac.Dev": Browser(name: "Edge Dev", family: .chromium, profile: "Microsoft Edge Dev",
+                                             urlScript: chromium),
+        "com.operasoftware.Opera": Browser(name: "Opera", family: .chromium, profile: "com.operasoftware.Opera",
+                                           urlScript: chromium),
+        "com.operasoftware.OperaGX": Browser(name: "Opera GX", family: .chromium, profile: "com.operasoftware.OperaGX",
+                                             urlScript: chromium),
+        "company.thebrowser.dia": Browser(name: "Dia", family: .chromium, profile: "Dia/User Data", urlScript: chromium),
+        "ai.perplexity.comet": Browser(name: "Comet", family: .chromium, profile: "Comet", urlScript: chromium),
+        // Aside isn't here on purpose: it needs no extension, and main.swift asks it directly.
         // All Firefox editions share ~/Library/Application Support/Firefox and Mozilla's host folder.
         "org.mozilla.firefox": Browser(name: "Firefox", family: .firefox, profile: nil, urlScript: nil),
         "org.mozilla.firefoxdeveloperedition": Browser(name: "Firefox Developer Edition", family: .firefox,
@@ -163,6 +180,13 @@ enum BrowserBridge {
         for profile in chromiumProfiles where exists(support.appendingPathComponent(profile)) {
             writeHost(base.merging(["allowed_origins": ["chrome-extension://\(extensionID)/"]]) { $1 },
                       into: support.appendingPathComponent(profile))
+        }
+        // Opera also looks in Chrome's folder, which isn't there without Chrome. Dia may use either of two.
+        let opera = ["com.operasoftware.Opera", "com.operasoftware.OperaGX"]
+        for (folder, needs) in [("Google/Chrome", opera), ("Dia", ["Dia"])]
+            where needs.contains(where: { exists(support.appendingPathComponent($0)) }) {
+            writeHost(base.merging(["allowed_origins": ["chrome-extension://\(extensionID)/"]]) { $1 },
+                      into: support.appendingPathComponent(folder))
         }
         // Every Firefox edition reads ~/Library/Application Support/Mozilla/NativeMessagingHosts.
         if exists(support.appendingPathComponent("Firefox")) {

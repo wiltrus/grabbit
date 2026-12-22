@@ -47,6 +47,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     /// The browser being set up, step by step, and the browsers that have the extension.
     private var guide: InstalledBrowser?
     private var linked: [String] = []
+    private(set) var restartHint: NSTextField?
     /// Opened from Settings or the shortcut, only to set up a browser.
     private var onlySetup = false
     private let loginCheck = NSButton(checkboxWithTitle: "Start Grabbit when I log in", target: nil, action: nil)
@@ -381,7 +382,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             line(3, "Drag this file into the window that opens, and click **Open**.", item),
         ] : [
             line(1, "Open the extensions page in \(browser.name).", open),
-            line(2, "Turn on **\(words.mode)**, the switch at the top right of the page.", nil),
+            line(2, "Turn on **\(words.mode)**, the switch \(browser.name.hasPrefix("Edge") ? "on" : "at the top right of") the page.", nil),
             line(3, "Drag this folder onto the page and let go.", item),
         ]
         let note = NSTextField.wrapping(firefox
@@ -391,7 +392,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         note.attributedStringValue = Onboarding.bold(note.stringValue, note.font!, .secondaryLabelColor)
         note.widthAnchor.constraint(equalToConstant: 420).isActive = true
         let heading = NSTextField.label("Add Grabbit to \(browser.name)", Look.rounded(26))
-        let stack = NSStackView(.vertical, spacing: 8, alignment: .centerX, [heading] + list + [note])
+        // Only if it takes longer than it should.
+        let restart = NSTextField.wrapping("Added it, and still waiting? Quit \(browser.name) and open it again.",
+                                           .systemFont(ofSize: 11, weight: .semibold), width: 420)
+        restart.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        restart.isHidden = true
+        restartHint = firefox ? nil : restart
+        let stack = NSStackView(.vertical, spacing: 8, alignment: .centerX, [heading] + list + [note, restart])
         stack.setCustomSpacing(16, after: heading)
         stack.setCustomSpacing(12, after: list[2])
         return stack
@@ -536,7 +543,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
             .flatMap { Bundle(url: $0)?.bundleIdentifier }
         let found = ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
                      "com.vivaldi.Vivaldi", "org.chromium.Chromium", "org.mozilla.firefox", "com.google.Chrome.beta",
-                     "com.google.Chrome.canary", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"]
+                     "com.google.Chrome.dev", "com.google.Chrome.canary", "com.operasoftware.Opera", "com.operasoftware.OperaGX",
+                     "company.thebrowser.dia", "ai.perplexity.comet", "com.brave.Browser.beta", "com.brave.Browser.nightly",
+                     "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"]
             .compactMap { id -> InstalledBrowser? in
                 guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
                       let browser = BrowserBridge.browser(id) else { return nil }
@@ -627,6 +636,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             alert.runModal()
             return
         }
+        let hint = restartHint
+        DispatchQueue.main.asyncAfter(deadline: .now() + 40) { hint?.isHidden = false }
         let page = BrowserBridge.setupPage(guide.family)
         // Firefox doesn't take its own pages from other apps.
         if guide.family == .chromium, let app = guide.app, let url = URL(string: page) {
