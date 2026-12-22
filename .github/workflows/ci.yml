@@ -9,24 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  python:
-    name: Python tests
-    # The engine uses macOS tools such as xattr and sips, so these need a Mac.
+  check:
+    name: Tests and app build
+    # The tests and the build use macOS tools such as xattr and sips, so this needs a Mac.
+    # One job, because GitHub has few free Macs. Every step runs even if an earlier one fails.
     runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Link rules, site files, error messages, extension build
-        run: python3 -I -m unittest discover -s tests -v
-
-  javascript:
-    name: JavaScript tests
-    # Builds the extension first, which resizes the icons with sips.
-    runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -35,19 +23,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: Pointer logic
+      - name: Python tests (link rules, site files, error messages, extension build)
+        run: python3 -I -m unittest discover -s tests -v
+      - name: JavaScript tests (pointer logic)
+        if: ${{ !cancelled() }}
         working-directory: tests
         run: npm install --no-audit --no-fund && npm test
-
-  build:
-    name: Build the app
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build (without bundled tools, to keep CI fast)
+      - name: Build the app (without bundled tools, to keep CI fast)
+        id: build
+        if: ${{ !cancelled() }}
         run: scripts/build-app.sh --no-tools --arch universal
       - name: Check the bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           app=build/Grabbit.app
           lipo -archs "$app/Contents/MacOS/Grabbit" | grep -q "x86_64 arm64"
