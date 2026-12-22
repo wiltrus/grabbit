@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The picture behind the icons in the disk image. scripts/dmg/render-background.swift turns it into
+     the picture. It's 660 x 520 points: taller than the window shows, so there's never a gap below it.
+     The icons are placed by layout.py, so keep the two in step: Grabbit at (160, 200), Applications at
+     (500, 200), the note at (330, 350). -->
+<style>
+  * { margin: 0; box-sizing: border-box }
+  html, body { width: 660px; height: 520px; overflow: hidden }
+  /* The light grey of the logo's own backdrop, so the pictures never show a seam. */
+  body { background: #f6f6f6; font: 13px/1.35 -apple-system, "SF Pro Text", sans-serif; color: #111; position: relative }
+  h1 { position: absolute; top: 30px; left: 0; width: 100%; text-align: center; font: 800 30px/1 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -0.8px }
+  .sub { position: absolute; top: 72px; left: 0; width: 100%; text-align: center; font-size: 15px; color: #555 }
+  .sub b { color: #111; font-weight: 600 }
+  /* The burrow: a dark hole at the foot of the Applications folder. */
+  .hole { position: absolute; left: 436px; top: 217px; width: 164px; height: 26px; border-radius: 50%; background: #111 }
+  /* The rabbit from the logo, as the welcome window draws it: cropped, never changed. It peeks over the burrow
+     (the hole is drawn after it). The page has the logo's own backdrop, so there's no seam. */
+  .rabbit { position: absolute; left: 536px; top: 162px; width: 62px; height: 70px;
+            background: url(../../assets/appicon-1024.png) -9.5px -5.2px / 81.4px 81.4px; }
+  svg { position: absolute; inset: 0 }
+  .note { position: absolute; left: 36px; top: 322px; width: 190px; text-align: right; color: #555; font-size: 13px }
+  .note b { display: block; color: #111; font-size: 14px; font-weight: 700 }
+</style>
+<h1>Help the rabbit move in.</h1>
+<p class="sub">Drag <b>Grabbit</b> onto <b>Applications</b>.</p>
+<div class="rabbit"></div>
+<div class="hole"></div>
+<svg width="660" height="520" viewBox="0 0 660 520" id="art"></svg>
+<p class="note"><b>Mac says no?</b>Open this note first.</p>
+<script>
+  // Paw prints along an arc from the rabbit to the burrow, small to big, as if it hops away.
+  const svg = document.getElementById("art"), ns = "http://www.w3.org/2000/svg"
+  const p0 = [226, 176], p1 = [330, 96], p2 = [428, 176]
+  const at = t => [0, 1].map(i => (1 - t) ** 2 * p0[i] + 2 * (1 - t) * t * p1[i] + t ** 2 * p2[i])
+  const prints = 6
+  for (let i = 0; i < prints; i++) {
+    const t = (i + 0.5) / prints, [x, y] = at(t), [ax, ay] = at(t + 0.01), [bx, by] = at(t - 0.01)
+    const angle = Math.atan2(ay - by, ax - bx) * 180 / Math.PI + 90
+    const side = i % 2 ? 1 : -1, scale = 0.8 + 0.5 * Math.sin(Math.PI * t)
+    const g = document.createElementNS(ns, "g")
+    g.setAttribute("transform", `translate(${x} ${y}) rotate(${angle}) translate(${side * 5} 0) scale(${scale})`)
+    g.innerHTML = '<ellipse cx="0" cy="5" rx="7" ry="6" fill="#111"/>' +
+      '<ellipse cx="-8" cy="-4" rx="2.6" ry="4" fill="#111" transform="rotate(-18 -8 -4)"/>' +
+      '<ellipse cx="-2.8" cy="-9" rx="2.6" ry="4.2" fill="#111"/>' +
+      '<ellipse cx="2.8" cy="-9" rx="2.6" ry="4.2" fill="#111"/>' +
+      '<ellipse cx="8" cy="-4" rx="2.6" ry="4" fill="#111" transform="rotate(18 8 -4)"/>'
+    svg.appendChild(g)
+  }
+  // A hand-drawn arrow from the note down to the text file.
+  const arrow = document.createElementNS(ns, "path")
+  arrow.setAttribute("d", "M236 342 C262 340 280 344 292 352 M281 342 L293 352 L279 360")
+  arrow.setAttribute("fill", "none"); arrow.setAttribute("stroke", "#111")
+  arrow.setAttribute("stroke-width", "3.5"); arrow.setAttribute("stroke-linecap", "round"); arrow.setAttribute("stroke-linejoin", "round")
+  svg.appendChild(arrow)
+</script>

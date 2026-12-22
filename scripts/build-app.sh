@@ -115,14 +115,9 @@ if (( DMG )); then
     suffix=$([[ ${#ARCHES} == 1 ]] && echo "-${ARCHES[1]/x86_64/intel}" || echo "-universal")
     suffix=${suffix/-arm64/-apple-silicon}
     dmg=$BUILD/Grabbit-$VERSION$suffix.dmg
-    stage=$BUILD/obj/dmg
-    rm -rf "$stage" "$dmg"; mkdir -p "$stage"
-    cp -R "$APP" "$stage/"
-    ln -s /Applications "$stage/Applications"
-    cp scripts/dmg-readme.txt "$stage/How to open Grabbit.txt"
-    hdiutil create -quiet -volname "Grabbit $VERSION" -srcfolder "$stage" -fs HFS+ -format ULMO "$dmg"
-    # Remove the staging copy, so macOS doesn't take it for the real app (and its icon) later.
-    rm -rf "$stage"
+    rm -f "$dmg"
+    # The window with the picture and the icons in place. See scripts/dmg/.
+    scripts/dmg/build-dmg.sh "$APP" "$dmg" "Grabbit $VERSION" "$BUILD"
     [[ $IDENTITY != - ]] && codesign --force --sign "$IDENTITY" --timestamp "$dmg"
     echo "▸ Built $dmg ($(du -sh "$dmg" | cut -f1))"
 fi

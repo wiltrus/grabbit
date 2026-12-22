@@ -38,4 +38,4 @@ scripts/readme-images.sh                     # the README's demo and pictures (n
 
 ## Releases
 
-`scripts/release.sh` builds one DMG per processor type into `build/`. With an Apple Developer ID it also signs and notarizes them (see `scripts/notarize.sh`). It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.
+`scripts/release.sh` builds one DMG per processor type into `build/`. With an Apple Developer ID it also signs and notarizes them (see `scripts/notarize.sh`). The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.
