@@ -8,6 +8,14 @@
   },
   "rules": [
     {
+      "host": "player\\.vimeo\\.com",
+      "url": "/video/(\\d{6,})/?\\?(?:.*&)?h=([0-9a-f]{8,})(?:&.*)?",
+      "query": true,
+      "id": "$1",
+      "canonical": "https://vimeo.com/$1/$2",
+      "videoUrl": "https://player.vimeo.com/video/$1?h=$2"
+    },
+    {
       "host": "vimeo\\.com|player\\.vimeo\\.com",
       "url": "/(?:video/|channels/[\\w-]+/|groups/[\\w-]+/videos/|album/\\d+/video/|ondemand/[\\w-]+/)?(\\d{6,})/([0-9a-f]{8,})/?",
       "id": "$1",

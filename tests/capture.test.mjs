@@ -169,6 +169,71 @@ test("Any site: a picture under a layer on top of it, with a fake layout", () =>
     assert.equal(resolve(sites, location, document, document.getElementById("page")), "")
 })
 
+// Gives elements a place on a page that jsdom doesn't lay out.
+function placed(html, boxes) {
+    const dom = new JSDOM(html, { url: PAGE })
+    const { document, location } = dom.window
+    for (const [id, [left, top, width, height]] of Object.entries(boxes)) {
+        document.getElementById(id).getBoundingClientRect = () => ({ left, top, width, height })
+    }
+    return { dom, at: id => resolve(sites, location, document, document.getElementById(id)) }
+}
+
+test("Any site: a picture that ignores the pointer, under a link", () => {
+    const page = placed(`<div><img id=photo src="/photo.jpg"><img id=next src="/next.jpg"><a id=link href="/story/2"></a></div>
+        <div><p id=text>Text</p><img id=beside src="/beside.jpg"></div>`,
+        { photo: [0, 0, 400, 300], next: [400, 0, 400, 300], link: [0, 0, 400, 350], text: [0, 400, 400, 200], beside: [400, 400, 400, 300] })
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+    // Text next to a picture is not that picture.
+    assert.equal(page.at("text"), "")
+})
+
+test("Any site: a link stretched over its whole card", () => {
+    const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><h2><a id=link href="/story/2">Title</a></h2></div>`,
+        { card: [0, 0, 600, 750], photo: [0, 0, 600, 600], link: [0, 620, 500, 40] })
+    assert.equal(page.at("link"), "")
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""' }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+})
+
+test("Any site: a <source> for phones is left alone", () => {
+    const dom = new JSDOM(`<picture><source media="(max-width: 700px)" srcset="/phone.jpg, /phone@2x.jpg 2x">
+        <source media="(min-width: 701px)" srcset="/desk.webp, /desk@2x.webp 2x"><source srcset="/other@3x.jpg 3x"><img id=x src="/desk.jpg"></picture>`, { url: PAGE })
+    dom.window.matchMedia = media => ({ matches: media.includes("min-width") })
+    const { document, location } = dom.window
+    assert.equal(resolve(sites, location, document, document.getElementById("x")), "https://example.com/desk@2x.webp" + FROM)
+})
+
+test("Any site: a video that hasn't loaded, and a preview that links to its own page", () => {
+    // Used to give https://example.com/undefined.
+    assert.equal(run(PAGE, `<div><video id=x></video></div>`, "#x"), PAGE)
+    assert.equal(run(PAGE, `<a href="/watch/7"><video id=x src="blob:https://example.com/1"></video></a>`, "#x"), "https://example.com/watch/7")
+})
+
+test("Any site: a player from another site", () => {
+    const frame = src => run(PAGE, `<div><iframe id=x src="${src}"></iframe></div>`, "#x")
+    assert.equal(frame("https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ" + FROM)
+    assert.equal(frame("https://player.vimeo.com/video/123456789?h=0123456789"), "https://vimeo.com/123456789/0123456789" + FROM)
+    assert.equal(frame("about:blank"), "")
+    const page = placed(`<div><iframe id=big src="https://player.example.org/v/1"></iframe></div><div><iframe id=ad src="https://ads.example.org/1"></iframe></div>`,
+        { big: [0, 0, 800, 450], ad: [0, 500, 300, 50] })
+    assert.equal(page.at("big"), "https://player.example.org/v/1" + FROM)
+    assert.equal(page.at("ad"), "")
+})
+
+test("Any site: a picture inside a web component", () => {
+    const dom = new JSDOM(`<my-card id=x></my-card>`, { url: PAGE })
+    const { document, location } = dom.window
+    const host = document.getElementById("x"), shadow = host.attachShadow({ mode: "open" })
+    shadow.innerHTML = `<img src="/inside.jpg">`
+    // jsdom has no pointer. The browser answers :hover with the element under it.
+    const find = shadow.querySelectorAll.bind(shadow)
+    shadow.querySelectorAll = s => find(s === ":hover" ? "img" : s)
+    assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
+})
+
 test("TikTok: a grid item, and the For You feed, which only names the video's id", () => {
     const grid = `<div data-e2e="user-post-item"><div id=x></div><a href="/@nasa/photo/7720374260904037646">p</a></div>`
     assert.equal(run("https://www.tiktok.com/@nasa", grid, "#x"), "https://www.tiktok.com/@nasa/photo/7720374260904037646")

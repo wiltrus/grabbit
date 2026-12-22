@@ -86,6 +86,7 @@ const link = await tab.evaluate(() => {
         // An https file link with the page added as #grabbit-from=. Fragments never reach servers.
         // save.py sends the page as the Referer, which many picture servers want.
         function withPage(href) {
+            if (!href) return ""  // new URL(undefined) would make a link to "/undefined".
             let u
             try { u = new URL(href, location.href) } catch (e) { return "" }
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
@@ -128,10 +129,21 @@ const link = await tab.evaluate(() => {
             return found
         }
 
-        // The largest version of a picture: its own srcset, the <source>s of its <picture>, then the
+        // The <source>s of a <picture> meant for this window. One for a phone holds a smaller picture,
+        // or another crop. The browser uses the first whose media fits, so later ones don't count,
+        // unless they are the same picture in another format.
+        function sourcesOf(img) {
+            const view = document.defaultView
+            const fits = media => !media || !view || !view.matchMedia || view.matchMedia(media).matches
+            const all = [...(img.closest("picture")?.querySelectorAll("source") || [])]
+                .filter(e => fits(e.getAttribute("media")))
+            return all.filter(e => e.getAttribute("media") === all[0].getAttribute("media"))
+        }
+
+        // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
-            const sets = [img, ...(img.closest("picture")?.querySelectorAll("source") || [])]
+            const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const plain = [img.currentSrc, img.getAttribute("data-src"), img.getAttribute("data-original"), img.src]
                 .map(url => ({ url, width: 0, density: 0 }))
@@ -144,10 +156,35 @@ const link = await tab.evaluate(() => {
             return withPage(best.url)
         }
 
-        // A file the video plays, or else the page, where yt-dlp may find it. Streams play from blob: links.
-        function fromVideo(video, pageAllowed) {
+        // A file the video plays, or else the page, where yt-dlp may find it. Streams play from blob:
+        // links. In a list of videos, the page is the one the video links to. A video that hasn't started
+        // loading may be a preview in front of a picture, so it only counts as a last resort.
+        function fromVideo(video, pageAllowed, last) {
             const src = video.currentSrc || video.src || video.querySelector("source[src]")?.src
-            return withPage(src) || (pageAllowed ? location.href : "")
+                || video.getAttribute("data-src")
+            const file = withPage(src)
+            if (file || !pageAllowed || !(last || src || video.srcObject)) return file
+            const link = withPage(video.closest("a[href]")?.href)
+            return link ? link.split("#")[0] : location.href
+        }
+
+        // A player from another site inside the page: YouTube or Vimeo in an article. A site Grabbit
+        // knows gives its post. Any other player is a page for yt-dlp to try. Small frames are ads and
+        // buttons. The page goes along, since some videos only play on the page they were made for.
+        function fromFrame(frame) {
+            const src = frame.src || frame.getAttribute("data-src")
+            const link = withPage(src)
+            if (!link) return ""
+            for (const s of SITES) {
+                const post = normalize(s, src)
+                if (post) return post + "#grabbit-from=" + encodeURIComponent(page)
+            }
+            const box = frame.getBoundingClientRect ? frame.getBoundingClientRect() : {}
+            return box.width >= 300 && box.height >= 160 ? link : ""
+        }
+
+        function fromMedia(e, pageAllowed) {
+            return e.tagName === "IMG" ? bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
         }
 
         function backgroundOf(element) {
@@ -174,10 +211,51 @@ const link = await tab.evaluate(() => {
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
             return document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).filter(e => {
-                if (!/^(?:IMG|VIDEO)$/.test(e.tagName)) return false
+                if (!/^(?:IMG|VIDEO|IFRAME)$/.test(e.tagName)) return false
                 const own = e.getBoundingClientRect()
                 return own.width * own.height * 2 >= box.width * box.height
             })
+        }
+
+        // The box a layer covers: its own, or that of the card it is in. A link in a card often covers
+        // the whole card with an empty ::after, and then its own box is only the text.
+        function covers(element) {
+            const view = document.defaultView
+            if (view && view.getComputedStyle) {
+                const stretched = ["::before", "::after"].some(pseudo => {
+                    const style = view.getComputedStyle(element, pseudo)
+                    return style.position === "absolute" && style.content && !/^(?:none|normal)$/.test(style.content)
+                })
+                if (stretched) {
+                    for (const e of around(element, 12)) {
+                        if (view.getComputedStyle(e).position !== "static") return e.getBoundingClientRect()
+                    }
+                }
+            }
+            return element.getBoundingClientRect()
+        }
+
+        // The picture or video that fills most of the layer's box. Unlike underneath(), it also finds
+        // pictures that don't react to the pointer (pointer-events: none). The one showing wins when
+        // several lie on top of each other, like the slides of a carousel.
+        function covered(element) {
+            if (!element.getBoundingClientRect) return null
+            const box = covers(element)
+            if (!box.width || !box.height) return null
+            const showing = e => !e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            for (const parent of around(element, 12)) {
+                let best = null, most = box.width * box.height * 0.4
+                for (const e of parent.querySelectorAll("img, video")) {
+                    const r = e.getBoundingClientRect()
+                    const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
+                    const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
+                    if (width <= 0 || height <= 0 || width * height < most || !showing(e)) continue
+                    best = e
+                    most = width * height
+                }
+                if (best) return best
+            }
+            return null
         }
 
         function generic(element, pageAllowed) {
@@ -199,22 +277,42 @@ const link = await tab.evaluate(() => {
             if (picture) return picture
             // 3. A video.
             const video = element.closest("video")
-            if (video) return fromVideo(video, pageAllowed)
+            const playing = video ? fromVideo(video, pageAllowed) : ""
+            if (playing) return playing
+            if (element.tagName === "IFRAME") return fromFrame(element)
             // 4. A background picture on the element or a parent.
             for (const e of around(element, 4)) {
                 const found = backgroundOf(e)
                 if (found) return found
             }
             // 5. A picture or video under a layer on top of it.
-            for (const e of underneath(element)) {
-                const found = e.tagName === "IMG" ? bestImage(e) : fromVideo(e, pageAllowed)
+            for (const e of [...underneath(element), covered(element)]) {
+                const found = e && fromMedia(e, pageAllowed)
                 if (found) return found
             }
             // 6. The only video in a box around the pointer, like a player with its controls.
             for (const e of around(element, 5)) {
                 const videos = e.querySelectorAll("video")
-                if (videos.length === 1) return fromVideo(videos[0], pageAllowed)
+                if (videos.length === 1) return fromVideo(videos[0], pageAllowed, true)
                 if (videos.length > 1) break
+                const frames = videos.length ? [] : [...e.querySelectorAll("iframe")].map(fromFrame).filter(Boolean)
+                if (frames.length === 1) return frames[0]
+                if (frames.length > 1) break
+            }
+            return ""
+        }
+
+        // Web components keep their content in a shadow root, where :hover on the page only finds the
+        // component itself. Goes to the element inside, and tries each component on the way out.
+        function anywhere(element, pageAllowed) {
+            for (let inner = element; inner && inner.shadowRoot;) {
+                inner = [...inner.shadowRoot.querySelectorAll(":hover")].pop()
+                if (inner) element = inner
+            }
+            while (element) {
+                const found = generic(element, pageAllowed)
+                if (found) return found
+                element = element.getRootNode ? element.getRootNode().host : null
             }
             return ""
         }
@@ -224,7 +322,7 @@ const link = await tab.evaluate(() => {
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         const post = site && known(site)
-        let found = post || generic(pointed, !site)
+        let found = post || anywhere(pointed, !site)
         // A shot can be visible in the browser while the downloader cannot read its page.
         // Only use the actual upload under the pointer, never an avatar or a video poster.
         const pattern = site?.capture?.mediaPattern

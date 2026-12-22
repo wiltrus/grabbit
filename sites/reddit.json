@@ -1,7 +1,7 @@
 {
   "name": "Reddit",
   "key": "Reddit",
-  "download": { "methods": ["video", "gallery"] },
+  "download": { "methods": ["video", "page", "gallery"], "page": "reddit" },
   "rules": [
     {
       "host": "i\\.redd\\.it",

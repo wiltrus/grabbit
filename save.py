@@ -31,7 +31,7 @@ import time
 import unicodedata
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 # GRABBIT_SUPPORT and GRABBIT_FOLDER replace the settings folder and the save folder, for tests
@@ -277,19 +277,46 @@ def content_type(url, referer=None):
     for the first byte, since some servers don't answer the first question."""
     base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10", "-A", USER_AGENT] + WEB_ONLY
             + (["-e", referer] if referer else []) + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
+    kind = ""
     for ask in (["-I"], ["-r", "0-0"]):
         try:
             out = subprocess.run(base + ask + [url], capture_output=True, text=True, timeout=15).stdout
         except (OSError, subprocess.SubprocessError):
-            return ""
-        code, _, kind = out.partition(" ")
-        if code.isdigit() and int(code) < 400 and kind.strip():
-            return kind.split(";")[0].strip().lower()
-    return ""
+            return kind
+        code, _, answer = out.partition(" ")
+        if code.isdigit() and int(code) < 400 and answer.strip():
+            kind = answer.split(";")[0].strip().lower()
+            if kind != "text/html":  # Some picture servers send the first question to their front page.
+                break
+    return kind
 
 
 # ArtStation keeps each picture in these sizes, smallest first. 8k and 4k exist only for big ones.
 ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "medium", "large", "4k", "8k"]
+
+
+# Picture hosts that make sizes from the original with the query (?w=400&q=60), and send the original
+# without it. Only hosts that were tried: others need the query, or send a smaller picture without it.
+SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
+                  "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
+                  "images.ctfassets.net", "framerusercontent.com"}
+# Hosts that write the size into the path instead: host, what to look for, and what gives the original
+# or the largest size.
+SIZED_BY_PATH = [
+    (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb.
+    (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/1600w/"),
+    (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
+    (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
+    (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
+    (r"assets\.awwwards\.com", r"^/awards/media/cache/[^/]+/", "/awards/"),
+    (r"media\d*\.giphy\.com", r"^(/media/.+)/[^/]+\.webp$", r"\1/giphy.gif"),  # Few programs open moving WebP.
+    (r"res\.cloudinary\.com", r"^(/[^/]+/image/upload/)(?:[^/]+/)+?(v\d+/.+)$", r"\1\2"),
+    (r"media\.(?:wired|vogue|newyorker|gq|vanityfair|architecturaldigest|pitchfork)\.com",
+     r"^(/photos/[0-9a-f]+)/[^/]+/[^/]+/", r"\1/master/pass/"),  # Condé Nast.
+    (r"f4\.bcbits\.com", r"^(/img/\w+)_\d+(?:\.\w+)?$", r"\1_0"),  # Bandcamp.
+    (r"i\.etsystatic\.com", r"/il_\w+x\w+\.", "/il_fullxfull."),
+    (r"static\.wixstatic\.com", r"^(/media/[^/]+)/v1/.+$", r"\1"),
+]
 
 
 def larger(link):
@@ -317,9 +344,28 @@ def larger(link):
         m = re.fullmatch(r"(/[^/]+/[^/]+)/thumb(/[0-9a-f]/[0-9a-f]{2}/([^/]+))/\d+px-\3", u.path)
         if m:
             return [f"https://upload.wikimedia.org{m[1]}{m[2]}"]
-    if "/wp-content/uploads/" in u.path:
-        path = re.sub(r"-\d+x\d+(\.\w+)$", r"\1", u.path)
+    if host in SIZED_BY_QUERY and u.query:
+        return [f"https://{host}{u.path}"]
+    if host == "cdn.shopify.com" or "/cdn/shop/" in u.path:
+        path = re.sub(r"_(?:\d+x\d*|x\d+)(?:_crop_\w+)?(?:@\dx)?(\.\w+)$", r"\1", u.path)
         if path != u.path or u.query:
+            return [f"https://{u.netloc}{path}"]
+    if host == "images.squarespace-cdn.com":
+        return [f"https://{host}{u.path}?format=original"]
+    if u.path.endswith("/_next/image"):
+        # Next.js sites resize every picture through this address, with the original in ?url=.
+        source = parse_qs(u.query).get("url", [""])[0]
+        original = urlsplit(urljoin(link, source))
+        if source and original.scheme == "https" and original.hostname and (
+                original.hostname == u.hostname or not is_local(original.hostname)):
+            return larger(original.geturl()) + [original.geturl()]
+    for pattern, size, best in SIZED_BY_PATH:
+        if re.fullmatch(pattern, host):
+            path = re.sub(size, best, u.path)
+            return [f"https://{host}{path}"] if path != u.path else []
+    if "/uploads/" in u.path and host != "cdn.dribbble.com":
+        path = re.sub(r"-\d+x\d+(\.\w+)$", r"\1", u.path)
+        if path != u.path or (u.query and "/wp-content/" in u.path):
             return [f"https://{u.netloc}{path}"]
     if host == "cdn.dribbble.com" and u.path.startswith(("/userupload/", "/users/")):
         path = re.sub(r"_(?:teaser|1x|still_2x)(\.\w+)$", r"\1", u.path)
@@ -657,6 +703,11 @@ FAILURES = [
      REINSTALL),
     ("check", r"asked for a browser check",
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
+    ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
+    ("wrongpost", r"Facebook sent another post",
+     "Facebook hides this post from visitors who aren't logged in. In Grabbit's settings, pick the browser you're logged in with."),
+    ("blocked", r"blocked by network security",
+     "Reddit is turning Grabbit away. In Grabbit's settings, pick the browser you're logged in to Reddit with."),
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
@@ -667,6 +718,8 @@ FAILURES = [
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
+    ("refused", r"\b403\b|HTTP/2 stream .*INTERNAL_ERROR",
+     "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
     ("missing", r"\b404\b|not found|no longer available|has been removed|does not exist|deleted|unavailable",
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
@@ -773,7 +826,10 @@ def run_download(cmd, tmp, deadline):
 
         def output():
             errors.seek(0)
-            return errors.read()[-4000:].decode(errors="replace")
+            text = errors.read()[-4000:].decode(errors="replace")
+            # yt-dlp says on stdout that it skipped a live stream, and calls that a success.
+            skipped = re.search(rb"does not pass filter.*", os.pread(out.fileno(), 1 << 20, 0))
+            return text + (skipped[0].decode(errors="replace") if skipped else "")
 
         def progress():
             # Only whole lines, and only when the whole percent changes, so the app isn't flooded.
@@ -1079,10 +1135,38 @@ def dribbble_media(text, url):
     return found
 
 
+def reddit_media(text, url):
+    """What Reddit's own .json address says about a post: its picture, or the pictures of a gallery in
+    order. Videos have their sound in a separate file, so they are left to yt-dlp."""
+    try:
+        post = json.loads(text)[0]["data"]["children"][0]["data"]
+    except (ValueError, LookupError, TypeError):
+        return []
+    post = (post.get("crosspost_parent_list") or [post])[0]
+    details = post.get("media_metadata") or {}
+    found = []
+    for item in (post.get("gallery_data") or {}).get("items") or []:
+        media = details.get(item.get("media_id")) or {}
+        source = media.get("s") or {}
+        extension = {"image/jpg": "jpg", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+                     "image/webp": "webp"}.get(media.get("m"))
+        links = [f"https://i.redd.it/{media['id']}.{extension}"] if extension and media.get("id") else []
+        links += [html.unescape(source[k]) for k in ("u", "gif", "mp4") if isinstance(source.get(k), str)]
+        if links:
+            found.append(links)
+    if found or post.get("is_video"):
+        return found
+    link = post.get("url_overridden_by_dest") or ""
+    if (urlsplit(link).hostname or "") == "i.redd.it":
+        return [[link]]
+    return []
+
+
 # The readers, and whether they need the login from the browser. Dribbble needs it for the check
 # its firewall makes browsers pass. The others give everything without, and read a page made for
 # visitors who aren't logged in.
-PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True)}
+PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
+         "reddit": (reddit_media, True)}
 PAGE_RUNNER = ("import importlib.util, sys; "
                "spec = importlib.util.spec_from_file_location('grabbit_save', sys.argv[1]); "
                "save = importlib.util.module_from_spec(spec); spec.loader.exec_module(save); "
@@ -1103,13 +1187,14 @@ def page_main(args):
     read, _ = PAGES[reader]
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
+    address = url + ".json?raw_json=1" if reader == "reddit" else url
     # LinkedIn answers now and then with another version of the page, without the post's pictures.
     for attempt in range(3):
         if attempt:
             time.sleep(1)
         run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "30", "-A", PAGE_AGENT]
                              + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
-                             + ["-o", str(page), "-w", "%{http_code}", url], capture_output=True, text=True)
+                             + ["-o", str(page), "-w", "%{http_code}", address], capture_output=True, text=True)
         code = run.stdout.strip()
         if run.returncode:
             print(run.stderr.strip() or "curl failed", file=sys.stderr)
@@ -1186,10 +1271,30 @@ def build_commands(post, tmp, config):
             args = download.get("videoArgs", []) + login()
             if config.get("quality", "compatible") == "compatible":
                 args += download.get("compatibleArgs", [])
+            if post.get("embedded"):
+                # Some Vimeo videos only play on the pages they were made for.
+                args += ["--referer", post["embedded"]]
             commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", "15",
-                              "-R", "1", "--merge-output-format", "mp4",
+                              "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
                               "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [post["video_url"]], "v"))
     return commands, missing
+
+
+def another_post(tmp, source):
+    """True when gallery-dl came back with another post than the one asked for. To visitors who aren't
+    logged in, Facebook shows a post together with others from the same page, and gallery-dl takes the
+    first set of pictures it sees. A post's own set is named after it: pcb.<the post's number>."""
+    m = re.search(r"/posts/(\d+)$", source)
+    if not m:
+        return False
+    for path in (Path(tmp) / "g").glob("*.json"):
+        try:
+            found = str(json.loads(path.read_text(errors="replace")).get("set_id") or "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if re.fullmatch(r"pcb\.\d+", found) and found != "pcb." + m[1]:
+            return True
+    return False
 
 
 def flaky(sub, err):
@@ -1254,6 +1359,9 @@ def download(post):
                             break
                         if any(found.parent.glob("*")):
                             break
+            if sub == "g" and post["site"].get("key") == "FB" and another_post(tmp, source):
+                shutil.rmtree(Path(tmp) / "g", ignore_errors=True)
+                errors.append("Facebook sent another post")
             files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
                            and p.suffix.lower() in MEDIA and p.stat().st_size > 0)
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
@@ -1322,6 +1430,8 @@ def download(post):
 def save_link(url):
     try:
         post = parse(url)
+        if post and post["site"].get("key") == "VM":
+            post["embedded"] = split_page(url)[1]
         if not post and is_local(urlsplit(split_page(url)[0]).hostname):
             return result(False, "Grabbit only saves from the web, not from this Mac or your local network.",
                           reason="local")

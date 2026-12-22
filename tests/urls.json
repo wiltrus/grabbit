@@ -78,6 +78,11 @@
   {"url": "https://artstn.co/p/XaG1Aa", "key": "ArtStation_XaG1Aa", "canonical": "https://www.artstation.com/artwork/XaG1Aa"},
   {"url": "https://www.artstation.com/someartist", "key": null},
   {"url": "https://cdna.artstation.com/p/assets/images/images/105/033/351/large/a.jpg", "key": null},
+  {"url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0", "key": "YT_dQw4w9WgXcQ", "canonical": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+  {"url": "https://www.youtube.com/embed/videoseries?list=PL123", "key": null},
+  {"url": "https://player.vimeo.com/video/123456789?badge=0&h=0123456789&app_id=1", "key": "VM_123456789", "canonical": "https://vimeo.com/123456789/0123456789"},
+  {"url": "https://www.instagram.com/p/ABC123/embed/captioned/?cr=1", "key": "IG_ABC123", "canonical": "https://www.instagram.com/p/ABC123/"},
+  {"url": "https://platform.twitter.com/embed/Tweet.html?dnt=true&id=1234567890&lang=no", "key": "X_1234567890", "canonical": "https://x.com/i/status/1234567890"},
   {"url": "http://www.instagram.com/p/ABC123/", "key": null},
   {"url": "https://example.com/p/ABC123/", "key": null},
   {"url": "https://cdn.example.com/photos/a.jpg", "key": null}

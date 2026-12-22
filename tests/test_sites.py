@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("save", ROOT / "save.py")
@@ -73,6 +74,10 @@ class Sites(unittest.TestCase):
             "Sign in to confirm you're not a bot": "login",
             "Private video": "private",
             "HTTP Error 404: Not Found": "missing",
+            "curl: (22) The requested URL returned error: 403": "refused",
+            "HTTP Error 403: Forbidden. Please log in": "login",
+            "video: 1 does not pass filter (!is_live), skipping ..": "live",
+            "AbortExtraction: You've been blocked by network security.": "blocked",
             "HTTP Error 429: Too Many Requests": "ratelimit",
             "Temporary failure in name resolution": "network",
             "something else": "failed",
@@ -311,6 +316,11 @@ class Generic(unittest.TestCase):
         run = lambda cmd, **kw: mock.Mock(stdout=next(answers))
         with mock.patch.object(save.subprocess, "run", run):
             self.assertEqual(save.content_type(self.IMAGE), "image/webp")
+        # A server that sends the first question to its front page, and then a real page.
+        answers = iter(["200 text/html", "206 image/jpeg", "200 text/html", "200 text/html; charset=utf-8"])
+        with mock.patch.object(save.subprocess, "run", run):
+            self.assertEqual(save.content_type(self.IMAGE), "image/jpeg")
+            self.assertEqual(save.content_type(self.IMAGE), "text/html")
         with mock.patch.object(save.subprocess, "run", lambda cmd, **kw: mock.Mock(stdout="404 text/html")):
             self.assertEqual(save.content_type(self.IMAGE), "")
 
@@ -700,6 +710,42 @@ class MoreSites(unittest.TestCase):
         self.assertEqual(save.larger(base + ".jpg"), [])
         self.assertEqual(save.larger("https://example.com/images/photo-1024x683.jpg"), [])
 
+    def test_larger_picture_hosts(self):
+        cases = {
+            "https://images.unsplash.com/photo-1?w=400&q=60": "https://images.unsplash.com/photo-1",
+            "https://m.media-amazon.com/images/I/61S4._AC_UY654_FMwebp_QL65_.jpg": "https://m.media-amazon.com/images/I/61S4.jpg",
+            "https://images.finncdn.no/dynamic/480w/item/1/a-b": "https://images.finncdn.no/dynamic/1600w/item/1/a-b",
+            "https://live.staticflickr.com/65535/557_75ee_w.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
+            "https://live.staticflickr.com/65535/557_75ee.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
+            "https://i.imgur.com/abc_d.webp?maxwidth=520": "https://i.imgur.com/abc.jpg",
+            "https://miro.medium.com/v2/resize:fit:700/format:webp/1*a.png": "https://miro.medium.com/v2/1*a.png",
+            "https://res.cloudinary.com/x/image/upload/f_auto,w_300/t_Big/v17/Dir/a.jpg":
+                "https://res.cloudinary.com/x/image/upload/v17/Dir/a.jpg",
+            "https://media.wired.com/photos/6b1c/16:9/w_1280,c_limit/a.jpg": "https://media.wired.com/photos/6b1c/master/pass/a.jpg",
+            "https://static.wixstatic.com/media/a~mv2.png/v1/fill/w_5,h_5/x.png": "https://static.wixstatic.com/media/a~mv2.png",
+            "https://shop.example.com/cdn/shop/files/a_400x.jpg?v=1": "https://shop.example.com/cdn/shop/files/a.jpg",
+            "https://static.example.com/uploads/2026/a-1024x1024.jpg": "https://static.example.com/uploads/2026/a.jpg",
+        }
+        for link, best in cases.items():
+            with self.subTest(link=link):
+                self.assertEqual(save.larger(link), [best])
+        # Already the largest, a video, and a host whose query is signed.
+        for link in ("https://i.imgur.com/abc.jpg", "https://res.cloudinary.com/x/video/upload/w_300/v17/a.mp4",
+                     "https://akamai.vgc.no/v2/images/a?w=2160&s=abc", "https://static.example.com/uploads/a.jpg?v=2"):
+            with self.subTest(link=link):
+                self.assertEqual(save.larger(link), [])
+
+    def test_larger_nextjs(self):
+        def link(source):
+            return "https://example.com/_next/image?url=" + quote(source, safe="") + "&w=640&q=75"
+        self.assertEqual(save.larger(link("/pictures/a.jpg")), ["https://example.com/pictures/a.jpg"])
+        self.assertEqual(save.larger(link("https://images.ctfassets.net/a.jpg?w=9")),
+                         ["https://images.ctfassets.net/a.jpg", "https://images.ctfassets.net/a.jpg?w=9"]
+                         if not save.is_local("images.ctfassets.net") else [])
+        for bad in ("https://192.168.1.1/a.jpg", "https://localhost/a.jpg", "http://example.org/a.jpg", ""):
+            with self.subTest(bad=bad):
+                self.assertEqual(save.larger(link(bad)), [])
+
     def test_larger_dribbble(self):
         self.assertEqual(save.larger("https://cdn.dribbble.com/userupload/50019095/file/60e39aac.png?crop=0x0-1600x1200&resize=400x300"),
                          ["https://cdn.dribbble.com/userupload/50019095/file/60e39aac.png"])
@@ -782,6 +828,19 @@ class PageReaders(unittest.TestCase):
                          [["https://scontent.cdninstagram.com/other.jpg"]])
         self.assertEqual(save.threads_media(THREADS, "https://www.threads.com/@nasa/post/TEXTONLY"), [])
         self.assertEqual(save.threads_media(THREADS, "https://www.threads.com/@nasa/post/MISSING"), [])
+
+    def test_reddit(self):
+        def page(**post):
+            return json.dumps([{"data": {"children": [{"data": post}]}}, {}])
+        self.assertEqual(save.reddit_media(page(url_overridden_by_dest="https://i.redd.it/a.jpg"), ""), [["https://i.redd.it/a.jpg"]])
+        gallery = {"gallery_data": {"items": [{"media_id": "b"}, {"media_id": "a"}, {"media_id": "gone"}]}, "media_metadata": {
+            "a": {"id": "a", "m": "image/png", "s": {"u": "https://preview.redd.it/a.png?width=9&amp;s=1"}},
+            "b": {"id": "b", "m": "image/jpg", "s": {}}, "gone": {"status": "failed"}}}
+        self.assertEqual(save.reddit_media(page(**gallery), ""), [
+            ["https://i.redd.it/b.jpg"], ["https://i.redd.it/a.png", "https://preview.redd.it/a.png?width=9&s=1"]])
+        self.assertEqual(len(save.reddit_media(page(crosspost_parent_list=[gallery]), "")), 2)
+        for nothing in (page(is_video=True, url_overridden_by_dest="https://v.redd.it/a"), page(), "<html>", "[]"):
+            self.assertEqual(save.reddit_media(nothing, ""), [])
 
     def test_dribbble_originals(self):
         self.assertEqual(save.dribbble_media(DRIBBBLE, "https://dribbble.com/shots/1"), [

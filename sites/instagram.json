@@ -4,7 +4,7 @@
   "rules": [
     {
       "host": "instagram\\.com",
-      "url": "/(?:[\\w.]+/)?(?:p|reels?|tv)/([\\w-]+)/?",
+      "url": "/(?:[\\w.]+/)?(?:p|reels?|tv)/([\\w-]+)(?:/embed(?:/captioned)?)?/?",
       "id": "$1",
       "canonical": "https://www.instagram.com/p/$1/"
     }

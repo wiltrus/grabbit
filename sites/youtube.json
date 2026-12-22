@@ -20,6 +20,12 @@
       "canonical": "https://www.youtube.com/watch?v=$1"
     },
     {
+      "host": "youtube(?:-nocookie)?\\.com",
+      "url": "/embed/(?!videoseries)([\\w-]{11})/?",
+      "id": "$1",
+      "canonical": "https://www.youtube.com/watch?v=$1"
+    },
+    {
       "host": "youtu\\.be",
       "url": "/([\\w-]{11})/?",
       "id": "$1",

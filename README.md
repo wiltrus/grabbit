@@ -25,7 +25,7 @@ A free menu-bar app for macOS 13 and later.</p>
 
 ## What it saves
 
-Any website: point at a picture or a video and that file is saved, at the largest size there is.
+Any website: point at a picture or a video and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
 
 On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest.
 
@@ -71,6 +71,9 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 ## Limits
 
+- Some websites turn every downloader away. Copy the picture in your browser and choose **Save from Clipboard** instead.
+- Live streams can be saved when the broadcast is over.
+- Reddit pictures need **Use login**.
 - DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**, with Dribbble open in that browser.

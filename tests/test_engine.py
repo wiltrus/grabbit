@@ -544,6 +544,23 @@ class PageAgain(unittest.TestCase):
         self.assertFalse(answer["ok"])
         self.assertEqual(answer["reason"], "login")
 
+    def test_another_facebook_post_is_not_saved(self):
+        for found, ok in (("pcb.222", False), ("pcb.111", True), ("a.333", True)):
+            script = "mkdir g && echo a > g/1.jpg && echo '{\"set_id\": \"%s\"}' > g/1.jpg.json" % found
+            with self.subTest(found=found), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
+                self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "wrongpost"))
+
+    def test_a_live_stream_is_explained(self):
+        script = "echo '[download] x does not pass filter (!is_live), skipping ..'"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "v")], [])), \
+                mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+            answer = save.download(save.parse("https://vimeo.com/1231885912"))
+        self.assertEqual((answer["ok"], answer["reason"]), (False, "live"))
+
     def test_a_downloaders_exit_code_reaches_grabbit(self):
         # gallery-dl's main() returns its exit code, and doesn't exit with it.
         with tempfile.TemporaryDirectory() as tmp:

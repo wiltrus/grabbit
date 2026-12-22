@@ -4,6 +4,13 @@
   "download": { "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"] },
   "rules": [
     {
+      "host": "platform\\.twitter\\.com|platform\\.x\\.com",
+      "url": "/embed/Tweet\\.html\\?(?:.*&)?id=(\\d+)(?:&.*)?",
+      "query": true,
+      "id": "$1",
+      "canonical": "https://x.com/i/status/$1"
+    },
+    {
       "host": "x\\.com|twitter\\.com",
       "url": "/(\\w+|i/web)/status/(\\d+)(?:/(?:photo|video)/\\d+)?/?",
       "id": "$2",
