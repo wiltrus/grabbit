@@ -12,8 +12,9 @@ jobs:
   check:
     name: Tests and app build
     # The tests and the build use macOS tools such as xattr and sips, so this needs a Mac.
-    # One job, because GitHub has few free Macs. Every step runs even if an earlier one fails.
-    runs-on: macos-latest
+    # One job on Intel, because GitHub often has no free Apple silicon Macs (macos-latest).
+    # Every step runs even if an earlier one fails.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
