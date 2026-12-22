@@ -600,6 +600,31 @@ class Pictures(unittest.TestCase):
                          ["https://i.pinimg.com/originals/65/78/d8/abc.jpg",
                           "https://i.pinimg.com/474x/65/78/d8/abc.jpg"])
 
+    def test_code_hosts_give_the_file_and_not_the_page_about_it(self):
+        for page, file in (
+                ("https://github.com/o/r/blob/main/docs/hero.gif", "https://github.com/o/r/raw/main/docs/hero.gif"),
+                ("https://github.com/o/r/blob/main/a.png?raw=true", "https://github.com/o/r/raw/main/a.png"),
+                ("https://gitlab.com/g/s/r/-/blob/main/a.png", "https://gitlab.com/g/s/r/-/raw/main/a.png"),
+                ("https://codeberg.org/o/r/src/branch/main/a.png", "https://codeberg.org/o/r/raw/branch/main/a.png")):
+            self.assertEqual(save.generic(page)["media"], file)
+        for link in ("https://github.com/o/r/blob/main/save.py", "https://example.com/o/r/blob/main/a.gif"):
+            self.assertEqual(save.file_behind(link), link)
+
+    def test_the_picture_under_the_pointer_goes_along(self):
+        link = "https://example.com/File:a.gif#grabbit-from=https%3A%2F%2Fexample.com%2Fp"
+        shown = link + "&grabbit-image=https%3A%2F%2Fcdn.example.net%2Fa.gif%3Fx%3D1%26y%3D2"
+        self.assertEqual(save.split_page(shown), save.split_page(link))
+        with mock.patch.object(save, "is_local", return_value=False):
+            self.assertEqual(save.shown_picture(shown), "https://cdn.example.net/a.gif?x=1&y=2")
+        self.assertIsNone(save.shown_picture(link))
+        for bad in ("https%3A%2F%2F192.168.1.1%2Fa.gif", "http%3A%2F%2Fexample.com%2Fa.gif", "file%3A%2F%2F%2Fa.gif"):
+            self.assertIsNone(save.shown_picture(link + "&grabbit-image=" + bad))
+
+    def test_a_preview_must_be_the_picture_the_link_names(self):
+        self.assertTrue(save.same_picture("https://upload.wikimedia.org/thumb/3/30/Cat%2003.jpg/960px-Cat_03.jpg",
+                                          "https://commons.wikimedia.org/wiki/File:Cat_03.jpg"))
+        self.assertFalse(save.same_picture("https://opengraph.githubassets.com/9638/o/r", "https://a.com/o/r/hero.gif"))
+
     def test_page_about_a_picture_gives_its_picture(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / "download"

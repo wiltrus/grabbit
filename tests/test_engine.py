@@ -466,6 +466,23 @@ class PicturePages(unittest.TestCase):
             self.assertEqual(Path(answer["files"][0]).read_text(), "original" if original == "original" else "thumb")
         return answer, asked
 
+    def test_a_card_about_the_site_is_not_the_picture(self):
+        """GitHub's preview is a card about the whole project. The picture under the pointer is right."""
+        page, shown = "https://example.com/o/r/hero.gif", "https://cdn.example.com/raw/hero.gif"
+        card = "https://cards.example.com/9638/o/r"
+
+        def run(cmd, tmp, deadline):
+            Path(cmd[cmd.index("-o") + 1]).write_text({page: "html", shown: "shown", card: "card"}[cmd[-1]])
+            return 0, deadline, ""
+
+        link = page + "#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-image=https%3A%2F%2Fcdn.example.com%2Fraw%2Fhero.gif"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", return_value=False), \
+                mock.patch.object(save, "mime_type", lambda p: "text/html" if p.read_text() == "html" else "image/gif"), \
+                mock.patch.object(save, "page_picture", return_value=card):
+            answer = save.download(save.generic(link))
+            self.assertEqual([Path(f).read_text() for f in answer["files"]], ["shown"])
+
     def test_an_html_response_is_not_the_original(self):
         for direct in (True, False):
             with self.subTest(direct=direct):

@@ -183,8 +183,16 @@ const link = await tab.evaluate(() => {
         function generic(element, pageAllowed) {
             if (!element || !element.closest) return ""
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
-            const link = mediaLink(element.closest("a[href]")?.href)
-            if (link) return link
+            // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
+            const anchor = element.closest("a[href]")
+            const link = mediaLink(anchor?.href)
+            if (link && /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(link).pathname)) return link  // Never its still.
+            if (link) {
+                const inside = anchor.querySelectorAll("img")
+                const shown = element.closest("img") || (inside.length === 1 ? inside[0] : null)
+                const file = shown ? bestImage(shown).split("#")[0] : ""
+                return file && file !== link.split("#")[0] ? link + "&grabbit-image=" + encodeURIComponent(file) : link
+            }
             // 2. A picture.
             const img = element.closest("img") || element.closest("picture")?.querySelector("img")
             const picture = img ? bestImage(img) : ""

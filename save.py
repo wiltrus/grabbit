@@ -151,6 +151,7 @@ def parse(url):
 GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v"}
 FROM_PAGE = "#grabbit-from="
+SHOWN_PICTURE = "&grabbit-image="
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
@@ -166,7 +167,7 @@ def split_page(url):
     """capture.js adds the page a picture was on as #grabbit-from=<page>. Fragments never reach
     servers, so it is only for Grabbit. Returns (the link without it, the page or None)."""
     link, found, page = url.partition(FROM_PAGE)
-    page = unquote(page) if found else ""
+    page = unquote(page.partition(SHOWN_PICTURE)[0]) if found else ""
     # fullmatch, not match with $: $ also matches before a final newline (%0A), which would end
     # up in the Referer header.
     return link, (page if re.fullmatch(r"https?://\S+", page) else None)
@@ -206,6 +207,33 @@ def is_local(host):
     return False
 
 
+def shown_picture(url):
+    """The picture that was under the pointer, when it sat in a link to something else. capture.js
+    adds it after the page, as &grabbit-image=<link>. None if there is none, or it isn't on the web."""
+    picture = unquote(url.partition(FROM_PAGE)[2].partition(SHOWN_PICTURE)[2])
+    if not re.fullmatch(r"https://\S+", picture):
+        return None
+    host = urlsplit(picture).hostname
+    return picture if host and not is_local(host) else None
+
+
+def file_behind(link):
+    """Code hosts have a page for every file, named like the file: github.com/…/blob/main/a.gif.
+    Returns the link to the file itself, or the same link for anything else."""
+    u = urlsplit(link)
+    host = (u.hostname or "").lower()
+    if not media_kind(u.path):
+        return link
+    path = u.path
+    if host in ("github.com", "www.github.com"):
+        path = re.sub(r"^(/[^/]+/[^/]+)/blob/", r"\1/raw/", path)
+    elif host == "codeberg.org":
+        path = re.sub(r"^(/[^/]+/[^/]+)/src/(branch|commit|tag)/", r"\1/raw/\2/", path)
+    else:
+        path = path.replace("/-/blob/", "/-/raw/", 1)  # GitLab, also on a company's own address.
+    return link if path == u.path else f"https://{u.netloc}{path}"
+
+
 def media_kind(path, content_type=None):
     """"image", "video" or None, from the file name, or else from what the server said it is."""
     extension = os.path.splitext(path.lower())[1]
@@ -222,6 +250,7 @@ def generic(url, content_type=None):
     A picture or video file is downloaded as it is. Anything else is a page, for yt-dlp to try.
     content_type is what the server says the link is, for links whose name doesn't tell."""
     link, page = split_page(url)
+    link = file_behind(link)
     u = urlsplit(link)
     if u.scheme != "https" or not u.hostname:
         return None
@@ -236,6 +265,7 @@ def generic(url, content_type=None):
         "source": page or link,  # Saved as where the file came from.
         "media": link,
         "larger": larger(link),
+        "shown": shown_picture(url),
         "referer": page,
         "video_url": link,
         "methods": {"image": ["file"], "video": ["file", "video"]}.get(kind, ["video"]),
@@ -317,6 +347,13 @@ def page_picture(path, base):
     found = urljoin(base, html.unescape(m[1] or m[2]))
     u = urlsplit(found)
     return found if u.scheme == "https" and u.hostname and not is_local(u.hostname) else None
+
+
+def same_picture(preview, link):
+    """True if the picture a page names for previews is the one the link is named after. It may as
+    well be a logo, or a card about the whole site."""
+    name = unquote(urlsplit(link).path).rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    return os.path.splitext(name)[0].lower() in unquote(urlsplit(preview).path).lower()
 
 
 def generic_post(url):
@@ -1123,7 +1160,10 @@ def build_commands(post, tmp, config):
             # Any other site: one picture or video file. Named by what it is once it has arrived.
             target = Path(tmp) / "f" / "download"
             target.parent.mkdir(exist_ok=True)
-            for link in post.get("larger", []) + [post["media"]]:
+            links = post.get("larger", []) + [post["media"]]
+            if post.get("shown"):  # If the link led to a page and not to a file.
+                links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
+            for link in links:
                 commands.append((file_command(link, post.get("referer"), target), "f"))
         elif method == "gallery":
             base = gallery_command()
@@ -1198,6 +1238,8 @@ def download(post):
                 picture = (cmd[-1] == post.get("media") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
                 name_by_type(Path(tmp) / sub)
+                if picture and post.get("shown") and not same_picture(picture, cmd[-1]):
+                    picture = None  # The picture under the pointer is next, and that is the right one.
                 if picture:
                     # The link led to a page about the picture. Fetch the picture that page names.
                     for link in larger(picture) + [picture]:

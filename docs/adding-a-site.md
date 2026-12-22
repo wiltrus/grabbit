@@ -75,7 +75,7 @@ Sites without a file still work. When no site file matches the page, or a site's
 4. A CSS background picture on the element or a few of its parents.
 5. A picture or video under a layer on top of it, or the only video in a player around the pointer.
 
-Otherwise nothing is saved. A found file gets the page added as `#grabbit-from=<page>`. Fragments never reach servers. `save.py` sends the page as the Referer, since many picture servers refuse downloads without it.
+Otherwise nothing is saved. A found file gets the page added as `#grabbit-from=<page>`. Fragments never reach servers. `save.py` sends the page as the Referer, since many picture servers refuse downloads without it. When a picture sits in a link named like a file, the picture is added too, as `&grabbit-image=<link>`: some of those links lead to a page about the file, and then `save.py` saves the picture instead.
 
 `save.py` tries the site files first. Any other https link is downloaded with curl if it is a picture or video file (by its name, or else by what the server says it is) and checked with `file` afterwards. Anything else goes to yt-dlp's generic extractor. Files are named `Web_` plus 16 characters of the link's SHA-256, so the same file is only saved once.
 

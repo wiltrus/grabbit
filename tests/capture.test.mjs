@@ -96,6 +96,16 @@ test("Any site: the largest picture in a srcset", () => {
     assert.equal(run(PAGE, dense, "#x"), "https://example.com/a@3x.jpg" + FROM)
 })
 
+test("Any site: a picture in a link named like a file goes along, in case the link is a page", () => {
+    const html = `<a href="/o/r/blob/main/hero.gif"><img id=x src="/o/r/raw/main/hero.gif"><span id=y></span></a>`
+    const both = "https://example.com/o/r/blob/main/hero.gif" + FROM
+        + "&grabbit-image=" + encodeURIComponent("https://example.com/o/r/raw/main/hero.gif")
+    assert.equal(run(PAGE, html, "#x"), both)
+    assert.equal(run(PAGE, html, "#y"), both)
+    assert.equal(run(PAGE, `<a id=x href="/a.jpg">a</a>`, "#x"), "https://example.com/a.jpg" + FROM)
+    assert.equal(run(PAGE, `<a href="/a.jpg"><img id=x src="/a.jpg"></a>`, "#x"), "https://example.com/a.jpg" + FROM)
+})
+
 test("Any site: a <picture> with sources, a lazy picture, and icons", () => {
     const picture = `<picture><source type="image/avif" srcset="/big.avif 2000w, /small.avif 400w">
         <img id=x src="/fallback.jpg"></picture>`
@@ -116,7 +126,10 @@ test("Any site: a link to a video or picture file", () => {
     assert.equal(run(PAGE, html, "#x"), "https://files.example.org/clip.mp4" + FROM)
     // The link is often the full size of the picture inside it.
     const full = `<a href="/full.JPG"><img id=x src="/thumb.jpg"></a>`
-    assert.equal(run(PAGE, full, "#x"), "https://example.com/full.JPG" + FROM)
+    assert.equal(run(PAGE, full, "#x"), "https://example.com/full.JPG" + FROM
+        + "&grabbit-image=" + encodeURIComponent("https://example.com/thumb.jpg"))
+    // A video's still is no replacement for the video.
+    assert.equal(run(PAGE, `<a href="/clip.mp4"><img id=x src="/still.jpg"></a>`, "#x"), "https://example.com/clip.mp4" + FROM)
 })
 
 test("Any site: a video file, or the page when the video streams", () => {
