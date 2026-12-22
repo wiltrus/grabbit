@@ -20,7 +20,7 @@ function render(state) {
     title.textContent = "Grabbit app not found"
     const missingHost = /not found|forbidden|native messaging host|no such native application/i.test(state?.error || "")
     detail.textContent = missingHost
-        ? "Open the Grabbit app once. It connects itself to this browser. Then restart the browser."
+        ? "Open the Grabbit app once. Then click Try again."
         : (state?.error || "Open the Grabbit app, then try again.")
     retry.hidden = false
 }

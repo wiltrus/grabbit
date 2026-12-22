@@ -250,7 +250,7 @@ let welcome = Onboarding.shared
 let globe = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)!
 let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
     .map { NSWorkspace.shared.icon(forFile: $0.path) } ?? globe
-welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome), .init(name: "Firefox", icon: globe)] }
+welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true), .init(name: "Firefox", icon: globe, family: .firefox)] }
 let first = History(file: samples.appendingPathComponent("first.json"), grabs: [])
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
@@ -259,6 +259,15 @@ welcome.goNext()
 snap(welcome.window!, "welcome-2-folder")
 welcome.goNext()
 snap(welcome.window!, "welcome-3-browser")
+welcome.goNext()
+check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
+snap(welcome.window!, "welcome-3-guide")
+welcome.connected(["Chrome"])
+snap(welcome.window!, "welcome-3-done")
+welcome.goBack()
+welcome.begin(.init(name: "Firefox", icon: globe, family: .firefox))
+snap(welcome.window!, "welcome-3-guide-firefox")
+welcome.goBack()
 welcome.connected(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
 welcome.goNext()

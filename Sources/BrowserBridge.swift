@@ -60,6 +60,8 @@ enum BrowserBridge {
         case unreadable
         /// No extension answered and the address couldn't be read either.
         case noAnswer
+        /// No extension in this browser, and the user hasn't been offered to add it from here before.
+        case needsExtension
     }
 
     // MARK: Asking the extension
@@ -103,6 +105,11 @@ enum BrowserBridge {
 
     /// No extension here. The page in front is better than nothing, where the browser can tell.
     private static func fallback(_ bundleID: String, _ done: (Outcome) -> Void) {
+        let offered = "offeredSetup." + bundleID
+        if browsers[bundleID]?.family != .safari, !UserDefaults.standard.bool(forKey: offered) {
+            UserDefaults.standard.set(true, forKey: offered)
+            return done(.needsExtension)
+        }
         if let page = pageAddress(of: bundleID) { done(.link(page)) } else { done(.noAnswer) }
     }
 
@@ -197,98 +204,21 @@ enum BrowserBridge {
         try? FileManager.default.copyItem(at: bundled, to: target)
     }
 
-    private static func installed(_ family: Family) -> Bool {
-        if family == .firefox && exists(support.appendingPathComponent("Firefox")) { return true }
-        return browsers.contains { id, browser in
-            browser.family == family && NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil
-        }
-    }
-
-    /// Walks the user through loading the extension, in the browser in front if it's one that can.
-    static func showSetup() {
-        // Clicking the menu-bar icon leaves the browser in front. From Settings, Grabbit is.
-        let front = browser(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)?.family
+    /// Puts the extension where the browser can load it. false if this copy of Grabbit is incomplete.
+    static func prepareSetup() -> Bool {
         copyExtension()
         installHosts()
-        NSApp.activate(ignoringOtherApps: true)
-        switch front {
-        case .chromium: showChromiumSetup()
-        case .firefox: showFirefoxSetup()
-        default:
-            let chromium = installed(.chromium), firefox = installed(.firefox)
-            if firefox && !chromium { return showFirefoxSetup() }
-            if chromium && !firefox { return showChromiumSetup() }
-            if !chromium && !firefox {
-                let alert = NSAlert()
-                alert.messageText = "Safari needs no extension"
-                alert.informativeText = "Open a post in Safari and press \(Config.shared.shortcut.display). Allow Grabbit to read the page address when asked. In any browser, you can copy a link and choose Save from Clipboard."
-                alert.runModal()
-                return
-            }
-            let alert = NSAlert()
-            alert.messageText = "Which browser?"
-            alert.informativeText = "Choose your browser to set up the extension. Safari works without one."
-            alert.addButton(withTitle: "Chrome, Arc, Brave, Edge or Vivaldi")
-            alert.addButton(withTitle: "Firefox")
-            alert.addButton(withTitle: "Cancel")
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: showChromiumSetup()
-            case .alertSecondButtonReturn: showFirefoxSetup()
-            default: break
-            }
-        }
+        return exists(extensionFolder.appendingPathComponent("manifest.json"))
+            && exists(firefoxExtensionFolder.appendingPathComponent("manifest.json")) && exists(hostExecutable)
     }
 
-    private static func showChromiumSetup() {
-        let alert = NSAlert()
-        guard exists(extensionFolder.appendingPathComponent("manifest.json")), exists(hostExecutable) else {
-            alert.messageText = Runtime.reinstall
-            alert.runModal()
-            return
-        }
-        alert.messageText = "Add Grabbit to your browser"
-        alert.informativeText = """
-            For Chrome, Arc, Brave, Edge or Vivaldi.
-
-            1. Click Continue to copy the address and show the Browser Extension folder in Finder.
-            2. Paste the address into your browser’s address bar and press Return.
-            3. Turn on Developer mode and click Load unpacked.
-            4. Drag the highlighted folder from Finder into the file picker and click Select.
-            5. Quit and reopen your browser. Point at a post and press \(Config.shared.shortcut.display).
-
-            You can also skip setup and use Save from Clipboard.
-            """
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("chrome://extensions", forType: .string)
-        NSWorkspace.shared.activateFileViewerSelecting([extensionFolder])
+    /// The browser's own page for adding extensions.
+    static func setupPage(_ family: Family) -> String {
+        family == .firefox ? "about:debugging#/runtime/this-firefox" : "chrome://extensions/"
     }
 
-    private static func showFirefoxSetup() {
-        let alert = NSAlert()
-        guard exists(firefoxExtensionFolder.appendingPathComponent("manifest.json")), exists(hostExecutable) else {
-            alert.messageText = Runtime.reinstall
-            alert.runModal()
-            return
-        }
-        alert.messageText = "Add Grabbit to Firefox"
-        alert.informativeText = """
-            Firefox removes this extension when it quits. Repeat these steps each time, or use Save from Clipboard.
-
-            1. Click Continue to copy the address and show the extension folder in Finder.
-            2. Paste the address into Firefox’s address bar and press Return.
-            3. Click Load Temporary Add-on. Open the highlighted folder in Finder and drag manifest.json into the file picker. Click Open.
-            4. Click Grabbit in Firefox’s Extensions menu. If asked, choose Allow on all sites so Grabbit can see what you point at.
-
-            Point at a post and press \(Config.shared.shortcut.display).
-            """
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("about:debugging#/runtime/this-firefox", forType: .string)
-        NSWorkspace.shared.activateFileViewerSelecting([firefoxExtensionFolder])
+    /// What the user drags into that page: the folder, or for Firefox the file in it.
+    static func setupItem(_ family: Family) -> URL {
+        family == .firefox ? firefoxExtensionFolder.appendingPathComponent("manifest.json") : extensionFolder
     }
 }

@@ -253,6 +253,9 @@ class Actions: NSObject {
             case .unreadable:
                 show(Quips.say("unreadable", "\(name) doesn't let extensions read this page."), .failed)
                 NSSound.beep()
+            case .needsExtension:
+                show("\(name) needs the Grabbit extension first.", .note("!"))
+                Onboarding.shared.setUp(bundleID)
             case .noAnswer:
                 let help = BrowserBridge.browser(bundleID)?.family == .safari
                     ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."

@@ -7,7 +7,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
     static let shared = Onboarding()
 
     enum Step { case hello, folder, browser, grab }
-    struct InstalledBrowser { let name: String; let icon: NSImage }
+    struct InstalledBrowser {
+        let name: String, icon: NSImage
+        var app: URL?
+        var family = BrowserBridge.Family.chromium
+        /// The one links open in, so most likely the one they use.
+        var isDefault = false
+    }
 
     /// Called when the user finishes or closes the window.
     var onFinish: () -> Void = {}
@@ -28,6 +34,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private var page = NSView()
     private let content = NSView()
     private var back: NSButton!
+    private var later: NSButton!
+    private var posterHeight: NSLayoutConstraint!
+    private var backEdge: NSLayoutConstraint?
     private var next: InkButton!
     private var dots: StepDots!
     private let folderName = NSTextField.label("", .systemFont(ofSize: 13, weight: .semibold))
@@ -35,6 +44,11 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private let browserStatus = NSTextField.label("", .systemFont(ofSize: 11), .secondaryLabelColor)
     private var browserButton: NSButton?
     private var browserCheck: NSView?
+    /// The browser being set up, step by step, and the browsers that have the extension.
+    private var guide: InstalledBrowser?
+    private var linked: [String] = []
+    /// Opened from Settings or the shortcut, only to set up a browser.
+    private var onlySetup = false
     private let loginCheck = NSButton(checkboxWithTitle: "Start Grabbit when I log in", target: nil, action: nil)
     private let hint = NSTextField.wrapping("", .systemFont(ofSize: 12), .secondaryLabelColor, width: Onboarding.textWidth)
 
@@ -55,12 +69,32 @@ final class Onboarding: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Shows how to add the extension: to the browser with this bundle id, or to the one the user picks.
+    func setUp(_ bundleID: String? = nil) {
+        let name = BrowserBridge.browser(bundleID)?.name
+        if window == nil {
+            prepare(onlySetup: true)
+        } else if let index = steps.firstIndex(of: .browser) {
+            self.index = index
+        }
+        guide = browsers.first { $0.name == name }
+        // With one browser there's nothing to pick.
+        if guide == nil, onlySetup, browsers.count == 1 { guide = browsers[0] }
+        render()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        checkBrowsers()
+    }
+
     /// Builds the window without showing it.
-    func prepare(history: History = .shared) {
+    func prepare(history: History = .shared, onlySetup: Bool = false) {
         self.history = history
+        self.onlySetup = onlySetup
         browsers = browsersToSetUp()
+        guide = nil
+        linked = []
         // Safari needs nothing, so without another browser there's nothing to ask about.
-        steps = browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
+        steps = onlySetup ? [.browser] : browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
         index = 0
         celebrated = nil
         startedAt = Date()
@@ -94,6 +128,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
         back.isBordered = false
         back.font = .systemFont(ofSize: 13)
         back.contentTintColor = .secondaryLabelColor
+        later = NSButton(title: "Not Now", target: self, action: #selector(skip))
+        later.isBordered = false
+        later.font = .systemFont(ofSize: 13)
+        later.contentTintColor = .secondaryLabelColor
         next = InkButton(title: "Continue", target: self, action: #selector(goNext))
         next.keyEquivalent = "\r"
         dots = StepDots(count: steps.count)
@@ -101,17 +139,19 @@ final class Onboarding: NSObject, NSWindowDelegate {
         hint.alignment = .center
 
         let root = NSView()
-        for view in [poster!, edge, content, dots!, back!, next!] as [NSView] {
+        for view in [poster!, edge, content, dots!, back!, later!, next!] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
+        posterHeight = poster.heightAnchor.constraint(equalToConstant: Onboarding.posterHeight)
+        dots.isHidden = steps.count == 1
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(equalToConstant: Onboarding.size.width),
             root.heightAnchor.constraint(equalToConstant: Onboarding.size.height),
             poster.topAnchor.constraint(equalTo: root.topAnchor),
             poster.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             poster.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            poster.heightAnchor.constraint(equalToConstant: Onboarding.posterHeight),
+            posterHeight,
             edge.topAnchor.constraint(equalTo: poster.bottomAnchor),
             edge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             edge.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -122,7 +162,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             content.bottomAnchor.constraint(equalTo: next.topAnchor, constant: -8),
             next.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
             next.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
-            back.trailingAnchor.constraint(equalTo: next.leadingAnchor, constant: -18),
+            later.trailingAnchor.constraint(equalTo: next.leadingAnchor, constant: -18),
+            later.centerYAnchor.constraint(equalTo: next.centerYAnchor),
             back.centerYAnchor.constraint(equalTo: next.centerYAnchor),
             dots.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 26),
             dots.centerYAnchor.constraint(equalTo: next.centerYAnchor),
@@ -142,11 +183,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         poll = nil
         page.removeFromSuperview()
         page = NSView()
+        let guiding = step == .browser && guide != nil && !guideDone
+        posterHeight.constant = guiding ? 104 : Onboarding.posterHeight
         let stack: NSStackView
         switch step {
         case .hello: stack = hello()
         case .folder: stack = folder()
-        case .browser: stack = browser()
+        case .browser: stack = guide.map { guideDone ? connectedPage($0) : steps(for: $0) } ?? browser()
         case .grab: stack = celebrated.map(grabbed) ?? firstGrab()
         }
         for view in [page, stack] { view.translatesAutoresizingMaskIntoConstraints = false }
@@ -161,28 +204,56 @@ final class Onboarding: NSObject, NSWindowDelegate {
             stack.topAnchor.constraint(equalTo: page.topAnchor, constant: step == .hello ? 34 : 24),
         ])
         let peeks: [Step: CGFloat] = [.hello: 0.95, .folder: 0.74, .browser: 0.56, .grab: 0.36]
-        poster.move(to: celebrated != nil && step == .grab ? 0.95 : peeks[step]!, pop: celebrated != nil && step == .grab)
-        poster.cheering = celebrated != nil && step == .grab
-        back.isHidden = index == 0
-        back.title = "Back"
-        back.action = #selector(goBack)
-        next.title = step == .hello ? "Let’s Go" : step == .grab ? "Done" : "Continue"
+        let happy = step == .grab ? celebrated != nil : step == .browser && guideDone
+        poster.move(to: happy ? 0.95 : guiding ? 0.4 : peeks[step]!, pop: happy)
+        poster.cheering = happy
+        showButtons()
         dots.current = index
         if let forward {
             Motion.enter(page, dx: forward ? 28 : -28)
             NSAccessibility.post(element: window as Any, notification: .layoutChanged)
         }
         window?.makeFirstResponder(nil)
-        stayInView(step == .grab)
+        stayInView(step == .grab ? .top : step == .browser && guide != nil ? .bottom : nil)
     }
 
-    /// The last step waits by the menu bar, above the browser, while the user goes to grab something.
-    private func stayInView(_ stay: Bool) {
-        guard let window, (window.level == .floating) != stay else { return }
-        window.level = stay ? .floating : .normal
-        window.collectionBehavior = stay ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
-        guard stay, window.isVisible, let area = window.screen?.visibleFrame else { return }
-        let origin = NSPoint(x: area.maxX - window.frame.width - 20, y: area.maxY - window.frame.height - 12)
+    private var guideDone: Bool { guide.map { linked.contains($0.name) } ?? false }
+
+    /// The browser links open in, when it still needs the extension. The big button sets that one up.
+    private var suggested: InstalledBrowser? {
+        browsers.first { $0.isDefault && !linked.contains($0.name) }
+    }
+
+    private func showButtons() {
+        let suggested = step == .browser && guide == nil ? suggested : nil
+        let guiding = step == .browser && guide != nil && !guideDone
+        let last = index == steps.count - 1
+        back.isHidden = index == 0 && guide == nil
+        later.isHidden = suggested == nil && !guiding
+        // Goes on by itself when the extension connects.
+        next.isEnabled = !guiding
+        next.alphaValue = guiding ? 0.35 : 1
+        next.title = suggested.map { "Set Up " + $0.name } ?? (step == .hello ? "Let’s Go" : guiding ? "Waiting for \(guide!.name)…" : last ? "Done" : "Continue")
+        // Back sits next to whatever is to its right.
+        backEdge?.isActive = false
+        backEdge = back.trailingAnchor.constraint(equalTo: later.isHidden ? next.leadingAnchor : later.leadingAnchor, constant: -18)
+        backEdge?.isActive = true
+    }
+
+    private enum Corner { case top, bottom }
+    private var corner: Corner?
+
+    /// Waits above the browser while the user does something there: by the menu bar for the first grab,
+    /// and in the lower corner during setup, where it doesn't cover the buttons of the extensions page.
+    private func stayInView(_ corner: Corner?) {
+        guard let window, corner != self.corner else { return }
+        self.corner = corner
+        window.level = corner == nil ? .normal : .floating
+        window.collectionBehavior = corner == nil ? [] : [.canJoinAllSpaces, .fullScreenAuxiliary]
+        guard let corner, let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let origin = NSPoint(x: area.maxX - window.frame.width - 20,
+                             y: corner == .top ? area.maxY - window.frame.height - 12 : area.minY + 20)
+        guard window.isVisible else { window.setFrameOrigin(origin); return }
         if Motion.reduced { window.setFrameOrigin(origin); return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.28
@@ -266,26 +337,112 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func browser() -> NSStackView {
         let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
             .map { NSWorkspace.shared.icon(forFile: $0.path) }
-        let button = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
+        let button = NSButton(title: suggested == nil ? "Set Up…" : "Choose…", target: self, action: #selector(setupBrowser))
+        // The big button does it, unless there's another browser to choose.
+        button.isHidden = suggested != nil && browsers.count == 1
         let done = check("Connected")
         done.isHidden = true
         browserButton = button
         browserCheck = done
-        browserStatus.stringValue = "Needs the Grabbit extension"
-        let rows = NSStackView(.vertical, spacing: 8, alignment: .centerX, [
+        browserStatus.stringValue = "Needs a small extension, once"
+        let own = browsers.isEmpty ? [] : [
             row(browsers.map(\.icon), .label(browsers.map(\.name).listed,
                                              .systemFont(ofSize: 13, weight: .semibold)), browserStatus,
-                NSStackView(.horizontal, spacing: 0, alignment: .centerY, [button, done])),
+                NSStackView(.horizontal, spacing: 0, alignment: .centerY, [button, done]))]
+        let rows = NSStackView(.vertical, spacing: 8, alignment: .centerX, own + [
             row([safari].compactMap { $0 }, .label("Safari", .systemFont(ofSize: 13, weight: .semibold)),
                 .label("No setup needed. Open the post or video first.", .systemFont(ofSize: 11), .secondaryLabelColor),
                 check("Ready")),
         ])
-        checkBrowsers()
-        // Notice when the extension connects while the user installs it.
-        poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkBrowsers() }
+        showLinked()
+        watchBrowsers()
         return column("Give the rabbit eyes",
-                      "An extension lets it see what you’re pointing at. You can also add it later, in Settings.",
+                      "An extension lets it see what you’re pointing at. It looks only when you press the shortcut.",
                       [rows])
+    }
+
+    /// Notices by itself when the extension connects.
+    private func watchBrowsers() {
+        checkBrowsers()
+        poll = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.checkBrowsers() }
+    }
+
+    /// What to do in the browser, one line each. Stays above the browser until it's done.
+    private func steps(for browser: InstalledBrowser) -> NSStackView {
+        watchBrowsers()
+        let firefox = browser.family == .firefox
+        let words = Onboarding.chromeWords()
+        let item = DragTile(file: BrowserBridge.setupItem(browser.family),
+                            name: firefox ? "manifest.json" : "Grabbit extension")
+        let open = NSButton(title: firefox ? "Copy Address" : "Open Page", target: self, action: #selector(openSetupPage))
+        let list = firefox ? [
+            line(1, "Copy the address, and paste it into Firefox’s address bar.", open),
+            line(2, "Click **Load Temporary Add-on…**", nil),
+            line(3, "Drag this file into the window that opens, and click **Open**.", item),
+        ] : [
+            line(1, "Open the extensions page in \(browser.name).", open),
+            line(2, "Turn on **\(words.mode)**, the switch at the top right of the page.", nil),
+            line(3, "Drag this folder onto the page and let go.", item),
+        ]
+        let note = NSTextField.wrapping(firefox
+            ? "Firefox forgets the extension when it quits, so this is needed again each time."
+            : "Nothing happens when you let go? Click **\(words.load)** on the page, drag the folder into the window that opens, and confirm.",
+            .systemFont(ofSize: 11), .secondaryLabelColor, width: 420)
+        note.attributedStringValue = Onboarding.bold(note.stringValue, note.font!, .secondaryLabelColor)
+        note.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        let heading = NSTextField.label("Add Grabbit to \(browser.name)", Look.rounded(26))
+        let stack = NSStackView(.vertical, spacing: 8, alignment: .centerX, [heading] + list + [note])
+        stack.setCustomSpacing(16, after: heading)
+        stack.setCustomSpacing(12, after: list[2])
+        return stack
+    }
+
+    /// What Chrome calls these two. It follows the Mac's language, and Grabbit is in English.
+    static func chromeWords(_ language: String = Locale.preferredLanguages.first ?? "en") -> (mode: String, load: String) {
+        ["nb", "nn", "no"].contains(String(language.prefix(2))) ? ("Utviklermodus", "Last inn upakket")
+                                                                : ("Developer mode", "Load unpacked")
+    }
+
+    private func connectedPage(_ browser: InstalledBrowser) -> NSStackView {
+        let keys = Onboarding.spoken(Config.shared.shortcut)
+        let keep = browser.family == .firefox ? "Firefox forgets the extension when it quits. Set it up again from Settings."
+            : "Leave \(Onboarding.chromeWords().mode) on. Without it, \(browser.name) turns the extension off."
+        return column("\(browser.name) is connected",
+                      (onlySetup ? "Point at a picture or video and press \(keys).\n" : "") + keep)
+    }
+
+    /// A numbered instruction on a panel, with what it's about to the right.
+    private func line(_ number: Int, _ text: String, _ trailing: NSView?) -> NSView {
+        let circle = NumberView(number)
+        let label = NSTextField.wrapping("", .systemFont(ofSize: 13), width: 230)
+        label.attributedStringValue = Onboarding.bold(text, .systemFont(ofSize: 13), .labelColor)
+        label.setContentHuggingPriority(.init(1), for: .horizontal)
+        label.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+        trailing?.setContentHuggingPriority(.required, for: .horizontal)
+        let line = NSStackView(.horizontal, spacing: 12, alignment: .centerY, [circle, label] + [trailing].compactMap { $0 })
+        line.distribution = .fill
+        line.translatesAutoresizingMaskIntoConstraints = false
+        let plate = PlateView()
+        plate.addSubview(line)
+        NSLayoutConstraint.activate([
+            plate.widthAnchor.constraint(equalToConstant: 420),
+            plate.heightAnchor.constraint(equalToConstant: trailing is DragTile ? 76 : 52),
+            line.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 13),
+            line.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -13),
+            line.centerYAnchor.constraint(equalTo: plate.centerYAnchor),
+        ])
+        return plate
+    }
+
+    /// **bold** in a line of text.
+    private static func bold(_ text: String, _ font: NSFont, _ color: NSColor) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (index, part) in text.components(separatedBy: "**").enumerated() {
+            let weight = index % 2 == 1 ? NSFont.systemFont(ofSize: font.pointSize, weight: .semibold) : font
+            result.append(NSAttributedString(string: part, attributes: [
+                .font: weight, .foregroundColor: index % 2 == 1 ? NSColor.labelColor : color]))
+        }
+        return result
     }
 
     private func firstGrab() -> NSStackView {
@@ -295,7 +452,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
         keys.setAccessibilityRole(.staticText)
         keys.setAccessibilityLabel(Onboarding.spoken(Config.shared.shortcut))
         showHint()
-        let stack = column("Your first heist", "Point at a picture or video in your browser and press", [keys, hint])
+        // Without the extension, Grabbit only knows which page is open.
+        let points = !linked.isEmpty || NSWorkspace.shared.urlForApplication(withBundleIdentifier: "at.studio.AsideBrowser") != nil
+        let stack = column("Your first heist", points ? "Point at a picture or video in your browser and press"
+                                                      : "Open a post or video in your browser and press", [keys, hint])
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
         stack.setCustomSpacing(16, after: keys)
         return stack
@@ -350,30 +510,65 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     func connected(_ names: [String]) {
-        guard !names.isEmpty else { return }
-        browserStatus.stringValue = names.count < browsers.count ? "Connected in " + names.listed : "Connected"
-        browserButton?.isHidden = names.count >= browsers.count
-        browserCheck?.isHidden = names.count < browsers.count
+        guard window != nil, names != linked else { return }
+        let before = guideDone
+        linked = names
+        guard step == .browser else { return }
+        if guideDone != before {
+            render()
+            if guideDone { NSAccessibility.post(element: window as Any, notification: .layoutChanged) }
+        } else if guide == nil {
+            showLinked()
+        }
+    }
+
+    private func showLinked() {
+        let mine = browsers.map(\.name).filter(linked.contains)
+        let all = mine.count == browsers.count
+        if !mine.isEmpty { browserStatus.stringValue = all ? "Connected" : "Connected in " + mine.listed }
+        if all { browserButton?.isHidden = true }
+        browserCheck?.isHidden = !all
+        showButtons()
     }
 
     static func installedBrowsers() -> [InstalledBrowser] {
-        ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
-         "com.vivaldi.Vivaldi", "org.chromium.Chromium", "org.mozilla.firefox"].compactMap { id in
-            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
-                  let browser = BrowserBridge.browser(id) else { return nil }
-            return InstalledBrowser(name: browser.name, icon: NSWorkspace.shared.icon(forFile: app.path))
-        }
+        let main = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
+            .flatMap { Bundle(url: $0)?.bundleIdentifier }
+        let found = ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
+                     "com.vivaldi.Vivaldi", "org.chromium.Chromium", "org.mozilla.firefox", "com.google.Chrome.beta",
+                     "com.google.Chrome.canary", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"]
+            .compactMap { id -> InstalledBrowser? in
+                guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id),
+                      let browser = BrowserBridge.browser(id) else { return nil }
+                return InstalledBrowser(name: browser.name, icon: NSWorkspace.shared.icon(forFile: app.path), app: app,
+                                        family: browser.family, isDefault: id == main)
+            }
+        return found.filter(\.isDefault) + found.filter { !$0.isDefault }
     }
 
     // MARK: Actions
 
     @objc func goBack() {
+        if step == .browser, guide != nil {
+            guide = nil
+            render(forward: false)
+            return
+        }
         guard index > 0 else { return }
         index -= 1
+        guide = nil
         render(forward: false)
     }
 
     @objc func goNext() {
+        if step == .browser, guide == nil, let suggested { return begin(suggested) }
+        advance()
+    }
+
+    /// On to the next step without setting up the browser.
+    @objc private func skip() { advance() }
+
+    private func advance() {
         if step == .folder, Config.shared.folder == nil {
             // Keep the suggested folder, so it doesn't ask again.
             Config.shared.folder = Config.shared.saveFolder
@@ -381,9 +576,11 @@ final class Onboarding: NSObject, NSWindowDelegate {
         }
         if index < steps.count - 1 {
             index += 1
+            guide = nil
             render(forward: true)
             return
         }
+        if onlySetup { window?.close(); return }
         if loginCheck.state == .on, SMAppService.mainApp.status != .enabled {
             do { try SMAppService.mainApp.register() }
             catch { SettingsWindow.showLoginHelp() }
@@ -402,11 +599,50 @@ final class Onboarding: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func setupBrowser() { BrowserBridge.showSetup() }
+    /// Sets up the only browser, or lets the user choose one.
+    @objc private func setupBrowser(_ sender: NSButton) {
+        guard browsers.count > 1 else { browsers.first.map(begin); return }
+        let menu = NSMenu()
+        for (index, browser) in browsers.enumerated() {
+            let item = menu.addItem(withTitle: browser.name, action: #selector(pickBrowser), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.state = linked.contains(browser.name) ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender)
+    }
+
+    @objc private func pickBrowser(_ sender: NSMenuItem) { begin(browsers[sender.tag]) }
+
+    func begin(_ browser: InstalledBrowser) {
+        guide = browser
+        render(forward: true)
+    }
+
+    @objc private func openSetupPage(_ sender: NSButton) {
+        guard let guide else { return }
+        guard BrowserBridge.prepareSetup() else {
+            let alert = NSAlert()
+            alert.messageText = Runtime.reinstall
+            alert.runModal()
+            return
+        }
+        let page = BrowserBridge.setupPage(guide.family)
+        // Firefox doesn't take its own pages from other apps.
+        if guide.family == .chromium, let app = guide.app, let url = URL(string: page) {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(page, forType: .string)
+        sender.title = "Copied"
+    }
 
     func windowWillClose(_ notification: Notification) {
         poll?.invalidate()
         poll = nil
+        corner = nil
+        guide = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         let config = Config.shared
@@ -453,6 +689,89 @@ private final class StepDots: NSView {
             NSBezierPath(roundedRect: NSRect(x: x, y: 0, width: width, height: 7), xRadius: 3.5, yRadius: 3.5).fill()
             x += width + 6
         }
+    }
+}
+
+/// The number of an instruction.
+private final class NumberView: NSView {
+    private let number: Int
+
+    init(_ number: Int) {
+        self.number = number
+        super.init(frame: .zero)
+        setContentHuggingPriority(.required, for: .horizontal)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel("Step \(number)")
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 24, height: 24) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Look.ink.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        let text = NSAttributedString(string: "\(number)", attributes: [.font: Look.rounded(13), .foregroundColor: Look.onInk])
+        let size = text.size()
+        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+    }
+}
+
+/// The file or folder itself, to drag into the browser. A click shows it in Finder.
+final class DragTile: NSView, NSDraggingSource {
+    private let file: URL
+    private let icon: NSImage
+    private let name: String
+
+    init(file: URL, name: String) {
+        self.file = file
+        self.name = name
+        icon = NSWorkspace.shared.icon(for: file.pathExtension == "json" ? .json : .folder)
+        super.init(frame: .zero)
+        toolTip = "Drag this into your browser, or click to show it in Finder"
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("\(name). Show in Finder")
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 124, height: 64) }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    private var iconBox: NSRect { NSRect(x: (bounds.width - 44) / 2, y: 19, width: 44, height: 44) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        icon.draw(in: iconBox)
+        let text = NSAttributedString(string: name, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.labelColor])
+        text.draw(at: NSPoint(x: (bounds.width - text.size().width) / 2, y: 3))
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) { accessibilityPerformPress() }
+
+    @discardableResult
+    override func accessibilityPerformPress() -> Bool {
+        _ = BrowserBridge.prepareSetup()
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+        return true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        _ = BrowserBridge.prepareSetup()
+        let item = NSDraggingItem(pasteboardWriter: file as NSURL)
+        item.setDraggingFrame(iconBox, contents: icon)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        // Never .move, so dropping it in Finder can't take it away.
+        [.copy, .link, .generic]
     }
 }
 

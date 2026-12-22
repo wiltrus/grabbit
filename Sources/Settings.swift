@@ -334,7 +334,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.save()
     }
 
-    @objc private func setupBrowser() { BrowserBridge.showSetup() }
+    @objc private func setupBrowser() { Onboarding.shared.setUp() }
 
     @objc private func notifyChanged() {
         Config.shared.notifications = notifySwitch.state == .on
