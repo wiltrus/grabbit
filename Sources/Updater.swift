@@ -124,8 +124,15 @@ enum UpdateFiles {
             while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
             old="$3/previous.app"
             new="$3/Grabbit.app"
-            if /bin/mv "$2" "$old"; then
-                if /bin/mv "$new" "$2"; then
+            # Exchange the copies in one step. Volumes that can't do that get two moves.
+            if "$2/Contents/MacOS/Grabbit" --swap "$2" "$new"; then
+                /bin/mv "$new" "$old"
+                swapped=1
+            else
+                /bin/mv "$2" "$old" && swapped=0
+            fi
+            if [ -e "$old" ]; then
+                if [ "$swapped" = 1 ] || /bin/mv "$new" "$2"; then
                     /usr/bin/xattr -dr com.apple.quarantine "$2"
                     if /usr/bin/open "$2"; then
                         /bin/rm -rf "$old"

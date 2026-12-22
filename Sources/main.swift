@@ -1,6 +1,13 @@
 import Cocoa
 import Carbon
 
+// The updater calls this after the app has quit. Exchanging the two copies in one step means there is
+// always an app in place. If macOS looks for the icon in between, it remembers a blank one, and
+// notifications keep showing it.
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--swap" {
+    exit(renamex_np(CommandLine.arguments[2], CommandLine.arguments[3], UInt32(RENAME_SWAP)) == 0 ? 0 : 1)
+}
+
 // Only one Grabbit at a time. A second copy would fight over the menu bar and the shortcut.
 if let id = Bundle.main.bundleIdentifier,
    NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != .current }) {
