@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python (link rules, site files, error messages, extension build)
+        run: |
+          # sips only exists on macOS, so the extension is built without icons here.
+          mv assets assets.off 2>/dev/null || true
+          python3 -I -m unittest discover -s tests -v
+      - name: JavaScript (pointer logic)
+        working-directory: tests
+        run: npm install --no-audit --no-fund && npm test
+
+  build:
+    name: Build the app
+    runs-on: macos-14
+    timeout-minutes: 15
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (without bundled tools, to keep CI fast)
+        run: scripts/build-app.sh --no-tools --arch universal
+      - name: Check the bundle
+        run: |
+          app=build/Grabbit.app
+          lipo -archs "$app/Contents/MacOS/Grabbit" | grep -q "x86_64 arm64"
+          lipo -archs "$app/Contents/MacOS/grabbit-host" | grep -q "x86_64 arm64"
+          test -f "$app/Contents/Resources/extension/generated/core.js"
+          test -f "$app/Contents/Resources/AppIcon.icns"
+          codesign --verify --strict "$app"
