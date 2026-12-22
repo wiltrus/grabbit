@@ -244,6 +244,15 @@ shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")
 shortcutButton?.performClick(nil)
 check(shows("Click the keys to change them.", in: settings.window!.contentView), "another click cancels")
+// With Control held, a key can arrive as a control character. ⇧ makes another character of it.
+func label(_ characters: String, _ flags: NSEvent.ModifierFlags) -> String? {
+    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                     characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 1)
+        .flatMap(SettingsWindow.shortcut)?.label
+}
+let plain = label("s", [.option])
+check(plain?.count == 1 && label("\u{13}", [.control, .option]) == plain && label("!", [.control, .shift]) == plain,
+      "a shortcut shows the key's own letter, also with Control and Shift")
 
 // The welcome window, step by step. The browsers are made up, so it looks the same on every Mac.
 let welcome = Onboarding.shared
