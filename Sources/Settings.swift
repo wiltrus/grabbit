@@ -172,7 +172,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let line = NSStackView(.horizontal, spacing: 14, alignment: .centerY, [text, control])
         line.edgeInsets = NSEdgeInsets(top: 9, left: 14, bottom: 9, right: 12)
         text.heightAnchor.constraint(lessThanOrEqualTo: line.heightAnchor, constant: -15).isActive = true
-        line.heightAnchor.constraint(greaterThanOrEqualToConstant: note == nil ? 36 : 46).isActive = true
+        line.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
         return line
     }
 
