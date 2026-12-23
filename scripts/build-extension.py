@@ -37,6 +37,10 @@ def core():
             "function grabbitPick(SITES) {\n" + body +
             "    const hovered = Array.from(document.querySelectorAll(\":hover\")).pop()\n"
             "    return resolve(SITES, location, document, hovered)\n"
+            "}\n"
+            # Save All Pictures on Page. A function of its own, so the shortcut can never end up here.
+            "function grabbitPictures(SITES) {\n" + body +
+            "    return resolve(SITES, location, document, null, true)\n"
             "}\n")
 
 

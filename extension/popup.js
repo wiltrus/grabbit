@@ -30,7 +30,7 @@ function renderNoAccess() {
     status.className = "status bad"
     title.textContent = "Grabbit can't read pages yet"
     detail.textContent = "Allow it on all sites so it can see the post under your pointer. " +
-        "It reads a page only when you press Grabbit's shortcut."
+        "It reads a page only when you use Grabbit on it."
     allow.hidden = false
     retry.hidden = true
 }

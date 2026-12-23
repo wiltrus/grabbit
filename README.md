@@ -33,6 +33,12 @@ Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premi
 
 HEIC, TIFF and SVG work too, and so does sound: a sound file, or a page with a song and no video. Three downloads run at once, and the rest wait their turn.
 
+### All pictures on a page
+
+Rabbit → **Save All Pictures on Page…**. Grabbit counts the pictures and asks before it saves anything. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
+
+This is separate from the shortcut: ⌃⌥S always saves just what you point at. Icons, avatars and videos are left out, and so are pictures the page hasn't loaded yet, so scroll down first on long pages. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
+
 ## The rabbit tells you what happens
 
 <p align="center"><picture>
@@ -59,7 +65,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension only talks to Grabbit on your Mac. It reads a page when you press the shortcut, never otherwise.
+The browser extension only talks to Grabbit on your Mac. It reads a page when you press the shortcut or choose **Save All Pictures on Page…**, never otherwise.
 
 ## Settings
 

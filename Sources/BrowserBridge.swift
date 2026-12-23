@@ -149,6 +149,74 @@ enum BrowserBridge {
         }
     }
 
+    // MARK: All pictures on the page
+
+    struct Page {
+        let address: String
+        let title: String
+        let links: [String]
+
+        init(address: String, title: String, links: [String]) {
+            self.address = address
+            self.title = title
+            self.links = links.filter { $0.hasPrefix("https://") }
+        }
+
+        /// From what capture.js printed in Aside.
+        init?(lines: [String]) {
+            guard let line = lines.first(where: { $0.hasPrefix("GRABBIT-PAGE:") }),
+                  let json = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(13).utf8)) as? [String: Any]
+            else { return nil }
+            self.init(address: json["page"] as? String ?? "", title: json["title"] as? String ?? "",
+                      links: json["links"] as? [String] ?? [])
+        }
+
+        /// Asked before anything is downloaded.
+        func question(folder: String) -> NSAlert {
+            let alert = NSAlert(), count = links.count == 1 ? "1 Picture" : "\(links.count) Pictures"
+            let host = URL(string: address)?.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let short = name.count > 80 ? name.prefix(79) + "…" : name[...]
+            alert.messageText = "Save \(count.lowercased()) from \(host ?? "this page")?"
+            alert.informativeText = (short.isEmpty ? "" : "\(short)\n\n")
+                + "They go in a new folder in \(folder). Icons and pictures the page hasn't shown yet aren't included."
+            alert.addButton(withTitle: "Save \(count)")
+            alert.addButton(withTitle: "Cancel")
+            return alert
+        }
+    }
+    enum PageOutcome { case page(Page), unreadable, hidden, noAnswer }
+
+    /// Asks the browser in front for every picture on its page, for Save All Pictures on Page. Apart from
+    /// grab() on purpose: the shortcut must never get more than what the pointer is on.
+    static func pictures(from bundleID: String, done: @escaping (PageOutcome) -> Void) {
+        let id = UUID().uuidString
+        var token: NSObjectProtocol?
+        var spare = PageOutcome.noAnswer
+        func finish(_ outcome: PageOutcome) {
+            guard let observer = token else { return }
+            token = nil
+            center.removeObserver(observer)
+            done(outcome)
+        }
+        token = center.addObserver(forName: .init("no.wiltrus.grabbit.pictures"), object: nil, queue: .main) { note in
+            let info = note.userInfo ?? [:]
+            guard info["id"] as? String == id else { return }
+            let from = info["browser"] as? String ?? ""
+            guard from.isEmpty || from == bundleID else { return }
+            let error = info["error"] as? String ?? ""
+            // Another profile of the same browser may still have the window in front.
+            if error == notInFront { spare = .hidden; return }
+            if error == noAccess { return finish(.noAnswer) }
+            if !error.isEmpty { return finish(.unreadable) }
+            finish(.page(Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [])))
+        }
+        center.postNotificationName(.init("no.wiltrus.grabbit.askPictures"), object: nil, userInfo: ["id": id],
+                                    deliverImmediately: true)
+        // A long page takes a moment to go through.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { finish(spare) }
+    }
+
     /// No extension here. The page in front is better than nothing, where the browser can tell.
     private static func fallback(_ bundleID: String, _ done: (Outcome) -> Void) {
         let offered = "offeredSetup." + bundleID

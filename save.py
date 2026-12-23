@@ -1747,6 +1747,171 @@ def save_post(url):
         return result(False, "Could not download this post.", reason="failed")
 
 
+# ---------------------------------------------------------------- all pictures on a page
+
+PAGE_PICTURES = 500
+PICTURE_LEAST = 64
+
+
+def page_versions(link):
+    """larger() for many pictures at once. Wikimedia turns everyone away for ten minutes after a handful of
+    originals in a row, which would stop the shortcut too. Its widest copies have no such limit."""
+    u = urlsplit(link)
+    if u.hostname in ("upload.wikimedia.org", "thumb.wikimedia.org") and "/thumb/" in u.path and ".svg/" not in u.path:
+        return [f"https://{u.hostname}" + re.sub(r"/\d+px-(?=[^/]+$)", f"/{width}px-", u.path) for width in (3840, 1920, 1280)]
+    return larger(link) + [file_behind(link)]
+
+
+def page_links(entries):
+    """The links to try for each picture on a page, best first. An entry from capture.js is a link, or
+    <the file it links to>#<the picture as shown>. The same picture in two sizes counts once."""
+    safe, found, seen = {}, [], set()
+    for entry in entries[:PAGE_PICTURES]:
+        links = []
+        tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link)]
+        if len(tries) == 2 and re.search(r"/wiki/[^/:]+:[^/]+$", tries[0]):
+            tries = tries[1:]  # Wikipedia's page about the picture, only named like a file.
+        for link in tries:
+            for candidate in [*page_versions(link), link]:
+                host = urlsplit(candidate).hostname
+                if host not in safe:
+                    safe[host] = bool(host) and not is_local(host)
+                if safe[host] and candidate not in links:
+                    links.append(candidate)
+        if links and links[0] not in seen:
+            seen.add(links[0])
+            found.append(links)
+    return found
+
+
+def fetch_all(links, referer, tmp, before, total):
+    """Downloads {name: link} into tmp, some at a time. Returns the names that came, and what went wrong.
+    curl gives up on one that stalls by itself, so the others go on. before is how many are done already."""
+    quoted = lambda text: '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    setup = Path(tmp) / "links"
+    setup.write_text("".join(f"url = {quoted(link)}\noutput = {quoted(Path(tmp) / name)}\n" for name, link in links.items()))
+    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--parallel-max", "6", "--connect-timeout", "15",
+            "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY
+           + (["-e", referer] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
+    with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
+        shown = None
+        while True:
+            ended = proc.poll() is not None
+            lines = os.pread(out.fileno(), 1 << 22, 0).decode(errors="replace").split("\n")[:-1]
+            percent = min(100, 100 * (before + len(lines)) // max(total, 1))
+            if percent != shown:
+                shown = percent
+                tell(PROGRESS, str(percent))
+            if ended:
+                break
+            time.sleep(0.2)
+        errors.seek(0)
+        came = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")]
+        return came, errors.read()[-4000:].decode(errors="replace")
+
+
+def too_small(paths):
+    """Of these pictures, the names of those that turned out to be icons or the invisible dots pages count visits with."""
+    small = set()
+    for start in range(0, len(paths), 50):
+        text = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", *map(str, paths[start:start + 50])],
+                              capture_output=True, text=True, errors="replace").stdout
+        for part in re.split(r"^(?=/)", text, flags=re.M):
+            sides = [int(n) for n in re.findall(r"^\s+pixel(?:Width|Height): (\d+)", part, re.M)]
+            if len(sides) == 2 and max(sides) < PICTURE_LEAST:
+                small.add(os.path.basename(part.split("\n", 1)[0]))
+    return small
+
+
+def page_folder(page, title, host):
+    """The folder for a page's pictures. The same page again the same day gets the same one, and another
+    page with the same name gets its own."""
+    name = "_".join(filter(None, (day(), account_tag(host), account_tag(title))))
+    for number in range(1, 1000):
+        folder = ROOT / (name if number == 1 else f"{name}_{number}")
+        if not os.path.lexists(folder):
+            return folder
+        raw = subprocess.run(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(folder)],
+                             capture_output=True, text=True).stdout
+        try:
+            if folder.is_dir() and plistlib.loads(bytes.fromhex(raw)) == [page]:
+                return folder
+        except (ValueError, plistlib.InvalidFileException):
+            pass
+    raise OSError("too many folders")
+
+
+def save_page(data):
+    """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
+    main() gets here by the mode "page" alone, never by a link."""
+    try:
+        asked = json.loads(data)
+        page, title, entries = str(asked["page"]), str(asked.get("title") or ""), list(asked["links"])
+        host = HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower())
+    except (ValueError, KeyError, TypeError):
+        return result(False, "Grabbit couldn't read this page.", reason="invalid")
+    about = {"page": page, "site": host or None}
+    pictures = page_links(entries)
+    if not pictures:
+        return result(False, "Found no pictures on this page.", reason="unsupported", **about)
+    referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
+    sweep()
+    SUPPORT.mkdir(parents=True, exist_ok=True)
+    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
+        arrived, errors, tiny = {}, [], 0
+        for turn in range(max(map(len, pictures))):
+            # The next link to try, for those that haven't come yet.
+            links = {f"{i:04}": found[turn] for i, found in enumerate(pictures) if i not in arrived and turn < len(found)}
+            if not links:
+                continue
+            came, err = fetch_all(links, referer, tmp, len(arrived), len(arrived) + len(links))
+            errors.append(err)
+            for name in came:
+                path = Path(tmp) / name
+                kind = mime_type(path) if path.exists() and path.stat().st_size else ""
+                if kind.startswith("image/") and kind in EXTENSIONS:
+                    arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
+                elif kind and not kind.startswith("text/"):
+                    errors.append("Found another kind of file")
+        small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
+        dest = page_folder(page, title, host)
+        existing = sorted(p for p in dest.glob("*") if p.is_file() and p.suffix.lower() in GENERIC_IMAGE) if dest.exists() else []
+        have, new = {fingerprint(p) for p in existing}, []
+        for i, path in sorted(arrived.items()):
+            if path.name in small:
+                continue
+            print_ = fingerprint(path)
+            if print_ not in have:
+                have.add(print_)
+                new.append((pictures[i][-1], path))
+        missed = len(pictures) - len(arrived)
+        if not new and not existing:
+            if arrived:
+                return result(False, "Found only icons on this page.", reason="unsupported", **about)
+            reason, message = explain(errors, [])
+            return result(False, message.replace("this post", "the pictures"), reason=reason, **about)
+        numbers = [int(m[0]) for p in existing if (m := re.match(r"\d+", p.name))]
+        saved = []
+        with defer_stop(committing=True):
+            if new and not dest.exists():
+                dest.mkdir()
+                subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
+                                plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(dest)], capture_output=True)
+            for number, (link, path) in enumerate(new, max(numbers, default=0) + 1):
+                # In the order of the page, and with the name the site gave it.
+                own = unquote(urlsplit(link).path).rsplit("/", 1)[-1]
+                own = account_tag(re.sub(r"^\d+px-", "", os.path.splitext(own)[0]))
+                target = dest / ("_".join(filter(None, (f"{number:03}", own))) + path.suffix)
+                publish(path, target, page)
+                saved.append(target)
+    where = f"{folder_name()}/{dest.name}"
+    lost = f" {missed} didn't come through." if missed else ""
+    if not saved:
+        return result(True, f"Already in {where}.{lost}", existing, reason="partial" if missed else "already", **about)
+    text = f"Saved {len(saved)}{' more' if existing else ''} picture{'' if len(saved) == 1 else 's'} from {host} to {where}"
+    return result(True, text + ("." + lost if lost else ""), existing + saved, reason="partial" if missed else None, **about)
+
+
 def save_drawing(link):
     """A drawing that is part of the page itself, which capture.js sends as a data: link."""
     head, _, body = link.partition(FROM_PAGE)[0].partition(",")
@@ -1912,6 +2077,8 @@ def main(mode, data=b""):
     ROOT.mkdir(parents=True, exist_ok=True)
     if mode == "png":
         return save_image(data)
+    if mode == "page":
+        return save_page(data)
     if data.startswith(b"data:image/svg+xml"):
         return save_drawing(data.decode(errors="replace").strip())
     urls = re.findall(r'https?://[^\s<>"]+', data.decode(errors="replace"))
@@ -1947,10 +2114,10 @@ if __name__ == "__main__":
     try:
         mode = sys.argv[1]
         # The app snapshots Save To when a grab joins the queue. Older callers use config.json.
-        if mode in ("url", "png") and len(sys.argv) == 3:
+        if mode in ("url", "png", "page") and len(sys.argv) == 3:
             ROOT = Path(sys.argv[2])
         with tool_lock(fcntl.LOCK_SH) if mode in ("url", "doctor") else nullcontext():
-            out = main(mode, sys.stdin.buffer.read() if mode in ("url", "png") else b"")
+            out = main(mode, sys.stdin.buffer.read() if mode in ("url", "png", "page") else b"")
     except Stopped:
         out = result(False, "This took too long, so Grabbit stopped it.", reason="stopped")
     except OSError:

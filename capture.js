@@ -1,6 +1,8 @@
 // Run locally by Aside when the hotkey is pressed.
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
 // The link is https, or data:image/svg+xml for a drawing that is part of the page.
+// For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
+// GRABBIT-PAGE:{page, title, links} instead, and never a GRABBIT: line.
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
@@ -10,7 +12,9 @@ const link = await tab.evaluate(() => {
 
     // <core>
     // tests/capture.test.mjs runs everything between the core markers.
-    function resolve(SITES, location, document, pointed) {
+    // wholePage is only for Save All Pictures on Page, a command of its own. Then the answer is
+    // {title, links} for every picture, and the pointer doesn't matter.
+    function resolve(SITES, location, document, pointed, wholePage) {
         const PREFIX = /^(?:www|mobile|old|new|m)\./
         const full = (pattern, text) => new RegExp("^(?:" + pattern + ")$").test(text)
         const expand = (template, m) => template.replace(/\$(\d)/g, (_, n) => (m[+n] || ""))
@@ -457,6 +461,57 @@ const link = await tab.evaluate(() => {
             return ""
         }
 
+        // Every picture on the page, in the order it has them, as plain file links. Icons, avatars and
+        // drawings stay out. So do pictures the page hasn't put in yet: many pages do that on the way down.
+        const LEAST = 100, MOST_PICTURES = 500
+        function pictures() {
+            const links = new Set(), shown = new Set()
+            let length = 0
+            const add = (link, picture) => {
+                if (!link.startsWith("https:") || links.size >= MOST_PICTURES) return
+                const bare = link.split("#")[0], own = (picture || link).split("#")[0]
+                if (shown.has(own) || shown.has(bare)) return
+                const entry = bare + (picture && own !== bare ? "#" + own : "")
+                if (length + entry.length > MOST / 2) return
+                length += entry.length
+                shown.add(own).add(bare)
+                links.add(entry)
+            }
+            // The picture a lazy page has yet to show, instead of the empty one in its place.
+            const later = img => {
+                if (img.naturalWidth >= 64) return ""
+                const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
+                return name ? withPage(img.getAttribute(name)) : ""
+            }
+            const look = root => {
+                for (const e of root.querySelectorAll("*")) {
+                    if (e.shadowRoot) look(e.shadowRoot)
+                    if (e.tagName === "IMG") {
+                        const anchor = mediaLink(e.closest("a[href]")?.href)
+                        const full = anchor && media(anchor) === "image" ? anchor : ""
+                        // A small one in a link to the file itself is a thumbnail, not an icon.
+                        // Before it is put in, a lazy one can be a dot.
+                        if (tooSmall(e, full ? 40 : LEAST) && !(later(e) && tooSmall(e, 3))) continue
+                        const picture = bestImage(e)
+                        // The large set of links wins, unless all there is, is the empty one.
+                        const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture
+                        if (best) add(full || best, best)
+                    } else if (!/^(?:SCRIPT|STYLE|HEAD|META|LINK|SOURCE|VIDEO|AUDIO|IFRAME)$/i.test(e.tagName) && e.namespaceURI !== SVG) {
+                        // Behind a line of text it is an icon, however long the line.
+                        const box = e.getBoundingClientRect ? e.getBoundingClientRect() : {}
+                        if (box.width && Math.min(box.width, box.height) < LEAST) continue
+                        const found = backgroundOf(e)
+                        if (found) add(found)
+                    }
+                }
+            }
+            const media = link => SOUND_FILE.test(new URL(link).pathname) || /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(link).pathname)
+                ? "other" : "image"
+            look(document)
+            return { title: document.title || "", links: [...links] }
+        }
+        if (wholePage === true) return pictures()
+
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
         const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost)))
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
@@ -547,7 +602,9 @@ const link = await tab.evaluate(() => {
     }
     // </core>
 
+    if (/*WHOLE PAGE*/false) return "PAGE:" + JSON.stringify({ page: location.href, ...resolve(SITES, location, document, null, true) })
     const hovered = Array.from(document.querySelectorAll(":hover")).pop()
     return resolve(SITES, location, document, hovered)
 })
+if (typeof link === "string" && link.startsWith("PAGE:")) console.log("GRABBIT-" + link)
 if (typeof link === "string" && /^(?:https:\/\/|data:image\/svg\+xml)/.test(link)) console.log("GRABBIT:" + link)

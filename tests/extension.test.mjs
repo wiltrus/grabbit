@@ -140,3 +140,41 @@ test("a page in a window behind only counts when the pointer is on it", async ()
     assert.deepEqual(await ask(false, true), { link, error: "", front: false })
     assert.deepEqual(await ask(false, false), { link: "", error: "not-in-front", front: false })
 })
+
+test("all pictures on the page is its own question, and the shortcut never gets that answer", async () => {
+    const ask = async (type, focused = true) => {
+        const chrome = fakeBrowser(), ran = []
+        const context = vm.createContext({ chrome: chrome.api, setTimeout, document: { querySelector: () => ({}) } })
+        for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+            vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+        }
+        chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused }) }
+        chrome.api.tabs = { query: async () => [{ id: 2, url: "https://example.com/" }] }
+        chrome.api.scripting = { executeScript: async ({ func }) => {
+            ran.push(func.name)
+            return [{ result: func.name === "grabbitPictures" ? { title: "T", links: ["https://example.com/a.jpg"] } : "https://example.com/b.jpg" }]
+        } }
+        await chrome.hear[0]({ type, id: "a" })
+        return { ran, reply: JSON.parse(JSON.stringify(chrome.sent.at(-1))) }
+    }
+    const page = await ask("pictures")
+    assert.deepEqual(page.ran, ["grabbitPictures"])
+    assert.deepEqual(page.reply, { type: "pictures", id: "a", focused: true, page: "https://example.com/", title: "T",
+        links: ["https://example.com/a.jpg"], error: "" })
+    const one = await ask("grab")
+    assert.deepEqual(one.ran, ["grabbitPick"])
+    assert.equal(one.reply.type, "result")
+    assert.equal(one.reply.link, "https://example.com/b.jpg")
+    assert.equal(one.reply.links, undefined)
+    // Not the page of a window behind.
+    const behind = await ask("pictures", false)
+    assert.deepEqual([behind.ran, behind.reply.error], [[], "not-in-front"])
+})
+
+test("the page script for all pictures gives a list, the shortcut's gives one link", () => {
+    const html = "<title>T</title><img src='/a.jpg' width=300><img src='/b.jpg' width=300>"
+    const dom = new JSDOM(html, { url: "https://example.com/", runScripts: "outside-only" })
+    dom.window.eval(core + "\n" + sites + "\nwindow.__result = grabbitPictures(GRABBIT_SITES)")
+    assert.equal(dom.window.__result.links.length, 2)
+    assert.equal(pick("https://example.com/", html), "")
+})

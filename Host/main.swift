@@ -6,6 +6,8 @@
 //
 //   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
+//   app  → host → extension   "no.wiltrus.grabbit.askPictures" {id}     which pictures does the page have?
+//   extension → host → app    "no.wiltrus.grabbit.pictures" {id, links, title, page, focused, browser, error}
 //   app  → host               "no.wiltrus.grabbit.ping"                  are you there?
 //   host → app                "no.wiltrus.grabbit.pong"   {browser, extension}   the version of its code
 //   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
@@ -74,6 +76,9 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue
     let id = note.userInfo?["id"] as? String ?? ""
     send(["type": "grab", "id": id])
 }
+center.addObserver(forName: .init("no.wiltrus.grabbit.askPictures"), object: nil, queue: .main) { note in
+    send(["type": "pictures", "id": note.userInfo?["id"] as? String ?? ""])
+}
 center.addObserver(forName: .init("no.wiltrus.grabbit.ping"), object: nil, queue: .main) { _ in
     post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
 }
@@ -99,6 +104,11 @@ Thread.detachNewThread {
                 for key in ["id", "link", "page", "error"] { info[key] = message[key] as? String ?? "" }
                 info["focused"] = message["focused"] as? Bool ?? false
                 post("no.wiltrus.grabbit.result", info)
+            case "pictures":
+                var info: [String: Any] = ["browser": browser, "links": message["links"] as? [String] ?? [],
+                                           "focused": message["focused"] as? Bool ?? false]
+                for key in ["id", "page", "title", "error"] { info[key] = message[key] as? String ?? "" }
+                post("no.wiltrus.grabbit.pictures", info)
             default:
                 break
             }
