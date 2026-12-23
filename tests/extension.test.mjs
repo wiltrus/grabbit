@@ -119,3 +119,24 @@ test("background.js loads the page script only where nothing loaded it yet", () 
     assert.equal(firefoxBrowser.sent[0].type, "hello")
     assert.equal(typeof vm.runInContext("grabbitPick", context), "function")
 })
+
+test("a page in a window behind only counts when the pointer is on it", async () => {
+    const ask = async (focused, hovered) => {
+        const chrome = fakeBrowser()
+        const context = vm.createContext({ chrome: chrome.api, setTimeout, document: { querySelector: () => (hovered ? {} : null) } })
+        for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+            vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+        }
+        chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused }) }
+        chrome.api.tabs = { query: async () => [{ id: 2, url: "https://vimeo.com/1" }] }
+        chrome.api.scripting = { executeScript: async ({ func }) =>
+            [{ result: func.name === "grabbitPick" ? "https://vimeo.com/1" : func() }] }
+        await chrome.hear[0]({ type: "grab", id: "a" })
+        const { link, error, focused: front } = chrome.sent.at(-1)
+        return { link, error, front }
+    }
+    const link = "https://vimeo.com/1"
+    assert.deepEqual(await ask(true, false), { link, error: "", front: true })
+    assert.deepEqual(await ask(false, true), { link, error: "", front: false })
+    assert.deepEqual(await ask(false, false), { link: "", error: "not-in-front", front: false })
+})

@@ -13,6 +13,8 @@ enum BrowserBridge {
     static let firefoxExtensionID = "grabbit@wiltrus.no"
     /// What the extension answers when the browser hasn't given it access to websites.
     private static let noAccess = "no-host-permission"
+    /// What it answers when the pointer isn't on any window it can see.
+    private static let notInFront = "not-in-front"
 
     enum Family { case chromium, firefox, safari }
 
@@ -77,6 +79,8 @@ enum BrowserBridge {
         case nothing
         /// The page can't be read (for example the browser's own pages).
         case unreadable
+        /// The window in front is one the extension can't see, such as a private window.
+        case hidden
         /// No extension answered and the address couldn't be read either.
         case noAnswer
         /// No extension in this browser, and the user hasn't been offered to add it from here before.
@@ -85,7 +89,13 @@ enum BrowserBridge {
 
     // MARK: Asking the extension
 
-    private static var waiting: [String: (browser: String, done: (Outcome) -> Void)] = [:]
+    private struct Question {
+        let browser: String
+        let done: (Outcome) -> Void
+        /// An answer from a window without the keyboard. Used if no better one comes.
+        var spare: Outcome?
+    }
+    private static var waiting: [String: Question] = [:]
     private static var observing = false
     private static let center = DistributedNotificationCenter.default()
 
@@ -98,27 +108,41 @@ enum BrowserBridge {
             // Several browsers can have the extension. Only the one in front answers for real.
             let from = info["browser"] as? String ?? ""
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-            if !from.isEmpty ? from != front : !(info["focused"] as? Bool ?? false) { return }
-            waiting[id] = nil
+            let focused = info["focused"] as? Bool ?? false
+            if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
-            if let link = info["link"] as? String, link.hasPrefix("https://") { asked.done(.link(link)) }
+            let outcome: Outcome
+            if let link = info["link"] as? String, link.hasPrefix("https://") { outcome = .link(link) }
             // The extension is there but may not read pages. Same as no extension: set it up.
-            else if error == noAccess { fallback(asked.browser, asked.done) }
-            else if !error.isEmpty { asked.done(.unreadable) }
-            else { asked.done(.nothing) }
+            else if error == noAccess { outcome = .noAnswer }
+            else if error == notInFront { outcome = .hidden }
+            else { outcome = error.isEmpty ? .nothing : .unreadable }
+            if focused { return answer(id, outcome) }
+            // With two profiles open, both answer, and the one behind can be first. Give the window with
+            // the keyboard a moment. If it stays quiet, the pointer decides.
+            if asked.spare == nil {
+                waiting[id]?.spare = outcome
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    if let spare = waiting[id]?.spare { answer(id, spare) }
+                }
+            } else if case .link = outcome { waiting[id]?.spare = outcome }
         }
+    }
+
+    private static func answer(_ id: String, _ outcome: Outcome) {
+        guard let asked = waiting.removeValue(forKey: id) else { return }
+        if case .noAnswer = outcome { fallback(asked.browser, asked.done) } else { asked.done(outcome) }
     }
 
     /// Asks the browser in front for the post under the pointer. Calls back on the main queue.
     static func grab(from bundleID: String, done: @escaping (Outcome) -> Void) {
         observe()
         let id = UUID().uuidString
-        waiting[id] = (bundleID, done)
+        waiting[id] = Question(browser: bundleID, done: done)
         center.postNotificationName(.init("no.wiltrus.grabbit.grab"), object: nil, userInfo: ["id": id],
                                     deliverImmediately: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            guard waiting.removeValue(forKey: id) != nil else { return }
-            fallback(bundleID, done)
+            answer(id, waiting[id]?.spare ?? .noAnswer)
         }
     }
 

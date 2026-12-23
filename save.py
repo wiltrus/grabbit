@@ -11,6 +11,7 @@ Modes:
 Sites are described by the JSON files in sites/. See docs/adding-a-site.md.
 """
 import atexit
+import base64
 import datetime
 import fcntl
 import functools
@@ -58,7 +59,8 @@ HOST_PREFIX = re.compile(r"^(?:www|mobile|old|new|m)\.")
 def load_config():
     config = {"folder": "~/Documents/Grabbit", "quality": "compatible"}
     try:
-        config.update(json.loads((SUPPORT / "config.json").read_text()))
+        saved = json.loads((SUPPORT / "config.json").read_text())
+        config.update(saved if isinstance(saved, dict) else {})
     except (OSError, ValueError):
         pass
     return config
@@ -696,9 +698,15 @@ def expected_files(tmp, sub):
     return found
 
 
+UNREACHABLE = "Could not reach the site. Check your connection, and that no firewall is blocking Grabbit."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
     ("drm", r"\bDRM\b", "This video is DRM protected, so it can't be downloaded."),
+    ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded",
+     "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."),
+    # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
+    ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host",
+     UNREACHABLE),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("check", r"asked for a browser check",
@@ -727,9 +735,10 @@ FAILURES = [
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
     ("network", r"timed out|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
-                r"getaddrinfo|name or service|\bssl\b",
-     "Could not reach the site. Check your connection, and that no firewall is blocking Grabbit."),
+                r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
+    ("sound", r"Found only sound", "There is only sound here. Grabbit saves pictures and videos."),
+    ("filetype", r"Found another kind of file", "This file isn't a picture or video Grabbit can save."),
     ("unsupported", r"Unsupported URL", "Found nothing to save here. Point at a picture or a video."),
 ]
 
@@ -741,7 +750,8 @@ PERMANENT = ("drm", "login", "private", "missing")
 def explain(errors, missing_tools):
     if missing_tools or any("No module named" in err for err in errors):
         return "tool", REINSTALL
-    text = "\n".join(errors)
+    # Downloaders name the files they write. A folder called "Private" says nothing about the post.
+    text = "\n".join(errors).replace(str(ROOT), "")
     for reason, pattern, message in FAILURES:
         if re.search(pattern, text, re.I):
             return reason, message
@@ -1195,6 +1205,68 @@ def reddit_media(text, url):
     return []
 
 
+FACEBOOK_POST = re.compile(r"/posts/(pfbid\w+|\d+)$")
+
+
+def facebook_story(text, source):
+    """What Facebook's page for a post says about it: (the number its pictures are under, their ids).
+    The page also holds other posts, of the same page or from the feed of whoever is logged in, often
+    before the one that was asked for. A pfbid link has a new name for the post each time, so the
+    number comes from the page's own storyID: S:_I<who>:<post>:<post>, in base64.
+    The number is None when the page doesn't say, and the pictures when it doesn't show the post."""
+    number = FACEBOOK_POST.search(source)[1]
+    if not number.isdigit():
+        number = None
+        for m in re.finditer(r'"storyID":\s*"([\w+/-]+=*)"', text):
+            try:
+                story = base64.b64decode(m[1] + "==").decode(errors="replace")
+            except ValueError:
+                continue
+            if found := re.search(r":(\d+)$", story):
+                number = found[1]
+                break
+        if not number:
+            return None, None
+    best = None
+    for data in page_json(text, number):
+        for story in walk(data):
+            if str(story.get("post_id")) != number or "attachments" not in story:
+                continue
+            # A post that shares another one has no pictures itself. They are under the other's number.
+            shared = story.get("attached_story")
+            shared = shared if isinstance(shared, dict) else {}
+            for part, owner in ((story["attachments"], number), (shared, str(shared.get("post_id") or ""))):
+                pictures = list(dict.fromkeys(
+                    str(m["id"]) for item in walk(part) if isinstance(m := item.get("media"), dict)
+                    and m.get("__typename") == "Photo" and m.get("id")))
+                if pictures:
+                    break
+            if best is None or len(pictures) > len(best[1]):
+                best = (owner if pictures else number), pictures
+    return best or (number, None)
+
+
+def facebook_post(source, jar):
+    """Reads the page of a post. Returns (its number, the link to give gallery-dl). The number is None when
+    the page doesn't say. The link is None when the page doesn't show the post, as happens now and then,
+    and "" when the post has no pictures."""
+    number = None
+    for _ in range(3):
+        run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "15", "-A", USER_AGENT]
+                             + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else []) + [source], capture_output=True)
+        if run.returncode:
+            break
+        number, pictures = facebook_story(run.stdout.decode(errors="replace"), source)
+        if pictures is None:
+            continue
+        if len(pictures) == 1:
+            return number, "https://www.facebook.com/photo/?fbid=" + pictures[0]
+        if pictures and number:
+            return number, "https://www.facebook.com/media/set/?set=pcb." + number
+        return number, "" if not pictures else None
+    return number, None
+
+
 # The readers, and whether they need the login from the browser. Dribbble needs it for the check
 # its firewall makes browsers pass. The others give everything without, and read a page made for
 # visitors who aren't logged in.
@@ -1313,19 +1385,16 @@ def build_commands(post, tmp, config):
     return commands, missing
 
 
-def another_post(tmp, source):
-    """True when gallery-dl came back with another post than the one asked for. To visitors who aren't
-    logged in, Facebook shows a post together with others from the same page, and gallery-dl takes the
-    first set of pictures it sees. A post's own set is named after it: pcb.<the post's number>."""
-    m = re.search(r"/posts/(\d+)$", source)
-    if not m:
-        return False
+def another_post(tmp, number):
+    """True when gallery-dl came back with another post than the one asked for. It takes the first set of
+    pictures it sees on the page, which can be another post of the same page, or one from your own feed.
+    A post's own set is named after it: pcb.<the post's number>. Only that one is trusted."""
     for path in (Path(tmp) / "g").glob("*.json"):
         try:
             found = str(json.loads(path.read_text(errors="replace")).get("set_id") or "")
         except (OSError, ValueError, AttributeError):
             continue
-        if re.fullmatch(r"pcb\.\d+", found) and found != "pcb." + m[1]:
+        if found != f"pcb.{number}":
             return True
     return False
 
@@ -1338,6 +1407,18 @@ def flaky(sub, err):
            (sub == "v" and "Unable to download webpage: HTTP Error 401" in err)
 
 
+def sweep():
+    """Removes what a crash or a power cut left in the save folder: downloads stop after three hours,
+    so a day-old temporary folder has no owner. Only names tempfile makes, never anything else."""
+    for path in ROOT.glob(".*"):
+        try:
+            if (re.fullmatch(r"\.(?:grabbit|image)-[a-z0-9_]{8}", path.name) and not path.is_symlink()
+                    and time.time() - path.stat().st_mtime > 24 * 3600):
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+        except OSError:
+            pass  # A drive that doesn't let us. The grab goes on.
+
+
 def download(post):
     key, source, name = post["key"], post["source"], post["site"]["name"]
     about = {"page": source, "site": name}
@@ -1347,17 +1428,24 @@ def download(post):
         return result(True, f"Already in {folder_name()}", existing, **about)
     config = load_config()
     errors = []
+    sweep()
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
         commands, missing = build_commands(post, tmp, config)
         youtube = post["site"].get("key") == "YT"
         if BUNDLED and youtube and (not youtube_ready() or not tool("ffmpeg")):
             return result(False, REINSTALL, reason="tool", **about)
+        facebook = post["site"].get("key") == "FB" and FACEBOOK_POST.search(source)
+        if facebook:
+            number, link = facebook_post(source, cookie_args(config, source, as_file=True)[1:])
+            if link is not None:
+                commands = [(cmd[:-1] + [link] if sub == "g" else cmd, sub) for cmd, sub in commands if link or sub != "g"]
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         for cmd, sub in commands:
             try:
                 for attempt in range(3):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
-                    if sub == "g" and post["site"].get("key") == "FB" and another_post(tmp, source):
+                    # A link to one picture can only give that picture.
+                    if sub == "g" and facebook and "fbid=" not in cmd[-1] and another_post(tmp, number):
                         # Also happens now and then with a login. The next answer is usually right.
                         shutil.rmtree(Path(tmp) / "g", ignore_errors=True)
                         if attempt == 0 and has_cookies(str(config.get("cookiesFrom") or "").lower()):
@@ -1382,8 +1470,11 @@ def download(post):
                 # Only the requested page can identify the picture. A guessed URL may lead to a site's error page.
                 picture = (cmd[-1] == post.get("media") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
-                if found.exists() and mime_type(found) == "image/svg+xml":
+                kind = mime_type(found) if found.exists() else ""
+                if kind == "image/svg+xml":
                     errors.append("Found an SVG drawing")
+                elif kind and kind not in EXTENSIONS and not kind.startswith("text/"):
+                    errors.append("Found only sound" if kind.startswith("audio/") else "Found another kind of file")
                 name_by_type(Path(tmp) / sub)
                 if picture and post.get("shown") and not same_picture(picture, cmd[-1]):
                     picture = None  # The picture under the pointer is next, and that is the right one.
@@ -1403,6 +1494,12 @@ def download(post):
                             break
             files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
                            and p.suffix.lower() in MEDIA and p.stat().st_size > 0)
+            if sub == "v" and not code and not files:
+                # yt-dlp is happy with sound, and with a page that has no video in it.
+                others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
+                sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
+                errors.append("Unsupported URL" if not others else "Found only sound" if sound
+                              else "Found another kind of file")
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
                 continue
             if files:

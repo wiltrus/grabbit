@@ -80,12 +80,23 @@ class Sites(unittest.TestCase):
             "AbortExtraction: You've been blocked by network security.": "blocked",
             "HTTP Error 429: Too Many Requests": "ratelimit",
             "Temporary failure in name resolution": "network",
+            "curl: (6) Could not resolve host: example.com": "network",
+            # Offline. Vimeo then goes on to gallery-dl, which doesn't know the site.
+            "Failed to resolve 'player.vimeo.com' ([Errno 8] nodename nor servname provided, or not known)\n"
+            "[gallery-dl][error] Unsupported URL 'https://vimeo.com/1'": "network",
+            "curl: (56) Failure writing output to destination, passed 8192 returned 0": "full",
+            "ERROR: unable to write data: [Errno 28] No space left on device": "full",
+            "Found only sound": "sound",
             "something else": "failed",
         }
         for text, reason in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(save.explain([text], [])[0], reason)
         self.assertEqual(save.explain([], ["yt-dlp"])[0], "tool")
+
+    def test_the_name_of_the_save_folder_is_no_reason(self):
+        with mock.patch.object(save, "ROOT", Path("/Users/a/Private/log in")):
+            self.assertEqual(save.explain(["ERROR: broken: '/Users/a/Private/log in/.grabbit-1/v/1.mp4'"], [])[0], "failed")
 
 
 if __name__ == "__main__":

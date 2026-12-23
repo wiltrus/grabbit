@@ -16,6 +16,8 @@ const HOST = "no.wiltrus.grabbit"
 const ALL_SITES = { origins: ["<all_urls>"] }
 // Firefox lets people install the extension without access to websites. The app shows setup then.
 const NO_ACCESS = "no-host-permission"
+// Another window has the keyboard: a private one, or one of another profile. The extension only sees its own.
+const NOT_IN_FRONT = "not-in-front"
 let port = null
 let retryDelay = 1000
 let state = { connected: false, error: "Connecting to Grabbit…" }
@@ -93,6 +95,18 @@ async function onHostMessage(message) {
         const [tab] = await ext.tabs.query({ active: true, windowId: win.id })
         if (tab) {
             reply.page = tab.url || ""
+            // Without the pointer on it, this page isn't the one that was meant.
+            if (!reply.focused) {
+                const [over] = await ext.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    func: () => document.querySelector(":hover") !== null,
+                })
+                if (!over?.result) {
+                    reply.error = NOT_IN_FRONT
+                    port?.postMessage(reply)
+                    return
+                }
+            }
             const [frame] = await ext.scripting.executeScript({
                 target: { tabId: tab.id },
                 func: grabbitPick,

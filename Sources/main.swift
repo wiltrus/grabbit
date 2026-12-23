@@ -279,6 +279,10 @@ class Actions: NSObject {
             case .unreadable:
                 show(Quips.say("unreadable", "\(name) doesn't let extensions read this page."), .failed)
                 NSSound.beep()
+            case .hidden:
+                show(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
+                    + "the browser’s extensions page, Details on Grabbit."), .failed)
+                NSSound.beep()
             case .needsExtension:
                 show("\(name) needs the Grabbit extension first.", .note("!"))
                 Onboarding.shared.setUp(bundleID)

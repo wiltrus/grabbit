@@ -76,6 +76,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Reddit pictures need **Use login**.
 - SVG drawings, DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
+- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**, with Dribbble open in that browser.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).
 

@@ -244,6 +244,45 @@ class Results(unittest.TestCase):
         # Older fields keep their meaning, and the new ones are always there.
         self.assertEqual(set(save.result(False, "No")), {"ok", "message", "files", "reason", "page", "site", "account"})
 
+    def test_a_settings_file_that_makes_no_sense(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "SUPPORT", Path(tmp)):
+            for text in ("[1, 2]", "null", "{", '"x"'):
+                (Path(tmp) / "config.json").write_text(text)
+                self.assertEqual(save.load_config()["quality"], "compatible")
+
+    def test_sweep_only_removes_old_leftovers_of_our_own(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)):
+            root, old = Path(tmp), time.time() - 25 * 3600
+            keep = [".grabbit-abcd1234", ".grabbit-notes", ".grabbit-6F9619FF-8B86-D011-B42D-00C04FC964FF",
+                    "grabbit-abcdefgh", ".git", ".image-raw", "2026-12-21_Web_a_01.jpg"]
+            for name in keep + [".grabbit-old_dir1", ".grabbit-link1234"]:
+                if name != ".grabbit-link1234":
+                    (root / name).mkdir()
+                    (root / name / "file").write_text("x")
+            (root / ".image-abcdefg1").write_text("x")
+            (root / ".grabbit-link1234").symlink_to(root / ".git")
+            for path in root.iterdir():
+                if path.name != ".grabbit-abcd1234":  # This one is running now.
+                    save.os.utime(path, (old, old), follow_symlinks=False)
+            save.sweep()
+            self.assertEqual({p.name for p in root.iterdir()}, set(keep) | {".grabbit-link1234"})
+            self.assertTrue((root / ".git/file").exists())
+
+    def test_sound_and_empty_pages_say_so(self):
+        import wave
+        post = save.generic("https://example.com/page")
+        for script, reason in (("mkdir v; cp sound.wav v/1.wav", "sound"), ("mkdir v; echo hi > v/1.txt", "filetype"),
+                               ("true", "unsupported")):
+            def commands(post, tmp, config):
+                with wave.open(tmp + "/sound.wav", "wb") as f:
+                    f.setnchannels(1), f.setsampwidth(2), f.setframerate(8000), f.writeframes(bytes(800))
+                return [(["/bin/sh", "-c", script], "v")], []
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "build_commands", commands), \
+                    mock.patch.object(save, "load_config", dict), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                self.assertEqual(save.download(post)["reason"], reason)
+
     def download(self, folder, naming, account):
         post = save.generic("https://example.com/a.jpg#grabbit-from=https%3A%2F%2Fexample.com%2Fpage")
 
@@ -545,11 +584,13 @@ class PageAgain(unittest.TestCase):
         self.assertEqual(answer["reason"], "login")
 
     def test_another_facebook_post_is_not_saved(self):
-        for found, ok in (("pcb.222", False), ("pcb.111", True), ("a.333", True)):
+        for found, ok in (("pcb.222", False), ("pcb.111", True), ("a.333", False)):  # An album: could be anyone's.
             script = "mkdir g && echo a > g/1.jpg && echo '{\"set_id\": \"%s\"}' > g/1.jpg.json" % found
             with self.subTest(found=found), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                     mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
-                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
+                    mock.patch.object(save, "facebook_post", return_value=("111", None)), \
+                    mock.patch.object(save, "cookie_args", return_value=[]):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
                 self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "wrongpost"))
 
@@ -560,10 +601,41 @@ class PageAgain(unittest.TestCase):
             with mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "has_cookies", lambda b: b == "chrome"), \
                     mock.patch.object(save, "load_config", lambda: {"cookiesFrom": "chrome"}), \
                     mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
-                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
+                    mock.patch.object(save, "facebook_post", return_value=("111", None)), \
+                    mock.patch.object(save, "cookie_args", return_value=[]):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
             self.assertEqual((Path(counter) / "runs").read_text().split(), ["x"] * 2)
         self.assertEqual((answer["ok"], len(answer["files"])), (True, 1))
+
+    def test_a_facebook_page_holds_other_posts_too(self):
+        def photo(i):
+            return {"media": {"__typename": "Photo", "id": str(i)}}
+
+        def page(*stories, story_id="111"):
+            token = save.base64.b64encode(f"S:_I9:{story_id}:{story_id}".encode()).decode()
+            return (f'<script type="application/json">{json.dumps({"route": {"storyID": token}})}</script>'
+                    f'<script type="application/json">{json.dumps({"feed": stories})}</script>')
+
+        friend = {"post_id": "999", "attachments": [photo(1), photo(2), photo(3)]}
+        number, pfbid = "https://www.facebook.com/NASA/posts/111", "https://www.facebook.com/NASA/posts/pfbid0abc"
+        for source in (number, pfbid):
+            with self.subTest(source=source):
+                one = page(friend, {"post_id": "111", "attachments": [photo(7), {"x": photo(7)}]})
+                self.assertEqual(save.facebook_story(one, source), ("111", ["7"]))
+                self.assertEqual(save.facebook_story(page(friend), source), ("111", None))
+                self.assertEqual(save.facebook_story(page(friend, {"post_id": "111", "attachments": []}), source), ("111", []))
+                shared = {"post_id": "111", "attachments": [], "attached_story": {"post_id": "222", "attachments": [photo(4), photo(5)]}}
+                self.assertEqual(save.facebook_story(page(friend, shared), source), ("222", ["4", "5"]))
+        self.assertEqual(save.facebook_story("<html>", pfbid), (None, None))
+
+    def test_only_the_set_of_the_post_is_trusted(self):
+        for number, set_id, wrong in (("111", "pcb.111", False), ("111", "pcb.222", True), (None, "pcb.222", True),
+                                      ("111", "a.5", True), (None, None, True)):
+            with self.subTest(number=number, set_id=set_id), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "g").mkdir()
+                (Path(tmp) / "g/1.jpg.json").write_text(json.dumps({"set_id": set_id}))
+                self.assertEqual(save.another_post(tmp, number), wrong)
 
     def test_an_svg_is_explained(self):
         script = "mkdir -p f && echo '<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>' > f/download"
