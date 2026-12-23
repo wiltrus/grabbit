@@ -194,7 +194,7 @@ class Progress(unittest.TestCase):
         # Reading cookies can wait for the Keychain, and goes on without them after an error.
         with mock.patch.object(save, "has_cookies", return_value=True), \
                 mock.patch.object(save, "cookie_file"), \
-                mock.patch.object(save, "aside_cookies", side_effect=save.Stopped):
+                mock.patch.object(save, "site_cookies", side_effect=save.Stopped):
             with self.assertRaises(save.Stopped):
                 save.cookie_args({"cookiesFrom": "aside"}, "https://example.com/")
 
@@ -552,6 +552,26 @@ class PageAgain(unittest.TestCase):
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
                 self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "wrongpost"))
+
+    def test_the_right_facebook_post_on_the_second_try(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as counter:
+            script = f"echo x >> {counter}/runs; n=$(wc -l < {counter}/runs); mkdir g; echo a > g/1.jpg; " \
+                     "[ $n = 1 ] && id=222 || id=111; echo \"{\\\"set_id\\\": \\\"pcb.$id\\\"}\" > g/1.jpg.json"
+            with mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "has_cookies", lambda b: b == "chrome"), \
+                    mock.patch.object(save, "load_config", lambda: {"cookiesFrom": "chrome"}), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
+            self.assertEqual((Path(counter) / "runs").read_text().split(), ["x"] * 2)
+        self.assertEqual((answer["ok"], len(answer["files"])), (True, 1))
+
+    def test_an_svg_is_explained(self):
+        script = "mkdir -p f && echo '<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>' > f/download"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "f")], [])), \
+                mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+            answer = save.download(save.generic("https://example.com/logo.svg"))
+        self.assertEqual((answer["ok"], answer["reason"]), (False, "svg"))
 
     def test_a_live_stream_is_explained(self):
         script = "echo '[download] x does not pass filter (!is_live), skipping ..'"

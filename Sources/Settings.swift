@@ -15,6 +15,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Runs the tool check. Calls back with the results.
     var runDoctor: (@escaping ([[String: Any]]) -> Void) -> Void = { $0([]) }
 
+    /// Tells whether macOS holds back Grabbit's notifications.
+    var notificationsBlocked: (@escaping (Bool) -> Void) -> Void = { $0(false) }
+    /// The browsers with the extension, and its version in each.
+    var connections: (@escaping ([String: String]) -> Void) -> Void = BrowserBridge.connections
+
     private(set) var window: NSWindow?
     private let shortcutButton = NSButton()
     private lazy var resetButton = NSButton(title: "Reset", target: self, action: #selector(resetShortcut))
@@ -31,9 +36,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         ("Account, date and site", "account-date"),
     ]
     private let notifySwitch = NSSwitch()
+    private let notifyNote = SettingsWindow.note()
+    private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
     private let loginSwitch = NSSwitch()
     private let cookiesPopup = NSPopUpButton()
-    private let browsersLabel = SettingsWindow.note()
+    private let browsersLabel = SettingsWindow.note(width: 330)
+    private lazy var browserButton = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
+    /// A browser that runs an old extension.
+    private var oldBrowser: String?
     /// Values for cookiesPopup, in order. yt-dlp and gallery-dl know these names.
     /// Only browsers on this Mac, so nobody picks one Grabbit can't read. A choice made earlier stays listed.
     private lazy var cookieChoices: [(title: String, value: String)] = {
@@ -41,7 +51,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ("Aside", "aside", "Aside/Default"), ("Chrome", "chrome", "Google/Chrome/Default"), ("Safari", "safari", ""),
             ("Firefox", "firefox", "Firefox/Profiles"), ("Brave", "brave", "BraveSoftware/Brave-Browser/Default"),
             ("Edge", "edge", "Microsoft Edge/Default"), ("Vivaldi", "vivaldi", "Vivaldi/Default"),
-            ("Chromium", "chromium", "Chromium/Default"),
+            ("Chromium", "chromium", "Chromium/Default"), ("Opera", "opera", "com.operasoftware.Opera"),
+            ("Arc", "arc", "Arc/User Data"), ("Dia", "dia", "Dia/User Data"), ("Comet", "comet", "Comet"),
         ]
         let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return [("Off", "")] + all.filter { _, value, folder in
@@ -93,7 +104,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         cookiesPopup.addItems(withTitles: cookieChoices.map(\.title))
         cookiesPopup.target = self
         cookiesPopup.action = #selector(cookiesChanged)
-        let setupBrowser = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
 
         notifySwitch.target = self
         notifySwitch.action = #selector(notifyChanged)
@@ -117,12 +127,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 row("Video quality", qualityNote, [qualityPopup]),
             ]),
             group([
-                row("Browser", browsersLabel, [setupBrowser]),
+                row("Browser", browsersLabel, [browserButton]),
                 row("Use login", SettingsWindow.note(
                     "For posts that ask you to sign in. Uses that browser’s cookies. Your Mac may ask for Keychain access.", width: 330), [cookiesPopup]),
             ]),
             group([
-                row("Notify me when a grab finishes or fails", nil, [notifySwitch]),
+                row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
                 row("Start Grabbit when I log in", nil, [loginSwitch]),
             ]),
             group([
@@ -132,6 +142,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         ])
         groups.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
         groups.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
+        notifyButton.setAccessibilityLabel("Open notification settings")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         namingPopup.setAccessibilityLabel("File names")
@@ -217,13 +228,44 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifySwitch.state = config.notifications ? .on : .off
         cookiesPopup.selectItem(at: cookieChoices.firstIndex { $0.value == config.cookiesFrom } ?? 0)
         browsersLabel.stringValue = "Checking…"
-        BrowserBridge.connectedBrowsers { [weak self] names in
-            self?.browsersLabel.stringValue = names.isEmpty
-                ? "Not connected. Safari needs no extension." : "Connected in " + names.listed
-            self?.fit()
-        }
+        showBrowsers()
+        showNotifyNote()
         loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
         fit()
+    }
+
+    private func showBrowsers() {
+        connections { [weak self] found in
+            let old = BrowserBridge.outdated(found, UpdateFiles.current)
+            self?.browsersLabel.stringValue = found.isEmpty ? "Not connected. Safari needs no extension."
+                : old.isEmpty ? "Connected in " + found.keys.sorted().listed
+                : Notifier.reloadAdvice(old)
+            self?.oldBrowser = old.first
+            self?.browserButton.title = old.isEmpty ? "Set Up…" : "Open Page"
+            self?.fit()
+        }
+    }
+
+    /// Back from System Settings, maybe with notifications turned on.
+    func windowDidBecomeKey(_ notification: Notification) {
+        showNotifyNote()
+        if oldBrowser != nil { showBrowsers() }
+    }
+
+    private func showNotifyNote() {
+        notificationsBlocked { [weak self] blocked in
+            guard let self else { return }
+            let show = blocked && Config.shared.notifications
+            self.notifyNote.stringValue = show ? "Turned off for Grabbit in System Settings." : ""
+            self.notifyNote.isHidden = !show
+            self.notifyButton.isHidden = !show
+            self.fit()
+        }
+    }
+
+    @objc private func openNotificationSettings() {
+        let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=no.wiltrus.grabbit"
+        if let url = URL(string: page) { NSWorkspace.shared.open(url) }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -334,11 +376,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.save()
     }
 
-    @objc private func setupBrowser() { Onboarding.shared.setUp() }
+    @objc private func setupBrowser() {
+        if let oldBrowser { BrowserBridge.openExtensionsPage(oldBrowser) } else { Onboarding.shared.setUp() }
+    }
 
     @objc private func notifyChanged() {
         Config.shared.notifications = notifySwitch.state == .on
         Config.shared.save()
+        showNotifyNote()
     }
 
     @objc private func loginChanged() {

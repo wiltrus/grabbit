@@ -228,6 +228,7 @@ snap(empty.window!, "history-empty")
 // The settings window, with the settings of a first run.
 let settings = SettingsWindow.shared
 settings.runDoctor = { $0([["ok": true]]) }
+settings.connections = { $0([:]) }
 settings.build()
 settings.refresh()
 settings.checkTools()
@@ -239,6 +240,16 @@ func button(_ title: String, in view: NSView?) -> NSButton? {
 func shows(_ text: String, in view: NSView?) -> Bool {
     (view as? NSTextField)?.stringValue == text || view?.subviews.contains { shows(text, in: $0) } == true
 }
+settings.notificationsBlocked = { $0(true) }
+settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
+settings.refresh()
+snap(settings.window!, "settings-attention")
+check(shows("Turned off for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
+check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView),
+      "Settings says when a browser has an old extension")
+settings.notificationsBlocked = { $0(false) }
+settings.connections = { $0([:]) }
+settings.refresh()
 let shortcutButton = button(Config.shared.shortcut.display, in: settings.window!.contentView)
 shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")
@@ -260,6 +271,12 @@ let globe = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)!
 let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
     .map { NSWorkspace.shared.icon(forFile: $0.path) } ?? globe
 welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true), .init(name: "Firefox", icon: globe, family: .firefox)] }
+// Without this, the browsers that are really connected on this Mac would count, and take over the steps.
+var connected: [String] = []
+welcome.findConnected = { $0(connected) }
+var logins = 0
+welcome.startAtLogin = { logins += 1 }
+func connect(_ names: [String]) { connected = names; welcome.connected(names) }
 let first = History(file: samples.appendingPathComponent("first.json"), grabs: [])
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
@@ -275,15 +292,17 @@ check(welcome.restartHint?.isHidden == true, "no advice to restart the browser r
 welcome.restartHint?.isHidden = false
 snap(welcome.window!, "welcome-3-guide-late")
 check(BrowserBridge.browser("at.studio.AsideBrowser") == nil, "Aside is asked directly, without the extension")
-welcome.connected(["Chrome"])
+connect(["Chrome"])
+wait(2)  // Longer than the window waits between looks.
 snap(welcome.window!, "welcome-3-done")
 welcome.goBack()
 welcome.begin(.init(name: "Firefox", icon: globe, family: .firefox))
 snap(welcome.window!, "welcome-3-guide-firefox")
 welcome.goBack()
-welcome.connected(["Chrome", "Firefox"])
+connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
 welcome.goNext()
+check(welcome.steps[welcome.index] == .grab, "with the browser connected, Continue goes to the first grab")
 snap(welcome.window!, "welcome-4-grab")
 welcome.status(Quips.say("nothing", "Point right at the picture or video."), failed: true)
 snap(welcome.window!, "welcome-4-missed")
@@ -296,6 +315,11 @@ welcome.goBack()
 press(53, "\u{1b}", in: welcome.window!)
 wait(0.2)
 check(welcome.window == nil && Config.shared.setupDone, "Escape closes the welcome window and keeps the suggested folder")
+check(logins == 1, "closing the window keeps the choice to start at login")
+welcome.prepare(history: first)
+welcome.window?.close()
+wait(0.2)
+check(logins == 1, "closing it before being asked doesn't start Grabbit at login")
 welcome.browsersToSetUp = { [] }
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .grab], "three steps when Safari is the only browser")

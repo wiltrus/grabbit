@@ -69,8 +69,10 @@ enum BrowserBridge {
     static func browser(_ bundleID: String?) -> Browser? { bundleID.flatMap { browsers[$0] } }
 
     enum Outcome {
-        /// The post under the pointer, or the page itself.
+        /// The post under the pointer.
         case link(String)
+        /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
+        case page(String)
         /// The extension answered, but found nothing to save.
         case nothing
         /// The page can't be read (for example the browser's own pages).
@@ -127,7 +129,7 @@ enum BrowserBridge {
             UserDefaults.standard.set(true, forKey: offered)
             return done(.needsExtension)
         }
-        if let page = pageAddress(of: bundleID) { done(.link(page)) } else { done(.noAnswer) }
+        if let page = pageAddress(of: bundleID) { done(.page(page)) } else { done(.noAnswer) }
     }
 
     /// The address of the page in front, read with AppleScript. macOS asks once for permission.
@@ -142,16 +144,50 @@ enum BrowserBridge {
 
     /// The names of the browsers where the extension is connected right now.
     static func connectedBrowsers(done: @escaping ([String]) -> Void) {
-        var found = Set<String>()
+        connections { done($0.keys.sorted()) }
+    }
+
+    /// Those browsers, and the version of the extension in each. Empty before 0.5.1, which didn't say.
+    static func connections(done: @escaping ([String: String]) -> Void) {
+        var found: [String: String] = [:]
         let token = center.addObserver(forName: .init("no.wiltrus.grabbit.pong"), object: nil, queue: .main) { note in
-            if let id = note.userInfo?["browser"] as? String { found.insert(browsers[id]?.name ?? id) }
+            if let id = note.userInfo?["browser"] as? String {
+                found[browsers[id]?.name ?? id] = note.userInfo?["extension"] as? String ?? ""
+            }
         }
         center.postNotificationName(.init("no.wiltrus.grabbit.ping"), object: nil, userInfo: nil,
                                     deliverImmediately: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             center.removeObserver(token)
-            done(found.sorted())
+            done(found)
         }
+    }
+
+    /// After an update, an open browser goes on with the old extension. Asks it to read the new one, and
+    /// calls back with the browsers that didn't, because their extension is too old to know how.
+    static func refreshExtensions(to version: String, done: @escaping ([String]) -> Void) {
+        connections { before in
+            guard before.values.contains(where: { $0 != version }) else { return done([]) }
+            center.postNotificationName(.init("no.wiltrus.grabbit.reload"), object: nil, userInfo: ["version": version],
+                                        deliverImmediately: true)
+            // Time to start again and say hello.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                connections { after in done(outdated(after, version)) }
+            }
+        }
+    }
+
+    /// Not Firefox: it forgets the extension when it quits, and gets the new one the next time it's set up.
+    /// Quitting the browser doesn't help: it keeps a copy of the old code. See renew() in background.js.
+    static func outdated(_ connections: [String: String], _ version: String) -> [String] {
+        connections.filter { $0.value != version && !$0.key.hasPrefix("Firefox") }.keys.sorted()
+    }
+
+    /// Opens the page where the extension can be reloaded, in the browser with this name.
+    static func openExtensionsPage(_ name: String) {
+        guard let id = browsers.first(where: { $0.value.name == name })?.key, let page = URL(string: setupPage(.chromium)),
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     // MARK: Setup

@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 /// The first-launch window: what Grabbit does, where it saves, the browser, and a first real grab.
 /// The rabbit ducks further behind the edge with each step, and jumps up when something is saved.
@@ -19,6 +18,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
     var onFinish: () -> Void = {}
     /// Browsers on this Mac that need the extension.
     var browsersToSetUp: () -> [InstalledBrowser] = Onboarding.installedBrowsers
+
+    /// Which browsers have the extension right now.
+    var findConnected: (@escaping ([String]) -> Void) -> Void = BrowserBridge.connectedBrowsers
+    /// Makes Grabbit start at login.
+    var startAtLogin: () -> Void = {}
+    /// The user has been on the step with "Start Grabbit when I log in", so its check mark counts.
+    private var askedAboutLogin = false
 
     private(set) var window: NSWindow?
     private(set) var steps: [Step] = []
@@ -94,6 +100,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         browsers = browsersToSetUp()
         guide = nil
         linked = []
+        askedAboutLogin = false
         // Safari needs nothing, so without another browser there's nothing to ask about.
         steps = onlySetup ? [.browser] : browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
         index = 0
@@ -327,6 +334,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     private func folder() -> NSStackView {
+        askedAboutLogin = true
         refreshFolder()
         let icon = NSWorkspace.shared.icon(for: .folder)
         let change = NSButton(title: "Change…", target: self, action: #selector(chooseFolder))
@@ -513,7 +521,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     private func checkBrowsers() {
-        BrowserBridge.connectedBrowsers { [weak self] names in self?.connected(names) }
+        findConnected { [weak self] names in self?.connected(names) }
     }
 
     func connected(_ names: [String]) {
@@ -589,11 +597,6 @@ final class Onboarding: NSObject, NSWindowDelegate {
             render(forward: true)
             return
         }
-        if onlySetup { window?.close(); return }
-        if loginCheck.state == .on, SMAppService.mainApp.status != .enabled {
-            do { try SMAppService.mainApp.register() }
-            catch { SettingsWindow.showLoginHelp() }
-        }
         window?.close()
     }
 
@@ -668,6 +671,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
             self.page = NSView()
         }
         onFinish()
+        // However the window was closed: someone who grabbed something and clicked the red button is done too.
+        if askedAboutLogin, loginCheck.state == .on { startAtLogin() }
+        askedAboutLogin = false
     }
 }
 

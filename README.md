@@ -66,7 +66,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Shortcut:** choose your own instead of ⌃⌥S.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
-- **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access.
+- **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
 - **Updates:** Grabbit checks daily for a new version, and weekly for download fixes.
 
 ## Limits
@@ -74,7 +74,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Some websites turn every downloader away. Copy the picture in your browser and choose **Save from Clipboard** instead.
 - Live streams can be saved when the broadcast is over.
 - Reddit pictures need **Use login**.
-- DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
+- SVG drawings, DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**, with Dribbble open in that browser.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).

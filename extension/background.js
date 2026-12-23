@@ -37,7 +37,22 @@ function connect() {
         if (port === current) port = null
         retryLater()
     })
-    current.postMessage({ type: "hello", version: ext.runtime.getManifest().version })
+    // code is the version that really runs, see renew().
+    current.postMessage({ type: "hello", version: ext.runtime.getManifest().version, code: GRABBIT_CODE })
+}
+
+// Grabbit replaces the extension's folder when it is updated. When Chrome starts after that, it reads
+// the new manifest but goes on with the old code, which it keeps a copy of. Only a reload takes the
+// new code. Once per version, so it can never go round in circles.
+async function renew() {
+    const wanted = ext.runtime.getManifest().version
+    if (wanted === GRABBIT_CODE) return
+    try {
+        const tried = await caches.open("grabbit"), mark = "https://grabbit.invalid/" + wanted
+        if (await tried.match(mark)) return
+        await tried.put(mark, new Response(""))
+        ext.runtime.reload()
+    } catch {}
 }
 
 function retryLater() {
@@ -68,6 +83,8 @@ async function onHostMessage(message) {
         retryDelay = 1000
         return
     }
+    // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.
+    if (message.type === "reload") return ext.runtime.reload()
     if (message.type !== "grab") return
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
     try {
@@ -101,3 +118,4 @@ ext.runtime.onMessage.addListener((message, _sender, send) => {
 })
 connect()
 showAccess()
+renew()

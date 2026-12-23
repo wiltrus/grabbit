@@ -703,6 +703,8 @@ FAILURES = [
      REINSTALL),
     ("check", r"asked for a browser check",
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
+    ("svg", r"Found an SVG drawing",
+     "This is an SVG drawing, which Grabbit can't save yet. Right-click it in your browser to save it."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
      "Facebook hides this post from visitors who aren't logged in. In Grabbit's settings, pick the browser you're logged in with."),
@@ -744,6 +746,23 @@ def explain(errors, missing_tools):
         if re.search(pattern, text, re.I):
             return reason, message
     return "failed", "Could not download this post."
+
+
+def login_advice(reason, message, config, site):
+    """The advice for posts that need a login says to pick a browser in Settings. When one is picked
+    already, that is no help, so say what else can be wrong."""
+    browser = str(config.get("cookiesFrom") or "").lower()
+    if not browser or reason not in ("login", "wrongpost", "blocked", "check"):
+        return message
+    name = browser.capitalize()
+    if not has_cookies(browser):
+        if browser == "safari":
+            return ("Your Mac doesn't let Grabbit read Safari's login. Turn on Grabbit in System Settings → Privacy & "
+                    "Security → Full Disk Access, or pick another browser under Use login in Grabbit's settings.")
+        return f"Grabbit found no login in {name}. Pick another browser under Use login in Grabbit's settings."
+    if reason == "check":
+        return f"The site wants a browser check. Open it in {name}, then try again."
+    return f"{site} didn't show Grabbit this post, even with your login from {name}. Check that you can see it in {name}, then try again."
 
 
 # ---------------------------------------------------------------- downloading
@@ -915,11 +934,24 @@ COOKIE_STORES = {
     "vivaldi": ["Library/Application Support/Vivaldi/*/Cookies",
                 "Library/Application Support/Vivaldi/*/Network/Cookies"],
     "opera": ["Library/Application Support/com.operasoftware.Opera/Cookies",
-              "Library/Application Support/com.operasoftware.Opera/Network/Cookies"],
+              "Library/Application Support/com.operasoftware.Opera/Network/Cookies",
+              "Library/Application Support/com.operasoftware.Opera/*/Cookies",
+              "Library/Application Support/com.operasoftware.Opera/*/Network/Cookies"],
+    "arc": ["Library/Application Support/Arc/User Data/*/Cookies",
+            "Library/Application Support/Arc/User Data/*/Network/Cookies"],
+    "dia": ["Library/Application Support/Dia/User Data/*/Cookies",
+            "Library/Application Support/Dia/User Data/*/Network/Cookies"],
+    "comet": ["Library/Application Support/Comet/*/Cookies",
+              "Library/Application Support/Comet/*/Network/Cookies"],
     "firefox": ["Library/Application Support/Firefox/Profiles/*/cookies.sqlite"],
     "safari": ["Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
                "Library/Cookies/Cookies.binarycookies"],
 }
+
+
+# Chromium browsers that yt-dlp and gallery-dl don't know: their folder, and their name in Keychain.
+OWN_BROWSERS = {"aside": ("Aside", "Aside"), "arc": ("Arc/User Data", "Arc"),
+                "dia": ("Dia/User Data", "Dia"), "comet": ("Comet", "Comet")}
 
 
 def has_cookies(browser):
@@ -949,10 +981,10 @@ def cookie_args(config, url, as_file=False):
     browser = str(config.get("cookiesFrom") or "").lower()
     if not has_cookies(browser):
         return []
-    if browser != "aside" and not as_file:
+    if browser not in OWN_BROWSERS and not as_file:
         return ["--cookies-from-browser", browser]
     try:
-        return ["--cookies", aside_cookies(cookie_file(), url, browser)]
+        return ["--cookies", site_cookies(cookie_file(), url, browser)]
     except Exception as e:  # Keychain refused, locked database, a change in the browser
         cookie_problem = f"Could not read browser cookies: failed to decrypt ({type(e).__name__})"
         return []
@@ -965,9 +997,9 @@ def site_domain(url):
     return ".".join(parts[-keep:])
 
 
-def aside_cookies(path, url, browser):
-    """Aside keeps its login like Chrome does, but under its own name, which yt-dlp and gallery-dl
-    don't know. Copies the cookies for this one site into a cookies.txt they can both read.
+def site_cookies(path, url, browser):
+    """Aside, Arc, Dia and Comet keep their login like Chrome does, but under their own names, which
+    yt-dlp and gallery-dl don't know. Copies the cookies for this one site into a cookies.txt they can both read.
     Also used for other browsers when a tool needs a cookies.txt (curl, for pages)."""
     folder = vendor_with("yt_dlp")
     if folder:
@@ -976,13 +1008,14 @@ def aside_cookies(path, url, browser):
     known = browser_cookies._get_chromium_based_browser_settings
 
     def settings(name):
-        if name == "aside":
-            return {"browser_dir": str(Path.home() / "Library/Application Support/Aside"),
-                    "keyring_name": "Aside", "supports_profiles": True}
+        if name in OWN_BROWSERS:
+            folder, keyring = OWN_BROWSERS[name]
+            return {"browser_dir": str(Path.home() / "Library/Application Support" / folder),
+                    "keyring_name": keyring, "supports_profiles": True}
         return known(name)
 
     browser_cookies._get_chromium_based_browser_settings = settings
-    browser_cookies.CHROMIUM_BASED_BROWSERS = set(browser_cookies.CHROMIUM_BASED_BROWSERS) | {"aside"}
+    browser_cookies.CHROMIUM_BASED_BROWSERS = set(browser_cookies.CHROMIUM_BASED_BROWSERS) | set(OWN_BROWSERS)
     jar = browser_cookies.extract_cookies_from_browser(browser, logger=browser_cookies.YDLLogger())
     domain = site_domain(url)
     out = browser_cookies.YoutubeDLCookieJar(str(path))
@@ -1322,8 +1355,15 @@ def download(post):
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         for cmd, sub in commands:
             try:
-                for _ in range(3):
+                for attempt in range(3):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
+                    if sub == "g" and post["site"].get("key") == "FB" and another_post(tmp, source):
+                        # Also happens now and then with a login. The next answer is usually right.
+                        shutil.rmtree(Path(tmp) / "g", ignore_errors=True)
+                        if attempt == 0 and has_cookies(str(config.get("cookiesFrom") or "").lower()):
+                            continue
+                        err += "\nFacebook sent another post"
+                        break
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob("*"))):
                         break
                 errors.append(err)
@@ -1342,6 +1382,8 @@ def download(post):
                 # Only the requested page can identify the picture. A guessed URL may lead to a site's error page.
                 picture = (cmd[-1] == post.get("media") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
+                if found.exists() and mime_type(found) == "image/svg+xml":
+                    errors.append("Found an SVG drawing")
                 name_by_type(Path(tmp) / sub)
                 if picture and post.get("shown") and not same_picture(picture, cmd[-1]):
                     picture = None  # The picture under the pointer is next, and that is the right one.
@@ -1359,9 +1401,6 @@ def download(post):
                             break
                         if any(found.parent.glob("*")):
                             break
-            if sub == "g" and post["site"].get("key") == "FB" and another_post(tmp, source):
-                shutil.rmtree(Path(tmp) / "g", ignore_errors=True)
-                errors.append("Facebook sent another post")
             files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
                            and p.suffix.lower() in MEDIA and p.stat().st_size > 0)
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
@@ -1424,10 +1463,30 @@ def download(post):
     if cookie_problem:
         errors.insert(0, cookie_problem)
     reason, message = explain(errors, missing)
-    return result(False, message, reason=reason, **about)
+    return result(False, login_advice(reason, message, config, name), reason=reason, **about)
+
+
+# The app adds this to the address of the open page, when it couldn't see what the pointer was on.
+# With "=extension", the browser could show it with Grabbit's extension.
+ONLY_PAGE = re.compile(r"#grabbit-page(=extension)?$")
+# YouTube pages with many videos. yt-dlp would take one of them, and not the one that was meant.
+YOUTUBE_LIST = re.compile(r"/?|/(?:@|channel/|c/|user/|feed/|results|playlist|hashtag/).*")
 
 
 def save_link(url):
+    page = ONLY_PAGE.search(url)
+    if not page:
+        return save_post(url)
+    url = url[:page.start()]
+    out = save_post(url)
+    if not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia") and not parse(url):
+        out["reason"] = "page"
+        out["message"] = ("Grabbit can only see which page is open here. Open the post or video itself, then try again."
+                          + (" Or add the extension: Settings, Set Up next to Browser." if page[1] else ""))
+    return out
+
+
+def save_post(url):
     try:
         post = parse(url)
         if post and post["site"].get("key") == "VM":
@@ -1435,6 +1494,10 @@ def save_link(url):
         if not post and is_local(urlsplit(split_page(url)[0]).hostname):
             return result(False, "Grabbit only saves from the web, not from this Mac or your local network.",
                           reason="local")
+        link = urlsplit(url)
+        if not post and HOST_PREFIX.sub("", link.hostname or "") == "youtube.com" and YOUTUBE_LIST.fullmatch(link.path):
+            return result(False, "This page has many videos. Open the one you want first.", reason="unsupported",
+                          page=url, site="YouTube")
         post = post or generic_post(url)
     except ValueError:
         return result(False, "That is not a valid link.", reason="invalid")
@@ -1592,10 +1655,11 @@ def main(mode, data=b""):
     ROOT.mkdir(parents=True, exist_ok=True)
     if mode == "png":
         return save_image(data)
-    urls = re.findall(r'https://[^\s<>"]+', data.decode(errors="replace"))
+    urls = re.findall(r'https?://[^\s<>"]+', data.decode(errors="replace"))
     if len(urls) != 1:
         return result(False, "Copy one link at a time.", reason="invalid")
-    return save_link(trim(urls[0]))
+    # Grabbit only downloads over https. Nearly every site with an old http address has that too.
+    return save_link(re.sub(r"^http:", "https:", trim(urls[0])))
 
 
 def trim(url):

@@ -7,7 +7,9 @@
 //   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
 //   app  → host               "no.wiltrus.grabbit.ping"                  are you there?
-//   host → app                "no.wiltrus.grabbit.pong"   {browser}
+//   host → app                "no.wiltrus.grabbit.pong"   {browser, extension}   the version of its code
+//   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
+//                                                                        you're not this version
 //
 // It quits when the browser closes the connection.
 //
@@ -41,6 +43,10 @@ let browser: String = {
     return ""
 }()
 
+/// The version of the code the extension runs. Empty before 0.5.1, which only knew its manifest's, and
+/// that can be newer than the code. Only used on the main queue.
+var extensionVersion = ""
+
 func send(_ message: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: message) else { return }
     var length = UInt32(data.count).littleEndian
@@ -69,7 +75,11 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue
     send(["type": "grab", "id": id])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.ping"), object: nil, queue: .main) { _ in
-    post("no.wiltrus.grabbit.pong", ["browser": browser])
+    post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.reload"), object: nil, queue: .main) { note in
+    guard let wanted = note.userInfo?["version"] as? String, !extensionVersion.isEmpty, wanted != extensionVersion else { return }
+    send(["type": "reload"])
 }
 
 // Read messages from the extension on a background thread.
@@ -81,8 +91,9 @@ Thread.detachNewThread {
         DispatchQueue.main.async {
             switch message["type"] as? String {
             case "hello":
+                extensionVersion = message["code"] as? String ?? ""
                 send(["type": "hello", "version": version])
-                post("no.wiltrus.grabbit.pong", ["browser": browser])
+                post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
             case "result":
                 var info: [String: Any] = ["browser": browser]
                 for key in ["id", "link", "page", "error"] { info[key] = message[key] as? String ?? "" }

@@ -14,6 +14,7 @@ enum Quips {
         ],
         "unsupported": ["The rabbit came back empty-handed.", "Not a crumb."],
         "unreadable": ["Bars on the windows.", "This one's locked up tight."],
+        "page": ["The rabbit only sees the front door.", "No lookout in this browser yet."],
         "noAnswer": ["The rabbit can't see in there yet.", "No lookout in this browser yet."],
         "cookies": ["Wrong key for this lock.", "The rabbit borrowed the wrong key."],
         "login": ["Locked door.", "Members only. The rabbit isn't a member."],

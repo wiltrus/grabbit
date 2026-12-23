@@ -39,6 +39,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         post(title: "Grabbit updated to \(version)", body: "", category: "", info: [:])
     }
 
+    static func reloadAdvice(_ browsers: [String]) -> String {
+        "The extension in \(browsers.listed) is old. Click the round arrow on Grabbit on the browser’s extensions page."
+    }
+
+    /// Said even when notifications about grabs are off: until then, the browser goes on with old code.
+    func reload(_ browsers: [String]) {
+        post(title: "One click left to update Grabbit", body: Notifier.reloadAdvice(browsers) + " Click here to open it.",
+             category: "", info: ["browser": browsers.first ?? ""])
+    }
+
+    /// True when the user, or macOS, has turned Grabbit's notifications off in System Settings.
+    func blocked(_ done: @escaping (Bool) -> Void) {
+        center.getNotificationSettings { settings in
+            let blocked = settings.authorizationStatus == .denied
+            DispatchQueue.main.async { done(blocked) }
+        }
+    }
+
     private func post(title: String, body: String, category: String, info: [String: Any]) {
         guard category == "update" || category.isEmpty || Config.shared.notifications else { return }
         let content = UNMutableNotificationContent()
@@ -60,6 +78,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if response.notification.request.content.categoryIdentifier == "update",
            [UNNotificationDefaultActionIdentifier, "update"].contains(response.actionIdentifier) {
             DispatchQueue.main.async { Updater.shared.fromNotification() }
+        } else if let browser = info["browser"] as? String {
+            DispatchQueue.main.async { BrowserBridge.openExtensionsPage(browser) }
         } else if let files = info["files"] as? [String], !files.isEmpty {
             NSWorkspace.shared.activateFileViewerSelecting(files.map { URL(fileURLWithPath: $0) })
         } else if let link = info["link"] as? String, let url = URL(string: link) {

@@ -56,27 +56,56 @@ test("the Firefox build's scripts parse", () => {
 // A fake browser, just enough for background.js to start and say hello to grabbit-host.
 function fakeBrowser() {
     const listener = () => ({ addListener() {} })
-    const sent = []
+    const sent = [], reloads = [], hear = []
     const api = {
         runtime: {
             connectNative: () => ({
-                onMessage: listener(), onDisconnect: listener(), postMessage: (m) => sent.push(m),
+                onMessage: { addListener: (f) => hear.push(f) }, onDisconnect: listener(), postMessage: (m) => sent.push(m),
             }),
+            reload: () => reloads.push(1),
             getManifest: () => ({ version: "1" }),
             onStartup: listener(), onInstalled: listener(), onMessage: listener(),
         },
         permissions: { contains: async () => true, onAdded: listener(), onRemoved: listener() },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     }
-    return { api, sent }
+    return { api, sent, reloads, hear }
 }
+
+test("the extension reads itself again when the app asks", () => {
+    const chrome = fakeBrowser()
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, setTimeout, GRABBIT_CODE: "1", importScripts() {} })
+    chrome.hear[0]({ type: "hello", version: "2" })
+    assert.equal(chrome.reloads.length, 0)
+    chrome.hear[0]({ type: "reload" })
+    assert.equal(chrome.reloads.length, 1)
+})
+
+test("old code under a new manifest reloads itself, once", async () => {
+    const run = async (manifest, marks) => {
+        const chrome = fakeBrowser()
+        chrome.api.runtime.getManifest = () => ({ version: manifest })
+        const context = vm.createContext({ chrome: chrome.api, setTimeout, Response, caches: {
+            open: async () => ({ match: async (k) => marks.has(k), put: async (k) => marks.add(k) }),
+        } })
+        for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+            vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+        }
+        await new Promise((r) => setTimeout(r, 20))
+        return { reloads: chrome.reloads.length, code: chrome.sent[0].code }
+    }
+    const version = readFileSync(root + "VERSION", "utf8").trim(), marks = new Set()
+    assert.deepEqual(await run(version, marks), { reloads: 0, code: version })
+    assert.equal((await run("99.0", marks)).reloads, 1)
+    assert.equal((await run("99.0", marks)).reloads, 0)
+})
 
 test("background.js loads the page script only where nothing loaded it yet", () => {
     // Chromium: a service worker that loads the generated scripts itself.
     const chrome = fakeBrowser()
     const imported = []
     vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), {
-        chrome: chrome.api, setTimeout, importScripts: (...files) => imported.push(...files),
+        chrome: chrome.api, setTimeout, GRABBIT_CODE: "1", importScripts: (...files) => imported.push(...files),
     })
     assert.deepEqual(imported, ["generated/core.js", "generated/sites.js"])
     assert.equal(chrome.sent[0].type, "hello")

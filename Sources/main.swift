@@ -1,5 +1,6 @@
 import Cocoa
 import Carbon
+import ServiceManagement
 
 // The updater calls this after the app has quit. Exchanging the two copies in one step means there is
 // always an app in place. If macOS looks for the icon in between, it remembers a blank one, and
@@ -93,9 +94,11 @@ func showProgress() {
 }
 
 /// Shows a message in the menu and a mark on the icon.
-func show(_ message: String, _ mark: MenuBarRabbit.Mark) {
+/// keep: it stays in the menu until it has been read, as failures do.
+func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
     revision += 1
     let id = revision
+    unread = false
     status = message
     refreshStatus()
     item.button?.toolTip = message
@@ -120,17 +123,28 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark) {
     DispatchQueue.main.asyncAfter(deadline: .now() + (mark == .failed ? 10 : 5)) {
         if revision == id && actions.jobs.isEmpty {
             rabbit.show(.none)
-            item.button?.toolTip = nil
-            item.button?.setAccessibilityValue(nil)
-            status = nil
-            refreshStatus()
+            // Why it failed stays at the top of the menu until someone has opened it. With notifications
+            // off, it isn't said anywhere else.
+            if (keep || mark == .failed) && seen < id { unread = true } else { clearStatus() }
         }
     }
 }
 
+/// The last message that was on the menu while it was open, and whether a failure still waits to be read.
+var seen = 0
+var unread = false
+
+func clearStatus() {
+    unread = false
+    item.button?.toolTip = nil
+    item.button?.setAccessibilityValue(nil)
+    status = nil
+    refreshStatus()
+}
+
 func linkData(_ clip: NSPasteboard) -> Data? {
     guard let s = clip.string(forType: .URL) ?? clip.string(forType: .string),
-          s.utf8.count < 65536, s.contains("https://") else { return nil }
+          s.utf8.count < 65536, s.contains("https://") || s.contains("http://") else { return nil }
     return Data(s.utf8)
 }
 
@@ -254,6 +268,11 @@ class Actions: NSObject {
             switch outcome {
             case .link(let link):
                 self.enqueue(Data(link.utf8), mode: "url", link: link)
+            case .page(let page):
+                // save.py knows this ending, and explains it when there was nothing to save on the page.
+                let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
+                let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
+                self.enqueue(Data(address.utf8), mode: "url", link: page)
             case .nothing:
                 show(Quips.say("nothing", "Point right at the picture or video."), .failed)
                 NSSound.beep()
@@ -433,8 +452,18 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
                              reveal: #selector(Actions.revealGrab(_:)), showAll: #selector(Actions.showHistory))
         }
     }
+
+    func menuWillOpen(_ opened: NSMenu) {
+        if opened === item.menu { seen = revision }
+    }
+
+    /// The failure has been read.
+    func menuDidClose(_ closed: NSMenu) {
+        if closed === item.menu, unread { clearStatus() }
+    }
 }
 let submenus = SubmenuFiller()
+menu.delegate = submenus
 func addSubmenu(_ submenu: NSMenu) {
     submenu.delegate = submenus
     submenu.autoenablesItems = false
@@ -461,6 +490,7 @@ settings.tryShortcut = { shortcut in
         : "That shortcut can't be used (error \(status))."
 }
 settings.onChange = { refreshStatus() }
+settings.notificationsBlocked = Notifier.shared.blocked
 settings.runDoctor = { done in runEngine("doctor", timeout: 60, on: .global()) { done(($0?["checks"] as? [[String: Any]]) ?? []) } }
 settings.onUpdateTools = { done in
     show("Updating download tools…", .busy(nil))
@@ -504,6 +534,17 @@ DispatchQueue.main.async {
 // Keep the browser extension and its helper in step with this version of the app.
 BrowserBridge.copyExtension()
 BrowserBridge.installHosts()
+// An open browser still runs the extension from before the update. Told about once per version.
+DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+    let version = UpdateFiles.current, told = "toldToReload"
+    BrowserBridge.refreshExtensions(to: version) { old in
+        guard !old.isEmpty, UserDefaults.standard.string(forKey: told) != version else { return }
+        UserDefaults.standard.set(version, forKey: told)
+        Notifier.shared.reload(old)
+        // Also in the menu, for those who have notifications turned off.
+        show(Notifier.reloadAdvice(old), .note("!"), keep: true)
+    }
+}
 Hotkey.onPress = { actions.capture() }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
@@ -518,6 +559,10 @@ if registered != noErr {
 Onboarding.shared.onFinish = {
     refreshStatus()
     Notifier.shared.setup()
+}
+Onboarding.shared.startAtLogin = {
+    guard SMAppService.mainApp.status != .enabled else { return }
+    do { try SMAppService.mainApp.register() } catch { SettingsWindow.showLoginHelp() }
 }
 if !Config.shared.setupDone || Config.shared.folder == nil {
     DispatchQueue.main.async { Onboarding.shared.show() }

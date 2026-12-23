@@ -125,6 +125,32 @@ class Cookies(unittest.TestCase):
             for cmd in self.commands({"cookiesFrom": "chromium"}):
                 self.assertNotIn("--cookies-from-browser", cmd)
 
+    def test_browsers_the_downloaders_do_not_know(self):
+        # Arc, Dia, Comet and Aside: Grabbit reads the login and hands over a file.
+        for browser in save.OWN_BROWSERS:
+            with self.subTest(browser), mock.patch.object(save, "has_cookies", lambda b: True), \
+                    mock.patch.object(save, "site_cookies", lambda path, url, b: b + ".txt"):
+                for cmd in self.commands({"cookiesFrom": browser}):
+                    self.assertEqual(cmd[cmd.index("--cookies") + 1], browser + ".txt")
+                    self.assertNotIn("--cookies-from-browser", cmd)
+
+    def test_every_choice_in_settings_can_be_read(self):
+        source = (ROOT / "Sources/Settings.swift").read_text()
+        choices = re.findall(r'\("[A-Z]\w+", "([a-z]+)", "', source)
+        self.assertGreater(len(choices), 10)
+        self.assertEqual(sorted(choices), sorted(save.COOKIE_STORES))
+
+    def test_advice_when_a_browser_is_picked_already(self):
+        ask = lambda config, reason="login": save.login_advice(reason, "Pick a browser.", config, "Instagram")
+        self.assertEqual(ask({}), "Pick a browser.")
+        self.assertEqual(ask({"cookiesFrom": "chrome"}, "missing"), "Pick a browser.")
+        with mock.patch.object(save, "has_cookies", lambda b: True):
+            self.assertIn("even with your login from Chrome", ask({"cookiesFrom": "chrome"}))
+            self.assertIn("Open it in Arc", ask({"cookiesFrom": "arc"}, "check"))
+        with mock.patch.object(save, "has_cookies", lambda b: False):
+            self.assertIn("found no login in Chrome", ask({"cookiesFrom": "chrome"}))
+            self.assertIn("Full Disk Access", ask({"cookiesFrom": "safari"}))
+
     def test_instagram_401_means_login(self):
         text = "[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/1/info/'"
         self.assertEqual(save.explain([text], [])[0], "login")
@@ -214,6 +240,11 @@ class Extension(unittest.TestCase):
             self.assertEqual(built["background"], {"service_worker": "background.js"})
             self.assertIn("key", built)
             self.assertNotIn("browser_specific_settings", built)
+
+    def test_the_extension_has_the_version_of_the_app(self):
+        # background.js reloads itself when its manifest and its code (from VERSION) differ.
+        manifest = json.loads((ROOT / "extension/manifest.json").read_text())
+        self.assertEqual(manifest["version"], (ROOT / "VERSION").read_text().strip())
 
     def test_extension_id_matches_key(self):
         import base64, hashlib
@@ -376,6 +407,38 @@ class Generic(unittest.TestCase):
     def test_failure_reasons(self):
         self.assertEqual(save.explain(["curl: (63) Maximum file size exceeded"], [])[0], "toolarge")
         self.assertEqual(save.explain(["ERROR: Unsupported URL: https://example.com/"], [])[0], "unsupported")
+
+    def test_an_http_link_is_fetched_over_https(self):
+        with mock.patch.object(save, "save_link", side_effect=lambda url: save.result(True, url)), \
+                tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)):
+            self.assertEqual(save.main("url", b"http://example.com/a.jpg")["message"], "https://example.com/a.jpg")
+            self.assertFalse(save.main("url", b"http://a.com/ https://b.com/")["ok"])
+
+    def test_only_the_open_page(self):
+        """The app marks the address of the open page. The mark never goes further, and a page with
+        nothing on it is explained instead of asking the user to point better."""
+        seen = []
+        answer = lambda ok, reason: lambda url: seen.append(url) or save.result(ok, "original", reason=reason)
+        for link, ok, reason, expected in (
+                ("https://x.com/home#grabbit-page", False, "unsupported", "page"),
+                ("https://x.com/home#grabbit-page=extension", False, "failed", "page"),
+                ("https://x.com/home#grabbit-page", False, "network", "network"),
+                ("https://x.com/home#grabbit-page", True, None, None),
+                ("https://x.com/home", False, "unsupported", "unsupported"),
+                ("https://x.com/NASA/status/1#grabbit-page", False, "nomedia", "nomedia")):
+            with self.subTest(link), mock.patch.object(save, "save_post", answer(ok, reason)):
+                out = save.save_link(link)
+                self.assertEqual(out["reason"], expected)
+                self.assertEqual("extension" in out["message"], link.endswith("=extension"))
+        self.assertFalse(any("grabbit" in url for url in seen))
+
+    def test_a_youtube_page_with_many_videos(self):
+        with mock.patch.object(save, "download", side_effect=AssertionError("must not download")):
+            for path in ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"):
+                with self.subTest(path):
+                    self.assertIn("many videos", save.save_link("https://www.youtube.com" + path)["message"])
+        for path in ("/clip/Ugkx", "/watch"):
+            self.assertIsNone(save.YOUTUBE_LIST.fullmatch(path))
 
     def test_copied_media_link_is_accepted(self):
         import tempfile
@@ -876,7 +939,7 @@ class PageReaders(unittest.TestCase):
 
     def test_dribbble_page_borrows_the_login(self):
         # Written before the reader starts: that process can be killed, and would leave the login behind.
-        with mock.patch.object(save, "aside_cookies", lambda path, url, browser: f"{browser} {path}"):
+        with mock.patch.object(save, "site_cookies", lambda path, url, browser: f"{browser} {path}"):
             cmd, _ = self.commands("https://dribbble.com/shots/27998324", {"cookiesFrom": "chrome"})[0]
         self.assertRegex(cmd[8], r"^chrome .*/grabbit-cookies-\w+\.txt$")
         self.assertEqual(cmd[9:], [])
