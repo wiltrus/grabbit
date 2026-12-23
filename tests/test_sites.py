@@ -206,7 +206,7 @@ class Extension(unittest.TestCase):
             self.assertEqual(manifest["version"], (ROOT / "VERSION").read_text().strip())
             self.assertIn("nativeMessaging", manifest["permissions"])
             core = (out / "generated/core.js").read_text()
-            self.assertIn("function grabbitPick(SITES)", core)
+            self.assertIn("function grabbitPick(SITES, outside)", core)
             self.assertIn("function resolve(", core)
             sites = (out / "generated/sites.js").read_text()
             names = {json.loads(p.read_text())["name"] for p in (ROOT / "sites").glob("*.json")}

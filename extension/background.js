@@ -79,6 +79,53 @@ async function showAccess() {
     } catch {}
 }
 
+// The page script adds this when the pointer is on another site's player. Only the page inside the
+// frame knows what plays there, so the same script runs in that one too: the innermost frame with the
+// pointer in it. Advertising frames can load forever, so this doesn't wait for long.
+const IN_FRAME = "&grabbit-frame"
+// And this when the browser didn't remember which stream a video plays. The player does, but only
+// scripts that are part of the page can see it. Firefox before 128 can't run one, and does without.
+const ASK_PLAYER = "&grabbit-more"
+
+async function insideFrame(tabId, outside, page, world = "ISOLATED") {
+    const all = await Promise.race([
+        ext.scripting.executeScript({
+            target: { tabId, allFrames: true },
+            world,
+            injectImmediately: true,
+            func: grabbitPick,
+            args: [GRABBIT_SITES, outside],
+        }).catch(() => []),
+        new Promise((done) => setTimeout(() => done([]), 1500)),
+    ])
+    return grabbitInside(all.map((frame) => frame.result), page)
+}
+
+async function findLink(tabId, page) {
+    const onPage = async (world) => {
+        const [frame] = await ext.scripting.executeScript({
+            target: { tabId },
+            world,
+            func: grabbitPick,
+            args: [GRABBIT_SITES],
+        })
+        return typeof frame?.result === "string" ? frame.result : ""
+    }
+    let link = await onPage("ISOLATED"), ask = onPage
+    if (!link || link.includes(IN_FRAME)) {
+        const outside = link, inside = await insideFrame(tabId, outside, page)
+        if (inside) {
+            link = inside
+            ask = (world) => insideFrame(tabId, outside, page, world)
+        }
+    }
+    if (link.includes(ASK_PLAYER)) {
+        const better = await ask("MAIN").catch(() => "")
+        if (typeof better === "string" && better.includes("&grabbit-stream=")) link = better
+    }
+    return link
+}
+
 async function onHostMessage(message) {
     if (message.type === "hello") {
         state = { connected: true, error: "", app: message.version }
@@ -99,7 +146,7 @@ async function onHostMessage(message) {
             if (!reply.focused) {
                 const [over] = await ext.scripting.executeScript({
                     target: { tabId: tab.id },
-                    func: () => document.querySelector(":hover") !== null,
+                    func: () => document.querySelector(":hover:not(x-none)") !== null,
                 })
                 if (!over?.result) {
                     reply.error = NOT_IN_FRONT
@@ -107,12 +154,7 @@ async function onHostMessage(message) {
                     return
                 }
             }
-            const [frame] = await ext.scripting.executeScript({
-                target: { tabId: tab.id },
-                func: grabbitPick,
-                args: [GRABBIT_SITES],
-            })
-            reply.link = typeof frame?.result === "string" ? frame.result : ""
+            reply.link = await findLink(tab.id, tab.url || "")
         }
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.

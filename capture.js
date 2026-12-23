@@ -5,7 +5,7 @@
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
 const tab = await attachActiveBrowserTab()
-const link = await tab.evaluate(() => {
+const pick = outside => {
     const SITES = /*SITES*/[]
 
     // <core>
@@ -85,7 +85,14 @@ const link = await tab.evaluate(() => {
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         const page = location.href.split("#")[0]
-        const from = "#grabbit-from=" + encodeURIComponent(page)
+        const FROM = "#grabbit-from="
+        // The extension can look inside a player from another site, and does when it sees this.
+        const IN_FRAME = "&grabbit-frame"
+        const from = FROM + encodeURIComponent(page)
+
+        const HOVER = ":hover:not(x-none)"  // Pages without a doctype only match links with a bare :hover.
+        const AD_HOST = /^(?:.+\.)?(?:imasdk\.googleapis\.com|gvt1\.com|2mdn\.net|doubleclick\.net|googlesyndication\.com)$/i
+        const AD_PATH = /doubleclick\.net|googlesyndication\.com|\/dclk_video_ads\//i
 
         // An https file link with the page added as #grabbit-from=. Fragments never reach servers.
         // save.py sends the page as the Referer, which many picture servers want.
@@ -267,12 +274,111 @@ const link = await tab.evaluate(() => {
         // links. In a list of videos, the page is the one the video links to. A video that hasn't started
         // loading may be a preview in front of a picture, so it only counts as a last resort.
         function fromVideo(video, pageAllowed, last) {
+            if (isAd(video.currentSrc || video.src)) return behindAd(video, pageAllowed)
             const src = video.currentSrc || video.src || video.querySelector("source[src]")?.src
                 || video.getAttribute("data-src")
             const file = withPage(src)
             if (file || !pageAllowed || !(last || src || video.srcObject)) return file
             const link = withPage(video.closest("a[href]")?.href)
-            return link ? link.split("#")[0] : location.href
+            return link ? link.split("#")[0] : location.href + streams(video)
+        }
+
+        // A video in pieces plays from blob:, and says nothing about where it came from. The page had to
+        // load a list of the pieces first, and the browser remembers that address. Every list the page
+        // loaded or names goes along, with the length of this video, so save.py can tell which one it is.
+        // Some players never say the length, and that of an advertisement is no help. Then it is 0.
+        // Nothing for a video the browser holds the key to (DRM).
+        function streams(video) {
+            const view = document.defaultView
+            const seconds = isFinite(video?.duration) && video.duration > 0 ? video.duration : 0
+            if (!view || video?.mediaKeys) return ""
+            const lists = new Set()
+            const add = href => {
+                try {
+                    const u = new URL(href, location.href)
+                    u.hash = ""
+                    // Some servers put the pieces under the list: /film.m3u8/piece-1.ts
+                    const inside = /^(.*?\.(?:m3u8|mpd))\/./i.exec(u.pathname)
+                    if (inside) { u.pathname = inside[1]; u.search = "" }
+                    if (u.protocol === "https:" && (/\.(?:m3u8|mpd)$/i.test(u.pathname) || /[?&(]format=(?:m3u8|mpd)/i.test(u.pathname + u.search))
+                        && u.href.length < 3000 && !AD_PATH.test(u.href)) lists.add(u.href)
+                } catch (e) {}
+            }
+            let full = false
+            try {
+                // The newest first: the video being watched was most likely the last to start.
+                const loaded = [...view.performance.getEntriesByType("resource")]
+                full = loaded.length >= 250
+                for (const e of loaded.reverse()) add(e.name)
+            } catch (e) {}
+            // Pages with a lot in them fill up the browser's memory of what was loaded.
+            const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
+                .replace(/\\u0026|&amp;/gi, "&")
+            for (const m of text.matchAll(/https:\/\/[^\s"'<>\\]{1,2000}?\.(?:m3u8|mpd)\b[^\s"'<>\\]*/gi)) add(m[0])
+            const named = [...lists].slice(0, 12)
+            const unsure = full || !named.length
+            // The player itself knows what it plays. The extension's script can't see it, and runs once more
+            // as part of the page when it sees &grabbit-more.
+            if (unsure && video) for (const url of askPlayer(video)) add(url)
+            const all = [...new Set([...[...lists].slice(named.length), ...named])].slice(0, 16)
+            return from + "&grabbit-length=" + seconds.toFixed(2)
+                + all.map(url => "&grabbit-stream=" + encodeURIComponent(url)).join("") + (unsure ? "&grabbit-more" : "")
+        }
+
+        // Addresses of streams in what a player keeps on its own elements, or in the page's variables that
+        // are named like one. Only reads plain values: nothing in the page is run.
+        function askPlayer(video) {
+            const view = document.defaultView
+            const found = new Set(), seen = new Set(), queue = []
+            const look = (value, depth) => {
+                if (typeof value === "string") {
+                    if (value.length < 3000 && /^(?:https:)?\/\/[^\s"'<>]+(?:\.(?:m3u8|mpd)|format=(?:m3u8|mpd))/i.test(value)) found.add(value)
+                } else if (value && typeof value === "object" && depth < 8 && !seen.has(value) && seen.size < 20000) {
+                    seen.add(value)
+                    if (value === view || value.nodeType) return
+                    queue.push([value, depth])
+                }
+            }
+            const own = (object, depth) => {
+                let names = []
+                try { names = Object.getOwnPropertyNames(object) } catch (e) {}
+                for (const name of names.slice(0, 400)) {
+                    try {
+                        const value = Object.getOwnPropertyDescriptor(object, name)?.value
+                        if (value !== undefined) look(value, depth + 1)
+                    } catch (e) {}
+                }
+                try { if (object instanceof view.Map || object instanceof view.Set) for (const v of object.values()) look(v, depth + 1) } catch (e) {}
+            }
+            for (let e = video, n = 0; e && n < 8; n++) {
+                for (const a of e.attributes || []) look(a.value, 0)
+                own(e, 0)
+                e = e.parentElement || e.getRootNode?.().host
+            }
+            for (const name of Object.getOwnPropertyNames(view)) {
+                if (!/player|hls|dash|video|shaka/i.test(name) || /^(?:HTML|on|Video|RTC|Media)/.test(name)) continue
+                try { look(Object.getOwnPropertyDescriptor(view, name)?.value, 0) } catch (e) {}
+            }
+            const until = Date.now() + 300
+            while (queue.length && found.size < 12 && Date.now() < until) own(...queue.shift())
+            return found
+        }
+
+        // Google's advertising player lies on top of the site's own, with a video of its own.
+        function isAd(src) {
+            try { return AD_HOST.test(new URL(src).hostname) } catch (e) { return false }
+        }
+
+        // The video an ad plays in front of, or else the page.
+        function behindAd(ad, pageAllowed) {
+            const box = ad.getBoundingClientRect ? ad.getBoundingClientRect() : {}
+            const x = box.left + box.width / 2, y = box.top + box.height / 2
+            const own = videosIn(document).filter(e => {
+                const r = e.getBoundingClientRect()
+                return e !== ad && !isAd(e.currentSrc || e.src) && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
+            })
+            const found = own.map(e => fromVideo(e, pageAllowed)).find(Boolean)
+            return found || (pageAllowed ? location.href + streams(null) : "")
         }
 
         // A player from another site inside the page: YouTube or Vimeo in an article. A site Grabbit
@@ -282,16 +388,17 @@ const link = await tab.evaluate(() => {
             const src = frame.src || frame.getAttribute("data-src")
             const link = withPage(src)
             if (!link) return ""
+            if (isAd(src)) return /^imasdk\./.test(new URL(src).hostname) ? behindAd(frame, !site) : ""
             for (const s of SITES) {
                 const post = normalize(s, src)
                 if (post) return post + "#grabbit-from=" + encodeURIComponent(page)
             }
             const box = frame.getBoundingClientRect ? frame.getBoundingClientRect() : {}
-            return box.width >= 300 && box.height >= 160 ? link : ""
+            return box.width >= 300 && box.height >= 160 ? link + IN_FRAME : ""
         }
 
         function fromMedia(e, pageAllowed) {
-            return e.tagName === "IMG" ? bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
+            return e.tagName === "IMG" ? playingBehind(e, pageAllowed) || bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
         }
 
         function backgroundOf(element) {
@@ -376,6 +483,36 @@ const link = await tab.evaluate(() => {
                 && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < b.height / 10
         }
 
+        // The videos in an element, also inside players built from web components.
+        function videosIn(root) {
+            return [...root.querySelectorAll("*")].flatMap(e =>
+                e.tagName === "VIDEO" ? [e] : e.shadowRoot ? videosIn(e.shadowRoot) : [])
+        }
+
+        // A video that plays where a picture is: its still, left on the page behind or in front of it, or
+        // the picture on its play button, or an arrow in the middle of it.
+        function playingBehind(img, pageAllowed) {
+            const box = img.getBoundingClientRect ? img.getBoundingClientRect() : {}
+            if (!box.width || !box.height) return ""
+            const button = img.closest("button, [role=button]")
+            for (const e of around(img, 8)) {
+                for (const video of videosIn(e)) {
+                    const r = video.getBoundingClientRect()
+                    const inside = r.left <= box.left + 4 && r.top <= box.top + 4 && r.right >= box.right - 4 && r.bottom >= box.bottom - 4
+                    const same = inside && r.width * r.height < box.width * box.height * 1.3
+                    const middle = inside && box.width * box.height * 16 < r.width * r.height
+                        && Math.abs(box.left + box.width / 2 - r.left - r.width / 2) < r.width / 10
+                        && Math.abs(box.top + box.height / 2 - r.top - r.height / 2) < r.height / 10
+                    if (!(same ? video.currentTime > 0 : inside && (button || (middle && img.tagName !== "IMG")))) continue
+                    const style = document.defaultView?.getComputedStyle(video)
+                    if (style && (style.opacity === "0" || style.visibility === "hidden")) continue
+                    const found = fromVideo(video, pageAllowed)
+                    if (found) return found
+                }
+            }
+            return ""
+        }
+
         // The drawing under the pointer, or the only one in the link or button that is.
         function drawingAt(element) {
             if (element.closest("svg")) return drawing(element)
@@ -400,6 +537,8 @@ const link = await tab.evaluate(() => {
             // 2. A picture.
             const img = element.closest("img") || element.closest("picture")?.querySelector("img")
             const picture = img ? bestImage(img) : ""
+            const behind = picture && playingBehind(img, pageAllowed)
+            if (behind) return behind
             if (picture) return picture
             const object = element.closest("object, embed")
             const file = object ? mediaLink(object.getAttribute("data") || object.getAttribute("src")) : ""
@@ -423,7 +562,7 @@ const link = await tab.evaluate(() => {
             // 4. A background picture on the element or a parent.
             for (const e of around(element, 4)) {
                 const found = backgroundOf(e)
-                if (found) return found
+                if (found) return playingBehind(e, pageAllowed) || found
             }
             // 5. A picture or video under a layer on top of it.
             for (const e of [...underneath(element), covered(element)]) {
@@ -445,24 +584,48 @@ const link = await tab.evaluate(() => {
         // Web components keep their content in a shadow root, where :hover on the page only finds the
         // component itself. Goes to the element inside, and tries each component on the way out.
         function anywhere(element, pageAllowed) {
+            const outer = element
             for (let inner = element; inner && inner.shadowRoot;) {
-                inner = [...inner.shadowRoot.querySelectorAll(":hover")].pop()
+                inner = [...inner.shadowRoot.querySelectorAll(HOVER)].pop()
                 if (inner) element = inner
             }
             while (element) {
                 const found = generic(element, pageAllowed)
-                if (found) return found
+                // The arrow on the play button of a player built from web components.
+                const player = pageAllowed && /^data:image\/svg/.test(found) && element.closest("button, [role=button]") && videoInside(outer)
+                if (found) return player ? fromVideo(player, pageAllowed, true) || found : found
                 element = element.getRootNode ? element.getRootNode().host : null
             }
-            return ""
+            const hidden = pageAllowed && videoInside(outer)
+            return hidden ? fromVideo(hidden, pageAllowed, true) : ""
+        }
+
+        // The only video under the pointer in a player built from web components, each inside the next.
+        function videoInside(element) {
+            if (!element?.getBoundingClientRect) return null
+            const box = element.getBoundingClientRect()
+            const x = box.left + box.width / 2, y = box.top + box.height / 2
+            for (const e of around(element, 5)) {
+                const found = [...(e.shadowRoot ? videosIn(e.shadowRoot) : []), ...videosIn(e)].filter(v => {
+                    const r = v.getBoundingClientRect()
+                    return r.width * r.height * 2 >= box.width * box.height && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
+                })
+                if (found.length) return found.length === 1 ? found[0] : null
+            }
+            return null
         }
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
         const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost)))
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
+        if (isAd(location.href)) return ""  // Inside the advertising player's own frame.
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
+        // The browser doesn't tell the page when the pointer goes on into another site's player: the page
+        // still thinks it is on what it passed last. So the extension looks inside there too.
+        if (!post && found.includes(FROM) && !found.includes(IN_FRAME) && pointed.tagName !== "IFRAME"
+            && [...pointed.querySelectorAll("iframe")].some(fromFrame)) found += IN_FRAME
         // A shot can be visible in the browser while the downloader cannot read its page.
         // Only use the actual upload under the pointer, never an avatar or a video poster.
         const pattern = site?.capture?.mediaPattern
@@ -547,7 +710,49 @@ const link = await tab.evaluate(() => {
     }
     // </core>
 
-    const hovered = Array.from(document.querySelectorAll(":hover")).pop()
-    return resolve(SITES, location, document, hovered)
-})
+    // <pick>
+    // Runs in the page, and with what that found (outside) in each of its frames.
+    // Pages without a doctype only match links with a bare :hover, so it needs company.
+    const hovered = Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
+    if (typeof outside !== "string") return resolve(SITES, location, document, hovered)
+    // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
+    // its own can be in the way, so then it is about the video that fills the frame.
+    let depth = 0
+    for (let w = window; w !== w.parent; w = w.parent) depth++
+    const page = location.href.split("#")[0]
+    const filling = outside.startsWith(page + "#") && Array.from(document.querySelectorAll("video")).find(e => {
+        const r = e.getBoundingClientRect()
+        return r.width * r.height * 2 > innerWidth * innerHeight
+    })
+    const on = hovered || filling
+    const link = depth && on ? resolve(SITES, location, document, on) : ""
+    // A player that hasn't started shows a picture. Then its own page is the better answer.
+    const own = Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
+    const still = !own && link.includes("grabbit-from=") && !link.includes("&grabbit-length=")
+        && !/\.(?:mp4|mov|webm|m4v)#/i.test(link)
+    return { depth, over: Boolean(hovered), link: still && outside ? "" : link }
+    // </pick>
+}
+
+// <inside>
+// The answer from the innermost frame with the pointer in it. A post there, like a Vimeo video, may
+// only play on the page it was made for, so that goes along.
+function grabbitInside(answers, page) {
+    const found = answers.filter(r => r && r.depth && r.link)
+    const over = found.filter(r => r.over).sort((a, b) => b.depth - a.depth)[0]
+    const link = (over || found.find(r => !r.over))?.link || ""
+    return !link || link.startsWith("data:") || link.includes("#grabbit-from=") ? link
+        : link + "#grabbit-from=" + encodeURIComponent(page.split("#")[0])
+}
+// </inside>
+
+let link = await tab.evaluate(pick)
+if (typeof link === "string" && (!link || link.includes("&grabbit-frame"))) {
+    try {
+        const late = new Promise(done => setTimeout(done, 1200))
+        const answers = await Promise.all(tab.frames().slice(1, 60).map(f =>
+            Promise.race([f.evaluate(pick, link), late]).catch(() => null)))
+        link = grabbitInside(answers, tab.url()) || link
+    } catch (e) {}  // Another player in the way must never stop the grab.
+}
 if (typeof link === "string" && /^(?:https:\/\/|data:image\/svg\+xml)/.test(link)) console.log("GRABBIT:" + link)

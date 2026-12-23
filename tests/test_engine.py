@@ -557,6 +557,105 @@ class PicturePages(unittest.TestCase):
         self.assertEqual(asked, [self.ORIGINAL, self.THUMB])
 
 
+class Streams(unittest.TestCase):
+    """Videos in pieces: finding the right list among the ones a page loaded."""
+    PAGE = "https://example.com/story"
+    FROM = "#grabbit-from=" + urllib.parse.quote(PAGE, safe="")
+    WHOLE = "#EXTM3U\n#EXTINF:10.0,\na.ts\n#EXTINF:{},\nb.ts\n#EXT-X-ENDLIST\n"
+    MASTER = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhigh.m3u8\n"
+
+    def link(self, length, *streams):
+        return self.PAGE + self.FROM + f"&grabbit-length={length}" + "".join(
+            "&grabbit-stream=" + urllib.parse.quote(s, safe="") for s in streams) + "&grabbit-more"
+
+    def match(self, files, length, joined=""):
+        with mock.patch.object(save, "read_playlists", lambda links, referer: {x: files.get(x, "") for x in links}), \
+             mock.patch.object(save, "join_parts", return_value=joined):
+            return save.matching_streams([x for x in files if "low" not in x], length, self.PAGE, "/nowhere")
+
+    def test_the_link_from_the_page(self):
+        url = self.link("38.20", "https://cdn.example.com/a.m3u8?x=1&y=2")
+        self.assertEqual(save.shown_streams(url), (["https://cdn.example.com/a.m3u8?x=1&y=2"], 38.2))
+        self.assertEqual(save.split_page(url), (self.PAGE, self.PAGE))
+        post = save.generic(url)
+        self.assertEqual((post["methods"], post["source"], post["media"]), (["stream", "video"], self.PAGE, self.PAGE))
+        # Two videos on a page are two files. Without streams, the name is as it always was.
+        self.assertNotEqual(post["key"], save.generic(self.link("12.00", "https://cdn.example.com/a.m3u8"))["key"])
+        self.assertEqual(save.generic(self.link("12.00"))["key"], save.generic(self.PAGE)["key"])
+        for bad in (self.link("nan", "https://a.example/1.m3u8"), self.link("x", "https://a.example/1.m3u8"),
+                    self.link("5", "file:///etc/passwd"), self.link("5", "http://a.example/1.m3u8"), self.PAGE):
+            self.assertEqual(save.shown_streams(bad), ([], 0), bad)
+
+    def test_the_picture_keeps_its_own_part(self):
+        url = self.PAGE + self.FROM + "&grabbit-image=https%3A%2F%2Fcdn.example.com%2F1.jpg&grabbit-frame"
+        with mock.patch.object(save, "is_local", return_value=False):
+            self.assertEqual(save.shown_picture(url), "https://cdn.example.com/1.jpg")
+
+    def test_length(self):
+        self.assertEqual(save.playlist_length(self.WHOLE.format("5.5")), 15.5)
+        self.assertEqual(save.playlist_length(self.WHOLE.format("5").replace("#EXT-X-ENDLIST", "")), 0)  # Live.
+        self.assertEqual(save.playlist_length('<?xml version="1.0"?><MPD type="static" mediaPresentationDuration="PT1H2M3.5S">'), 3723.5)
+        self.assertEqual(save.playlist_length('<MPD type="dynamic" mediaPresentationDuration="PT3S">'), 0)
+        self.assertEqual(save.playlist_length("<html>PT3S</html>"), 0)
+
+    def test_the_one_as_long_as_the_video(self):
+        c = "https://cdn.example.com/"
+        files = {c + "ad/high.m3u8": self.WHOLE.format("5"), c + "f/all.m3u8": self.MASTER, c + "f/low.m3u8": self.WHOLE.format("28.2"),
+                 c + "f/high.m3u8": self.WHOLE.format("28.2")}
+        # The list with every quality, not the one for a single quality.
+        self.assertEqual(self.match(files, 38.4), ([c + "f/all.m3u8"], True, False))
+        self.assertEqual(self.match(files, 100), ([], False, False))
+        # Without a length, only if everything on the page is the same video, and never for certain.
+        self.assertEqual(self.match(files, 0), ([], False, False))
+        del files[c + "ad/high.m3u8"]
+        self.assertEqual(self.match(files, 0), ([c + "f/all.m3u8"], False, False))
+
+    def test_parts_live_and_a_detour(self):
+        c = "https://cdn.example.com/"
+        parts = {c + "sound.m3u8": self.WHOLE.format("5"), c + "picture.m3u8": self.WHOLE.format("5")}
+        self.assertEqual(self.match(parts, 15, "/tmp/both.json"), (["/tmp/both.json"], True, False))
+        self.assertFalse(self.match(parts, 15, c + "picture.m3u8")[1])
+        self.assertTrue(self.match({c + "a.m3u8": "#EXTM3U\n#EXTINF:5,\na.ts\n"}, 0)[2])
+        detour = {c + "find": '{"location":"https://cdn.example.com/low.mpd"}',
+                  c + "low.mpd": '<MPD mediaPresentationDuration="PT15S">'}
+        self.assertEqual(self.match(detour, 15)[0], [c + "low.mpd"])
+
+    def test_picture_and_sound_become_one_list(self):
+        texts = {"https://c.example/v/1.m3u8": self.WHOLE.format("5"), "https://c.example/s/1.m3u8": self.WHOLE.format("5")}
+        fetched = lambda links, referer: {x: b"v" if "/v/" in x else b"s" for x in links}
+        told = lambda path: ("Stream #0:0: Video: h264 (High), yuv420p, 1280x720 [SAR 1:1]" if Path(path).read_bytes() == b"v"
+                             else "Stream #0:0: Audio: aac (LC)")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(save, "fetch_all", fetched), mock.patch.object(save, "probe", told):
+            link = save.join_parts(texts, self.PAGE, folder)
+            self.assertEqual([(f["format_id"], f["url"]) for f in json.loads(Path(link).read_text())["formats"]],
+                             [("sound", "https://c.example/s/1.m3u8"), ("picture", "https://c.example/v/1.m3u8")])
+            self.assertEqual(save.join_parts({"https://c.example/s/1.m3u8": texts["https://c.example/s/1.m3u8"]}, self.PAGE, folder), "")
+
+    def test_a_video_the_page_names(self):
+        named = lambda text: save.named_in_page(text, self.PAGE)
+        link = named('<script>{"src":"https:\\/\\/c.example\\/a.m3u8?x=1\\u0026y=2"}</script>')
+        self.assertEqual(save.shown_streams(link), (["https://c.example/a.m3u8?x=1&y=2"], 0))
+        self.assertEqual(named('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"></iframe>'),
+                         "https://www.youtube.com/embed/dQw4w9WgXcQ" + self.FROM)
+        self.assertEqual(named('<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</script>'),
+                         "https://example.com/film.mp4" + self.FROM)
+        # Two players: nobody knows which. And a loose file could be anything.
+        self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
+        self.assertEqual(named('<a href="https://c.example/loop.mp4">'), "")
+
+    def test_sites_with_an_answer_of_their_own(self):
+        self.assertEqual(save.asks_player("https://www.tv2.no/video/sport/knust/20376801"), ("tv2", "20376801"))
+        self.assertEqual(save.asks_player("https://tv.vg.no/video/422266"), ("vgtv", "422266"))
+        self.assertEqual(save.asks_player("https://www.vgtv.no/video/66279/marte"), ("vgtv", "66279"))
+        self.assertEqual(save.asks_player("https://tv.vg.no/dokumentar/rival?id=327249"), ("vgtv", "327249"))
+        for other in ("https://www.tv2.no/nyheter/20376801", "https://www.vg.no/video/422266", "https://tv.vg.no/?id=../1"):
+            self.assertIsNone(save.asks_player(other), other)
+        locked = {"streamUrls": {"hls": "https://c.example/a.m3u8"}, "streamConfiguration": {"properties": ["encrypted"]}}
+        for answer, found in ((locked, False), ({**locked, "streamConfiguration": {"properties": []}}, True), ([], False)):
+            with mock.patch.object(save, "read_page", return_value=json.dumps(answer)):
+                self.assertEqual(bool(save.video_named_by("https://tv.vg.no/video/422266")), found)
+
+
 class FolderName(unittest.TestCase):
     def test_folders_of_the_same_name_are_told_apart(self):
         with mock.patch.object(save, "ROOT", Path("/work/salmon/Images")):
