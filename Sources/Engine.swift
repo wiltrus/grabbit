@@ -6,6 +6,10 @@ final class EngineJob {
     private let lock = NSLock()
     private var process: Process?
     private var stopped = false
+    /// How far it is, in percent, when the downloader says. Only used on the main queue, like stage.
+    var percent: Double?
+    /// "convert" while a file is converted after it arrived, "browser" while a page opens in the browser.
+    var stage: String?
 
     init(folder: URL? = nil) { self.folder = folder }
 
@@ -30,6 +34,66 @@ final class EngineJob {
         lock.lock(); defer { lock.unlock() }
         self.process = process
         return !stopped
+    }
+}
+
+/// Runs a few downloads at once and lets the rest wait their turn. Only used on the main queue.
+final class EngineQueue {
+    /// More would share the same connection, and sites turn away those who ask for much at once.
+    static let atOnce = 3
+    private(set) var running: [EngineJob] = []
+    private(set) var waiting: [(job: EngineJob, start: () -> Void)] = []
+    /// What went wrong while other downloads went on, so it isn't lost behind their progress.
+    var failures: [String] = []
+
+    var jobs: [EngineJob] { running + waiting.map(\.job) }
+
+    /// start is called when it's the job's turn. finished() must follow.
+    func add(_ job: EngineJob, start: @escaping () -> Void) {
+        if jobs.isEmpty { failures = [] }
+        waiting.append((job, start))
+        next()
+    }
+
+    func finished(_ job: EngineJob) {
+        running.removeAll { $0 === job }
+        next()
+    }
+
+    /// Stops the running downloads and the ones waiting. Those start only to hear that they were cancelled.
+    func cancel() {
+        jobs.forEach { $0.cancel() }
+        let stopped = waiting
+        waiting = []
+        running += stopped.map(\.job)
+        stopped.forEach { $0.start() }
+    }
+
+    private func next() {
+        while running.count < EngineQueue.atOnce, !waiting.isEmpty {
+            let (job, start) = waiting.removeFirst()
+            running.append(job)
+            start()
+        }
+    }
+
+    /// How much has arrived of what is being downloaded, 0–1. nil when no downloader says.
+    var share: Double? {
+        let known = running.filter { $0.stage == nil }.compactMap(\.percent)
+        guard !known.isEmpty else { return nil }
+        return (known.reduce(0, +) / Double(known.count)).rounded(.down) / 100
+    }
+
+    /// The line at the top of the menu.
+    var message: String {
+        let more = waiting.isEmpty ? "" : ", \(waiting.count) more waiting"
+        let percent = share.map { " \(Int(($0 * 100).rounded()))%" } ?? ""
+        if running.count > 1 { return "\(running.count) downloads\(percent.isEmpty ? " running" : "…" + percent)\(more)" }
+        switch running.first?.stage {
+        case "convert": return "Converting to a format every app opens…" + more
+        case "browser": return "Waiting for the page to open in your browser…" + more
+        default: return percent.isEmpty ? "Saving…" + more : "Downloading…\(percent)\(more)"
+        }
     }
 }
 

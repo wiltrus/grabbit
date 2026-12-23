@@ -14,10 +14,15 @@ struct Grab: Codable, Hashable {
     var account: String?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
+    static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
 
     var urls: [URL] { files.map { URL(fileURLWithPath: $0, isDirectory: false) } }
     var existing: [URL] { urls.filter { FileManager.default.fileExists(atPath: $0.path) } }
-    var isVideo: Bool { urls.first.map { Grab.videoExtensions.contains($0.pathExtension.lowercased()) } ?? false }
+    var isVideo: Bool { first(in: Grab.videoExtensions) }
+    var isSound: Bool { first(in: Grab.soundExtensions) }
+    private func first(in kinds: Set<String>) -> Bool {
+        urls.first.map { kinds.contains($0.pathExtension.lowercased()) } ?? false
+    }
     var pageURL: URL? { page.flatMap { URL(string: $0) }.flatMap { ["http", "https"].contains($0.scheme ?? "") ? $0 : nil } }
 
     /// "Instagram", or the page's host, or nothing.
@@ -41,8 +46,11 @@ struct Grab: Codable, Hashable {
 
     /// A credit line for a caption: "Photo: @natgeo / Instagram".
     var credit: String {
-        let videos = urls.filter { Grab.videoExtensions.contains($0.pathExtension.lowercased()) }.count
-        let kind = videos == 0 ? (files.count > 1 ? "Photos" : "Photo")
+        let kinds = urls.map { $0.pathExtension.lowercased() }
+        let videos = kinds.filter(Grab.videoExtensions.contains).count
+        let kind = kinds.allSatisfy(Grab.soundExtensions.contains) ? "Sound"
+            : kinds.allSatisfy { $0 == "svg" } ? "Illustration"
+            : videos == 0 ? (files.count > 1 ? "Photos" : "Photo")
             : videos == files.count ? (files.count > 1 ? "Videos" : "Video") : "Photos and video"
         // "X (Twitter)" is credited as X.
         let site = siteName?.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression)

@@ -1,0 +1,30 @@
+{
+  "name": "Mastodon",
+  "key": "Mastodon",
+  "download": {
+    "methods": [
+      "page",
+      "video"
+    ],
+    "page": "mastodon",
+    "sound": true
+  },
+  "rules": [
+    {
+      "host": "mastodon\\.(?:social|online|world|art|nu|green|scot|ie|uno|nl|xyz)|mstdn\\.(?:social|jp|ca|party)|mas\\.to|fosstodon\\.org|hachyderm\\.io|snabelen\\.no|oslo\\.town|infosec\\.exchange|techhub\\.social|universeodon\\.com|mindly\\.social|social\\.vivaldi\\.net|toot\\.community|chaos\\.social|det\\.social|troet\\.cafe|kolektiva\\.social|sfba\\.social|c\\.im|ohai\\.social|expressional\\.social|photog\\.social",
+      "url": "/@([\\w.-]+(?:@[\\w.-]+)?)/(\\d{15,20})/?",
+      "id": "$2",
+      "canonical": "https://$h/@$1/$2"
+    }
+  ],
+  "capture": {
+    "cards": [
+      ".status",
+      ".detailed-status__wrapper"
+    ],
+    "links": [
+      "a.status__relative-time",
+      "a.detailed-status__datetime"
+    ]
+  }
+}

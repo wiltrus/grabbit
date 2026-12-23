@@ -306,3 +306,71 @@ test("Dribbble: use the pointed upload with its shot as source", () => {
     document.elementsFromPoint = () => [overlay, img]
     assert.equal(resolve(sites, location, document, overlay), expected)
 })
+
+// What a drawing from the page looks like as a file.
+function drawn(url, html, selector) {
+    const [link, page] = run(url, html, selector).split("#grabbit-from=")
+    assert.ok(link.startsWith("data:image/svg+xml;charset=utf-8,"), link)
+    assert.equal(decodeURIComponent(page), url)
+    return decodeURIComponent(link.split(",")[1])
+}
+
+test("Any site: a drawing in the page becomes a file, with what it borrows and without what runs", () => {
+    const page = "https://example.com/about"
+    const svg = drawn(page, `<style>.logo path { fill: rgb(200, 0, 0) } .logo rect { fill: url("#g2") }</style>
+        <svg style="display:none"><defs><linearGradient id="g2" href="#g1"/><linearGradient id="g1"/>
+            <symbol id="mark"><circle r="4"/></symbol></defs></svg>
+        <svg class="logo" width="80" height="40"><path id=x d="M0 0h9v9z" onclick="go()"/><rect width="5" height="5"/>
+            <use href="#mark"/><a href="javascript:go()"><text>A</text></a><script>go()</script></svg>`, "#x")
+    assert.match(svg, /^<svg[^>]+xmlns="http:\/\/www.w3.org\/2000\/svg"/)
+    assert.match(svg, /viewBox="0 0 80 40"/)
+    assert.match(svg, /<path[^>]+fill="rgb\(200, 0, 0\)"/)
+    for (const id of ["g1", "g2", "mark"]) assert.ok(svg.includes(`id="${id}"`), id + " in " + svg)
+    assert.doesNotMatch(svg, /script|onclick|class=| style=/)
+    // One that points to a file of its own can't be read from the page.
+    assert.equal(run(page, `<svg id=x width="80" height="80"><use href="/icons.svg#a"/></svg>`, "#x"), "")
+})
+
+test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {
+    const page = "https://example.com/about", icon = `<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`
+    assert.match(run(page, `<div><a href="/home">${icon}</a></div>`, "a"), /^data:/)
+    assert.match(run(page, `<button>${icon}</button>`, "button"), /^data:/)
+    // An arrow on top of a background picture.
+    const over = run(page, `<div style="background-image:url(/big.jpg)"><button>${icon}</button></div>`, "#x")
+    assert.match(over, /^https:\/\/example\.com\/big\.jpg#/)
+    assert.equal(run(page, icon.replaceAll("80", "16"), "#x"), "")
+    assert.equal(run("https://www.instagram.com/", icon, "#x"), "")
+})
+
+test("Any site: drawings as files and in the link itself, and sound", () => {
+    const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
+    assert.equal(run(page, `<img id=x src="/logo.svg" width="40" height="40">`, "#x"), "https://example.com/logo.svg" + from)
+    assert.equal(run(page, `<object id=x data="/logo.svg"></object>`, "#x"), "https://example.com/logo.svg" + from)
+    assert.equal(run(page, `<img id=x src="data:image/svg+xml,<svg fill='%23f00'/>" width="40">`, "#x"),
+        "data:image/svg+xml,<svg fill='%23f00'/>" + from)
+    assert.equal(run(page, `<img id=x src="data:image/png;base64,AAAA" width="400">`, "#x"), "")
+    assert.equal(run(page, `<audio id=x src="/a.mp3"></audio>`, "#x"), "https://example.com/a.mp3" + from)
+    assert.equal(run(page, `<a id=x href="/a.flac">Listen</a>`, "#x"), "https://example.com/a.flac" + from)
+    // The cover, not the song it links to.
+    assert.equal(run(page, `<a href="/a.mp3"><img id=x src="/cover.jpg"></a>`, "#x"), "https://example.com/cover.jpg" + from)
+    assert.equal(run(page, `<a id=x href="/a.heic">Original</a>`, "#x"), "https://example.com/a.heic" + from)
+})
+
+test("Bluesky and Mastodon: the post under the pointer in a feed", () => {
+    const bsky = `<div data-testid="feedItem-by-a.com"><div id=x></div><a href="/profile/a.com/post/3n5ekvkhdz42s">2h</a></div>`
+    assert.equal(run("https://bsky.app/", bsky, "#x"), "https://bsky.app/profile/a.com/post/3n5ekvkhdz42s")
+    const toot = `<div class="status"><div id=x></div><a class="status__relative-time" href="/@b@c.org/117836567239385294">2h</a></div>`
+    assert.equal(run("https://mastodon.social/home", toot, "#x"), "https://mastodon.social/@b@c.org/117836567239385294")
+})
+
+test("Any site: an arrow on a video is part of it, a logo on a picture is a drawing", () => {
+    const page = placed(`<div><video id=film src="/film.mp4"></video><svg id=play><path id=arrow d="M0 0h9"/></svg></div>
+        <div><img id=photo src="/photo.jpg"><svg id=logo><path id=letter d="M0 0h9"/></svg></div>
+        <div><img id=hero src="/hero.jpg"><svg id=waves><path id=wave d="M0 0h9"/></svg></div>`,
+        { film: [0, 0, 600, 400], play: [260, 160, 80, 80], photo: [0, 500, 600, 400], logo: [20, 520, 120, 40],
+          hero: [0, 1000, 600, 400], waves: [0, 1000, 600, 300] })
+    assert.equal(page.at("arrow"), "https://example.com/film.mp4" + FROM)
+    assert.match(page.at("letter"), /^data:/)
+    assert.match(page.at("logo"), /^data:/)
+    assert.equal(page.at("waves"), "https://example.com/hero.jpg" + FROM)
+})

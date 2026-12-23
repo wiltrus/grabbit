@@ -45,13 +45,8 @@ let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength
 let menu = NSMenu()
 item.menu = menu
 let resources = Bundle.main.resourcePath!
-let worker = DispatchQueue(label: "grabbit")
 var revision = 0
 var updateProgress: String?
-/// How far the running download is, in percent, when the downloader says. "convert" while a video
-/// is turned into H.264 after it arrived.
-var downloadProgress: Double?
-var downloadStage: String?
 let statusLine = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
 
 /// What the top line of the menu says, or nil for the hint about the shortcut.
@@ -66,27 +61,17 @@ let rabbit = MenuBarRabbit(button: item.button, rabbit: NSImage(named: "MenuBarI
     ?? NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: nil)!)
 item.button?.setAccessibilityLabel("Grabbit")
 
-/// The running download, on the icon's badge: how much has arrived, or just that it works.
-func busyMark() -> MenuBarRabbit.Mark {
-    .busy(downloadStage == "convert" ? nil : downloadProgress.map { $0.rounded(.down) / 100 })
-}
+/// The running downloads, on the icon's badge: how much has arrived, or just that it works.
+func busyMark() -> MenuBarRabbit.Mark { .busy(actions.queue.share) }
 
 /// A check mark or a warning stays on the icon this long, also when the next download is running.
 var markHeldUntil = Date.distantPast
 
-/// Shows the running download's progress in the menu bar and the menu.
+/// Shows the progress of the running downloads in the menu bar and the menu.
 func showProgress() {
-    let count = actions.jobs.count
-    guard count > 0 else { return }
+    guard !actions.jobs.isEmpty else { return }
     if Date() >= markHeldUntil { rabbit.show(busyMark()) }
-    let waiting = count > 1 ? ", \(count - 1) more waiting" : ""
-    var message: String?
-    if downloadStage == "convert" {
-        message = "Converting video to H.264…" + waiting
-    } else if let downloadProgress {
-        message = "Downloading… \(Int(downloadProgress))%" + waiting
-    }
-    guard let message else { return }
+    let message = actions.queue.message
     status = message
     refreshStatus()
     item.button?.toolTip = message
@@ -152,7 +137,8 @@ func linkData(_ clip: NSPasteboard) -> Data? {
 /// progress is called on the main queue for each progress line. Tool updates run on their own
 /// queue, so a slow update never holds up a download.
 let updater = DispatchQueue(label: "grabbit-update")
-func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600, on queue: DispatchQueue = worker,
+func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600,
+               on queue: DispatchQueue = .global(qos: .userInitiated),
                job: EngineJob? = nil, progress: ((EngineProgress) -> Void)? = nil,
                done: @escaping ([String: Any]?) -> Void) {
     guard let python = Runtime.python else { done(nil); return }
@@ -239,7 +225,8 @@ class Actions: NSObject {
                 let bytes = try Data(contentsOf: answer)
                 failed = cli.terminationStatus != 0
                 if !failed, let line = String(decoding: bytes, as: UTF8.self)
-                    .split(whereSeparator: { $0.isNewline }).first(where: { $0.hasPrefix("GRABBIT:https://") }) {
+                    .split(whereSeparator: { $0.isNewline }).first(where: { 
+                        $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.drawing) }) {
                     url = String(line.dropFirst(8))
                 }
             } catch {}
@@ -298,12 +285,12 @@ class Actions: NSObject {
 
     // MARK: Cancel
 
-    /// Stops the running download and the ones waiting.
+    /// Stops the running downloads and the ones waiting.
     @objc func cancel() {
         guard !jobs.isEmpty else { return }
-        jobs.forEach { $0.cancel() }
         status = "Cancelling…"
         refreshStatus()
+        queue.cancel()
     }
 
     func updateCancelItem() {
@@ -358,29 +345,34 @@ class Actions: NSObject {
     }
 
     /// Downloads running or waiting, for Cancel.
-    var jobs: [EngineJob] = []
+    var jobs: [EngineJob] { queue.jobs }
+    let queue = EngineQueue()
 
     func enqueue(_ data: Data, mode: String, link: String?) {
         // Save To applies to new grabs. Waiting ones keep the folder chosen for them.
         let job = EngineJob(folder: Config.shared.saveFolder)
-        jobs.append(job)
+        // A drawing from the page is its own link. The notification and the history want the page.
+        let link = link?.hasPrefix(BrowserBridge.drawing) == true ? nil : link
+        queue.add(job) { self.run(job, data, mode: mode, link: link) }
         updateCancelItem()
-        show("Saving…", busyMark())
+        show(queue.message, busyMark())
+    }
+
+    private func run(_ job: EngineJob, _ data: Data, mode: String, link: String?) {
         // save.py stops a stalled download itself, so a long limit here
         // only catches a stuck engine. Big files that keep coming in may take their time.
         runEngine(mode, input: data, timeout: 3 * 3600, job: job, progress: { event in
-            // Only the running download, and not after it finished or was cancelled.
+            // Not after it finished or was cancelled.
             guard !job.isCancelled, self.jobs.contains(where: { $0 === job }) else { return }
             switch event {
-            case .percent(let value): downloadProgress = value; downloadStage = nil
-            case .stage(let stage): downloadStage = stage
+            case .percent(let value): job.percent = value; job.stage = nil
+            case .stage(let stage): job.stage = stage
             }
             showProgress()
         }) { answer in
-            downloadProgress = nil
-            downloadStage = nil
-            self.jobs.removeAll { $0 === job }
+            self.queue.finished(job)
             self.updateCancelItem()
+            defer { self.showMissed() }
             if job.isCancelled && answer?["ok"] as? Bool != true {
                 // The user asked for it. No joke, no sound, no notification.
                 show("Download cancelled.", .note("×"))
@@ -389,6 +381,7 @@ class Actions: NSObject {
             guard let answer else {
                 let message = Runtime.bundled ? Runtime.reinstall : "Grabbit couldn't run. Try reopening it."
                 let joke = Quips.line("crash")
+                self.queue.failures.append(message)
                 show([joke, message].compactMap { $0 }.joined(separator: " "), .failed)
                 Notifier.shared.failed(message, link: link, title: joke)
                 NSSound.beep()
@@ -408,10 +401,22 @@ class Actions: NSObject {
                                       account: answer["account"] as? String)
                 Notifier.shared.saved(message, files: files, title: joke)
             } else {
+                self.queue.failures.append(message)
                 Notifier.shared.failed(message, link: link, title: joke)
                 NSSound.beep()
             }
         }
+    }
+
+    /// When the last of several downloads is done: the ones that failed on the way, which the others hid.
+    private func showMissed() {
+        let failures = queue.failures
+        guard jobs.isEmpty, let last = failures.last else { return }
+        queue.failures = []
+        // A single failure that came last is already showing.
+        if failures.count == 1, status?.hasSuffix(last) == true { return }
+        show(failures.count == 1 ? "One download failed. \(last)" : "\(failures.count) downloads failed. \(last)",
+             .note("!"), keep: true)
     }
 }
 

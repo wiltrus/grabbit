@@ -24,12 +24,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SUPPORT = Path.home() / "Library/Application Support/Grabbit"
-IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".tif", ".svg"}
 VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+SOUNDS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".aif"}
 TIMEOUT = 600
 
 
@@ -56,7 +58,8 @@ def empty_settings(folder):
 
 
 def kind_of(files):
-    kinds = {"image" if f.suffix.lower() in IMAGES else "video" if f.suffix.lower() in VIDEOS else "other"
+    kinds = {"image" if f.suffix.lower() in IMAGES else "video" if f.suffix.lower() in VIDEOS else
+             "sound" if f.suffix.lower() in SOUNDS else "other"
              for f in files}
     return kinds.pop() if len(kinds) == 1 else "mixed" if kinds else "none"
 
@@ -141,16 +144,20 @@ def main():
 
     rows = []
     try:
-        for i, entry in enumerate(entries, 1):
+        def run(job):
+            i, entry = job
             if args.no_login and entry.get("login"):
-                rows.append({"site": entry["site"], "kind": entry["kind"], "ok": None, "files": 0, "bytes": 0,
-                             "seconds": 0, "note": "skipped: needs login", "names": []})
-                continue
-            print(f"[{i}/{len(entries)}] {entry['site']} {entry['kind']}: {entry['url']}", flush=True)
+                return {"site": entry["site"], "kind": entry["kind"], "ok": None, "files": 0, "bytes": 0,
+                        "seconds": 0, "note": "skipped: needs login", "names": []}
             row = check(entry, python, temp / f"{i:02}", support)
-            rows.append(row)
-            print(f"    {'pass' if row['ok'] else 'FAIL'}  {row['files']} files, {size(row['bytes'])}, "
+            print(f"[{i}/{len(entries)}] {entry['site']} {entry['kind']}: {entry['url']}\n"
+                  f"    {'pass' if row['ok'] else 'FAIL'}  {row['files']} files, {size(row['bytes'])}, "
                   f"{row['seconds']:.1f} s  {row['note']}", flush=True)
+            return row
+
+        # As many at once as the app runs (EngineQueue in Engine.swift).
+        with ThreadPoolExecutor(3) as pool:
+            rows = list(pool.map(run, enumerate(entries, 1)))
     finally:
         if args.keep:
             print(f"Kept the downloads in {temp}")

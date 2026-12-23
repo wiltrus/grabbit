@@ -1,0 +1,27 @@
+{
+  "name": "Bluesky",
+  "key": "Bluesky",
+  "download": {
+    "compatibleArgs": [
+      "-S",
+      "vcodec:h264,res:1080,acodec:m4a"
+    ]
+  },
+  "rules": [
+    {
+      "host": "bsky\\.app",
+      "url": "/profile/([\\w.:-]+)/post/(\\w+)/?",
+      "id": "$2",
+      "canonical": "https://bsky.app/profile/$1/post/$2"
+    }
+  ],
+  "capture": {
+    "cards": [
+      "[data-testid^='feedItem-by-']",
+      "[data-testid^='postThreadItem-by-']"
+    ],
+    "links": [
+      "a[href*='/post/']"
+    ]
+  }
+}

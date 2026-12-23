@@ -65,6 +65,47 @@ completed.cancel()
 wait(5) { delivered }
 check(delivered && !completed.isCancelled, "a late Cancel keeps a successful result")
 
+// 4. Three at once. The rest wait, and one that is done lets the next in.
+let line = EngineQueue()
+let five = (0..<5).map { _ in EngineJob() }
+var began: [Int] = []
+for (i, job) in five.enumerated() { line.add(job) { began.append(i) } }
+check(began == [0, 1, 2] && line.jobs.count == 5, "three downloads run at once: \(began)")
+check(line.message == "3 downloads running, 2 more waiting" && line.share == nil, "the menu counts them: \(line.message)")
+five[0].percent = 20
+five[1].percent = 60
+five[2].percent = 100; five[2].stage = "convert"
+check(line.message == "3 downloads… 40%, 2 more waiting", "their progress is shown as one: \(line.message)")
+line.failures = ["Kept"]
+line.finished(five[1])
+check(began == [0, 1, 2, 3] && line.waiting.count == 1 && line.failures == ["Kept"], "the next one starts when one is done")
+line.cancel()
+check(began.count == 5 && five[4].isCancelled && line.waiting.isEmpty && !five[1].isCancelled, "Cancel also reaches the waiting ones")
+for job in five { line.finished(job) }
+check(line.jobs.isEmpty, "nothing is left")
+let single = EngineJob()
+line.add(single) {}
+check(line.failures.isEmpty && line.message == "Saving…", "a new round forgets old failures")
+single.percent = 7
+check(line.message == "Downloading… 7%", "a single download says how far it is: \(line.message)")
+single.stage = "browser"
+check(line.message.hasPrefix("Waiting for the page"), "it says when it waits for the browser")
+
+// Two runs side by side.
+let pair = [EngineJob(), EngineJob()]
+var answered = 0
+let begun = Date()
+for job in pair {
+    line.finished(single)
+    line.add(job) {
+        runScript(python: python, script: script, "progress", input: Data(), timeout: 30,
+                  on: .global(qos: .userInitiated), job: job, progress: { _ in }) { if $0 != nil { answered += 1 }; line.finished(job) }
+    }
+}
+check(line.running.count == 2, "both run")
+wait(10) { answered == 2 }
+check(answered == 2 && line.jobs.isEmpty, "both answer")
+
 // Only temporary files. Never read or write the app's own config or history.
 func checkStorage() throws {
     let files = FileManager.default

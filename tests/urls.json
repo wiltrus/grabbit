@@ -85,5 +85,12 @@
   {"url": "https://platform.twitter.com/embed/Tweet.html?dnt=true&id=1234567890&lang=no", "key": "X_1234567890", "canonical": "https://x.com/i/status/1234567890"},
   {"url": "http://www.instagram.com/p/ABC123/", "key": null},
   {"url": "https://example.com/p/ABC123/", "key": null},
-  {"url": "https://cdn.example.com/photos/a.jpg", "key": null}
+  {"url": "https://cdn.example.com/photos/a.jpg", "key": null},
+  {"url": "https://bsky.app/profile/theonion.com/post/3n5ekvkhdz42s", "key": "Bluesky_3n5ekvkhdz42s", "canonical": "https://bsky.app/profile/theonion.com/post/3n5ekvkhdz42s"},
+  {"url": "https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3n4xmoj7k2c26?x=1", "key": "Bluesky_3n4xmoj7k2c26", "canonical": "https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3n4xmoj7k2c26"},
+  {"url": "https://bsky.app/profile/theonion.com", "key": null},
+  {"url": "https://mastodon.social/@Gargron/117836567239385294", "key": "Mastodon_117836567239385294", "canonical": "https://mastodon.social/@Gargron/117836567239385294"},
+  {"url": "https://snabelen.no/@someone@mastodon.art/117836567239385294/", "key": "Mastodon_117836567239385294", "canonical": "https://snabelen.no/@someone@mastodon.art/117836567239385294"},
+  {"url": "https://mastodon.social/@Gargron", "key": null},
+  {"url": "https://mastodon.social/tags/art", "key": null}
 ]

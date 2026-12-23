@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -268,14 +269,28 @@ class Results(unittest.TestCase):
             self.assertEqual({p.name for p in root.iterdir()}, set(keep) | {".grabbit-link1234"})
             self.assertTrue((root / ".git/file").exists())
 
-    def test_sound_and_empty_pages_say_so(self):
+    def test_sound_is_saved_where_it_was_asked_for(self):
         import wave
-        post = save.generic("https://example.com/page")
-        for script, reason in (("mkdir v; cp sound.wav v/1.wav", "sound"), ("mkdir v; echo hi > v/1.txt", "filetype"),
-                               ("true", "unsupported")):
+        tiktok = save.parse("https://www.tiktok.com/@nasa/video/7720719284049022221")
+        for post, ok in ((save.generic("https://example.com/song"), True), (tiktok, False)):
             def commands(post, tmp, config):
                 with wave.open(tmp + "/sound.wav", "wb") as f:
                     f.setnchannels(1), f.setsampwidth(2), f.setframerate(8000), f.writeframes(bytes(800))
+                return [(["/bin/sh", "-c", "mkdir v; cp sound.wav v/1.wav"], "v")], []
+            with self.subTest(ok=ok), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "build_commands", commands), \
+                    mock.patch.object(save, "load_config", dict), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                answer = save.download(post)
+                self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "sound"))
+                if ok:  # And found again.
+                    self.assertTrue(save.download(post)["message"].startswith("Already in"))
+
+    def test_another_kind_of_file_and_empty_pages_say_so(self):
+        post = save.generic("https://example.com/page")
+        for script, reason in (("mkdir v; echo '%PDF-1.4' > v/1.pdf", "filetype"), ("mkdir v; echo hi > v/1.txt", "filetype"),
+                               ("true", "unsupported")):
+            def commands(post, tmp, config):
                 return [(["/bin/sh", "-c", script], "v")], []
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "build_commands", commands), \
@@ -637,13 +652,88 @@ class PageAgain(unittest.TestCase):
                 (Path(tmp) / "g/1.jpg.json").write_text(json.dumps({"set_id": set_id}))
                 self.assertEqual(save.another_post(tmp, number), wrong)
 
-    def test_an_svg_is_explained(self):
+    def test_an_svg_is_saved(self):
         script = "mkdir -p f && echo '<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"></svg>' > f/download"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "f")], [])), \
                 mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
             answer = save.download(save.generic("https://example.com/logo.svg"))
-        self.assertEqual((answer["ok"], answer["reason"]), (False, "svg"))
+        self.assertEqual((answer["ok"], [Path(f).suffix for f in answer["files"]]), (True, [".svg"]))
+
+    def test_what_is_a_drawing(self):
+        yes = (b"<svg/>", b"\xef\xbb\xbf<svg >", b"\n\n<!-- a --><!-- b -->\n<svg>", b"<?xml version='1.0'?>\n<svg\n>",
+               b'<!DOCTYPE svg PUBLIC "a" "b" [<!ENTITY x "y">]>\n<svg>')
+        no = (b"", b"<html><svg></svg>", b"<!DOCTYPE html><svg>", b"<svgx>", b"<!-- <svg> -->", b"<!-- x -->" * 1500 + b"<html>")
+        for data in yes + no:
+            with self.subTest(data=data[:40]):
+                self.assertEqual(save.is_svg(data), data in yes)
+
+    def test_a_drawing_from_the_page(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Blåbær #1</text></svg>'
+        page = "#grabbit-from=https%3A%2F%2Fwww.example.com%2Fa"
+        links = ["data:image/svg+xml;charset=utf-8," + urllib.parse.quote(svg, safe="") + page,
+                 "data:image/svg+xml;base64," + save.base64.b64encode(svg.encode()).decode() + page]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)):
+            first, again = (save.main("url", link.encode()) for link in links)
+            self.assertEqual((first["ok"], first["site"], first["page"]), (True, "example.com", "https://www.example.com/a"))
+            self.assertEqual(Path(first["files"][0]).read_text(), svg)
+            self.assertEqual((again["files"], again["message"][:7]), (first["files"], "Already"))
+            self.assertFalse(save.main("url", b"data:image/svg+xml,hello" + page.encode())["ok"])
+            self.assertEqual([p.suffix for p in Path(tmp).iterdir()], [".svg"])
+
+    def check_page(self, answers, **patches):
+        """A site that asks for a browser check, and what its page answers each time."""
+        post, calls = save.parse("https://dribbble.com/shots/123"), []
+
+        def run(cmd, tmp, deadline):
+            calls.append(cmd)
+            if answers[min(len(calls), len(answers)) - 1]:
+                return 1, "", "ERROR: dribbble.com asked for a browser check"
+            (Path(tmp) / "p").mkdir()
+            (Path(tmp) / "p/1.png").write_bytes(b"x")
+            return 0, "", ""
+
+        times = iter(range(1000))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "load_config", lambda: {"cookiesFrom": "chrome"}), \
+                mock.patch.object(save, "has_cookies", lambda b: True), \
+                mock.patch.object(save, "cookie_args", return_value=["--cookies", "x"]), \
+                mock.patch.object(save, "cookies_changed", lambda b: next(times)), \
+                mock.patch.object(save, "run_download", run), mock.patch.object(save.time, "sleep"), \
+                mock.patch.object(save.subprocess, "run", return_value=mock.Mock(returncode=0)) as opened:
+            answer = save.download(post)
+        return answer, calls, [c.args[0] for c in opened.call_args_list if "open" in c.args[0][0]]
+
+    def test_a_browser_check_is_passed_in_the_browser(self):
+        answer, calls, opened = self.check_page([True, True, False])
+        self.assertTrue(answer["ok"])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(opened, [["/usr/bin/open", "-g", "-b", "com.google.Chrome", "https://dribbble.com/shots/123"]])
+
+    def test_no_check_opens_nothing(self):
+        answer, calls, opened = self.check_page([False])
+        self.assertEqual((answer["ok"], len(calls), opened), (True, 1, []))
+
+    def test_the_same_post_twice_at_once_takes_turns(self):
+        import threading
+        order = []
+        with tempfile.TemporaryDirectory() as tmp:
+            script = ("import importlib.util, sys, time\nfrom pathlib import Path\n"
+                      f"s = importlib.util.spec_from_file_location('s', {str(ROOT / 'save.py')!r}); m = importlib.util.module_from_spec(s)\n"
+                      "s.loader.exec_module(m); m.SUPPORT = Path(sys.argv[1])\n"
+                      "with m.only_one('x.lock', sys.argv[2]):\n print('in', flush=True); time.sleep(0.6); print('out', flush=True)")
+
+            def go(name):
+                p = subprocess.Popen([sys.executable, "-I", "-c", script, tmp, name], stdout=subprocess.PIPE, text=True)
+                for line in p.stdout:
+                    order.append((name, line.strip()))
+                p.stdout.close(), p.wait()
+
+            for names, apart in ((("a", "a"), True), (("a", "b"), False)):
+                order.clear()
+                threads = [threading.Thread(target=go, args=(n,)) for n in names]
+                [t.start() for t in threads], [t.join() for t in threads]
+                self.assertEqual([w for _, w in order] == ["in", "out", "in", "out"], apart, order)
 
     def test_a_live_stream_is_explained(self):
         script = "echo '[download] x does not pass filter (!is_live), skipping ..'"

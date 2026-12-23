@@ -37,6 +37,7 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `name` | Shown in messages, like "Saved 1 from Behance". |
 | `key` | Prefix of saved file names (`2026-12-21_Behance_123_01.jpg`). Also how Grabbit knows it already has a post. |
 | `download.methods` | Downloaders to try, in order: `gallery` (gallery-dl), `video` (yt-dlp), `direct` (plain file). Default: `gallery`, then `video`. |
+| `download.sound` | `true` to also save sound, when a post holds no picture or video. |
 | `download.videoArgs` | Extra yt-dlp arguments, for example a `--referer`. |
 | `download.compatibleArgs` | Extra yt-dlp arguments used when Settings has "Compatible" quality. |
 
@@ -49,7 +50,7 @@ The first rule that matches wins. A link matches when `host` and `url` both matc
 | `url` | Regular expression for the path. Groups are numbered from 1. |
 | `query` | `true` to match the path plus `?query` (YouTube needs this). |
 | `id` | The post's id, built from groups: `$1`, `$2` … `$0` is the whole matched path. |
-| `canonical` | The clean link that is downloaded and saved as the source. |
+| `canonical` | The clean link that is downloaded and saved as the source. `$h` is the host, for a site with many servers (Mastodon). |
 | `videoUrl` | Optional. A different link to give yt-dlp. |
 | `key` | Optional. Overrides the file-name prefix for this rule. |
 | `method` | Optional. Use one method only, for this rule. |
@@ -69,11 +70,15 @@ A `links` entry is a CSS selector, or `{ "sel": "...", "up": "a" }` to take the 
 ## Any other site
 Sites without a file still work. When no site file matches the page, or a site's rules find nothing under the pointer, `capture.js` looks for, in order:
 
-1. A link to a picture or video file (`.jpg`, `.png`, `.webp`, `.gif`, `.avif`, `.mp4`, `.mov`, `.webm`, `.m4v`).
-2. A picture: the largest candidate in its `srcset` and its `<picture>` sources, else its own link. Icons and avatars under 64 px are skipped when their size is known.
+1. A link to a picture or video file (`.jpg`, `.png`, `.webp`, `.gif`, `.avif`, `.heic`, `.tif`, `.svg`, `.mp4`, `.mov`, `.webm`, `.m4v`), or to sound (`.mp3`, `.m4a`, `.wav`, `.aif`, `.flac`, `.ogg` and more).
+2. A picture: the largest candidate in its `srcset` and its `<picture>` sources, else its own link. Icons and avatars under 64 px are skipped when their size is known, SVG drawings under 24 px.
 3. A video: the file it plays. If it streams from a `blob:` link, the page instead, but only on sites without a file.
-4. A CSS background picture on the element or a few of its parents.
-5. A picture or video under a layer on top of it, or the only video in a player around the pointer.
+4. A sound player, or an SVG drawing that is part of the page.
+5. A CSS background picture on the element or a few of its parents.
+6. A picture or video under a layer on top of it, or the only video in a player around the pointer.
+7. A drawing in a button, or the only one in the link or button under the pointer.
+
+Drawings in the page only count on sites without a file. They have no address, so `capture.js` writes the drawing itself into the link, as `data:image/svg+xml`, with its colours from the page's style sheet and the symbols and gradients it uses. Scripts are left out.
 
 Otherwise nothing is saved. A found file gets the page added as `#grabbit-from=<page>`. Fragments never reach servers. `save.py` sends the page as the Referer, since many picture servers refuse downloads without it. When a picture sits in a link named like a file, the picture is added too, as `&grabbit-image=<link>`: some of those links lead to a page about the file, and then `save.py` saves the picture instead.
 

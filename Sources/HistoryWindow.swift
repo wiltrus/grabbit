@@ -509,7 +509,8 @@ final class GrabItem: NSCollectionViewItem {
         cell.toolTip = files.isEmpty ? grab.credit + "\nThe drive with this file isn’t connected."
             : ([grab.credit] + files.map(\.lastPathComponent)).joined(separator: "\n")
         cell.setAccessibilityLabel([
-            grab.title, files.count > 1 ? "\(files.count) files" : grab.isVideo ? "video" : "picture", dateLabel.stringValue,
+            grab.title, files.count > 1 ? "\(files.count) files" : grab.isVideo ? "video" : grab.isSound ? "sound" : "picture",
+            dateLabel.stringValue,
             files.isEmpty ? "drive not connected" : nil].compactMap { $0 }.joined(separator: ", "))
         cell.selected = isSelected
         cell.missing = files.isEmpty
@@ -528,8 +529,9 @@ final class GrabItem: NSCollectionViewItem {
         }
         let badge = cell.badge
         let count = files.count > 1 ? "\(files.count)" : nil
-        if grab.isVideo, let first = files.first {
-            badge.show(symbol: "play.fill", text: GrabItem.durations[first.path] ?? count)
+        if grab.isVideo || grab.isSound, let first = files.first {
+            let symbol = grab.isSound ? "music.note" : "play.fill"
+            badge.show(symbol: symbol, text: GrabItem.durations[first.path] ?? count)
             if GrabItem.durations[first.path] == nil {
                 let id = grab.id
                 Task {
@@ -540,7 +542,7 @@ final class GrabItem: NSCollectionViewItem {
                         : String(format: "%d:%02d", seconds / 60, seconds % 60)
                     await MainActor.run {
                         GrabItem.durations[first.path] = text
-                        if self.grabID == id { self.cell.badge.show(symbol: "play.fill", text: text) }
+                        if self.grabID == id { self.cell.badge.show(symbol: symbol, text: text) }
                     }
                 }
             }

@@ -45,7 +45,10 @@ paths = [str(HERE / "bin")]
 if not BUNDLED:
     paths = [str(SUPPORT / "bin"), *paths, str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
 os.environ["PATH"] = ":".join([*paths, "/usr/bin", "/bin"])
-MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".mp4", ".webm", ".mov", ".mkv", ".m4v"}
+MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg",
+         ".mp4", ".webm", ".mov", ".mkv", ".m4v"}
+# Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
+SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
 IDLE_SECONDS = 15
 # The app stops an update after 600 s (main.swift), so update() gives up before that.
 UPDATE_SECONDS = 540
@@ -111,8 +114,9 @@ def load_sites():
 SITES = load_sites()
 
 
-def expand(template, match):
-    """$1..$9 are the regex groups of the match. $0 is the whole matched path."""
+def expand(template, match, host=""):
+    """$1..$9 are the regex groups of the match. $0 is the whole matched path, $h the host."""
+    template = template.replace("$h", host)
     return re.sub(r"\$(\d)", lambda x: (match.group(int(x[1])) if int(x[1]) else match.string) or "", template)
 
 
@@ -136,7 +140,7 @@ def parse(url):
             m = re.fullmatch(rule["url"], target)
             if not m:
                 continue
-            canonical = expand(rule["canonical"], m)
+            canonical = expand(rule["canonical"], m, host)
             return {
                 "site": site,
                 "key": safe_name(rule.get("key", site["key"]) + "_" + expand(rule["id"], m)),
@@ -150,7 +154,7 @@ def parse(url):
 
 # ---------------------------------------------------------------- any other site
 
-GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
@@ -162,7 +166,11 @@ WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https"]
 # What `file --mime-type` says, and the extension to save it with.
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
               "image/avif": ".avif", "video/mp4": ".mp4", "video/quicktime": ".mov",
-              "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv"}
+              "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv",
+              "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
+              "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
+              "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
+              "audio/ogg": ".ogg"}
 
 
 def split_page(url):
@@ -237,14 +245,16 @@ def file_behind(link):
 
 
 def media_kind(path, content_type=None):
-    """"image", "video" or None, from the file name, or else from what the server said it is."""
+    """"image", "video", "audio" or None, from the file name, or else from what the server said it is."""
     extension = os.path.splitext(path.lower())[1]
     if extension in GENERIC_IMAGE:
         return "image"
     if extension in GENERIC_VIDEO:
         return "video"
+    if extension in SOUND:
+        return "audio"
     kind = (content_type or "").split("/")[0]
-    return kind if kind in ("image", "video") else None
+    return kind if kind in ("image", "video", "audio") else None
 
 
 def generic(url, content_type=None):
@@ -259,18 +269,22 @@ def generic(url, content_type=None):
     bare = link.split("#")[0]
     host = (page and urlsplit(page).hostname) or u.hostname
     kind = media_kind(u.path, content_type)
+    toot = not kind and MASTODON_POST.fullmatch(u.path)
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
+            "sound": True, "page": "mastodon",
             "videoArgs": (["--referer", page] if page else []) + ["--playlist-items", "1"],
             "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
         "key": "Web_" + hashlib.sha256(bare.encode()).hexdigest()[:16],
-        "source": page or link,  # Saved as where the file came from.
+        # Saved as where the file came from.
+        "source": f"https://{u.netloc}{u.path}" if toot else page or link,
         "media": link,
         "larger": larger(link),
         "shown": shown_picture(url),
         "referer": page,
         "video_url": link,
-        "methods": {"image": ["file"], "video": ["file", "video"]}.get(kind, ["video"]),
+        "methods": {"image": ["file"], "video": ["file", "video"], "audio": ["file", "video"]}.get(
+            kind, ["page", "video"] if toot else ["video"]),
     }
 
 
@@ -343,7 +357,8 @@ def larger(link):
             return [f"https://{host}{m[1]}{size}{m[3]}{query}" for size in reversed(bigger)
                     if size in ("large", "4k", "8k")]
     if host in ("upload.wikimedia.org", "thumb.wikimedia.org"):
-        m = re.fullmatch(r"(/[^/]+/[^/]+)/thumb(/[0-9a-f]/[0-9a-f]{2}/([^/]+))/\d+px-\3", u.path)
+        # A drawing is shown as Name.svg/960px-Name.svg.png.
+        m = re.fullmatch(r"(/[^/]+/[^/]+)/thumb(/[0-9a-f]/[0-9a-f]{2}/([^/]+))/\d+px-\3(?:(?<=\.svg)\.png)?", u.path)
         if m:
             return [f"https://upload.wikimedia.org{m[1]}{m[2]}"]
     if host in SIZED_BY_QUERY and u.query:
@@ -412,8 +427,26 @@ def generic_post(url):
     return post
 
 
+# What may come before the drawing itself: a byte order mark, blank lines, comments and declarations.
+SVG_LEAD = re.compile(rb"\s+|<\?.*?\?>|<!--.*?-->|<!DOCTYPE\s+svg[^>\[]*(?:\[.*?\]\s*)?>", re.S | re.I)
+
+
+def is_svg(data):
+    data = data[:20_000].removeprefix(b"\xef\xbb\xbf")
+    at = 0
+    while m := SVG_LEAD.match(data, at):
+        at = m.end()
+    return re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I) is not None
+
+
 def mime_type(path):
-    return subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
+    kind = subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
+    # `file` misses drawings that start with a comment, a blank line or a byte order mark.
+    if kind.startswith("text/") or kind in ("application/xml", "application/octet-stream"):
+        with open(path, "rb") as f:
+            if is_svg(f.read(20_000)):
+                return "image/svg+xml"
+    return kind
 
 
 def name_by_type(folder):
@@ -553,7 +586,7 @@ def account_in(meta):
         if isinstance(value, list):
             value = value[0] if value else None
         if isinstance(value, dict):
-            value = value.get("username") or value.get("name") or value.get("nick")
+            value = value.get("username") or value.get("handle") or value.get("name") or value.get("nick")
         if not isinstance(value, str):
             continue
         value = " ".join(value.split())
@@ -587,7 +620,7 @@ def account_from(tmp, sub=None):
 
 def account_in_link(url):
     """The account in a link like threads.com/@natgeo/post/abc. A page reader gets no metadata."""
-    m = re.search(r"/@([\w.]+)/", urlsplit(url).path)
+    m = re.search(r"/@([\w.-]+)(?:@[\w.-]+)?/", urlsplit(url).path)
     return m[1] if m else None
 
 
@@ -653,7 +686,7 @@ def already_saved(folder, key):
         return not earlier
 
     return sorted(p for p in folder.glob("*_" + key + "_*.*")
-                  if p.suffix.lower() in MEDIA and p.is_file() and p.stat().st_size and matches(p))
+                  if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p))
 
 
 # ---------------------------------------------------------------- posts that only partly came through
@@ -711,8 +744,6 @@ FAILURES = [
      REINSTALL),
     ("check", r"asked for a browser check",
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
-    ("svg", r"Found an SVG drawing",
-     "This is an SVG drawing, which Grabbit can't save yet. Right-click it in your browser to save it."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
      "Facebook hides this post from visitors who aren't logged in. In Grabbit's settings, pick the browser you're logged in with."),
@@ -737,8 +768,8 @@ FAILURES = [
     ("network", r"timed out|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
                 r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
-    ("sound", r"Found only sound", "There is only sound here. Grabbit saves pictures and videos."),
-    ("filetype", r"Found another kind of file", "This file isn't a picture or video Grabbit can save."),
+    ("sound", r"Found only sound", "There is only sound here, no picture or video."),
+    ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
     ("unsupported", r"Unsupported URL", "Found nothing to save here. Point at a picture or a video."),
 ]
 
@@ -833,6 +864,17 @@ def downloader(cmd, tmp, out, errors):
             proc.wait()
 
 
+@contextmanager
+def only_one(file, name=""):
+    """Several grabs run at once. Two of the same post take turns, so the second finds what the first
+    saved, and so do two conversions, which each use most of the processor. One file with a lock on one
+    byte per name, so nothing is left behind."""
+    place = int.from_bytes(hashlib.sha256(name.encode()).digest()[:6], "big")
+    with (SUPPORT / file).open("a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX, 1, place)
+        yield
+
+
 def download_sizes(tmp):
     for folder, _, files in os.walk(tmp):
         for name in files:
@@ -914,6 +956,12 @@ def needs_conversion(path):
         return video_codec(path) in {"vp9", "av1"}
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
+
+
+def compatible_sound(path, target):
+    """QuickTime and Premiere can't open Ogg and Opus."""
+    subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", "aac",
+                    "-b:a", "256k", "-movflags", "+faststart", str(target)], check=True)
 
 
 def compatible_copy(path, target):
@@ -1267,11 +1315,39 @@ def facebook_post(source, jar):
     return number, None
 
 
+# A post on any Mastodon server: example.social/@name/117836567239385294, also for names on other servers.
+MASTODON_POST = re.compile(r"/@[\w.-]+(?:@[\w.-]+)?/(\d{15,20})/?")
+
+
+def mastodon_media(text, url):
+    """What a Mastodon server's own address for a post says it holds, in full size."""
+    try:
+        post = json.loads(text)
+    except ValueError:
+        return []
+    found = []
+    for item in (post.get("media_attachments") or [] if isinstance(post, dict) else []):
+        links = [item.get(k) for k in ("url", "remote_url") if isinstance(item.get(k), str)]
+        if links:
+            found.append(links)
+    return found
+
+
+def page_address(reader, url):
+    """Where a reader finds the post: its page, or the site's own address for the same as JSON."""
+    if reader == "reddit":
+        return url + ".json?raw_json=1"
+    if reader == "mastodon":
+        u = urlsplit(url)
+        return f"https://{u.netloc}/api/v1/statuses/{MASTODON_POST.fullmatch(u.path)[1]}"
+    return url
+
+
 # The readers, and whether they need the login from the browser. Dribbble needs it for the check
 # its firewall makes browsers pass. The others give everything without, and read a page made for
 # visitors who aren't logged in.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
-         "reddit": (reddit_media, True)}
+         "reddit": (reddit_media, True), "mastodon": (mastodon_media, False)}
 PAGE_RUNNER = ("import importlib.util, sys; "
                "spec = importlib.util.spec_from_file_location('grabbit_save', sys.argv[1]); "
                "save = importlib.util.module_from_spec(spec); spec.loader.exec_module(save); "
@@ -1292,7 +1368,7 @@ def page_main(args):
     read, _ = PAGES[reader]
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
-    address = url + ".json?raw_json=1" if reader == "reddit" else url
+    address = page_address(reader, url)
     # LinkedIn answers now and then with another version of the page, without the post's pictures.
     for attempt in range(3):
         if attempt:
@@ -1399,6 +1475,53 @@ def another_post(tmp, number):
     return False
 
 
+# To open a page in the browser whose login is used.
+BROWSER_IDS = {"aside": "at.studio.AsideBrowser", "chrome": "com.google.Chrome", "chromium": "org.chromium.Chromium",
+               "brave": "com.brave.Browser", "edge": "com.microsoft.edgemac", "vivaldi": "com.vivaldi.Vivaldi",
+               "opera": "com.operasoftware.Opera", "arc": "company.thebrowser.Browser", "dia": "company.thebrowser.dia",
+               "comet": "ai.perplexity.comet", "firefox": "org.mozilla.firefox", "safari": "com.apple.Safari"}
+CHECK_SECONDS = 75
+CHECKED = "asked for a browser check"
+
+
+def cookies_changed(browser):
+    """When the browser last wrote its cookies."""
+    times = [0.0]
+    for pattern in COOKIE_STORES.get(browser, []):
+        for path in Path.home().glob(pattern):
+            for file in (path, Path(str(path) + "-wal")):
+                try:
+                    times.append(file.stat().st_mtime)
+                except OSError:
+                    pass
+    return max(times)
+
+
+def pass_check(config, source, again):
+    """Some sites let nobody in before a browser has shown the page. Opens it, behind the other windows,
+    in the browser picked under Use login, and tries again each time that browser has written its cookies,
+    which takes up to half a minute. again() returns (exit code, error output). Returns the last answer,
+    or None when there's no browser to use."""
+    browser = str(config.get("cookiesFrom") or "").lower()
+    if browser not in BROWSER_IDS or not has_cookies(browser):
+        return None
+    seen = cookies_changed(browser)
+    if subprocess.run(["/usr/bin/open", "-g", "-b", BROWSER_IDS[browser], source], capture_output=True).returncode:
+        return None
+    tell(STAGE, "browser")
+    answer, end = None, time.monotonic() + CHECK_SECONDS
+    while time.monotonic() < end:
+        time.sleep(1)
+        now = cookies_changed(browser)
+        if now == seen:
+            continue
+        seen = now
+        answer = again()
+        if CHECKED not in answer[1]:
+            break
+    return answer
+
+
 def flaky(sub, err):
     """Failures that often go away on the next try. Facebook answers now and then with a page
     gallery-dl can't read, and crashes on. Vimeo's player page answers 401 for about a third of
@@ -1440,6 +1563,7 @@ def download(post):
             if link is not None:
                 commands = [(cmd[:-1] + [link] if sub == "g" else cmd, sub) for cmd, sub in commands if link or sub != "g"]
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
+        wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
         for cmd, sub in commands:
             try:
                 for attempt in range(3):
@@ -1452,6 +1576,16 @@ def download(post):
                             continue
                         err += "\nFacebook sent another post"
                         break
+                    if sub == "p" and code and CHECKED in err and attempt == 0:
+                        def again():
+                            jar = cookie_args(config, source, as_file=True)[1:]
+                            reader = post["site"]["download"]["page"]
+                            code, _, err = run_download(page_command(reader, source, tmp + "/p", jar), tmp,
+                                                        time.monotonic() + 2 * IDLE_SECONDS)
+                            return code, err
+
+                        code, err = pass_check(config, source, again) or (code, err)
+                        deadline = time.monotonic() + IDLE_SECONDS
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob("*"))):
                         break
                 errors.append(err)
@@ -1471,10 +1605,8 @@ def download(post):
                 picture = (cmd[-1] == post.get("media") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
                 kind = mime_type(found) if found.exists() else ""
-                if kind == "image/svg+xml":
-                    errors.append("Found an SVG drawing")
-                elif kind and kind not in EXTENSIONS and not kind.startswith("text/"):
-                    errors.append("Found only sound" if kind.startswith("audio/") else "Found another kind of file")
+                if kind and kind not in EXTENSIONS and not kind.startswith("text/"):
+                    errors.append("Found another kind of file")
                 name_by_type(Path(tmp) / sub)
                 if picture and post.get("shown") and not same_picture(picture, cmd[-1]):
                     picture = None  # The picture under the pointer is next, and that is the right one.
@@ -1493,7 +1625,7 @@ def download(post):
                         if any(found.parent.glob("*")):
                             break
             files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
-                           and p.suffix.lower() in MEDIA and p.stat().st_size > 0)
+                           and p.suffix.lower() in wanted and p.stat().st_size > 0)
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
@@ -1518,11 +1650,13 @@ def download(post):
                 ready, original = [], False
                 for i, p in enumerate(files, 1):
                     downloaded = prints[p]
-                    converted = Path(tmp) / f"converted-{i}.mp4"
-                    if config.get("quality", "compatible") == "compatible" and needs_conversion(p):
+                    sound = p.suffix.lower() in {".ogg", ".opus"}
+                    converted = Path(tmp) / f"converted-{i}{'.m4a' if sound else '.mp4'}"
+                    if config.get("quality", "compatible") == "compatible" and (sound or needs_conversion(p)):
                         tell(STAGE, "convert")
                         try:
-                            compatible_copy(p, converted)
+                            with only_one("convert.lock"):
+                                (compatible_sound if sound else compatible_copy)(p, converted)
                             p = converted
                         except (subprocess.CalledProcessError, OSError):
                             original = True  # It did arrive, and other players may open it.
@@ -1554,7 +1688,7 @@ def download(post):
                              if explain(errors, missing)[0] in PERMANENT else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, **about)
-                kept = ". A video couldn't be converted, so you got the original." if original else ""
+                kept = ". A file couldn't be converted, so you got the original." if original else ""
                 return result(True, f"Saved {total} from {name} to {folder_name()}{kept}", existing + saved,
                               reason="original" if original else None, account=account, **about)
     if cookie_problem:
@@ -1602,13 +1736,39 @@ def save_post(url):
         return result(False, "Grabbit doesn't support this link yet. Copy it from the post itself.",
                       reason="unsupported")
     try:
-        return download(post)
+        SUPPORT.mkdir(parents=True, exist_ok=True)
+        with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
+            return download(post)
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
             return result(False, REINSTALL, reason="ffmpeg")
         return result(False, "Could not download this post.", reason="failed")
     except (OSError, subprocess.SubprocessError):
         return result(False, "Could not download this post.", reason="failed")
+
+
+def save_drawing(link):
+    """A drawing that is part of the page itself, which capture.js sends as a data: link."""
+    head, _, body = link.partition(FROM_PAGE)[0].partition(",")
+    page = split_page(link)[1]
+    try:
+        data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote(body).encode()
+    except ValueError:
+        data = b""
+    if not is_svg(data):
+        return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
+    name = HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower()) if page else None
+    about = {"page": page, "site": name}
+    key = "Web_" + hashlib.sha256(data).hexdigest()[:16]
+    with only_one("grabs.lock", f"{ROOT}/{key}"):
+        existing = already_saved(ROOT, key)
+        if existing:
+            return result(True, f"Already in {folder_name()}", existing, **about)
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
+            file, dest = Path(tmp) / "drawing.svg", ROOT / (file_stem(key, 1) + ".svg")
+            file.write_bytes(data)
+            publish(file, dest, page)
+    return result(True, f"Saved 1 from {name or 'the page'} to {folder_name()}", [dest], **about)
 
 
 def save_image(data):
@@ -1752,6 +1912,8 @@ def main(mode, data=b""):
     ROOT.mkdir(parents=True, exist_ok=True)
     if mode == "png":
         return save_image(data)
+    if data.startswith(b"data:image/svg+xml"):
+        return save_drawing(data.decode(errors="replace").strip())
     urls = re.findall(r'https?://[^\s<>"]+', data.decode(errors="replace"))
     if len(urls) != 1:
         return result(False, "Copy one link at a time.", reason="invalid")

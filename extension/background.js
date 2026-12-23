@@ -94,7 +94,7 @@ async function onHostMessage(message) {
         reply.focused = Boolean(win.focused)
         const [tab] = await ext.tabs.query({ active: true, windowId: win.id })
         if (tab) {
-            reply.page = tab.url || ""
+            reply.page = (tab.url || "").slice(0, 4096)
             // Without the pointer on it, this page isn't the one that was meant.
             if (!reply.focused) {
                 const [over] = await ext.scripting.executeScript({

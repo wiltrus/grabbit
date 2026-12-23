@@ -70,6 +70,9 @@ enum BrowserBridge {
 
     static func browser(_ bundleID: String?) -> Browser? { bundleID.flatMap { browsers[$0] } }
 
+    /// How a drawing that is part of the page itself begins. Every other link is https.
+    static let drawing = "data:image/svg+xml"
+
     enum Outcome {
         /// The post under the pointer.
         case link(String)
@@ -112,7 +115,7 @@ enum BrowserBridge {
             if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
             let outcome: Outcome
-            if let link = info["link"] as? String, link.hasPrefix("https://") { outcome = .link(link) }
+            if let link = info["link"] as? String, link.hasPrefix("https://") || link.hasPrefix(drawing) { outcome = .link(link) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer }
             else if error == notInFront { outcome = .hidden }

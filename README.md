@@ -25,11 +25,13 @@ A free menu-bar app for macOS 13 and later.</p>
 
 ## What it saves
 
-Any website: point at a picture or a video and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
+Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
 
-On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest.
+On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest.
 
 Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime.
+
+HEIC, TIFF and SVG work too, and so does sound: a sound file, or a page with a song and no video. Three downloads run at once, and the rest wait their turn.
 
 ## The rabbit tells you what happens
 
@@ -38,7 +40,7 @@ Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premi
 <img src="docs/images/menubar-light.png" width="548" alt="The menu-bar rabbit: idle, starting, downloading, saved, failed and other states">
 </picture></p>
 
-A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it.
+A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits.
 
 ## Find your files
 
@@ -74,10 +76,10 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Some websites turn every downloader away. Copy the picture in your browser and choose **Save from Clipboard** instead.
 - Live streams can be saved when the broadcast is over.
 - Reddit pictures need **Use login**.
-- SVG drawings, DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
+- DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
-- For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**, with Dribbble open in that browser.
+- For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).
 
 ## Use it responsibly

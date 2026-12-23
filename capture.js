@@ -1,5 +1,6 @@
 // Run locally by Aside when the hotkey is pressed.
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
+// The link is https, or data:image/svg+xml for a drawing that is part of the page.
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
@@ -24,7 +25,7 @@ const link = await tab.evaluate(() => {
             for (const rule of site.rules) {
                 if (!full(rule.host, host)) continue
                 const m = new RegExp("^(?:" + rule.url + ")$").exec(u.pathname + (rule.query ? u.search : ""))
-                if (m) return expand(rule.canonical, m)
+                if (m) return expand(rule.canonical.replace("$h", host), m)
             }
             return ""
         }
@@ -80,8 +81,11 @@ const link = await tab.evaluate(() => {
 
         // Any other site: the picture or video under the pointer. Never just the page, unless a
         // video plays there, so Grabbit doesn't save junk.
-        const MEDIA_FILE = /\.(?:jpe?g|png|webp|gif|avif|mp4|mov|webm|m4v)$/i
+        const MEDIA_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg|mp4|mov|webm|m4v|mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         const page = location.href.split("#")[0]
+        const from = "#grabbit-from=" + encodeURIComponent(page)
 
         // An https file link with the page added as #grabbit-from=. Fragments never reach servers.
         // save.py sends the page as the Referer, which many picture servers want.
@@ -91,21 +95,122 @@ const link = await tab.evaluate(() => {
             try { u = new URL(href, location.href) } catch (e) { return "" }
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
             u.hash = ""
-            return u.href + "#grabbit-from=" + encodeURIComponent(page)
+            return u.href + from
         }
 
         function mediaLink(href) {
             const found = withPage(href)
+            if (found && SOUND_FILE.test(new URL(found).pathname) && pointed?.closest("img, picture, video")) return ""
             return found && MEDIA_FILE.test(new URL(found).pathname) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
-        function tooSmall(element) {
+        function tooSmall(element, least = 64) {
             const box = element.getBoundingClientRect ? element.getBoundingClientRect() : {}
             const width = box.width || +element.getAttribute("width") || element.naturalWidth || 0
             const height = box.height || +element.getAttribute("height") || element.naturalHeight || 0
             const side = Math.max(width, height)
-            return side > 0 && side < 64
+            return side > 0 && side < least
+        }
+
+        // A drawing is as sharp at any size, so a small one is worth having too.
+        const DRAWING = 24
+        // grabbit-host takes a message of 1 MB at most.
+        const MOST = 900000
+
+        // A picture written into the page as data:image/svg+xml instead of a link to a file.
+        function svgData(url) {
+            return /^data:image\/svg\+xml[;,]/i.test(url || "") && url.length < MOST ? url.replace(/#/g, "%23") + from : ""
+        }
+
+        // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
+        // sheet says about it is written into it, and what it borrows from elsewhere in the page (<use>,
+        // gradients) comes along. "" when it borrows from another file, which can't be read from here.
+        function drawing(element) {
+            const view = document.defaultView
+            let root = element.closest("svg")
+            while (root?.parentElement?.closest("svg")) root = root.parentElement.closest("svg")
+            if (!root || !view || tooSmall(root, DRAWING)) return ""
+            const INHERITED = ["fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
+                "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "color",
+                "clip-rule", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor"]
+            const OWN = { opacity: "1", display: "", "stop-color": "rgb(0, 0, 0)", "stop-opacity": "1", "clip-path": "none",
+                mask: "none", filter: "none", "mix-blend-mode": "normal", "vector-effect": "none" }
+            const local = value => value.replace(/url\((["']?)[^"')]*#([^"')]+)\1\)/g, "url(#$2)")
+            const copy = root.cloneNode(true)
+            const originals = [root, ...root.querySelectorAll("*")], copies = [copy, ...copy.querySelectorAll("*")]
+            if (originals.length > 5000) return ""
+            originals.forEach((e, i) => {
+                const style = view.getComputedStyle(e), above = i ? view.getComputedStyle(e.parentElement) : null
+                const set = (name, value) => { if (value) copies[i].setAttribute(name, local(value)) }
+                for (const name of INHERITED) {
+                    const value = style.getPropertyValue(name)
+                    if (copies[i].hasAttribute(name) || value !== above?.getPropertyValue(name)) set(name, value)
+                }
+                // The drawing itself can be faded by the pointer on it.
+                for (const name in OWN) {
+                    const value = style.getPropertyValue(name)
+                    if (i && (name === "display" ? value === "none" : value !== OWN[name])) set(name, value)
+                }
+                const moved = style.getPropertyValue("transform")
+                if (i && moved && moved !== "none" && !copies[i].hasAttribute("transform") && /^matrix\(/.test(moved)) set("transform", moved)
+                copies[i].removeAttribute("style")
+                copies[i].removeAttribute("class")
+            })
+            const box = root.getBoundingClientRect()
+            const width = box.width || parseFloat(root.getAttribute("width")) || 0
+            const height = box.height || parseFloat(root.getAttribute("height")) || 0
+            if (!copy.hasAttribute("viewBox") && width && height) {
+                copy.setAttribute("viewBox", `0 0 ${parseFloat(root.getAttribute("width")) || width} ${parseFloat(root.getAttribute("height")) || height}`)
+            }
+            if (width && height) { copy.setAttribute("width", +width.toFixed(2)); copy.setAttribute("height", +height.toFixed(2)) }
+            // What it points to outside itself, and what that points to.
+            const missing = () => {
+                const names = new Set()
+                for (const e of [copy, ...copy.querySelectorAll("*")]) {
+                    for (const a of e.attributes) {
+                        for (const m of a.value.matchAll(/url\(\s*["']?#([^"')]+)/g)) names.add(m[1])
+                        if (a.localName !== "href" || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
+                        const [file, name] = a.value.split("#")
+                        if (file && new URL(file, location.href).href !== page) return null
+                        if (name) { names.add(name); a.value = "#" + name }
+                    }
+                }
+                const have = new Set([...copy.querySelectorAll("[id]")].map(e => e.id))
+                return [...names].filter(name => !have.has(name) && name !== copy.id)
+            }
+            for (let round = 0; round < 8; round++) {
+                const names = missing()
+                if (!names) return ""
+                let added = false
+                for (const name of names) {
+                    const other = (root.getRootNode().getElementById?.(name)) || document.getElementById(name)
+                    if (!other || other.contains(root)) continue
+                    let defs = [...copy.children].find(e => e.localName === "defs" && e.hasAttribute("data-borrowed"))
+                    if (!defs) {
+                        defs = document.createElementNS(SVG, "defs")
+                        defs.setAttribute("data-borrowed", "")
+                        copy.prepend(defs)
+                    }
+                    defs.append(other.cloneNode(true))
+                    added = true
+                }
+                if (!added) break
+            }
+            // Nothing in it may run when the file is opened.
+            for (const e of copy.querySelectorAll("script, style, iframe")) e.remove()
+            for (const e of [copy, ...copy.querySelectorAll("*")]) {
+                for (const a of [...e.attributes]) {
+                    if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
+                }
+                if (e.localName === "image") {
+                    const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
+                    if (href && !/^data:/i.test(href)) e.setAttribute("href", new URL(href, location.href).href)
+                }
+            }
+            if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
+            const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
+            return text.length < MOST ? "data:image/svg+xml;charset=utf-8," + text + from : ""
         }
 
         // A srcset is "a.jpg 640w, b.jpg 2x". A link may hold commas itself, so it runs to a space.
@@ -152,8 +257,10 @@ const link = await tab.evaluate(() => {
                 if (!c.url || !withPage(c.url)) continue
                 if (!best || (c.width || c.density) > (best.width || best.density)) best = c
             }
-            if (!best || (best.width < 64 && tooSmall(img))) return ""
-            return withPage(best.url)
+            const data = best ? "" : svgData(img.currentSrc || img.src)
+            const least = data || /\.svg(?:[?#]|$)/i.test(best?.url || "") ? DRAWING : 64
+            if ((!best && !data) || ((best?.width || 0) < 64 && tooSmall(img, least))) return ""
+            return data || withPage(best.url)
         }
 
         // A file the video plays, or else the page, where yt-dlp may find it. Streams play from blob:
@@ -191,7 +298,7 @@ const link = await tab.evaluate(() => {
             const view = document.defaultView
             const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
             const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(style?.backgroundImage || "")
-            return m && !tooSmall(element) ? withPage(m[2]) : ""
+            return m && !tooSmall(element) ? withPage(m[2]) || svgData(m[2]) : ""
         }
 
         // The element and a few of its parents, below <body>.
@@ -258,6 +365,25 @@ const link = await tab.evaluate(() => {
             return null
         }
 
+        // A drawing on top of a picture or video that is rather part of that: an arrow in the middle of it, or
+        // a decoration across it, pointed at where nothing is drawn. A logo in the corner is still a logo.
+        function isSign(element, drawn, pageAllowed) {
+            const below = [...underneath(drawn), covered(drawn)].find(e => e && fromMedia(e, pageAllowed))
+            if (!below) return false
+            const a = drawn.getBoundingClientRect(), b = below.getBoundingClientRect()
+            if (element === drawn && a.width * a.height * 4 > b.width * b.height) return true
+            return Math.abs(a.left + a.width / 2 - b.left - b.width / 2) < b.width / 10
+                && Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < b.height / 10
+        }
+
+        // The drawing under the pointer, or the only one in the link or button that is.
+        function drawingAt(element) {
+            if (element.closest("svg")) return drawing(element)
+            const inside = element.querySelectorAll("svg")
+            return inside.length === 1 && !element.querySelector("img, video, iframe") && around(element, 1).length
+                && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
+        }
+
         function generic(element, pageAllowed) {
             if (!element || !element.closest) return ""
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
@@ -275,11 +401,25 @@ const link = await tab.evaluate(() => {
             const img = element.closest("img") || element.closest("picture")?.querySelector("img")
             const picture = img ? bestImage(img) : ""
             if (picture) return picture
+            const object = element.closest("object, embed")
+            const file = object ? mediaLink(object.getAttribute("data") || object.getAttribute("src")) : ""
+            if (file) return file
             // 3. A video.
             const video = element.closest("video")
             const playing = video ? fromVideo(video, pageAllowed) : ""
             if (playing) return playing
             if (element.tagName === "IFRAME") return fromFrame(element)
+            const audio = element.closest("audio")
+            const sound = audio ? withPage(audio.currentSrc || audio.src || audio.querySelector("source[src]")?.src) : ""
+            if (sound) return sound
+            // A logo or an illustration. One in a button is rather a sign on top of something else, like the
+            // arrow on a video, so that waits until nothing else was found. On sites Grabbit knows, drawings are
+            // the site's own buttons.
+            const drawn = pageAllowed && element.closest("svg")
+            if (drawn && !tooSmall(drawn) && !element.closest("button, [role=button]") && !isSign(element, drawn, pageAllowed)) {
+                const own = drawing(element)
+                if (own) return own
+            }
             // 4. A background picture on the element or a parent.
             for (const e of around(element, 4)) {
                 const found = backgroundOf(e)
@@ -299,7 +439,7 @@ const link = await tab.evaluate(() => {
                 if (frames.length === 1) return frames[0]
                 if (frames.length > 1) break
             }
-            return ""
+            return pageAllowed ? drawingAt(element) : ""
         }
 
         // Web components keep their content in a shadow root, where :hover on the page only finds the
@@ -370,7 +510,7 @@ const link = await tab.evaluate(() => {
                 if (visible(r) && mentions(e)) { target = e; break }
             }
             if (!target && !page && pointed && pointed.closest) {
-                const media = pointed.closest("img, video, picture")
+                const media = pointed.closest("img, video, picture, audio, svg")
                 target = visible(rect(media)) ? media : visible(rect(pointed)) ? pointed : null
             }
 
@@ -410,4 +550,4 @@ const link = await tab.evaluate(() => {
     const hovered = Array.from(document.querySelectorAll(":hover")).pop()
     return resolve(SITES, location, document, hovered)
 })
-if (typeof link === "string" && /^https:\/\//.test(link)) console.log("GRABBIT:" + link)
+if (typeof link === "string" && /^(?:https:\/\/|data:image\/svg\+xml)/.test(link)) console.log("GRABBIT:" + link)
