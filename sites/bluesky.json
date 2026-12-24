@@ -2,6 +2,8 @@
   "name": "Bluesky",
   "key": "Bluesky",
   "download": {
+    "methods": ["gallery", "page", "video"],
+    "page": "bluesky",
     "compatibleArgs": [
       "-S",
       "vcodec:h264,res:1080,acodec:m4a"

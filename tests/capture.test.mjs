@@ -361,6 +361,11 @@ test("Bluesky and Mastodon: the post under the pointer in a feed", () => {
     assert.equal(run("https://bsky.app/", bsky, "#x"), "https://bsky.app/profile/a.com/post/3n5ekvkhdz42s")
     const toot = `<div class="status"><div id=x></div><a class="status__relative-time" href="/@b@c.org/117836567239385294">2h</a></div>`
     assert.equal(run("https://mastodon.social/home", toot, "#x"), "https://mastodon.social/@b@c.org/117836567239385294")
+    // Newer Mastodon. The post it quotes is another post.
+    const fresh = `<article><a class="_comp_status_header__date" href="/@b/117836567239385294">2h</a><img id=x src="/1.jpg">
+        <article><a class="_comp_status_header__date" href="/@q/117836567239385111">3h</a><img id=y src="/2.jpg"></article></article>`
+    assert.equal(run("https://mastodon.social/explore", fresh, "#x"), "https://mastodon.social/@b/117836567239385294")
+    assert.equal(run("https://mastodon.social/explore", fresh, "#y"), "https://mastodon.social/@q/117836567239385111")
 })
 
 test("Any site: an arrow on a video is part of it, a logo on a picture is a drawing", () => {

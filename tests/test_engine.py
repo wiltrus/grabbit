@@ -687,8 +687,9 @@ class PageAgain(unittest.TestCase):
 
         def run(cmd, tmp, deadline):
             calls.append(cmd)
-            if answers[min(len(calls), len(answers)) - 1]:
-                return 1, "", "ERROR: dribbble.com asked for a browser check"
+            now = answers[min(len(calls), len(answers)) - 1]
+            if now:
+                return 1, "", now if isinstance(now, str) else "ERROR: dribbble.com asked for a browser check"
             (Path(tmp) / "p").mkdir()
             (Path(tmp) / "p/1.png").write_bytes(b"x")
             return 0, "", ""
@@ -709,6 +710,29 @@ class PageAgain(unittest.TestCase):
         self.assertTrue(answer["ok"])
         self.assertEqual(len(calls), 3)
         self.assertEqual(opened, [["/usr/bin/open", "-g", "-b", "com.google.Chrome", "https://dribbble.com/shots/123"]])
+
+    def test_too_many_requests_right_after_the_check_passes(self):
+        answer, calls, opened = self.check_page([True, "HTTP Error 429", "HTTP Error 429", False])
+        self.assertEqual((answer["ok"], len(calls), len(opened)), (True, 4, 1))
+        answer, calls, opened = self.check_page([True, "HTTP Error 404", False])
+        self.assertEqual((answer["reason"], len(calls)), ("missing", 2))
+
+    def test_the_picture_of_a_link_in_a_post(self):
+        def bluesky(embed):
+            return save.bluesky_media(json.dumps({"thread": {"post": {"embed": embed}}}), "")
+        card = {"uri": "https://nytimes.com/a", "thumb": "https://cdn.bsky.app/a"}
+        self.assertEqual(bluesky({"external": card}), [["https://cdn.bsky.app/a"]])
+        self.assertEqual(bluesky({"media": {"external": card}, "record": {}}), [["https://cdn.bsky.app/a"]])
+        self.assertEqual(bluesky({"external": dict(card, uri="https://media.tenor.com/x/a.gif?hh=1")}),
+                         [["https://media.tenor.com/x/a.gif?hh=1", "https://cdn.bsky.app/a"]])
+        # yt-dlp takes the video.
+        self.assertEqual(bluesky({"external": dict(card, uri="https://youtu.be/dQw4w9WgXcQ")}), [])
+        self.assertEqual([bluesky(None), bluesky({"images": []}), save.bluesky_media("<html>", "")], [[], [], []])
+        self.assertEqual(save.mastodon_media('{"media_attachments": [], "card": {"image": "https://a.b/c.webp"}}', ""),
+                         [["https://a.b/c.webp"]])
+        self.assertEqual(save.mastodon_media('{"media_attachments": [{"url": "https://a.b/1.jpg", "remote_url": null}], '
+                                             '"card": {"image": "https://a.b/c.webp"}}', ""), [["https://a.b/1.jpg"]])
+        self.assertEqual([save.mastodon_media(t, "") for t in ("[]", '{"card": null}', "<html>")], [[], [], []])
 
     def test_no_check_opens_nothing(self):
         answer, calls, opened = self.check_page([False])

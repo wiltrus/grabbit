@@ -225,7 +225,7 @@ class Actions: NSObject {
                 let bytes = try Data(contentsOf: answer)
                 failed = cli.terminationStatus != 0
                 if !failed, let line = String(decoding: bytes, as: UTF8.self)
-                    .split(whereSeparator: { $0.isNewline }).first(where: { 
+                    .split(whereSeparator: { $0.isNewline }).first(where: {
                         $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.drawing) }) {
                     url = String(line.dropFirst(8))
                 }

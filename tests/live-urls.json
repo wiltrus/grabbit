@@ -37,5 +37,7 @@
   {"site": "TIFF", "kind": "image", "url": "https://people.math.sc.edu/Burkardt/data/tif/at3_1m4_01.tif"},
   {"site": "HEIC", "kind": "image", "url": "https://github.com/strukturag/libheif/raw/master/examples/example.heic"},
   {"site": "Bandcamp", "kind": "sound", "url": "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song"},
-  {"site": "Ogg", "kind": "sound", "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg"}
+  {"site": "Ogg", "kind": "sound", "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg"},
+  {"site": "Bluesky", "kind": "image", "url": "https://bsky.app/profile/nytimes.com/post/3n5f6zkhwwn2b"},
+  {"site": "Mastodon", "kind": "image", "url": "https://fosstodon.org/@jwildeboer@social.wildeboer.net/117840107610415732"}
 ]

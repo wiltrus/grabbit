@@ -20,11 +20,13 @@
   "capture": {
     "cards": [
       ".status",
-      ".detailed-status__wrapper"
+      ".detailed-status__wrapper",
+      "article"
     ],
     "links": [
       "a.status__relative-time",
-      "a.detailed-status__datetime"
+      "a.detailed-status__datetime",
+      "a[class*='status_header__date']"
     ]
   }
 }

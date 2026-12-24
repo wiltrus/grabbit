@@ -32,7 +32,7 @@ import time
 import unicodedata
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 # GRABBIT_SUPPORT and GRABBIT_FOLDER replace the settings folder and the save folder, for tests
@@ -1330,13 +1330,41 @@ def mastodon_media(text, url):
         links = [item.get(k) for k in ("url", "remote_url") if isinstance(item.get(k), str)]
         if links:
             found.append(links)
+    # Otherwise the picture of the article it links to, which is what the post shows.
+    card = post.get("card") if isinstance(post, dict) else None
+    if not found and isinstance(card, dict) and isinstance(card.get("image"), str):
+        found.append([card["image"]])
     return found
+
+
+BLUESKY_POST = re.compile(r"/profile/([^/]+)/post/(\w+)/?")
+
+
+def bluesky_media(text, url):
+    """The picture of what a Bluesky post links to, or the GIF. gallery-dl takes the post's own pictures
+    and video, and yt-dlp a video on another site."""
+    try:
+        embed = json.loads(text)["thread"]["post"].get("embed") or {}
+        card = (embed.get("media") or embed).get("external") or {}
+        uri, thumb = str(card.get("uri") or ""), card.get("thumb")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+    if parse(uri):
+        return []
+    links = [uri] if media_kind(urlsplit(uri).path) else []
+    if isinstance(thumb, str):
+        links.append(thumb)
+    return [links] if links else []
 
 
 def page_address(reader, url):
     """Where a reader finds the post: its page, or the site's own address for the same as JSON."""
     if reader == "reddit":
         return url + ".json?raw_json=1"
+    if reader == "bluesky":
+        name, post = BLUESKY_POST.fullmatch(urlsplit(url).path).groups()
+        return ("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?depth=0&parentHeight=0&uri="
+                + quote(f"at://{name}/app.bsky.feed.post/{post}", safe=""))
     if reader == "mastodon":
         u = urlsplit(url)
         return f"https://{u.netloc}/api/v1/statuses/{MASTODON_POST.fullmatch(u.path)[1]}"
@@ -1347,7 +1375,8 @@ def page_address(reader, url):
 # its firewall makes browsers pass. The others give everything without, and read a page made for
 # visitors who aren't logged in.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
-         "reddit": (reddit_media, True), "mastodon": (mastodon_media, False)}
+         "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
+         "bluesky": (bluesky_media, False)}
 PAGE_RUNNER = ("import importlib.util, sys; "
                "spec = importlib.util.spec_from_file_location('grabbit_save', sys.argv[1]); "
                "save = importlib.util.module_from_spec(spec); spec.loader.exec_module(save); "
@@ -1500,25 +1529,34 @@ def cookies_changed(browser):
 def pass_check(config, source, again):
     """Some sites let nobody in before a browser has shown the page. Opens it, behind the other windows,
     in the browser picked under Use login, and tries again each time that browser has written its cookies,
-    which takes up to half a minute. again() returns (exit code, error output). Returns the last answer,
+    which takes up to half a minute. While the browser loads the page, the site can also find that too much
+    is asked for at once, and that passes. Several grabs take turns, since the first opens the way for the
+    others. again() returns (exit code, error output). Returns the last answer,
     or None when there's no browser to use."""
     browser = str(config.get("cookiesFrom") or "").lower()
     if browser not in BROWSER_IDS or not has_cookies(browser):
         return None
-    seen = cookies_changed(browser)
-    if subprocess.run(["/usr/bin/open", "-g", "-b", BROWSER_IDS[browser], source], capture_output=True).returncode:
-        return None
     tell(STAGE, "browser")
-    answer, end = None, time.monotonic() + CHECK_SECONDS
-    while time.monotonic() < end:
-        time.sleep(1)
-        now = cookies_changed(browser)
-        if now == seen:
-            continue
-        seen = now
-        answer = again()
-        if CHECKED not in answer[1]:
-            break
+    waited = time.monotonic()
+    with only_one("check.lock", browser):
+        if time.monotonic() - waited > 1:
+            answer = again()
+            if CHECKED not in answer[1]:
+                return answer
+        seen = cookies_changed(browser)
+        if subprocess.run(["/usr/bin/open", "-g", "-b", BROWSER_IDS[browser], source], capture_output=True).returncode:
+            return None
+        answer, busy, end = None, False, time.monotonic() + CHECK_SECONDS
+        while time.monotonic() < end:
+            time.sleep(5 if busy else 1)
+            now = cookies_changed(browser)
+            if now == seen and not busy:
+                continue
+            seen = now
+            answer = again()
+            busy = "HTTP Error 429" in answer[1]
+            if not busy and CHECKED not in answer[1]:
+                break
     return answer
 
 
