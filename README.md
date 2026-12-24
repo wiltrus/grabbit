@@ -35,7 +35,7 @@ On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Fac
 
 Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime.
 
-HEIC, TIFF and SVG work too, and so does sound: a sound file, or a page with a song and no video. Three downloads run at once, and the rest wait their turn.
+HEIC, TIFF and SVG work too, and so does sound: a sound file, or a page with a song and no video. Grab loads at once: they queue up by themselves, and the rabbit shows how far they are together.
 
 ## The rabbit tells you what happens
 
