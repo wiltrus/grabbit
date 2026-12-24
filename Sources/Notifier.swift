@@ -4,6 +4,9 @@ import UserNotifications
 /// macOS notifications. Clicking a "saved" notification shows the file in Finder.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
+    /// When a notification was last clicked. macOS then also tells Grabbit it was opened again, which is not
+    /// someone asking for Settings. Only used on the main queue.
+    private(set) var clicked = Date.distantPast
     private var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
 
     func setup() {
@@ -74,6 +77,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
+        if Thread.isMainThread { clicked = Date() } else { DispatchQueue.main.sync { clicked = Date() } }
         let info = response.notification.request.content.userInfo
         if response.notification.request.content.categoryIdentifier == "update",
            [UNNotificationDefaultActionIdentifier, "update"].contains(response.actionIdentifier) {

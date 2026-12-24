@@ -423,11 +423,16 @@ class Actions: NSObject {
 extension Actions: NSApplicationDelegate {
     /// Opening Grabbit again while it runs. The way in when the rabbit doesn't fit in the menu bar.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if let welcome = Onboarding.shared.window, welcome.isVisible {
-            app.activate(ignoringOtherApps: true)
-            welcome.makeKeyAndOrderFront(nil)
-        } else {
-            openSettings()
+        // A click on a notification comes here too, before or after the notification itself is heard about.
+        // Then it's the file or the post that was wanted, and Settings would cover it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard Date().timeIntervalSince(Notifier.shared.clicked) > 2 else { return }
+            if let welcome = Onboarding.shared.window, welcome.isVisible {
+                app.activate(ignoringOtherApps: true)
+                welcome.makeKeyAndOrderFront(nil)
+            } else {
+                self.openSettings()
+            }
         }
         return false
     }
