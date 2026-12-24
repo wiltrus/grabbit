@@ -870,6 +870,7 @@ def only_one(file, name=""):
     saved, and so do two conversions, which each use most of the processor. One file with a lock on one
     byte per name, so nothing is left behind."""
     place = int.from_bytes(hashlib.sha256(name.encode()).digest()[:6], "big")
+    SUPPORT.mkdir(parents=True, exist_ok=True)
     with (SUPPORT / file).open("a") as lock:
         fcntl.lockf(lock, fcntl.LOCK_EX, 1, place)
         yield
@@ -1774,7 +1775,6 @@ def save_post(url):
         return result(False, "Grabbit doesn't support this link yet. Copy it from the post itself.",
                       reason="unsupported")
     try:
-        SUPPORT.mkdir(parents=True, exist_ok=True)
         with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
             return download(post)
     except FileNotFoundError as e:
