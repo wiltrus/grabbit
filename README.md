@@ -9,6 +9,10 @@ A free menu-bar app for macOS 13 and later.</p>
 
 <p align="center"><img src="docs/images/demo.gif" width="720" alt="Point at a picture on a web page, press ⌃⌥S, and the picture lands in your Grabbit folder with a green check mark"></p>
 
+**New in 0.6.0** (43 seconds, sound on):
+
+https://github.com/user-attachments/assets/497c7c74-4881-4736-a10c-d6cfbcd22302
+
 ## Get it
 
 1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple M-series chip, otherwise **Intel**.
