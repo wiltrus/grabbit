@@ -189,6 +189,7 @@ GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".h
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
+EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
@@ -208,7 +209,7 @@ def split_page(url):
     """capture.js adds the page a picture was on as #grabbit-from=<page>. Fragments never reach
     servers, so it is only for Grabbit. Returns (the link without it, the page or None)."""
     link, found, page = url.partition(FROM_PAGE)
-    page = unquote(page.partition(SHOWN_PICTURE)[0]) if found else ""
+    page = unquote(page.partition(EXTRA)[0]) if found else ""
     # fullmatch, not match with $: $ also matches before a final newline (%0A), which would end
     # up in the Referer header.
     return link, (page if re.fullmatch(r"https?://\S+", page) else None)
@@ -251,11 +252,25 @@ def is_local(host):
 def shown_picture(url):
     """The picture that was under the pointer, when it sat in a link to something else. capture.js
     adds it after the page, as &grabbit-image=<link>. None if there is none, or it isn't on the web."""
-    picture = unquote(url.partition(FROM_PAGE)[2].partition(SHOWN_PICTURE)[2])
+    picture = unquote(url.partition(FROM_PAGE)[2].partition(SHOWN_PICTURE)[2].partition(EXTRA)[0])
     if not re.fullmatch(r"https://\S+", picture):
         return None
     host = urlsplit(picture).hostname
     return picture if host and not is_local(host) else None
+
+
+def shown_streams(url):
+    """The playlists a page had loaded when its video was grabbed, and how long that video is.
+    capture.js adds them as &grabbit-length=<seconds>&grabbit-stream=<link>&grabbit-stream=<link>…
+    Returns (links, seconds), or ([], 0)."""
+    extras = [part.partition("=") for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:]]
+    try:
+        length = float(next((value for name, _, value in extras if name == "length"), "nan"))
+    except ValueError:
+        length = -1
+    links = [unquote(value) for name, _, value in extras if name == "stream"][:16]
+    links = [x for x in links if re.fullmatch(r"https://\S+", x)]
+    return (links, length) if links and 0 <= length < 86400 else ([], 0)
 
 
 def file_behind(link):
@@ -301,6 +316,9 @@ def generic(url, content_type=None):
     host = (page and urlsplit(page).hostname) or u.hostname
     kind = media_kind(u.path, content_type)
     toot = not kind and MASTODON_POST.fullmatch(u.path)
+    streams, length = ([], 0) if kind or toot else shown_streams(url)
+    if streams:  # A page can have several videos. The length tells them apart.
+        bare += f"#{length:.0f}" if length else ""
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
@@ -313,9 +331,11 @@ def generic(url, content_type=None):
         "larger": larger(link),
         "shown": shown_picture(url),
         "referer": page,
+        "streams": streams,
+        "length": length,
         "video_url": link,
         "methods": {"image": ["file"], "video": ["file", "video"], "audio": ["file", "video"]}.get(
-            kind, ["page", "video"] if toot else ["video"]),
+            kind, ["page", "video"] if toot else ["stream", "video"] if streams else ["video"]),
     }
 
 
@@ -1168,6 +1188,183 @@ def file_command(link, referer, target):
             + WEB_ONLY + (["-e", referer] if referer else []) + ["-o", str(target), link])
 
 
+# ---------------------------------------------------------------- streams
+def playlist_length(text):
+    """How long the video in a playlist is, in seconds. 0 for a list of other playlists, and for a
+    live broadcast."""
+    if "#EXTM3U" in text[:200]:
+        return sum(map(float, re.findall(r"#EXTINF:\s*(\d+(?:\.\d+)?)", text))) if "#EXT-X-ENDLIST" in text else 0
+    if "<MPD" not in text or is_live(text):
+        return 0
+    lasts = (re.search(r"""<MPD[^>]*\smediaPresentationDuration=["']([^"']+)""", text)
+             or re.search(r"""<Period[^>]*\sduration=["']([^"']+)""", text))
+    parts = lasts and re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", lasts[1])
+    return sum(float(n or 0) * size for n, size in zip(parts.groups(), (86400, 3600, 60, 1))) if parts else 0
+
+
+def is_live(text):
+    """Whether a playlist is a broadcast that is still going on."""
+    return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^>]*\stype=["']dynamic""", text))
+
+
+def fetch_all(links, referer):
+    """What each link holds, b"" for those that can't be read. All are fetched at once."""
+    links = [x for x in links if urlsplit(x).scheme == "https" and not is_local(urlsplit(x).hostname)]
+    found = {}
+    with tempfile.TemporaryDirectory() as folder:
+        cmd = ["/usr/bin/curl", "-q", "-sL", "-Z", "--compressed", "--max-time", "12", "--max-filesize", "20M",
+               "-A", USER_AGENT] + WEB_ONLY + (["-e", referer] if referer else [])
+        for i, link in enumerate(links):
+            cmd += ["-g", "-o", f"{folder}/{i}", link]
+        if links:
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        for i, link in enumerate(links):
+            file = Path(folder, str(i))
+            found[link] = file.read_bytes() if file.exists() else b""
+    return found
+
+
+def read_playlists(links, referer):
+    return {link: data.decode(errors="replace") for link, data in fetch_all(links, referer).items()}
+
+
+def join_parts(texts, referer, folder):
+    """The page only loaded the lists for one quality, and that can be one for the picture and one for
+    the sound. Looks at the first piece of each, and writes down both for yt-dlp. Returns what to give it:
+    that file, or the link that has both already, or "" when it can't tell."""
+    first = {}
+    for link, text in texts.items():
+        start = re.search(r"""#EXT-X-MAP:[^\n]*URI="([^"]+)""", text)
+        piece = re.search(r"#EXTINF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
+        if piece and "#EXT-X-KEY" not in text:
+            first[link] = [urljoin(link, m[1]) for m in (start, piece) if m]
+    pieces = fetch_all(list(dict.fromkeys(x for links in first.values() for x in links)), referer)
+    pictures, sounds = [], []
+    for link, links in first.items():
+        file = Path(folder, "piece")
+        file.write_bytes(b"".join(pieces.get(x, b"") for x in links))
+        try:
+            told = probe(file)
+        except OSError:
+            return ""
+        size = re.search(r"Video: .*?\b(\d{2,5})x(\d{2,5})\b", told)
+        if size and "Audio:" in told:
+            return link
+        if size:
+            pictures.append((int(size[1]) * int(size[2]), link, codec_from_ffmpeg(told)))
+        elif "Audio:" in told:
+            sounds.append(link)
+    if not pictures or not sounds:
+        return max(pictures)[1] if pictures else ""
+    _, picture, codec = max(pictures)
+    part = {"protocol": "m3u8_native", "ext": "mp4", "http_headers": {"User-Agent": USER_AGENT, **({"Referer": referer} if referer else {})}}
+    both = Path(folder, "both.json")
+    both.write_text(json.dumps({"id": "both", "title": "both", "ext": "mp4", "extractor": "generic", "extractor_key": "Generic", "formats": [
+        {**part, "format_id": "sound", "url": sounds[0], "vcodec": "none", "acodec": "mp4a.40.2"},
+        {**part, "format_id": "picture", "url": picture, "vcodec": codec, "acodec": "none"}]}))
+    return str(both)
+
+
+def matching_streams(links, length, referer, folder):
+    """Which of these playlists are the video that was playing: the ones as long as it, best first.
+    Advertisements and the page's other videos have other lengths. With length 0, for a video that
+    didn't say, the page must have only one. The list with all the qualities counts more than the
+    list for one of them, which may lack sound. Returns (links, whether they are sure to be right,
+    whether the page plays a live broadcast)."""
+    texts = read_playlists(links, referer)
+    # SVT answers with where the playlist is: {"location": "https://…"}
+    told = [m[0] for text in texts.values() if text.lstrip().startswith("{") and len(text) < 5000
+            for m in [re.search(r"""https://[^\s"'\\]+\.(?:m3u8|mpd)[^\s"'\\]*""", text)] if m]
+    texts.update(read_playlists([x for x in dict.fromkeys(told) if x not in texts], referer))
+    first = {}  # A list of playlists says nothing about length, so the first one in it is read.
+    for link, text in texts.items():
+        if "#EXT-X-STREAM-INF" in text:
+            inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
+            if inside:
+                first[link] = urljoin(link, inside[1])
+    more = read_playlists(sorted(set(first.values()) - set(texts)), referer)
+    found, lengths = [], []
+    for i, (link, text) in enumerate(texts.items()):
+        lasts = playlist_length({**more, **texts}.get(first[link], "") if link in first else text)
+        off = abs(lasts - length) if length else 0
+        if lasts and off <= max(1.0, length * 0.005):
+            found.append((link not in first and "<MPD" not in text, round(off), i, link))
+            lengths.append(lasts)
+    live = not lengths and any(map(is_live, [*texts.values(), *more.values()]))
+    if not length and lengths and max(lengths) - min(lengths) > max(1.0, max(lengths) * 0.005):
+        return [], False, live
+    whole = [x for x in sorted(found) if not x[0]]
+    if whole or not found:
+        return [x[3] for x in whole][:2], bool(whole and length), live
+    parts = [x[3] for x in sorted(found)][:6]
+    both = join_parts({link: texts[link] for link in parts}, referer, folder)
+    return [both] if both else parts[:2], bool(length and both.startswith("/")), live
+
+
+def named_in_page(text, url):
+    """The one video a page names in its HTML, as a link Grabbit knows what to do with, or "". For
+    pages yt-dlp finds nothing in. With several, nobody knows which one was meant."""
+    plain = html.unescape(re.sub(r"\\u002f", "/", text, flags=re.I).replace("\\/", "/").replace("\\u0026", "&"))
+    # What the page itself tells other sites is its video.
+    told = [item["contentUrl"] for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"
+            and isinstance(item.get("contentUrl"), str)]
+    told += [m[2] for tag in re.findall(r"<meta\b[^>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
+             for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
+    told = list(dict.fromkeys(urljoin(url, html.unescape(x)) for x in told))
+    lists = re.findall(r"https://[^\s\"'<>\\]{1,2000}?\.(?:m3u8|mpd)(?![\w/])[^\s\"'<>\\]*", plain)
+    lists = list(dict.fromkeys([x for x in told if re.search(r"\.(?:m3u8|mpd)(?:$|\?)", x)] + lists))
+    if 0 < len(lists) <= 16:
+        return (url.split("#")[0] + FROM_PAGE + quote(url, safe="") + EXTRA + "length=0"
+                + "".join(EXTRA + "stream=" + quote(x, safe="") for x in lists))
+    players = set(re.findall(r"https://(?:www\.)?youtube(?:-nocookie)?\.com/embed/[\w-]{11}(?![\w-])"
+                             r"|https://player\.vimeo\.com/video/\d+(?:\?h=\w+)?", plain))
+    files = {x for x in told if media_kind(urlsplit(x).path) == "video"}
+    found = players or files
+    return found.pop() + FROM_PAGE + quote(url, safe="") if len(found) == 1 else ""
+
+
+def read_page(url, extra=()):
+    try:
+        return subprocess.run(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M",
+                               "-A", USER_AGENT] + WEB_ONLY + PAGE_HEADERS + [*extra, url],
+                              capture_output=True, timeout=15).stdout.decode(errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def asks_player(url):
+    """TV 2 and VGTV name their videos in an answer of their own, which their players ask for.
+    Returns ("tv2" or "vgtv", the video's number), or None for any other page."""
+    u = urlsplit(url)
+    host = HOST_PREFIX.sub("", (u.hostname or "").lower())
+    number = re.search(r"/video/(?:[^?]*/)?(\d{4,10})(?:/|$)", u.path)
+    number = number[1] if number else (parse_qs(u.query).get("id") or [""])[0]
+    site = {"tv2.no": "tv2", "vgtv.no": "vgtv", "tv.vg.no": "vgtv"}.get(host)
+    return (site, number) if site and re.fullmatch(r"\d{4,10}", number) else None
+
+
+def video_named_by(url):
+    """named_in_page(), for a page on the web, or for what the site's player is told."""
+    site, number = asks_player(url) or ("", "")
+    if site == "tv2":
+        return named_in_page(read_page("https://tv2news.play.cf.eu-north-1-prod.vmnd.tv/api/v2/asset/"
+                                       f"{number}/play?contentType=application%2Fx-mpegurl", ["-X", "POST"]), url)
+    if site == "vgtv":
+        answer = read_page(f"https://svp.vg.no/svp/api/v1/vgtv/assets/{number}?appName=vgtv-frontend-production")
+        try:
+            streams = json.loads(answer or "{}")
+            # Videos for subscribers are locked.
+            if "encrypted" not in str(streams.get("streamConfiguration")) and streams["streamUrls"].get("hls"):
+                return named_in_page(json.dumps(streams["streamUrls"]["hls"]), url)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return ""
+    return named_in_page(read_page(url), url)
+
+
 # ---------------------------------------------------------------- post pages
 # Sites no downloader knows (LinkedIn pictures, Threads, Dribbble). Grabbit reads the post's own
 # page and saves the pictures and videos it names, at the largest size the page offers. A site file
@@ -1534,7 +1731,14 @@ def build_commands(post, tmp, config):
     # The cookie arguments: read once, and only for a tool that can use them.
     login = functools.cache(lambda: cookie_args(config, post["source"], post["video_url"]))
 
-    for method in post["methods"]:
+    # A playlist that may lack sound, or be another video, waits until the page itself has been tried.
+    methods = post["methods"]
+    streams = []
+    if "stream" in methods:
+        streams, whole, post["live"] = matching_streams(post["streams"], post["length"], post["media"], tmp)
+        if not whole:
+            methods = [m for m in methods if m != "stream"] + ["stream"]
+    for method in methods:
         if method == "direct":
             target = Path(tmp) / "img" / Path(post["source"]).name
             target.parent.mkdir()
@@ -1561,7 +1765,7 @@ def build_commands(post, tmp, config):
                 continue
             jar = cookie_args(config, post["source"])[1:] if PAGES[reader][1] else []
             commands.append((page_command(reader, post["source"], tmp + "/p", jar), "p"))
-        elif method == "video":
+        elif method in ("video", "stream"):
             ytdlp = ytdlp_command()
             if ytdlp is None:
                 missing.append("yt-dlp")
@@ -1572,9 +1776,18 @@ def build_commands(post, tmp, config):
             if post.get("embedded"):
                 # Some Vimeo videos only play on the pages they were made for.
                 args += ["--referer", post["embedded"]]
-            commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", "15",
-                              "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
-                              "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [post["video_url"]], "v"))
+            links = [post["video_url"]]
+            if method == "stream":
+                links = streams
+                site = urlsplit(post["media"])
+                args += ["--referer", post["media"], "--add-headers", f"Origin:https://{site.netloc}",
+                         "--concurrent-fragments", "4"]
+            for link in links:
+                if link.startswith("/"):  # What join_parts() wrote.
+                    args, link = args + ["-f", "picture+sound"], "--load-info-json=" + link
+                commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", "15",
+                                  "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
+                                  "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [link], "v"))
     return commands, missing
 
 
@@ -1697,6 +1910,8 @@ def download(post):
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
         for cmd, sub in commands:
+            # Whatever answered before this, this one gets its own time to start.
+            deadline = max(deadline, time.monotonic() + IDLE_SECONDS)
             try:
                 for attempt in range(3):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
@@ -1724,6 +1939,8 @@ def download(post):
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
                 if code and sub != "g":
+                    if sub == "v":  # The next one must not go on from half a video.
+                        shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
                 errors.append((e.stderr or b"").decode(errors="replace"))
@@ -1758,6 +1975,10 @@ def download(post):
                             break
             files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
                            and p.suffix.lower() in wanted and p.stat().st_size > 0)
+            if sub == "v" and files and post.get("streams") and tool("ffmpeg") and not video_codec(files[0]):
+                errors.append("Found only sound")
+                shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                continue
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
@@ -1827,6 +2048,8 @@ def download(post):
                               account=account, **about)
     if cookie_problem:
         errors.insert(0, cookie_problem)
+    if post.get("live"):
+        errors.append("does not pass filter (!is_live)")
     reason, message = explain(errors, missing)
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
@@ -1851,6 +2074,24 @@ def save_link(url):
     return out
 
 
+def named_post(page):
+    """The post for the one video a page names, or False."""
+    link = video_named_by(page)
+    post = link and (parse(link) or generic(link))
+    if not post:
+        return False
+    if post["site"].get("key") == "VM":
+        post["embedded"] = split_page(link)[1]
+    if post.get("streams"):
+        post["methods"] = ["stream"]  # yt-dlp has had the page already, or can't read it.
+    return post
+
+
+def download_alone(post):
+    with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
+        return download(post)
+
+
 def save_post(url):
     try:
         url = long_link(url)
@@ -1871,8 +2112,27 @@ def save_post(url):
         return result(False, "Grabbit doesn't support this link yet. Copy it from the post itself.",
                       reason="unsupported")
     try:
-        with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
-            return download(post)
+        page = post["media"].split("#")[0] if post["site"].get("key") == "Web" and post["methods"] == ["video"] else ""
+        named = None  # Not asked yet.
+        # yt-dlp doesn't know TV 2, and waits for a server VGTV no longer has.
+        if page and asks_player(page):
+            named = named_post(page)
+            if named:
+                return download_alone(named)
+        out = download_alone(post)
+        if page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
+            other = named_post(page) if named is None else None
+        elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
+                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing")):
+            # An address the site left behind and no longer serves. Its player has another one.
+            other = generic(post["referer"])
+        else:
+            other = None
+        if other:
+            second = download_alone(other)
+            if second["ok"] or second["reason"] in ("live", "drm", "login"):
+                return second
+        return out
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
             return result(False, REINSTALL, reason="ffmpeg")

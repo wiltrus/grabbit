@@ -140,3 +140,35 @@ test("a page in a window behind only counts when the pointer is on it", async ()
     assert.deepEqual(await ask(false, true), { link, error: "", front: false })
     assert.deepEqual(await ask(false, false), { link: "", error: "not-in-front", front: false })
 })
+
+test("a player in a frame, and a player that has to be asked", async () => {
+    const chrome = fakeBrowser()
+    const context = vm.createContext({ chrome: chrome.api, setTimeout })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+        vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    }
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
+    const grab = async answer => {
+        const asked = []
+        chrome.api.scripting = { executeScript: async ({ target, world, args }) => {
+            asked.push((target.allFrames ? "frames " : "page ") + world)
+            return [answer(target.allFrames, world, args[1])].flat().map(result => ({ result }))
+        } }
+        await chrome.hear[0]({ type: "grab", id: "a" })
+        return [chrome.sent.at(-1).link, asked]
+    }
+    const outside = "https://player.example.org/1#grabbit-from=x&grabbit-frame"
+    const found = (depth, link, over = true) => ({ depth, link, over })
+    // The innermost one with the pointer in it. A post that is only a link gets the page along.
+    assert.deepEqual(await grab((frames) => frames ? [found(0, ""), found(1, "https://a.example/1"), found(2, "https://vimeo.com/1"), found(3, "https://b.example/1", false)] : outside),
+        ["https://vimeo.com/1#grabbit-from=https%3A%2F%2Fnews.example.com%2F1", ["page ISOLATED", "frames ISOLATED"]])
+    // Nothing in there: the frame's own address stays.
+    assert.equal((await grab((frames) => frames ? [found(0, ""), null] : outside))[0], outside)
+    // Asked again as part of the page, and only used when it knew more.
+    const page = "https://news.example.com/1#grabbit-from=x&grabbit-length=9.00", more = page + "&grabbit-stream=y&grabbit-more"
+    assert.deepEqual(await grab((frames, world) => world === "MAIN" ? more : page + "&grabbit-more"), [more, ["page ISOLATED", "page MAIN"]])
+    assert.equal((await grab((frames, world) => world === "MAIN" ? "" : page + "&grabbit-more"))[0], page + "&grabbit-more")
+    // A picture or a known post is never looked up again.
+    assert.deepEqual(await grab(() => "https://vimeo.com/2"), ["https://vimeo.com/2", ["page ISOLATED"]])
+})

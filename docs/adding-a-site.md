@@ -73,11 +73,20 @@ Sites without a file still work. When no site file matches the page, or a site's
 
 1. A link to a picture or video file (`.jpg`, `.png`, `.webp`, `.gif`, `.avif`, `.heic`, `.tif`, `.svg`, `.mp4`, `.mov`, `.webm`, `.m4v`), or to sound (`.mp3`, `.m4a`, `.wav`, `.aif`, `.flac`, `.ogg` and more).
 2. A picture: the largest candidate in its `srcset` and its `<picture>` sources, else its own link. Icons and avatars under 64 px are skipped when their size is known, SVG drawings under 24 px.
-3. A video: the file it plays. If it streams from a `blob:` link, the page instead, but only on sites without a file.
+3. A video: the file it plays. If it streams from a `blob:` link, the page instead, but only on sites without a file. See "Videos in pieces" below.
 4. A sound player, or an SVG drawing that is part of the page.
 5. A CSS background picture on the element or a few of its parents.
 6. A picture or video under a layer on top of it, or the only video in a player around the pointer.
 7. A drawing in a button, or the only one in the link or button under the pointer.
+
+A playing video wins over its own still and over the arrow on its play button. An advertisement in front of a video gives the video behind it.
+
+### Videos in pieces
+Most news sites and video services play a list of small pieces (HLS or DASH). The link then carries the page, the length of the video, and every list the page has loaded or names: `#grabbit-from=<page>&grabbit-length=<seconds>&grabbit-stream=<list>…`. `save.py` picks the list that is as long as the video, so it isn't an advertisement or another video on the page, and falls back to yt-dlp on the page. Locked videos (DRM) and live broadcasts are left alone.
+
+Two endings tell the extension to look further. `&grabbit-frame`: the pointer is on another site's player, so the same script runs inside that frame. `&grabbit-more`: the browser had forgotten what the page loaded, so the script runs once more as part of the page, where it can read what the player keeps.
+
+With only a copied link, or in Safari, `save.py` tries yt-dlp first and then the one video the page names in its HTML.
 
 Drawings in the page only count on sites without a file. They have no address, so `capture.js` writes the drawing itself into the link, as `data:image/svg+xml`, with its colours from the page's style sheet and the symbols and gradients it uses. Scripts are left out.
 

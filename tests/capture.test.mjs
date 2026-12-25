@@ -93,6 +93,8 @@ test("Pages Grabbit doesn't know give nothing", () => {
 // Any other site: the picture or video under the pointer, with the page added for the Referer.
 const PAGE = "https://example.com/story/1"
 const FROM = "#grabbit-from=" + encodeURIComponent(PAGE)
+// A page with a video in pieces that says nothing about where they come from.
+const STREAMS = PAGE + FROM + "&grabbit-length=0.00&grabbit-more"
 
 test("Any site: the largest picture in a srcset", () => {
     const html = `<img id=x src="/s.jpg" srcset="/s.jpg 320w, https://cdn.example.net/l.jpg?w=1600,q=80 1600w, /m.jpg 800w">`
@@ -141,10 +143,10 @@ test("Any site: a video file, or the page when the video streams", () => {
     assert.equal(run(PAGE, `<video id=x src="/v.webm"></video>`, "#x"), "https://example.com/v.webm" + FROM)
     assert.equal(run(PAGE, `<video id=x><source src="/v.mp4" type="video/mp4"></video>`, "#x"),
         "https://example.com/v.mp4" + FROM)
-    assert.equal(run(PAGE, `<video id=x src="blob:https://example.com/1"></video>`, "#x"), PAGE)
+    assert.equal(run(PAGE, `<video id=x src="blob:https://example.com/1"></video>`, "#x"), STREAMS)
     // The controls of a player are on top of the video.
     const player = `<div class=player><video src="blob:https://example.com/1"></video><button id=x>Play</button></div>`
-    assert.equal(run(PAGE, player, "#x"), PAGE)
+    assert.equal(run(PAGE, player, "#x"), STREAMS)
 })
 
 test("Known sites keep their own rules, and fall back to the picture under the pointer", () => {
@@ -239,7 +241,7 @@ test("Any site: a <source> for phones is left alone", () => {
 
 test("Any site: a video that hasn't loaded, and a preview that links to its own page", () => {
     // Used to give https://example.com/undefined.
-    assert.equal(run(PAGE, `<div><video id=x></video></div>`, "#x"), PAGE)
+    assert.equal(run(PAGE, `<div><video id=x></video></div>`, "#x"), STREAMS)
     assert.equal(run(PAGE, `<a href="/watch/7"><video id=x src="blob:https://example.com/1"></video></a>`, "#x"), "https://example.com/watch/7")
 })
 
@@ -250,7 +252,7 @@ test("Any site: a player from another site", () => {
     assert.equal(frame("about:blank"), "")
     const page = placed(`<div><iframe id=big src="https://player.example.org/v/1"></iframe></div><div><iframe id=ad src="https://ads.example.org/1"></iframe></div>`,
         { big: [0, 0, 800, 450], ad: [0, 500, 300, 50] })
-    assert.equal(page.at("big"), "https://player.example.org/v/1" + FROM)
+    assert.equal(page.at("big"), "https://player.example.org/v/1" + FROM + "&grabbit-frame")
     assert.equal(page.at("ad"), "")
 })
 
@@ -261,7 +263,7 @@ test("Any site: a picture inside a web component", () => {
     shadow.innerHTML = `<img src="/inside.jpg">`
     // jsdom has no pointer. The browser answers :hover with the element under it.
     const find = shadow.querySelectorAll.bind(shadow)
-    shadow.querySelectorAll = s => find(s === ":hover" ? "img" : s)
+    shadow.querySelectorAll = s => find(s === ":hover:not(x-none)" ? "img" : s)
     assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
 })
 
@@ -422,4 +424,80 @@ test("Any site: an arrow on a video is part of it, a logo on a picture is a draw
     assert.match(page.at("letter"), /^data:/)
     assert.match(page.at("logo"), /^data:/)
     assert.equal(page.at("waves"), "https://example.com/hero.jpg" + FROM)
+})
+
+// A page with videos in pieces: where they lie, how long they are, and what the browser has loaded.
+function playing(html, videos, loaded = [], script = "") {
+    const dom = new JSDOM(html, { url: PAGE, runScripts: "outside-only" })
+    const { document, location } = dom.window
+    const place = (id, [left, top, width, height]) => {
+        document.getElementById(id).getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })
+    }
+    for (const [id, { box, seconds, time = 1, key = null }] of Object.entries(videos)) {
+        const e = document.getElementById(id)
+        if (seconds !== undefined) Object.defineProperties(e, { duration: { value: seconds }, currentTime: { value: time }, mediaKeys: { value: key } })
+        if (box) place(id, box)
+    }
+    dom.window.performance.getEntriesByType = () => loaded.map(name => ({ name }))
+    if (script) dom.window.eval(script)
+    const at = id => resolve(sites, location, document, document.getElementById(id))
+    const streams = link => [...link.matchAll(/&grabbit-stream=([^&]*)/g)].map(m => decodeURIComponent(m[1]))
+    return { dom, at, streams }
+}
+const BOX = { box: [0, 0, 800, 450], seconds: 38.2 }
+
+test("Any site: a video in pieces brings along the lists the page loaded, and its length", () => {
+    const html = `<video id=x src="blob:https://example.com/1"></video><script type="application/json">{"u":"https:\\/\\/cdn.example.com\\/other.m3u8?a=1\\u0026b=2"}</script>`
+    const page = playing(html, { x: BOX }, ["https://cdn.example.com/film.m3u8/piece-1.ts", "https://cdn.example.com/a.mpd?t=1",
+        "https://count.example.com/ping?video=https%3A%2F%2Fcdn.example.com%2Ffilm.m3u8", "http://cdn.example.com/old.m3u8", "https://cdn.example.com/app.js"])
+    const link = page.at("x")
+    assert.ok(link.startsWith(PAGE + FROM + "&grabbit-length=38.20&grabbit-stream="), link)
+    // The newest first. A piece names its list, and a counter that mentions a list isn't one.
+    assert.deepEqual(page.streams(link), ["https://cdn.example.com/a.mpd?t=1", "https://cdn.example.com/film.m3u8", "https://cdn.example.com/other.m3u8?a=1&b=2"])
+    assert.ok(!link.includes("&grabbit-more"))
+})
+
+test("Any site: no lists for a locked video", () => {
+    const page = playing(`<video id=x src="blob:https://example.com/1"></video>`, { x: { ...BOX, key: {} } }, ["https://cdn.example.com/a.mpd"])
+    assert.equal(page.at("x"), PAGE)
+})
+
+test("Any site: the player is asked when the browser didn't remember the list", () => {
+    const html = `<div id=player><video id=x src="blob:https://example.com/1"></video></div>`
+    const script = `document.getElementById("player").player = { get trap() { window.ran = true }, source: { url: "https://cdn.example.com/mine.m3u8" } }`
+    const page = playing(html, { x: BOX }, [], script)
+    const link = page.at("x")
+    assert.deepEqual(page.streams(link), ["https://cdn.example.com/mine.m3u8"])
+    assert.ok(link.endsWith("&grabbit-more"))
+    assert.equal(page.dom.window.ran, undefined)  // Nothing in the page is run.
+})
+
+test("Any site: the video behind an advertisement, never the advertisement", () => {
+    const html = `<div><video id=film src="blob:https://example.com/1"></video><video id=ad src="https://r1.gvt1.com/videoplayback/1"></video>
+        <iframe id=frame src="https://imasdk.googleapis.com/js/core/bridge3.html"></iframe></div>`
+    const page = playing(html, { film: BOX, ad: { box: [0, 0, 800, 450], seconds: 15 }, frame: { box: [0, 0, 800, 450] } }, ["https://cdn.example.com/film.m3u8"])
+    for (const id of ["ad", "frame"]) assert.ok(page.at(id).startsWith(PAGE + FROM + "&grabbit-length=38.20&grabbit-stream="), id)
+})
+
+test("Any site: a playing video wins over its still and over the arrow on its button", () => {
+    const html = `<div><video id=film src="/film.mp4"></video><img id=still src="/still.jpg"><button id=b><img id=arrow src="data:image/svg+xml,%3Csvg/%3E"></button><img id=logo src="/logo.png"></div>`
+    const boxes = time => ({ film: { ...BOX, time }, still: { box: [0, 0, 800, 450] }, arrow: { box: [370, 195, 60, 60] }, b: { box: [370, 195, 60, 60] }, logo: { box: [20, 20, 120, 80] } })
+    const page = playing(html, boxes(3))
+    assert.equal(page.at("still"), "https://example.com/film.mp4" + FROM)
+    assert.equal(page.at("arrow"), "https://example.com/film.mp4" + FROM)
+    assert.equal(page.at("logo"), "https://example.com/logo.png" + FROM)
+    assert.equal(playing(html, boxes(0)).at("still"), "https://example.com/still.jpg" + FROM)  // Not started.
+})
+
+test("Any site: the play button of a player built from web components", () => {
+    const page = playing(`<div id=player></div>`, { player: { box: [0, 0, 800, 450] } })
+    const { document } = page.dom.window, host = document.getElementById("player")
+    const shadow = host.attachShadow({ mode: "open" })
+    shadow.innerHTML = `<div><video src="/film.mp4"></video></div><button><svg width="60" height="60"><path d="M0 0"/></svg></button>`
+    const box = (e, left, top, width, height) => { e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height }) }
+    box(shadow.querySelector("video"), 0, 0, 800, 450)
+    for (const e of shadow.querySelectorAll("button, svg")) box(e, 370, 195, 60, 60)
+    const plain = shadow.querySelectorAll.bind(shadow)  // jsdom has no pointer.
+    shadow.querySelectorAll = s => plain(s === ":hover:not(x-none)" ? "svg" : s)
+    assert.equal(page.at("player"), "https://example.com/film.mp4" + FROM)
 })
