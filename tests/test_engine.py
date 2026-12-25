@@ -3,6 +3,7 @@ Run with: python3 -m unittest discover -s tests"""
 import ast
 import importlib.util
 import json
+import math
 import signal
 import subprocess
 import sys
@@ -1094,6 +1095,125 @@ class ToolUpdate(unittest.TestCase):
         self.assertTrue((self.support / "vendor/old").exists())
         self.assertFalse((self.support / "vendor.new").exists())
         self.assertFalse((self.support / "last-update").exists())
+
+
+def drawing(width, height, seed=1, part=(0, 0, 1, 1), turned=False):
+    """A PNG of a made-up scene, or of a part of it: left, top, right and bottom from 0 to 1."""
+    def shade(x, y):
+        spots = (((x - .5 - .3 * math.sin(seed * k * 7)) ** 2 + (y - .5 - .3 * math.cos(seed * k * 5)) ** 2) ** .5 for k in range(1, 5))
+        return int(127 + 120 * math.sin(seed + 3 * x) * math.cos(2 * seed * y)) // 2 + (90 if min(spots) < .16 else 0)
+
+    left, top, right, bottom = part
+    rows = b""
+    for y in range(0, height, 8):
+        line = b""
+        for x in range(0, width, 8):
+            across, down = left + (x + 4) / width * (right - left), top + (y + 4) / height * (bottom - top)
+            line += bytes([shade(down, 1 - across) if turned else shade(across, down)]) * min(8, width - x)
+        rows += (b"\0" + line) * min(8, height - y)
+    chunk = lambda kind, data: len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\0\0\0\0")
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+class LargestVersion(unittest.TestCase):
+    """The step that fetches guesses together with the picture on the page, and keeps the best that shows the same."""
+    PAGE = "https://example.com/thumb/a.png?w=240"
+    WHOLE = "https://example.com/thumb/a.png"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name) / "Grabs"
+        self.folder.mkdir()
+
+    def largest(self, *files):
+        """Which of these it picks: 0 for the first guess, the last for the picture on the page."""
+        folder, paths = Path(tempfile.mkdtemp(dir=self.folder.parent)), []
+        for i, data in enumerate(files):
+            paths.append(folder / str(i))
+            if data is not None:
+                paths[-1].write_bytes(data)
+        best = save.largest(paths)
+        return paths.index(best) if best else None
+
+    def test_takes_the_largest_that_shows_the_same(self):
+        small = drawing(240, 160)
+        self.assertEqual(self.largest(drawing(960, 640), small), 0)
+        self.assertEqual(self.largest(drawing(480, 320), drawing(960, 640), small), 1)
+        # Another picture, a smaller one, and none at all.
+        self.assertEqual(self.largest(drawing(960, 640, seed=2), small), 1)
+        self.assertEqual(self.largest(drawing(120, 80), small), 1)
+        self.assertEqual(self.largest(None, b"<html>Not found</html>", small), 2)
+        # The page's own didn't come, so there is nothing to compare with.
+        self.assertEqual(self.largest(None, drawing(960, 640), None), 1)
+        self.assertIsNone(self.largest(None, None))
+
+    def test_sites_cut_and_turn_their_copies(self):
+        whole = drawing(960, 640)
+        self.assertEqual(self.largest(whole, drawing(200, 200, part=(1 / 6, 0, 5 / 6, 1))), 0)
+        self.assertEqual(self.largest(whole, drawing(240, 160, part=(.25, .25, .75, .75))), 0)
+        self.assertEqual(self.largest(whole, drawing(200, 200, seed=3)), 1)
+        self.assertEqual(self.largest(drawing(640, 960, turned=True), drawing(240, 160)), 0)
+
+    def test_what_moves_is_not_swapped_for_a_still(self):
+        frame = b"\x21\xf9\x04\0\0\0\0\0\x2c"
+        moving = self.folder / "moving"
+        for data, answer in ((b"GIF89a" + frame * 2, True), (b"GIF89a" + frame, False), (b"RIFF\0\0\0\0WEBPVP8X\0ANIM", True),
+                             (b"RIFF\0\0\0\0WEBPVP8 ", False), (b"\x89PNG\r\n\x1a\n\0\0\0\x08acTL", True), (drawing(16, 16), False),
+                             (b"\0\0\0\x1cftypavis", True), (b"\0\0\0\x1cftypavif", False)):
+            with self.subTest(data=data[:30]):
+                moving.write_bytes(data)
+                self.assertEqual(save.moves(moving), answer)
+        with mock.patch.object(save, "moves", lambda p: p.name == "1"):
+            self.assertEqual(self.largest(drawing(960, 640), drawing(240, 160)), 1)
+
+    def test_a_drawing_beats_its_pictures(self):
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>'
+        self.assertEqual(self.largest(svg, drawing(240, 160)), 0)
+
+    def grab(self, files, stalls=()):
+        """Saves self.PAGE from a web with these files."""
+        self.asked = []
+
+        def run(cmd, tmp, deadline):
+            links = [a for a in cmd if a.startswith("https://")]
+            targets = [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-o"]
+            self.asked.append(links)
+            for link, target in zip(links, targets):
+                if link in files:
+                    target.write_bytes(files[link])
+            if len(links) in stalls:
+                raise subprocess.TimeoutExpired(cmd, 15)
+            return (0 if all(link in files for link in links) else 56), deadline, "curl: (56) error: 404"
+
+        with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", dict), \
+                mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", return_value=False):
+            return save.save_post(self.PAGE)
+
+    def test_a_grab_tries_the_guesses_together_with_the_page_s_own(self):
+        out = self.grab({self.WHOLE: drawing(960, 640), self.PAGE: drawing(240, 160)})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.asked, [[self.WHOLE, self.PAGE]])
+        self.assertEqual(Path(out["files"][0]).read_bytes(), drawing(960, 640))
+        self.assertEqual([p.name for p in self.folder.iterdir()], [Path(out["files"][0]).name])
+
+    def test_a_wrong_guess_or_none_gives_the_page_s_own(self):
+        small = drawing(240, 160)
+        for files in ({self.WHOLE: drawing(960, 640, seed=2), self.PAGE: small}, {self.PAGE: small}):
+            out = self.grab(files)
+            self.assertEqual(self.asked, [[self.WHOLE, self.PAGE]])
+            self.assertEqual(Path(out["files"][0]).read_bytes(), small)
+            Path(out["files"][0]).unlink()
+        # All of them stalled: asks for the one on the page again, by itself.
+        out = self.grab({self.PAGE: small}, stalls=(2,))
+        self.assertEqual(self.asked, [[self.WHOLE, self.PAGE], [self.PAGE]])
+        self.assertTrue(out["ok"], out)
+
+    def test_nothing_there_says_so_once(self):
+        out = self.grab({})
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.asked, [[self.WHOLE, self.PAGE], [self.PAGE]])
 
 
 class WholePage(unittest.TestCase):

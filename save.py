@@ -26,6 +26,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -194,7 +195,9 @@ EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like thi
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
 # curl follows redirects to FTP and other protocols by default. Links from pages may only go to the web.
-WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https"]
+# Some sites (VisitNorway, Pixabay, ArtStation) turn curl away over HTTP/2, and answer it over HTTP/1.1. Of 173
+# hosts, none did the opposite.
+WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
 # What `file --mime-type` says, and the extension to save it with.
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
               "image/avif": ".avif", "video/mp4": ".mp4", "video/quicktime": ".mov",
@@ -329,6 +332,7 @@ def generic(url, content_type=None):
         "source": f"https://{u.netloc}{u.path}" if toot else page or link,
         "media": link,
         "larger": larger(link),
+        "perhaps": perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg") else [],
         "shown": shown_picture(url),
         "referer": page,
         "streams": streams,
@@ -367,23 +371,91 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
                   "images.ctfassets.net", "framerusercontent.com"}
+# … and those that send a small one then.
+LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200"}  # DigitaltMuseum.
 # Hosts that write the size into the path instead: host, what to look for, and what gives the original
-# or the largest size.
+# or the largest size, best first. One that starts with "//" is on another host.
 SIZED_BY_PATH = [
-    (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb.
-    (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/1600w/"),
+    (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com|i\.gr-assets\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb and Goodreads.
+    (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
     (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
     (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
     (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
     (r"assets\.awwwards\.com", r"^/awards/media/cache/[^/]+/", "/awards/"),
     (r"media\d*\.giphy\.com", r"^(/media/.+)/[^/]+\.webp$", r"\1/giphy.gif"),  # Few programs open moving WebP.
+    (r"media\d*\.tenor\.com", r"^((?:/m)?/[\w-]{11})AA[AP]\w{2}/([^/.]+)\.\w+$", r"\1AAAAC/\2.gif"),
     (r"res\.cloudinary\.com", r"^(/[^/]+/image/upload/)(?:[^/]+/)+?(v\d+/.+)$", r"\1\2"),
     (r"media\.(?:wired|vogue|newyorker|gq|vanityfair|architecturaldigest|pitchfork)\.com",
      r"^(/photos/[0-9a-f]+)/[^/]+/[^/]+/", r"\1/master/pass/"),  # Condé Nast.
     (r"f4\.bcbits\.com", r"^(/img/\w+)_\d+(?:\.\w+)?$", r"\1_0"),  # Bandcamp.
     (r"i\.etsystatic\.com", r"/il_\w+x\w+\.", "/il_fullxfull."),
     (r"static\.wixstatic\.com", r"^(/media/[^/]+)/v1/.+$", r"\1"),
+    (r"i\.scdn\.co", r"^/image/ab67616d0000[0-9a-f]{4}(?=[0-9a-f]{24}$)", "/image/ab67616d000082c1", "/image/ab67616d0000b273"),  # Spotify.
+    (r"[\w-]+\.mzstatic\.com", r"^(/image/thumb/.+)/[^/]+$", r"\1/9999x9999bb-100.jpg"),  # Apple Music, App Store and Podcasts.
+    (r"i\d\.sndcdn\.com", r"-t?\d+x\d+\.\w+$", "-original.jpg", "-original.png", "-t1080x1080.jpg"),  # SoundCloud.
+    (r"cdn-images\.dzcdn\.net", r"/\d+x\d+(-\d+)-\d+(-\d+-\d+\.jpg)$", r"/1900x1900\1-100\2"),  # Deezer.
+    (r"lastfm[\w-]*\.freetls\.fastly\.net", r"^/i/u/[^/]+/(?=[0-9a-f]{32}\.)", "/i/u/"),
+    (r"geo-media\.beatport\.com", r"^/image_size/\d+x\d+/", "/image_size/1400x1400/"),
+    (r"thumbnailer\.mixcloud\.com", r"^/unsafe/\d+x\d+/", "/unsafe/"),
+    (r"(?:image\.tmdb|media\.themoviedb)\.org", r"^/t/p/[^/]+/", "/t/p/original/"),
+    (r"a\.ltrbxd\.com", r"-0-\d+-0-\d+-crop(\.\w+)$", r"-0-2000-0-3000-crop\1", r"-0-1000-0-1500-crop\1"),  # Letterboxd.
+    (r"shared\.\w+\.steamstatic\.com", r"(/ss_[0-9a-f]+)\.\d+x\d+(\.\w+)$", r"\1.1920x1080\2"),
+    (r"i\.guim\.co\.uk", r"^/img/media/([0-9a-f]+/[\d_]+)/(?:master/)?(\d+\.\w+)$", r"//media.guim.co.uk/\1/\2"),  # The Guardian.
+    (r"ichef\.bbci\.co\.uk", r"^/(?:news|ace/\w+)/\d+/(.+?\.(?:jpe?g|png))(?:\.webp)?$", r"/news/raw/\1", r"/news/2048/\1"),
+    (r"static\.nike\.com", r"^/a/images/.+/([0-9a-f-]{36}/[^/]+)$", r"/a/images/\1"),
+    (r"assets\.adidas\.com", r"^/images/[^/]*_[^/]*/([0-9a-f]+_\d+/[^/]+)$", r"/images/\1"),
+    (r"[\w-]+\.(?:aliexpress-media|alicdn)\.com", r"^(/.+?\.(?:jpe?g|png|webp))_.+$", r"\1"),
+    (r"cdn\.midjourney\.com", r"^(/[0-9a-f-]{36}/\d+_\d+)(?:_\d+_\w+)?\.webp$", r"\1.png", r"\1.jpeg"),
+    (r"image\.civitai\.com", r"^(/[^/]+/[0-9a-f-]{36})/[^/]*=[^/]*/", r"\1/original=true/"),
+    (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/"),  # ArchDaily.
+    (r"d13mryl9xv19vu\.cloudfront\.net", r"_sm(?=(?:_motion)?\.\w+$)", "_md"),  # Frameset.
+    (r"dm\.savee-cdn\.com", r"^/asset-image/w\d+/", "/asset-image/original/"),
+    (r"th\.wallhaven\.cc", r"^/\w+/(\w\w)/(\w+)\.\w+$", r"//w.wallhaven.cc/full/\1/wallhaven-\2.jpg", r"//w.wallhaven.cc/full/\1/wallhaven-\2.png"),
+    (r"cdn\.pixabay\.com", r"^(/photo/.+)_\d+(\.\w+)$", r"\1_1280\2"),
+    (r"cdn\.pixabay\.com", r"^(/video/.+)_(?:tiny|small|medium)\.mp4$", r"\1_large.mp4", r"\1_medium.mp4"),
+    (r"assets\.mixkit\.co", r"^(/videos/(\d+)/\2)-\d+\.mp4$", r"\1-2160.mp4", r"\1-1080.mp4"),
+    (r"\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"=[\w-]+(?:=[\w,-]+)?$", "=s0"),
+    (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
+    (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
+    (r"media\.tate\.org\.uk", r"^(/art/images/work/.+)_\d+(\.jpg)$", r"\1_10\2"),
+    (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),
+    (r"static01\.nyt\.com", r"^(/images/.+)-\w+(\.\w+)$", r"\1-superJumbo\2"),
 ]
+
+# What a server is asked to do with a picture before it sends it (?w=400&q=60&fit=crop). Most send the picture
+# as it was uploaded without these.
+RESIZING = frozenset("""w h width height wid hei sw sh sm sfrm imwidth imheight impolicy im maxwidth maxheight max-w max-h
+    maxsidesize resizemode resize size fit crop cropw croph rect fp-x fp-y fp-z ar aspect aspect_ratio q quality qlt auto
+    format fm fmt output dpr mode rmode ranchor rxy cc x y heightx heighty heightw heighth bg bgcolor background trim pad
+    sharp sharpen strip optimize compression anchor upscale enlarge scale downsize gravity cbr progressive scl preset
+    tight usefocuspointforresize borderwidth mw mh iar""".split())
+# A signed link only works as it is.
+SIGNATURES = frozenset("s sig sign signature token hash hmac hm ik-s policy expires x-amz-signature x-goog-signature".split())
+PICTURE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:$|[?#])", re.I)
+# Those who sell pictures show a sample. What the page shows is what Grabbit takes.
+SOLD = re.compile(r"plus\.unsplash\.com|static\.vecteezy\.com|img\.freepik\.com|\w+\.ftcdn\.net|\w+\.alamy\.com"
+                  r"|(?:[\w-]+\.)*(?:istockphoto|gettyimages|shutterstock|dreamstime|depositphotos|123rf|envatousercontent|artlist|artgrid)"
+                  r"\.(?:com|io)|art(?:grid|list-content-images)\.imgix\.net")
+# How the programs many sites are made with name a smaller copy, and what gives the original.
+SMALLER_COPIES = [
+    (r"(/image/upload/)(?:(?:[a-z]{1,3}_[^/]+)/)+", r"\1"),  # Cloudinary, on a site's own address.
+    (r"/styles/[^/]+/public/(.+?\.\w{3,4})(?:\.webp)?$", r"/\1"),  # Drupal.
+    (r"(/catalog/\w+)/cache/(?:\d+/)?[0-9a-f]{32}/", r"\1/"),  # Magento.
+    (r"/_[^/]*_(?:crop|fit|stretch|letterbox)_[^/]*/", "/"),  # Craft.
+    (r"(/content/images)/size/w\d+(?:h\d+)?(?:/format/\w+)?/", r"\1/"),  # Ghost.
+    (r"-p-\d{3,4}(\.\w+)$", r"\1"),  # Webflow.
+    (r"^(/.+?\.(?:jpe?g|png|gif|webp|avif|tiff?))/.+$", r"\1"),  # Storyblok, Adobe, Optimizely.
+    (r"-scaled(\.\w+)$", r"\1"),  # WordPress, of a picture wider than 2560.
+    (r"(/images/thumbs/\d+_.*?)_\d+(\.\w+)$", r"\1\2"),  # nopCommerce.
+    (r"/resized/w?\d+(?:x\d+)?/", "/"),
+    (r"(/_/image/[^/]+)/[a-z]+-[\d-]+/", r"\1/full/"),  # Enonic, which many in Norway use.
+    (r"/images/([^/]+?)(?:\.[0-9a-f]{8})?\.(?:width|height|max|min|fill|scale)-(?![^/]*\.format-)[^/]*(\.\w+)$", r"/original_images/\1\2"),  # Wagtail.
+    (r"/images/([^/]+?)(?:\.[0-9a-f]{8})?\.(?:width|height|max|min|fill|scale)-[^/]*\.format-\w+\.\w+$", r"/original_images/\1.png"),
+    (r"/images/([^/]+?)(?:\.[0-9a-f]{8})?\.(?:width|height|max|min|fill|scale)-[^/]*\.format-\w+\.\w+$", r"/original_images/\1.jpg"),
+]
+# Museums and libraries: /<which part>/<how large>/<turned>/default.jpg
+IIIF = re.compile(r"/(?:full|square|(?:pct:)?[\d.]+(?:(?:,|%2C)[\d.]+){3})/(?:full|max|(?:\^|!|%5E|%21)*[\d.]*(?:,|%2C)[\d.]*|pct:[\d.]+)"
+                  r"/!?[\d.]+/(default|color|gray|native)\.\w+$", re.I)
 
 
 def larger(link):
@@ -412,14 +484,23 @@ def larger(link):
         m = re.fullmatch(r"(/[^/]+/[^/]+)/thumb(/[0-9a-f]/[0-9a-f]{2}/([^/]+))/\d+px-\3(?:(?<=\.svg)\.png)?", u.path)
         if m:
             return [f"https://upload.wikimedia.org{m[1]}{m[2]}"]
+    if re.fullmatch(r"/images/[a-z0-9]{8}/[\w-]+/[0-9a-f]{40}-\d+x\d+\.\w+", u.path) and (u.query or host != "cdn.sanity.io"):
+        return [f"https://cdn.sanity.io{u.path}"]  # Many have it on an address of their own.
     if host in SIZED_BY_QUERY and u.query:
         return [f"https://{host}{u.path}"]
+    if host == "images.are.na":  # Which picture and what to do with it, as JSON.
+        try:
+            key = json.loads(base64.b64decode(u.path[1:] + "==="))["key"]
+        except (ValueError, KeyError, TypeError):
+            key = None
+        if isinstance(key, str) and re.fullmatch(r"\w[\w./-]*", key):
+            return [f"https://d2w9rnfcy7mm78.cloudfront.net/{key}"]
     if host == "cdn.shopify.com" or "/cdn/shop/" in u.path:
         path = re.sub(r"_(?:\d+x\d*|x\d+)(?:_crop_\w+)?(?:@\dx)?(\.\w+)$", r"\1", u.path)
         if path != u.path or u.query:
             return [f"https://{u.netloc}{path}"]
-    if host == "images.squarespace-cdn.com":
-        return [f"https://{host}{u.path}?format=original"]
+    if host in LARGEST_BY_QUERY:
+        return [f"https://{host}{u.path}?{LARGEST_BY_QUERY[host]}"]
     if u.path.endswith("/_next/image"):
         # Next.js sites resize every picture through this address, with the original in ?url=.
         source = parse_qs(u.query).get("url", [""])[0]
@@ -427,10 +508,10 @@ def larger(link):
         if source and original.scheme == "https" and original.hostname and (
                 original.hostname == u.hostname or not is_local(original.hostname)):
             return larger(original.geturl()) + [original.geturl()]
-    for pattern, size, best in SIZED_BY_PATH:
-        if re.fullmatch(pattern, host):
-            path = re.sub(size, best, u.path)
-            return [f"https://{host}{path}"] if path != u.path else []
+    for pattern, size, *best in SIZED_BY_PATH:
+        if re.fullmatch(pattern, host) and re.search(size, u.path):
+            paths = [re.sub(size, x, u.path, count=1) for x in best]
+            return [("https:" if path.startswith("//") else f"https://{host}") + path for path in paths if path != u.path]
     if "/uploads/" in u.path and host != "cdn.dribbble.com":
         path = re.sub(r"-\d+x\d+(\.\w+)$", r"\1", u.path)
         if path != u.path or (u.query and "/wp-content/" in u.path):
@@ -440,6 +521,63 @@ def larger(link):
         if u.query or path != u.path:
             return [f"https://cdn.dribbble.com{path}"]
     return []
+
+
+def made_from(link):
+    """The picture a link asks a server to make a smaller copy of, when the link names it: /_next/image?url=…,
+    /cdn-cgi/image/width=640/…, /fetch/w_600/https%3A%2F%2F…  None if it names no other picture."""
+    u = urlsplit(link)
+    found = None
+    for part in u.query.split("&"):
+        name, _, value = part.partition("=")
+        value = unquote(value)
+        if name.lower() in ("url", "href", "src", "u", "image", "img", "source") and (
+                re.match(r"https?://", value) or PICTURE_NAME.search(value)):
+            found = value
+            break
+    else:
+        if m := re.search(r"/(https?(?::|%3A)(?:/|%2F){1,2}.+)$", u.path, re.I):
+            found = re.sub(r"^(https?:)/+", r"\1//", m[1] if re.match(r"https?:/", m[1], re.I) else unquote(m[1]), flags=re.I)
+        elif m := re.search(r"/(?:cdn-cgi/image|_ipx)/[^/]+(/.+)$", u.path):
+            found = m[1]
+    if not found:
+        return None
+    original = urljoin(link, re.sub(r"^http:", "https:", found))
+    v = urlsplit(original)
+    # A link can name anything. Never one on this Mac or its network.
+    safe = v.scheme == "https" and v.hostname and (v.hostname == u.hostname or not is_local(v.hostname))
+    return original if safe and original != link else None
+
+
+def perhaps_larger(link, depth=0):
+    """Links that may hold a larger version of the same picture on any site, best first. Not sure like larger():
+    a server can send a smaller one without a size in the link. So these are compared with the link itself."""
+    u = urlsplit(link)
+    if SOLD.fullmatch((u.hostname or "").lower()) or (larger(link) and not made_from(link)):
+        return []
+    if original := made_from(link) if depth < 3 else None:
+        found = larger(original) + perhaps_larger(original, depth + 1) + [original]
+        if m := re.match(r"(.*/cdn-cgi/image/)[^/]+(/.+)$", u.path):  # The original itself is often closed.
+            found.append(f"https://{u.netloc}{m[1]}quality=95{m[2]}")
+        return list(dict.fromkeys(found))
+    found, parts = [], [p for p in u.query.split("&") if p]
+    names = [unquote(p.partition("=")[0]).lower() for p in parts]
+    signed = any(n in SIGNATURES for n in names)
+    kept = "&".join(p for p, n in zip(parts, names) if n not in RESIZING)
+    for path in dict.fromkeys([re.sub(size, best, u.path) for size, best in SMALLER_COPIES] + [u.path]):
+        if path != u.path or (kept != "&".join(parts) and not signed):
+            found.append(f"https://{u.netloc}{path}" + (f"?{kept}" if kept and not signed else ""))
+    # Labrador, which many Norwegian papers use, sends a stamp when it isn't told how wide.
+    if m := re.search(r"(?:^|&)(imageId=\d+)(?:&|$)", u.query):
+        return [f"https://{u.netloc}{u.path}?{m[1]}&width=4000&format=jpg"]
+    if IIIF.search(link):  # What the servers call it has changed, and some have a limit.
+        return [IIIF.sub(rf"/full/{size}/0/\1.jpg", link) for size in ("max", "full", "!3000,3000")]
+    if "/is/image/" in u.path:  # Adobe Scene7. Without a size it sends a small one.
+        clear = re.search(r"(?:^|&)(fmt=\w+-alpha)(?:&|$)", u.query)  # See-through.
+        return [f"https://{u.netloc}{u.path}?scl=1&" + (clear[1] if clear else "fmt=jpeg&qlt=95")]
+    if re.fullmatch(r"cdn\.media\.amplience\.net|i\d\.adis\.ws", u.netloc):
+        return [f"https://{u.netloc}{u.path}?w=8000&upscale=false"]
+    return found
 
 
 # A page's own picture, for links that lead to a page about a picture rather than to the file,
@@ -1188,6 +1326,149 @@ def file_command(link, referer, target):
             + WEB_ONLY + (["-e", referer] if referer else []) + ["-o", str(target), link])
 
 
+# ---------------------------------------------------------------- the largest version
+
+def versions_command(links, referer, folder):
+    """Fetches versions of one picture at once, as 0, 1, 2 … in a folder. A server that doesn't answer is given up
+    long before run_download() gives up on all of them."""
+    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--remove-on-error", "--connect-timeout", "6",
+            "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M", "-A", USER_AGENT] + WEB_ONLY
+           + (["-e", referer] if referer else []))
+    for i, link in enumerate(links):
+        cmd += ["-o", str(Path(folder) / str(i)), link]
+    return cmd
+
+
+def picture_sizes(paths):
+    """{path: [width, height]} for those of these pictures, all in one folder, that macOS can read."""
+    # sips answers with the real path, and the folder can be behind a link.
+    asked, found = {p.name: p for p in paths}, {}
+    for start in range(0, len(paths), 50):
+        text = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", *map(str, paths[start:start + 50])],
+                              capture_output=True, text=True, errors="replace").stdout
+        for part in re.split(r"^(?=/)", text, flags=re.M):
+            sides = [int(n) for n in re.findall(r"^\s+pixel(?:Width|Height): (\d+)", part, re.M)]
+            name = os.path.basename(part.split("\n", 1)[0])
+            if len(sides) == 2 and all(sides) and name in asked:
+                found[asked[name]] = sides
+    return found
+
+
+def moves(path):
+    """Whether a picture is an animation."""
+    with open(path, "rb") as f:
+        start = f.read(1024)
+        if start.startswith(b"GIF8"):
+            return (start + f.read(20_000_000)).count(b"\x21\xf9\x04") > 1  # One for each picture in it.
+    return (start[:4] == b"RIFF" and b"ANIM" in start) or b"acTL" in start or start[4:12] == b"ftypavis"
+
+
+def shades(path, side):
+    """A picture as side × side shades of grey, stretched to fit, on white where it is see-through. None if macOS
+    can't read it."""
+    with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".shades-") as folder:
+        subprocess.run(["/usr/bin/sips", "-z", str(side), str(side), "-s", "format", "bmp", str(path), "--out", folder],
+                       capture_output=True)
+        made = list(Path(folder).glob("*"))
+        data = made[0].read_bytes() if made else b""
+    if data[:2] != b"BM":
+        return None
+    start, = struct.unpack_from("<I", data, 10)
+    width, height = struct.unpack_from("<ii", data, 18)
+    size = struct.unpack_from("<H", data, 28)[0] // 8
+    row = (width * size + 3) // 4 * 4
+    if abs(width) != side or abs(height) != side or size not in (3, 4) or len(data) < start + row * side:
+        return None
+    found = []
+    for y in range(side):
+        line = start + row * (y if height < 0 else side - 1 - y)
+        for at in range(line, line + side * size, size):
+            blue, green, red = data[at:at + 3]
+            solid = data[at + 3] / 255 if size == 4 else 1
+            found.append((.114 * blue + .587 * green + .299 * red) * solid + 255 * (1 - solid))
+    return found
+
+
+FINE, COARSE = 48, 12
+
+
+def alike(large, small, wide, high):
+    """Whether small shows the same as large, or as a part of it: sites cut pictures to fit. large is FINE × FINE
+    shades and small COARSE × COARSE. The part has the shape of small when it is wide × high of large, or that
+    times something. Of 1500 pairs of different pictures from 160 sites, none were taken for the same."""
+    sums = [0.0] * (FINE + 1) ** 2  # Of everything above and to the left, for quick averages.
+    for y in range(FINE):
+        line = 0.0
+        for x in range(FINE):
+            line += large[y * FINE + x]
+            sums[(y + 1) * (FINE + 1) + x + 1] = sums[y * (FINE + 1) + x + 1] + line
+    mean = sum(small) / len(small)
+    spread = sum((v - mean) ** 2 for v in small)
+    for scale in (1, .92, .84, .76, .68, .6, .52, .44, .36, .3):
+        width, height = FINE * wide * scale, FINE * high * scale
+        if min(width, height) < COARSE * .8:
+            break
+        for top in ([(FINE - height) * i / 8 for i in range(9)] if FINE - height > 1 else [(FINE - height) / 2]):
+            rows = [min(FINE - 1, round(top + height * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(top + height))]
+            for left in ([(FINE - width) * i / 8 for i in range(9)] if FINE - width > 1 else [(FINE - width) / 2]):
+                columns = [min(FINE - 1, round(left + width * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(left + width))]
+                part = []
+                for i in range(COARSE):
+                    up, down = rows[i], max(rows[i + 1], rows[i] + 1)
+                    for j in range(COARSE):
+                        a, b = columns[j], max(columns[j + 1], columns[j] + 1)
+                        total = (sums[down * (FINE + 1) + b] - sums[down * (FINE + 1) + a]
+                                 - sums[up * (FINE + 1) + b] + sums[up * (FINE + 1) + a])
+                        part.append(total / (down - up) / (b - a))
+                own = sum(part) / len(part)
+                varies = sum((v - own) ** 2 for v in part)
+                apart = sum(abs(a - b) for a, b in zip(part, small)) / len(small)
+                if min(spread, varies) < len(small) * 4:  # One flat colour.
+                    if max(spread, varies) < len(small) * 16 and apart < 6:
+                        return True
+                    continue
+                same = sum((a - own) * (b - mean) for a, b in zip(part, small)) / (spread * varies) ** .5
+                if same >= .88 or (same >= .5 and apart <= 10):
+                    return True
+    return False
+
+
+def shows_the_same(guess, shown, sizes):
+    (width, height), (w, h) = sizes[guess], sizes[shown]
+    large, small = shades(guess, FINE), shades(shown, COARSE)
+    if not large or not small:
+        return False
+    # Phones and cameras note which way is up instead of turning the picture. Copies are often turned.
+    turned = [large[(FINE - 1 - x) * FINE + y] for y in range(FINE) for x in range(FINE)]
+    for picture, shape in ((large, width / height), (turned, height / width), (turned[::-1], height / width), (large[::-1], width / height)):
+        if alike(picture, small, min(1, w / h / shape), min(1, shape / (w / h))):
+            return True
+    return False
+
+
+def largest(files):
+    """The best of these versions of one picture, or None. The best guess comes first, and last the one on the page.
+    A guess is only used when it shows the same, moves if that one does, and is about as large or larger. The
+    file itself can be a little smaller than what a server blows it up to."""
+    shown = files[-1]
+    kinds = {p: mime_type(p) for p in files if p.is_file() and p.stat().st_size}
+    came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS]
+    if shown not in came or kinds[shown] == "image/svg+xml":
+        return came[0] if came else None
+    if drawing := next((p for p in came if kinds[p] == "image/svg+xml"), None):
+        return drawing  # As sharp at any size.
+    sizes = picture_sizes(came)
+    if shown not in sizes:
+        return shown
+    area = {p: width * height for p, (width, height) in sizes.items()}
+    best, least = shown, area[shown] * .75
+    for guess in came[:-1]:
+        if area.get(guess, 0) >= least and (best == shown or area[guess] > area[best]) and (
+                moves(guess) or not moves(shown)) and shows_the_same(guess, shown, sizes):
+            best = guess
+    return best
+
+
 # ---------------------------------------------------------------- streams
 def playlist_length(text):
     """How long the video in a playlist is, in seconds. 0 for a list of other playlists, and for a
@@ -1748,6 +2029,9 @@ def build_commands(post, tmp, config):
             target = Path(tmp) / "f" / "download"
             target.parent.mkdir(exist_ok=True)
             links = post.get("larger", []) + [post["media"]]
+            if maybe := [x for x in post.get("perhaps", []) if x not in links][:3]:
+                (Path(tmp) / "s").mkdir(exist_ok=True)
+                commands.append((versions_command(maybe + links[-2:], post.get("referer"), Path(tmp) / "s"), "s"))
             if post.get("shown"):  # If the link led to a page and not to a file.
                 links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
             for link in links:
@@ -1935,6 +2219,13 @@ def download(post):
                         deadline = time.monotonic() + IDLE_SECONDS
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob("*"))):
                         break
+                if sub == "s":
+                    # Several versions of one picture. Those that are only guesses say nothing about what went wrong.
+                    best = largest([Path(tmp) / "s" / str(i) for i in range(cmd.count("-o"))])
+                    if not best:
+                        continue
+                    best.rename(Path(tmp) / "f" / "download")
+                    code, err, sub = 0, "", "f"
                 errors.append(err)
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
@@ -1943,6 +2234,8 @@ def download(post):
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
+                if sub == "s":
+                    continue
                 errors.append((e.stderr or b"").decode(errors="replace"))
                 return result(False, "Nothing is coming through. Check your connection. If you use a firewall such as LuLu, allow Grabbit in it.",
                               reason="timeout", **about)
@@ -1982,6 +2275,10 @@ def download(post):
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
+                # A link that doesn't say what it holds, from a server that wouldn't tell, can also be a picture.
+                files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others
+                         if p.suffix == ".unknown_video" and mime_type(p).startswith("image/") and mime_type(p) in EXTENSIONS]
+            if sub == "v" and not code and not files:
                 sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
                 errors.append("Unsupported URL" if not others else "Found only sound" if sound
                               else "Found another kind of file")
@@ -2210,15 +2507,7 @@ def fetch_pictures(links, referer, tmp, before, total):
 
 def too_small(paths):
     """Of these pictures, the names of those that turned out to be icons or the invisible dots pages count visits with."""
-    small = set()
-    for start in range(0, len(paths), 50):
-        text = subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", *map(str, paths[start:start + 50])],
-                              capture_output=True, text=True, errors="replace").stdout
-        for part in re.split(r"^(?=/)", text, flags=re.M):
-            sides = [int(n) for n in re.findall(r"^\s+pixel(?:Width|Height): (\d+)", part, re.M)]
-            if len(sides) == 2 and max(sides) < PICTURE_LEAST:
-                small.add(os.path.basename(part.split("\n", 1)[0]))
-    return small
+    return {p.name for p, sides in picture_sizes(paths).items() if max(sides) < PICTURE_LEAST}
 
 
 def page_folder(page, title, host):

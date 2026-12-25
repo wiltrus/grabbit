@@ -1,4 +1,5 @@
 """Run with: python3 -m unittest discover -s tests"""
+import base64
 import importlib.util
 import json
 import re
@@ -845,7 +846,6 @@ class MoreSites(unittest.TestCase):
         cases = {
             "https://images.unsplash.com/photo-1?w=400&q=60": "https://images.unsplash.com/photo-1",
             "https://m.media-amazon.com/images/I/61S4._AC_UY654_FMwebp_QL65_.jpg": "https://m.media-amazon.com/images/I/61S4.jpg",
-            "https://images.finncdn.no/dynamic/480w/item/1/a-b": "https://images.finncdn.no/dynamic/1600w/item/1/a-b",
             "https://live.staticflickr.com/65535/557_75ee_w.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://live.staticflickr.com/65535/557_75ee.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://i.imgur.com/abc_d.webp?maxwidth=520": "https://i.imgur.com/abc.jpg",
@@ -856,15 +856,142 @@ class MoreSites(unittest.TestCase):
             "https://static.wixstatic.com/media/a~mv2.png/v1/fill/w_5,h_5/x.png": "https://static.wixstatic.com/media/a~mv2.png",
             "https://shop.example.com/cdn/shop/files/a_400x.jpg?v=1": "https://shop.example.com/cdn/shop/files/a.jpg",
             "https://static.example.com/uploads/2026/a-1024x1024.jpg": "https://static.example.com/uploads/2026/a.jpg",
+            "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/f0/a.jpg/600x600bb.webp":
+                "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/f0/a.jpg/9999x9999bb-100.jpg",
+            "https://media1.tenor.com/m/sDJOSypTeC4AAAAd/a-b.gif": "https://media1.tenor.com/m/sDJOSypTeC4AAAAC/a-b.gif",
+            "https://media.tenor.com/msot-keDVJIAAAP1/a-b.mp4": "https://media.tenor.com/msot-keDVJIAAAAC/a-b.gif",
+            "https://cdn-images.dzcdn.net/images/cover/2e0/264x264-000000-80-0-0.jpg":
+                "https://cdn-images.dzcdn.net/images/cover/2e0/1900x1900-000000-100-0-0.jpg",
+            "https://lastfm-img.freetls.fastly.net/i/u/500x500/51214507c81379cd2ae8a0d77f1e0f29.jpg":
+                "https://lastfm-img.freetls.fastly.net/i/u/51214507c81379cd2ae8a0d77f1e0f29.jpg",
+            "https://media.themoviedb.org/t/p/w440_and_h660_face/f.jpg": "https://media.themoviedb.org/t/p/original/f.jpg",
+            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/ss_0a.600x338.jpg?t=1":
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/ss_0a.1920x1080.jpg",
+            "https://i.guim.co.uk/img/media/5b26/190_0_4109_3289/master/4109.jpg?width=460&s=none":
+                "https://media.guim.co.uk/5b26/190_0_4109_3289/4109.jpg",
+            "https://static.nike.com/a/images/f_auto/dpr_2.0,cs_srgb/w_1425/99670642-88c4-45eb-9faa-1855013849a6/a.jpg":
+                "https://static.nike.com/a/images/99670642-88c4-45eb-9faa-1855013849a6/a.jpg",
+            "https://assets.adidas.com/images/w_766,h_766,f_auto/6c65a604317b4c32b868febd817b6fea_9366/A_hover_model.jpg":
+                "https://assets.adidas.com/images/6c65a604317b4c32b868febd817b6fea_9366/A_hover_model.jpg",
+            "https://ae-pic-a1.aliexpress-media.com/kf/S47.jpg_480x480q75.jpg_.avif": "https://ae-pic-a1.aliexpress-media.com/kf/S47.jpg",
+            "https://image.civitai.com/xG1/13175e0b-8796-45c7-b6f7-a21d8602af79/anim=false,width=800/1.jpeg":
+                "https://image.civitai.com/xG1/13175e0b-8796-45c7-b6f7-a21d8602af79/original=true/1.jpeg",
+            "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/newsletter/a.jpg?1798":
+                "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/original/a.jpg",
+            "https://d13mryl9xv19vu.cloudfront.net/e8d0_sm_motion.webp": "https://d13mryl9xv19vu.cloudfront.net/e8d0_md_motion.webp",
+            "https://dm.savee-cdn.com/asset-image/w420/6b2b.avif": "https://dm.savee-cdn.com/asset-image/original/6b2b.avif",
+            "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg":
+                "https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
+            "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg": "https://media.tate.org.uk/art/images/work/N/N01/N01981_10.jpg",
+            "https://openaccess-cdn.clevelandart.org/1958.39/1958.39_web.jpg":
+                "https://openaccess-cdn.clevelandart.org/1958.39/1958.39_print.jpg",
+            "https://static01.nyt.com/images/2026/12/25/multimedia/a-kczm/a-kczm-threeByTwoMediumAt2X.jpg?quality=75":
+                "https://static01.nyt.com/images/2026/12/25/multimedia/a-kczm/a-kczm-superJumbo.jpg",
+            "https://ems.dimu.org/image/022uMWqFHQUw?dimension=250x250": "https://ems.dimu.org/image/022uMWqFHQUw?dimension=1200x1200",
+            "https://static.visitnorway.com/images/jlrwvnbf/production/7696b39908e27dd7f0c864491bd7a5f434422fd3-3000x2000.jpg?w=9":
+                "https://cdn.sanity.io/images/jlrwvnbf/production/7696b39908e27dd7f0c864491bd7a5f434422fd3-3000x2000.jpg",
+            "https://images.are.na/" + base64.b64encode(b'{"bucket":"arena_images","key":"4847/original_75.jpeg","edits":{"resize":{}}}').decode():
+                "https://d2w9rnfcy7mm78.cloudfront.net/4847/original_75.jpeg",
+            "https://cdn.pixabay.com/photo/2026/12/06/13/54/a-166_640.jpg": "https://cdn.pixabay.com/photo/2026/12/06/13/54/a-166_1280.jpg",
+            "https://yt3.ggpht.com/abc-D_e=s88-c-k-c0x00ffffff-no-rj": "https://yt3.ggpht.com/abc-D_e=s0",
+            "https://lh3.googleusercontent.com/ci/AC-_w=w1184-c-h720-fcrop64=1,13450000f7a6ffff-rw-v1":
+                "https://lh3.googleusercontent.com/ci/AC-_w=s0",
+            "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/hqdefault.webp": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
         }
         for link, best in cases.items():
             with self.subTest(link=link):
                 self.assertEqual(save.larger(link), [best])
+        # Hosts with several answers, best first.
+        several = {
+            "https://images.finncdn.no/dynamic/480w/item/1/a-b": ["https://images.finncdn.no/dynamic/original/item/1/a-b",
+                                                                  "https://images.finncdn.no/dynamic/1600w/item/1/a-b"],
+            "https://i.scdn.co/image/ab67616d00001e020017d5726d9b61484d120d8a": [
+                "https://i.scdn.co/image/ab67616d000082c10017d5726d9b61484d120d8a",
+                "https://i.scdn.co/image/ab67616d0000b2730017d5726d9b61484d120d8a"],
+            "https://i1.sndcdn.com/artworks-gN-Fr7-t500x500.jpg": [
+                "https://i1.sndcdn.com/artworks-gN-Fr7-original.jpg", "https://i1.sndcdn.com/artworks-gN-Fr7-original.png",
+                "https://i1.sndcdn.com/artworks-gN-Fr7-t1080x1080.jpg"],
+            "https://th.wallhaven.cc/small/k8/k8rgd6.jpg": ["https://w.wallhaven.cc/full/k8/wallhaven-k8rgd6.jpg",
+                                                            "https://w.wallhaven.cc/full/k8/wallhaven-k8rgd6.png"],
+            "https://ichef.bbci.co.uk/news/1536/cpsprodpb/52b2/live/a.jpg.webp": [
+                "https://ichef.bbci.co.uk/news/raw/cpsprodpb/52b2/live/a.jpg", "https://ichef.bbci.co.uk/news/2048/cpsprodpb/52b2/live/a.jpg"],
+            "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3_384_N.webp?method=shortest": [
+                "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3.png",
+                "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3.jpeg"],
+            "https://assets.mixkit.co/videos/28294/28294-360.mp4": ["https://assets.mixkit.co/videos/28294/28294-2160.mp4",
+                                                                   "https://assets.mixkit.co/videos/28294/28294-1080.mp4"],
+            "https://cdn.pixabay.com/video/2026/12/20/397223_tiny.mp4": ["https://cdn.pixabay.com/video/2026/12/20/397223_large.mp4",
+                                                                        "https://cdn.pixabay.com/video/2026/12/20/397223_medium.mp4"],
+        }
+        for link, best in several.items():
+            with self.subTest(link=link):
+                self.assertEqual(save.larger(link), best)
         # Already the largest, a video, and a host whose query is signed.
         for link in ("https://i.imgur.com/abc.jpg", "https://res.cloudinary.com/x/video/upload/w_300/v17/a.mp4",
+                     "https://cdn.sanity.io/images/jlrwvnbf/production/7696b39908e27dd7f0c864491bd7a5f434422fd3-3000x2000.jpg",
+                     "https://images.are.na/not-json", "https://images.are.na/" + base64.b64encode(b'{"key":"../a"}').decode(),
                      "https://akamai.vgc.no/v2/images/a?w=2160&s=abc", "https://static.example.com/uploads/a.jpg?v=2"):
             with self.subTest(link=link):
                 self.assertEqual(save.larger(link), [])
+
+    def test_pictures_named_in_a_resizer(self):
+        cases = {
+            "https://example.com/_next/image?url=%2Fa.jpg&w=640": "https://example.com/a.jpg",
+            "https://example.com/cdn-cgi/image/width=640,quality=75/media/a.jpg": "https://example.com/media/a.jpg",
+            "https://example.com/_ipx/w_640&f_webp/media/a.jpg": "https://example.com/media/a.jpg",
+            "https://cdn.example.com/image/fetch/w_600,f_auto/https%3A%2F%2Fexample.org%2Fa.jpg%3Fv%3D1": "https://example.org/a.jpg?v=1",
+            "https://cdn.example.com/fit/https:/example.org/a.jpg": "https://example.org/a.jpg",
+            "https://example.com/thumb.php?src=http://example.org/a.jpg&w=90": "https://example.org/a.jpg",
+            "https://example.com/show?u=user&image=big": None,  # Names no picture.
+            "https://example.com/a.jpg?w=640": None,
+            "https://example.com/proxy?url=https://router.local/a.jpg": None,
+            "https://example.com/proxy?url=ftp://example.org/a.jpg": None,
+        }
+        with mock.patch.object(save, "is_local", lambda host: host == "router.local"):
+            for link, original in cases.items():
+                with self.subTest(link=link):
+                    self.assertEqual(save.made_from(link), original)
+
+    def test_guesses_for_any_site(self):
+        cases = {
+            "https://example.com/a.jpg?w=640&q=75&v=3": ["https://example.com/a.jpg?v=3"],
+            "https://example.com/a.jpg?width=640&s=0ab1": [],  # Signed.
+            "https://example.com/a.jpg": [],
+            "https://example.com/image/upload/c_fill,w_400/q_auto/v1/a.jpg": ["https://example.com/image/upload/v1/a.jpg"],
+            "https://example.com/sites/default/files/styles/wide/public/2026/a.jpg.webp?itok=x": [
+                "https://example.com/sites/default/files/2026/a.jpg?itok=x"],
+            "https://example.com/media/catalog/product/cache/0123456789abcdef0123456789abcdef/a/b/a.jpg": [
+                "https://example.com/media/catalog/product/a/b/a.jpg"],
+            "https://example.com/content/images/size/w600/2026/a.jpg": ["https://example.com/content/images/2026/a.jpg"],
+            "https://example.com/f/1/a.jpg/m/800x600/filters:quality(70)": ["https://example.com/f/1/a.jpg"],
+            "https://example.com/content/dam/a.png/_jcr_content/renditions/cq5dam.web.1280.1280.jpeg": ["https://example.com/content/dam/a.png"],
+            "https://example.com/globalassets/a.png/DesktopWebP": ["https://example.com/globalassets/a.png"],
+            "https://example.com/_/image/1031b804:9c08e9/block-620-349/a.jpg": ["https://example.com/_/image/1031b804:9c08e9/full/a.jpg"],
+            "https://example.com/images/A_b.2e16d0ba.fill-554x554.png": ["https://example.com/original_images/A_b.png"],
+            "https://example.com/images/A_b.width-1200.format-webp.webp": ["https://example.com/original_images/A_b.png",
+                                                                          "https://example.com/original_images/A_b.jpg"],
+            "https://example.com/wp-content/uploads/2026/a-scaled.jpg": ["https://example.com/wp-content/uploads/2026/a.jpg"],
+            "https://www.example.no/?imageId=77&width=600&height=300": ["https://www.example.no/?imageId=77&width=4000&format=jpg"],
+            "https://example.org/iiif/2/ab/full/843,/0/default.jpg": [
+                f"https://example.org/iiif/2/ab/full/{size}/0/default.jpg" for size in ("max", "full", "!3000,3000")],
+            "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_1/full/0,200/0/native.jpg": [
+                f"https://www.nb.no/services/image/resolver/URN:NBN:no-nb_1/full/{size}/0/native.jpg" for size in ("max", "full", "!3000,3000")],
+            "https://a.scene7.com/is/image/x/y?$preset$&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=jpeg&qlt=95"],
+            "https://a.scene7.com/is/image/x/y?$preset$&fmt=png-alpha&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=png-alpha"],
+            "https://i1.adis.ws/i/canon/a?w=940&fmt=webp": ["https://i1.adis.ws/i/canon/a?w=8000&upscale=false"],
+            # Those who sell pictures show a sample.
+            "https://plus.unsplash.com/premium_photo-1?w=2000&q=60": [],
+            "https://img.freepik.com/premium-photo/a.jpg?w=740": [],
+            "https://media.istockphoto.com/id/1/photo/a.jpg?w=0&k=20": [],
+        }
+        for link, guesses in cases.items():
+            with self.subTest(link=link):
+                self.assertEqual(save.perhaps_larger(link), guesses)
+        # What a resizer names comes first, with what is known about where that is.
+        with mock.patch.object(save, "is_local", return_value=False):
+            self.assertEqual(save.perhaps_larger("https://example.com/cdn-cgi/image/width=640/https://i.imgur.com/abc_d.webp?w=9"),
+                             ["https://i.imgur.com/abc.jpg", "https://i.imgur.com/abc_d.webp",
+                              "https://example.com/cdn-cgi/image/quality=95/https://i.imgur.com/abc_d.webp"])
 
     def test_larger_nextjs(self):
         def link(source):
