@@ -135,6 +135,7 @@ async function onHostMessage(message) {
     // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.
     if (message.type === "reload") return ext.runtime.reload()
     if (message.type === "pictures") return pictures(message.id)
+    if (message.type === "file") return file(message)
     if (message.type !== "grab") return
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
     try {
@@ -156,6 +157,7 @@ async function onHostMessage(message) {
                 }
             }
             reply.link = await findLink(tab.id, tab.url || "")
+            if (reply.link) answered = message.id
         }
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.
@@ -163,6 +165,30 @@ async function onHostMessage(message) {
         reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
     }
     port?.postMessage(reply)
+}
+
+// A site can keep a picture for those who are logged in, and turn Grabbit away. The browser has the login, so it
+// fetches the one file the pointer was on, and hands it over: the first of the links that is a file.
+let answered = ""
+const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
+async function file({ id, grab, links }) {
+    if (!grab || grab !== answered) return  // Another profile or browser found it.
+    let link = ""
+    for (const url of links.filter((url) => url.startsWith("https://"))) {
+        try {
+            const answer = await fetch(url, { credentials: "include" })
+            const type = (answer.headers.get("content-type") || "").split(";")[0].trim().toLowerCase()
+            // A page that asks for a login is a page, not a file.
+            if (!answer.ok || !/^(?:(?:image|video|audio)\/|\w+\/octet-stream$)/.test(type) || answer.headers.get("content-length") > MOST) continue
+            const bytes = new Uint8Array(await answer.arrayBuffer())
+            if (!bytes.length || bytes.length > MOST) continue
+            const parts = []
+            for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+            link = "data:" + type + ";base64," + btoa(parts.join(""))
+            break
+        } catch {}
+    }
+    port?.postMessage({ type: "file", id, link })
 }
 
 // Save All Pictures on Page in Grabbit's menu. Its own question and its own answer, apart from the

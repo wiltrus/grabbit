@@ -193,6 +193,7 @@ GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
+HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
@@ -1010,6 +1011,9 @@ FAILURES = [
 # Failures that a second try won't fix.
 PERMANENT = ("drm", "login", "private", "missing")
 
+# Failures where the browser may still get the file, since that is where the login is.
+ASK_BROWSER = ("login", "private", "refused", "missing", "ratelimit", "check", "filetype", "unsupported", "failed")
+
 
 def explain(errors, missing_tools):
     if missing_tools or any("No module named" in err for err in errors):
@@ -1194,7 +1198,7 @@ def needs_conversion(path):
     if path.suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
         return False
     try:
-        return video_codec(path) in {"vp9", "av1"}
+        return video_codec(path) in {"vp8", "vp9", "av1"}
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
@@ -2054,6 +2058,10 @@ def build_commands(post, tmp, config):
                 links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
             for link in links:
                 commands.append((file_command(link, post.get("referer"), target), "f"))
+        elif method == "handed":
+            target = Path(tmp) / "f" / "download"
+            target.parent.mkdir()
+            commands.append((["/bin/cp", post["handed"], str(target)], "f"))
         elif method == "gallery":
             base = gallery_command()
             if base is None:
@@ -2402,6 +2410,17 @@ def named_post(page):
     return post
 
 
+def for_browser(post, url):
+    """The links of a picture or file under the pointer, best first, for the browser to try when a site turned
+    Grabbit away: it may be behind a login. Nothing for a page, or a player in one."""
+    if post["site"].get("key") != "Web" or not post.get("referer") or post["streams"] or post["media"] == post["referer"]:
+        return []
+    if re.search(r"&grabbit-(?:frame|length)", url):
+        return []
+    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") else [])
+    return list(dict.fromkeys(links))
+
+
 def download_alone(post):
     with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
         return download(post)
@@ -2447,6 +2466,8 @@ def save_post(url):
             second = download_alone(other)
             if second["ok"] or second["reason"] in ("live", "drm", "login"):
                 return second
+        if not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
+            out["ask"] = links
         return out
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
@@ -2670,28 +2691,28 @@ def save_page(data):
     return result(True, text + ("." + lost if lost else ""), existing + saved, reason="partial" if missed else None, **about)
 
 
-def save_drawing(link):
-    """A drawing that is part of the page itself, which capture.js sends as a data: link."""
-    head, _, body = link.partition(FROM_PAGE)[0].partition(",")
-    page = split_page(link)[1]
+def save_handed(link):
+    """What the browser hands over itself, as a data: link: a drawing that is part of the page, a picture only that
+    page has, or a file the site gives to the browser and not to Grabbit. For that, #grabbit-link= says which."""
+    head, _, body = link.partition(",")
+    body, _, after = body.partition("#")
     try:
         data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote(body).encode()
+        asked = unquote(after.partition(HANDED)[2])
+        post = generic(asked) if asked else None
     except ValueError:
-        data = b""
-    if not is_svg(data):
-        return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
-    name = HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower()) if page else None
-    about = {"page": page, "site": name}
-    key = "Web_" + hashlib.sha256(data).hexdigest()[:16]
-    with only_one("grabs.lock", f"{ROOT}/{key}"):
-        existing = already_saved(ROOT, key)
-        if existing:
-            return result(True, f"Already in {folder_name()}", existing, **about)
-        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
-            file, dest = Path(tmp) / "drawing.svg", ROOT / (file_stem(key, 1) + ".svg")
-            file.write_bytes(data)
-            publish(file, dest, page)
-    return result(True, f"Saved 1 from {name or 'the page'} to {folder_name()}", [dest], **about)
+        data, post = b"", None
+    page = split_page(link[len(head):])[1]
+    post = post or {
+        "site": {"name": HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower()) if page else "the page", "key": "Web",
+                 "download": {"sound": True}},
+        "key": "Web_" + hashlib.sha256(data).hexdigest()[:16], "source": page, "media": page, "video_url": page}
+    with tempfile.TemporaryDirectory(prefix="grabbit-") as folder:
+        file = Path(folder, "file")
+        file.write_bytes(data)
+        if mime_type(file) not in EXTENSIONS:
+            return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
+        return download_alone({**post, "methods": ["handed"], "handed": str(file)})
 
 
 def save_image(data):
@@ -2838,8 +2859,8 @@ def main(mode, data=b""):
         return save_image(data)
     if mode == "page":
         return save_page(data)
-    if data.startswith(b"data:image/svg+xml"):
-        return save_drawing(data.decode(errors="replace").strip())
+    if data.startswith(b"data:"):
+        return save_handed(data.decode(errors="replace").strip())
     urls = re.findall(r'https?://[^\s<>"]+', data.decode(errors="replace"))
     if len(urls) != 1:
         return result(False, "Copy one link at a time.", reason="invalid")

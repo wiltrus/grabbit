@@ -148,7 +148,8 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
 
 /// The capture script with the site files filled in. Sites in Application Support override bundled ones.
 /// wholePage: the pictures on the whole page instead of what is under the pointer.
-func captureScript(wholePage: Bool = false) -> URL? {
+/// files: fetch the first of these that is a file, instead of looking at the page.
+func captureScript(wholePage: Bool = false, files: [String]? = nil) -> URL? {
     var sites: [String: Any] = [:]
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
@@ -159,8 +160,12 @@ func captureScript(wholePage: Bool = false) -> URL? {
     guard var source = try? String(contentsOfFile: resources + "/capture.js", encoding: .utf8),
           let json = try? JSONSerialization.data(withJSONObject: sites.keys.sorted().map { sites[$0]! }),
           let text = String(data: json, encoding: .utf8) else { return nil }
-    let file = Config.supportFolder.appendingPathComponent(wholePage ? "capture-page.js" : "capture-run.js")
+    let file = Config.supportFolder.appendingPathComponent(
+        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : "capture-run.js")
     if wholePage { source = source.replacingOccurrences(of: "/*WHOLE PAGE*/false", with: "true") }
+    if let files, let links = try? JSONSerialization.data(withJSONObject: files) {
+        source = source.replacingOccurrences(of: "/*FILES*/null", with: String(decoding: links, as: UTF8.self))
+    }
     try? FileManager.default.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
     do { try source.replacingOccurrences(of: "/*SITES*/[]", with: text).write(to: file, atomically: true, encoding: .utf8) }
     catch { return nil }
@@ -203,20 +208,28 @@ class Actions: NSObject {
         // Read the pointer right away, even while the previous download is running.
         askAside(script) { answer in
             self.capturing = false
-            guard let link = answer?.first(where: {
-                $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.drawing) })?.dropFirst(8) else {
+            guard let link = answer.flatMap(self.link) else {
                 show(answer == nil ? Quips.say("noAnswer", "Aside isn't answering. Is it running?")
                                    : Quips.say("nothing", "Point right at the picture or video."), .failed)
                 NSSound.beep()
                 return
             }
-            self.enqueue(Data(link.utf8), mode: "url", link: String(link))
+            self.enqueue(Data(link.utf8), mode: "url", link: link) { links, done in
+                guard let script = captureScript(files: links) else { return done(nil) }
+                self.askAside(script, for: 30) { done($0.flatMap(self.link)) }
+            }
         }
+    }
+
+    /// The link capture.js printed.
+    private func link(in lines: [String]) -> String? {
+        lines.first { $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.itself) }
+            .map { String($0.dropFirst(8)) }
     }
 
     /// Runs a script in Aside's page in front. Calls back on the main queue with the lines it printed,
     /// or nil if Aside didn't answer.
-    private func askAside(_ script: URL, done: @escaping ([String]?) -> Void) {
+    private func askAside(_ script: URL, for seconds: TimeInterval = 5, done: @escaping ([String]?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             // A file, not a pipe: a process the tool leaves behind would keep a pipe open, and the
             // shortcut busy.
@@ -232,10 +245,10 @@ class Actions: NSObject {
             do {
                 cli.standardOutput = try FileHandle(forWritingTo: answer)
                 try cli.run()
-                DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
                     if cli.isRunning { cli.terminate() }
                 }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 6) {
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds + 1) {
                     if cli.isRunning { kill(cli.processIdentifier, SIGKILL) }
                 }
                 cli.waitUntilExit()
@@ -258,8 +271,8 @@ class Actions: NSObject {
         BrowserBridge.grab(from: bundleID) { outcome in
             self.capturing = false
             switch outcome {
-            case .link(let link):
-                self.enqueue(Data(link.utf8), mode: "url", link: link)
+            case .link(let link, let grab):
+                self.enqueue(Data(link.utf8), mode: "url", link: link) { BrowserBridge.file($0, grab: grab, done: $1) }
             case .page(let page):
                 // save.py knows this ending, and explains it when there was nothing to save on the page.
                 let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
@@ -411,17 +424,21 @@ class Actions: NSObject {
     var jobs: [EngineJob] { queue.jobs }
     let queue = EngineQueue()
 
-    func enqueue(_ data: Data, mode: String, link: String?) {
+    /// ask: how to get the file from the browser, if the site doesn't give it to Grabbit.
+    func enqueue(_ data: Data, mode: String, link: String?,
+                 ask: (([String], @escaping (String?) -> Void) -> Void)? = nil) {
         // Save To applies to new grabs. Waiting ones keep the folder chosen for them.
         let job = EngineJob(folder: Config.shared.saveFolder)
+        job.ask = ask
         // A drawing from the page is its own link. The notification and the history want the page.
-        let link = link?.hasPrefix(BrowserBridge.drawing) == true ? nil : link
+        let link = link?.hasPrefix(BrowserBridge.itself) == true ? nil : link
         queue.add(job) { self.run(job, data, mode: mode, link: link) }
         updateCancelItem()
         show(queue.message, busyMark())
     }
 
-    private func run(_ job: EngineJob, _ data: Data, mode: String, link: String?) {
+    /// before: what save.py answered the first time, when this is the file the browser handed over.
+    private func run(_ job: EngineJob, _ data: Data, mode: String, link: String?, before: [String: Any]? = nil) {
         // save.py stops a stalled download itself, so a long limit here
         // only catches a stuck engine. Big files that keep coming in may take their time.
         runEngine(mode, input: data, timeout: 3 * 3600, job: job, progress: { event in
@@ -433,41 +450,61 @@ class Actions: NSObject {
             }
             showProgress()
         }) { answer in
-            self.queue.finished(job)
-            self.updateCancelItem()
-            defer { self.showMissed() }
-            if job.isCancelled && answer?["ok"] as? Bool != true {
-                // The user asked for it. No joke, no sound, no notification.
-                show("Download cancelled.", .note("×"))
+            if answer?["ok"] as? Bool == false, !job.isCancelled, let ask = job.ask, let link,
+               let links = answer?["ask"] as? [String] {
+                job.ask = nil
+                job.goOn()
+                job.stage = "ask"
+                showProgress()
+                ask(links) { file in
+                    job.stage = nil
+                    guard let file, !job.isCancelled else { return self.finish(job, answer, mode: mode, link: link) }
+                    let name = link.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+                    self.run(job, Data((file + "#grabbit-link=" + name).utf8), mode: mode, link: link, before: answer)
+                }
                 return
             }
-            guard let answer else {
-                let message = Runtime.bundled ? Runtime.reinstall : "Grabbit couldn't run. Try reopening it."
-                let joke = Quips.line("crash")
-                self.queue.failures.append(message)
-                show([joke, message].compactMap { $0 }.joined(separator: " "), .failed)
-                Notifier.shared.failed(message, link: link, title: joke)
-                NSSound.beep()
-                return
-            }
-            let ok = answer["ok"] as? Bool ?? false
-            let message = answer["message"] as? String ?? "Done"
-            let files = answer["files"] as? [String] ?? []
-            let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
-            let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
-            show([joke, message].compactMap { $0 }.joined(separator: " "),
-                 !ok ? .failed : ["partial", "first"].contains(reason) ? .note("!") : .saved)
-            if ok {
-                History.shared.record(files: files,
-                                      page: answer["page"] as? String ?? link,
-                                      site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
-                                      account: answer["account"] as? String)
-                Notifier.shared.saved(message, files: files, title: joke)
-            } else {
-                self.queue.failures.append(message)
-                Notifier.shared.failed(message, link: link, title: joke)
-                NSSound.beep()
-            }
+            // Why the site said no is of more use than what was wrong with the browser's file.
+            self.finish(job, answer?["ok"] as? Bool == true ? answer : before ?? answer, mode: mode, link: link)
+        }
+    }
+
+    /// Says how it went.
+    private func finish(_ job: EngineJob, _ answer: [String: Any]?, mode: String, link: String?) {
+        queue.finished(job)
+        updateCancelItem()
+        defer { showMissed() }
+        if job.isCancelled && answer?["ok"] as? Bool != true {
+            // The user asked for it. No joke, no sound, no notification.
+            show("Download cancelled.", .note("×"))
+            return
+        }
+        guard let answer else {
+            let message = Runtime.bundled ? Runtime.reinstall : "Grabbit couldn't run. Try reopening it."
+            let joke = Quips.line("crash")
+            queue.failures.append(message)
+            show([joke, message].compactMap { $0 }.joined(separator: " "), .failed)
+            Notifier.shared.failed(message, link: link, title: joke)
+            NSSound.beep()
+            return
+        }
+        let ok = answer["ok"] as? Bool ?? false
+        let message = answer["message"] as? String ?? "Done"
+        let files = answer["files"] as? [String] ?? []
+        let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
+        let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
+        show([joke, message].compactMap { $0 }.joined(separator: " "),
+             !ok ? .failed : ["partial", "first"].contains(reason) ? .note("!") : .saved)
+        if ok {
+            History.shared.record(files: files,
+                                  page: answer["page"] as? String ?? link,
+                                  site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
+                                  account: answer["account"] as? String)
+            Notifier.shared.saved(message, files: files, title: joke)
+        } else {
+            queue.failures.append(message)
+            Notifier.shared.failed(message, link: link, title: joke)
+            NSSound.beep()
         }
     }
 

@@ -203,6 +203,39 @@ test("all pictures on the page is its own question, and the shortcut never gets 
     assert.deepEqual([behind.ran, behind.reply.error], [[], "not-in-front"])
 })
 
+test("a file the site only gives to the browser", async () => {
+    const chrome = fakeBrowser(), asked = []
+    const file = (type, bytes = [0xff, 0xd8, 0xff], ok = true) => ({ ok, headers: new Headers({ "content-type": type, "content-length": String(bytes.length) }),
+        arrayBuffer: async () => new Uint8Array(bytes).buffer })
+    const answers = { "https://a.example/login": file("text/html; charset=utf-8"), "https://a.example/no": file("image/png", [1], false),
+        "https://a.example/large": { ...file("image/png"), headers: new Headers({ "content-type": "image/png", "content-length": "90000000" }) },
+        "https://a.example/yes": file("image/jpeg") }
+    const context = vm.createContext({ chrome: chrome.api, setTimeout, btoa, fetch: async (url, how) => {
+        asked.push([url, how.credentials])
+        if (!answers[url]) throw new Error("Failed to fetch")
+        return answers[url]
+    } })
+    for (const name of ["generated/core.js", "generated/sites.js", "background.js"]) vm.runInContext(readFileSync(join(out, name), "utf8"), context)
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://a.example/" }] }
+    chrome.api.scripting = { executeScript: async () => [{ result: "https://a.example/yes#grabbit-from=x" }] }
+    const ask = async (grab, links) => {
+        const before = chrome.sent.length
+        await chrome.hear[0]({ type: "file", id: "f", grab, links })
+        return JSON.parse(JSON.stringify(chrome.sent.slice(before)))
+    }
+    // Only the one that found the picture is asked, and it takes the first that is a file.
+    assert.deepEqual(await ask("a", ["https://a.example/yes"]), [])
+    await chrome.hear[0]({ type: "grab", id: "a" })
+    assert.deepEqual(await ask("another", ["https://a.example/yes"]), [])
+    assert.deepEqual(await ask("", ["https://a.example/yes"]), [])
+    assert.deepEqual(asked, [])
+    const links = ["http://a.example/yes", "https://a.example/gone", "https://a.example/login", "https://a.example/no", "https://a.example/large", "https://a.example/yes"]
+    assert.deepEqual(await ask("a", links), [{ type: "file", id: "f", link: "data:image/jpeg;base64,/9j/" }])
+    assert.deepEqual(asked, links.slice(1).map(link => [link, "include"]))
+    assert.deepEqual(await ask("a", ["https://a.example/login"]), [{ type: "file", id: "f", link: "" }])
+})
+
 test("the page script for all pictures gives a list, the shortcut's gives one link", () => {
     const html = "<title>T</title><img src='/a.jpg' width=300><img src='/b.jpg' width=300>"
     const dom = new JSDOM(html, { url: "https://example.com/", runScripts: "outside-only" })

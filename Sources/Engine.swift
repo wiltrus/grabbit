@@ -8,8 +8,11 @@ final class EngineJob {
     private var stopped = false
     /// How far it is, in percent, when the downloader says. Only used on the main queue, like stage.
     var percent: Double?
-    /// "convert" while a file is converted after it arrived, "browser" while a page opens in the browser.
+    /// "convert" while a file is converted after it arrived, "browser" while a page opens in the browser,
+    /// "ask" while the browser fetches a file the site didn't give to Grabbit.
     var stage: String?
+    /// Asks the browser the link came from for the file. Takes the links to try, and gives a data: link.
+    var ask: ((_ links: [String], _ done: @escaping (String?) -> Void) -> Void)?
 
     init(folder: URL? = nil) { self.folder = folder }
 
@@ -27,6 +30,12 @@ final class EngineJob {
         let running = process
         lock.unlock()
         if running?.isRunning == true { running?.terminate() }
+    }
+
+    /// save.py is done, but the job isn't: the browser gets to try. Cancel counts again.
+    func goOn() {
+        lock.lock(); defer { lock.unlock() }
+        process = nil
     }
 
     /// Called once the process runs. False if Cancel came first.
@@ -92,6 +101,7 @@ final class EngineQueue {
         switch running.first?.stage {
         case "convert": return "Converting to a format every app opens…" + more
         case "browser": return "Waiting for the page to open in your browser…" + more
+        case "ask": return "Getting it from your browser…" + more
         default: return percent.isEmpty ? "Saving…" + more : "Downloading…\(percent)\(more)"
         }
     }

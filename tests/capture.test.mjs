@@ -13,6 +13,7 @@ const sites = readdirSync(root + "sites").filter(f => f.endsWith(".json"))
 
 function run(url, html, pointedSelector) {
     const dom = new JSDOM(html, { url })
+    dom.window.XMLHttpRequest = class { open() { throw new Error("No network in the tests") } }
     const { document, location } = dom.window
     const pointed = pointedSelector ? document.querySelector(pointedSelector) : null
     return resolve(sites, location, document, pointed)
@@ -309,6 +310,55 @@ test("Any site: a video that waits for someone to press play", () => {
     // A picture search is for pictures, also when it finds a still.
     const tile = `<div data-docid=a><a href="/imgres?imgurl=https%3A%2F%2Fi.ytimg.com%2Fvi%2FdQw4w9WgXcQ%2Fmaxresdefault.jpg"><img id=x src="data:,"></a></div>`
     assert.match(run("https://www.google.com/search?udm=2", tile, "#x"), /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/maxresdefault\.jpg#/)
+})
+
+test("Any site: a picture that only the browser has goes along itself", () => {
+    const at = "https://chat.example/room", from = "#grabbit-from=" + encodeURIComponent(at)
+    const JPEG = "data:image/jpeg;base64,/9j/4AAQ"
+    const look = (html, { size = 640, file = "\u00ff\u00d8\u00ff\u00e0", type = "image/jpeg", whole = 4, paint = "data:image/png;base64,iVBO", dots = [1, 2] } = {}) => {
+        const dom = new JSDOM(html, { url: at })
+        const { window } = dom, asked = []
+        for (const side of ["naturalWidth", "naturalHeight"]) Object.defineProperty(window.HTMLImageElement.prototype, side, { get: () => size })
+        window.XMLHttpRequest = class {
+            open(method, url, late) { this.url = url; assert.equal(late, false) }
+            overrideMimeType() {}
+            setRequestHeader(name, value) { this.range = value }
+            send() { asked.push(this.url); if (file === null) throw new Error("NetworkError") }
+            getResponseHeader(name) { return name === "content-type" ? type : this.range ? "bytes 0-0/" + whole : null }
+            // As with charset=x-user-defined: byte 0xff comes as U+F7FF.
+            get responseText() { return [...file].map(c => c.charCodeAt(0) > 127 ? String.fromCharCode(0xf700 + c.charCodeAt(0)) : c).join("") }
+        }
+        const read = () => { if (!paint) throw new Error("SecurityError"); return { data: { buffer: new Uint32Array(dots).buffer } } }
+        window.HTMLCanvasElement.prototype.getContext = () => ({ clearRect() {}, drawImage() {}, getImageData: read })
+        window.HTMLCanvasElement.prototype.toDataURL = () => paint
+        return [resolve(sites, window.location, window.document, window.document.querySelector("#x")), asked]
+    }
+    const blob = "<img id=x src='blob:https://chat.example/1-2'>"
+    assert.deepEqual(look(blob), [JPEG.replace("4AAQ", "4A==") + from, ["blob:https://chat.example/1-2", "blob:https://chat.example/1-2"]])
+    assert.equal(look(`<img id=x src='${JPEG}'>`)[0], JPEG + from)
+    assert.equal(look("<div id=x style='background-image: url(blob:https://chat.example/1-2)'></div>")[0], JPEG.replace("4AAQ", "4A==") + from)
+    // The page doesn't let scripts read it, or has let go of it: painted once more. Not one from another site.
+    assert.equal(look(blob, { file: null })[0], "data:image/png;base64,iVBO" + from)
+    assert.equal(look(blob, { file: null, paint: "" })[0], "")
+    // The blurred one that is there until the real one has loaded, an icon, and one that is too large.
+    assert.equal(look(`<img id=x src='${JPEG}'>`, { size: 40 })[0], "")
+    assert.equal(look("<div id=x style='background-image: url(data:image/png;base64,iVBO)'></div>")[0], "")
+    assert.deepEqual(look(blob, { whole: 2e8, paint: "" }), ["", ["blob:https://chat.example/1-2"]])
+    // A video or a sound that is a whole file. A stream isn't one, and gives the page.
+    const video = "<video id=x src='blob:https://chat.example/1-2'></video>", sound = video.replaceAll("video", "audio")
+    assert.equal(look(video, { type: "video/mp4" })[0], "data:video/mp4;base64,/9j/4A==" + from)
+    assert.equal(look(sound, { type: "audio/ogg; codecs=opus" })[0], "data:audio/ogg;base64,/9j/4A==" + from)
+    assert.equal(look(video, { file: null })[0].split("&")[0], at + from)
+    assert.equal(look(sound, { file: null })[0], "")
+    assert.equal(look(blob, { type: "text/html", paint: "" })[0], "")
+    // A canvas, when something is painted on it.
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>")[0], "data:image/png;base64,iVBO" + from)
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { dots: [7, 7] })[0], "")
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "")
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "data:," })[0], "")
+    assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
+    // A link to the file itself wins, and the preview has nothing to add.
+    assert.equal(look(`<a href="/whole.jpg">${blob}</a>`)[0], "https://chat.example/whole.jpg" + from)
 })
 
 test("Any site: a link to a post, in a mail or a chat", () => {

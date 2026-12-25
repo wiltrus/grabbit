@@ -1,8 +1,11 @@
 // Run locally by Aside when the hotkey is pressed.
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
-// The link is https, or data:image/svg+xml for a drawing that is part of the page.
+// The link is https, or data: for what has no address on the web: a drawing that is part of the page, or a
+// picture that only this page has.
 // For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
 // GRABBIT-PAGE:{page, title, links} instead, and never a GRABBIT: line.
+// When a site turned Grabbit away from a file, Grabbit puts links in place of FILES below. Then the browser,
+// which has the login, fetches the first of them that is a file.
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
@@ -139,6 +142,89 @@ const pick = outside => {
             return DRAWS.test(text) ? url.replace(/#/g, "%23") + from : ""
         }
         const DRAWS = /<(?:\w+:)?(?:path|rect|circle|ellipse|line|polyline|polygon|text|image|use|foreignObject)\b/i
+
+        // What has no address on the web: a picture a script has put together (blob:) or written into the page
+        // (data:), and what is painted on a <canvas>. The picture itself goes along then, as data:.
+        const ONLY_HERE = /^(?:blob:|data:image\/(?!svg))/i
+        // grabbit-host takes 64 MB, and base64 makes a third more of it.
+        const MOST_HANDED = 60e6
+        const CANVAS = "canvas:"
+        const shownBy = new Map(), handed = new Map()
+        // Its address, until it's clear that this is the one. Small ones only keep the place for the real picture.
+        function onlyHere(img) {
+            const src = img.currentSrc || img.src || ""
+            if (!ONLY_HERE.test(src) || Math.max(img.naturalWidth, img.naturalHeight) < 100) return ""
+            shownBy.set(src, [img])
+            return src
+        }
+        function handOver(src) {
+            // Reading one is slow, and it can be asked for several times.
+            if (!handed.has(src)) {
+                handed.set(src, src.startsWith("data:") ? src : (src !== CANVAS && bytesOf(src)) || painted(...shownBy.get(src) || []))
+            }
+            const file = handed.get(src)
+            return file && file.length < MOST_HANDED ? file + from : ""
+        }
+        // The file as it is. Not for a stream (a video that comes in pieces), and some pages don't let scripts read one.
+        function bytesOf(src) {
+            const ask = range => {
+                const request = new document.defaultView.XMLHttpRequest()
+                request.open("GET", src, false)
+                if (range) request.setRequestHeader("Range", range)
+                request.overrideMimeType("text/plain; charset=x-user-defined")  // Each byte becomes one character.
+                request.send()
+                return request
+            }
+            try {
+                const size = +/\/(\d+)$/.exec(ask("bytes=0-0").getResponseHeader("content-range") || "")?.[1]
+                if (size * 4 / 3 > MOST_HANDED) return ""
+                const request = ask(), text = request.responseText, parts = []
+                const type = (request.getResponseHeader("content-type") || "application/octet-stream").split(";")[0]
+                if (!text || !/^(?:(?:image|video|audio)\/|application\/(?:octet-stream|ogg)$)/.test(type)) return ""
+                for (let i = 0; i < text.length; i += 8192) {
+                    const codes = new Array(Math.min(8192, text.length - i))
+                    for (let n = 0; n < codes.length; n++) codes[n] = text.charCodeAt(i + n) & 255
+                    parts.push(String.fromCharCode(...codes))
+                }
+                return "data:" + type + ";base64," + btoa(parts.join(""))
+            } catch (e) { return "" }
+        }
+        // One or more things on the page, painted on top of each other as they lie there, as a picture. "" when one
+        // comes from another site, which can't be read, or when there is nothing: a 3D view, for one, is only
+        // there while it is being painted.
+        function painted(...layers) {
+            const small = document.createElement("canvas")
+            small.width = small.height = 32
+            const seen = layers.filter(e => {
+                try {
+                    const look = small.getContext("2d", { willReadFrequently: true })
+                    look.clearRect(0, 0, 32, 32)
+                    look.drawImage(e, 0, 0, 32, 32)
+                    const dots = new Uint32Array(look.getImageData(0, 0, 32, 32).data.buffer)
+                    return e.tagName !== "CANVAS" || dots.some(dot => dot !== dots[0])
+                } catch (error) { return false }
+            })
+            if (!seen.length) return ""
+            const copy = document.createElement("canvas"), size = e => [e.naturalWidth || e.width, e.naturalHeight || e.height]
+            const largest = seen.reduce((a, b) => size(b)[0] > size(a)[0] ? b : a), box = largest.getBoundingClientRect()
+            ;[copy.width, copy.height] = size(largest)
+            const scale = copy.width / (box.width || copy.width)
+            for (const e of seen) {
+                const r = e.getBoundingClientRect(), same = e === largest || !r.width
+                copy.getContext("2d").drawImage(e, ...(same ? [0, 0] : [(r.left - box.left) * scale, (r.top - box.top) * scale, r.width * scale, r.height * scale]))
+            }
+            const file = copy.toDataURL("image/png"), smaller = file.length < MOST_HANDED ? file : copy.toDataURL("image/jpeg", 0.95)
+            return smaller.startsWith("data:image/") ? smaller : ""  // "data:," when it's larger than a browser can paint.
+        }
+
+        // The <canvas> under the pointer, and others that lie on it or under it: many draw a chart or a map in
+        // layers. Not one that is far larger than what the pointer is on, like the pattern behind a page.
+        function canvases(element) {
+            const box = element.getBoundingClientRect(), area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
+            const here = document.elementsFromPoint?.(box.left + box.width / 2, box.top + box.height / 2) || [element]
+            const alike = e => e === element || (area(e) < area(element) * 2 && area(element) < area(e) * 2)
+            return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
+        }
 
         // An empty picture of a few pixels, stretched to keep the place for the real one: a background, or
         // a picture that a script puts in later.
@@ -299,7 +385,7 @@ const pick = outside => {
                 if (!c.url || !withPage(c.url)) continue
                 if (!best || (c.width || c.density) > (best.width || best.density)) best = c
             }
-            const data = best ? "" : svgData(img.currentSrc || img.src)
+            const data = best ? "" : svgData(img.currentSrc || img.src) || onlyHere(img)
             const least = data || /\.svg(?:[?#]|$)/i.test(best?.url || "") ? DRAWING : 64
             if ((!best && !data) || ((best?.width || 0) < 64 && tooSmall(img, least))) return ""
             return data || withPage(best.url)
@@ -315,7 +401,11 @@ const pick = outside => {
             const file = withPage(src)
             if (file || !pageAllowed || !(last || src || video.srcObject)) return file
             const link = withPage(video.closest("a[href]")?.href)
-            return link ? link.split("#")[0] : location.href + streams(video)
+            if (link) return link.split("#")[0]
+            const found = streams(video)
+            // A whole file, as chats have them, and not a stream.
+            const whole = !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
+            return whole || location.href + found
         }
 
         // A video in pieces plays from blob:, and says nothing about where it came from. The page had to
@@ -494,7 +584,9 @@ const pick = outside => {
             const view = document.defaultView
             const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
             const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(style?.backgroundImage || "")
-            return m && !tooSmall(element) ? withPage(m[2]) || svgData(m[2]) : ""
+            if (!m || tooSmall(element)) return ""
+            // Icons and patterns are often written into the style sheet too, but they are short.
+            return withPage(m[2]) || svgData(m[2]) || (ONLY_HERE.test(m[2]) && (m[2].startsWith("blob:") || m[2].length > 20000) ? m[2] : "")
         }
 
         // The element and a few of its parents, below <body>.
@@ -720,7 +812,7 @@ const pick = outside => {
                 const inside = anchor.querySelectorAll("img")
                 const shown = element.closest("img") || (inside.length === 1 ? inside[0] : null)
                 const file = shown ? bestImage(shown).split("#")[0] : ""
-                return file && file !== link.split("#")[0] ? link + "&grabbit-image=" + encodeURIComponent(file) : link
+                return file.startsWith("https:") && file !== link.split("#")[0] ? link + "&grabbit-image=" + encodeURIComponent(file) : link
             }
             // 2. A picture.
             const img = element.closest("img") || element.closest("picture")?.querySelector("img")
@@ -737,7 +829,8 @@ const pick = outside => {
             if (playing) return playing
             if (element.tagName === "IFRAME") return fromFrame(element)
             const audio = element.closest("audio")
-            const sound = audio ? withPage(audio.currentSrc || audio.src || audio.querySelector("source[src]")?.src) : ""
+            const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
+            const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? handOver(heard) : "")
             if (sound) return sound
             // A logo or an illustration. One in a button is rather a sign on top of something else, like the
             // arrow on a video, so that waits until nothing else was found. On sites Grabbit knows, drawings are
@@ -771,7 +864,12 @@ const pick = outside => {
             }
             // 7. The picture of a card with a link over all of it, or a background further down or out.
             const card = ofCard(element)
-            return (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "")
+            const found = (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "")
+            // 8. What is painted on a <canvas>: a chart, a map, a drawing.
+            const layers = found || !pageAllowed ? [] : canvases(element)
+            if (!layers.length) return found
+            shownBy.set(CANVAS, layers)
+            return CANVAS
         }
 
         // Web components keep their content in a shadow root, where :hover on the page only finds the
@@ -816,7 +914,7 @@ const pick = outside => {
             let length = 0
             const add = (link, picture) => {
                 if (!link.startsWith("https:") || links.size >= MOST_PICTURES) return
-                const bare = link.split("#")[0], own = (picture || link).split("#")[0]
+                const bare = link.split("#")[0], own = (picture?.startsWith("https:") ? picture : link).split("#")[0]
                 if (shown.has(own) || shown.has(bare)) return
                 const entry = bare + (picture && own !== bare ? "#" + own : "")
                 if (length + entry.length > MOST / 2) return
@@ -888,7 +986,7 @@ const pick = outside => {
             }
         }
         flash(document, !post && taken || pointed, found)
-        return found
+        return found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
     }
 
     // Outlines what was grabbed for half a second, so it is clear what the shortcut took. A layer
@@ -923,7 +1021,7 @@ const pick = outside => {
                 if (visible(r) && mentions(e)) { target = e; break }
             }
             if (!target && !page && pointed && pointed.closest) {
-                const media = pointed.closest("img, video, picture, audio, svg")
+                const media = pointed.closest("img, video, picture, audio, svg, canvas")
                 target = visible(rect(media)) ? media : visible(rect(pointed)) ? pointed : null
             }
 
@@ -997,8 +1095,19 @@ function grabbitInside(answers, page) {
 }
 // </inside>
 
-let link = await tab.evaluate(pick)
-if (typeof link === "string" && link.startsWith("PAGE:")) console.log("GRABBIT-" + link)
+const files = /*FILES*/null
+let link = files ? "" : await tab.evaluate(pick)
+if (files) {
+    for (const file of files.filter(file => file.startsWith("https://"))) {
+        const answer = await fetch(file).catch(() => null)
+        const type = (answer?.headers.get("content-type") || "").split(";")[0].trim().toLowerCase()
+        if (!answer?.ok || !/^(?:(?:image|video|audio)\/|\w+\/octet-stream$)/.test(type) || answer.headers.get("content-length") > 45e6) continue
+        const bytes = await answer.arrayBuffer().catch(() => null)
+        if (!bytes?.byteLength || bytes.byteLength > 45e6) continue
+        console.log("GRABBIT:data:" + type + ";base64," + Buffer.from(bytes).toString("base64"))
+        break
+    }
+} else if (typeof link === "string" && link.startsWith("PAGE:")) console.log("GRABBIT-" + link)
 else if (typeof link === "string" && (!link || link.includes("&grabbit-frame"))) {
     try {
         const late = new Promise(done => setTimeout(done, 1200))
@@ -1007,4 +1116,4 @@ else if (typeof link === "string" && (!link || link.includes("&grabbit-frame")))
         link = grabbitInside(answers, tab.url()) || link
     } catch (e) {}  // Another player in the way must never stop the grab.
 }
-if (typeof link === "string" && /^(?:https:\/\/|data:image\/svg\+xml)/.test(link)) console.log("GRABBIT:" + link)
+if (typeof link === "string" && /^(?:https:\/\/|data:)/.test(link)) console.log("GRABBIT:" + link)

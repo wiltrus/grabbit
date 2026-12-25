@@ -70,12 +70,13 @@ enum BrowserBridge {
 
     static func browser(_ bundleID: String?) -> Browser? { bundleID.flatMap { browsers[$0] } }
 
-    /// How a drawing that is part of the page itself begins. Every other link is https.
-    static let drawing = "data:image/svg+xml"
+    /// How a link that is the file itself begins: a drawing that is part of the page, or a picture only the
+    /// browser has. Every other link is https.
+    static let itself = "data:"
 
     enum Outcome {
-        /// The post under the pointer.
-        case link(String)
+        /// The post under the pointer, and which question that answered, for file().
+        case link(String, grab: String)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
         /// The extension answered, but found nothing to save.
@@ -115,7 +116,7 @@ enum BrowserBridge {
             if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
             let outcome: Outcome
-            if let link = info["link"] as? String, link.hasPrefix("https://") || link.hasPrefix(drawing) { outcome = .link(link) }
+            if let link = link(in: info) { outcome = .link(link, grab: id) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer }
             else if error == notInFront { outcome = .hidden }
@@ -130,6 +131,21 @@ enum BrowserBridge {
                 }
             } else if case .link = outcome { waiting[id]?.spare = outcome }
         }
+    }
+
+    /// The link in an answer. A long one is written down in a file, see Host/main.swift.
+    private static func link(in info: [AnyHashable: Any]) -> String? {
+        var link = info["link"] as? String
+        if let path = info["file"] as? String {
+            let file = URL(fileURLWithPath: path).standardizedFileURL
+            // Only what grabbit-host makes, and never a file somewhere else.
+            guard file.lastPathComponent.hasPrefix("grabbit-link-"),
+                  file.deletingLastPathComponent().resolvingSymlinksInPath()
+                    == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() else { return nil }
+            link = try? String(contentsOf: file, encoding: .utf8)
+            try? FileManager.default.removeItem(at: file)
+        }
+        return link.flatMap { $0.hasPrefix("https://") || $0.hasPrefix(itself) ? $0 : nil }
     }
 
     private static func answer(_ id: String, _ outcome: Outcome) {
@@ -147,6 +163,27 @@ enum BrowserBridge {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             answer(id, waiting[id]?.spare ?? .noAnswer)
         }
+    }
+
+    /// A site can keep a file for those who are logged in, and turn Grabbit away. Asks the browser that found it
+    /// to fetch it: the first of the links that is a file. Calls back on the main queue with the file as a data:
+    /// link, or nil.
+    static func file(_ links: [String], grab: String, done: @escaping (String?) -> Void) {
+        let id = UUID().uuidString
+        var token: NSObjectProtocol?
+        func finish(_ file: String?) {
+            guard let observer = token else { return }
+            token = nil
+            center.removeObserver(observer)
+            done(file)
+        }
+        token = center.addObserver(forName: .init("no.wiltrus.grabbit.file"), object: nil, queue: .main) { note in
+            guard note.userInfo?["id"] as? String == id else { return }
+            finish(link(in: note.userInfo ?? [:]).flatMap { $0.hasPrefix(itself) ? $0 : nil })
+        }
+        center.postNotificationName(.init("no.wiltrus.grabbit.askFile"), object: nil,
+                                    userInfo: ["id": id, "grab": grab, "links": links], deliverImmediately: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { finish(nil) }
     }
 
     // MARK: All pictures on the page

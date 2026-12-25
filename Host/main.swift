@@ -6,12 +6,18 @@
 //
 //   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
+//   app  → host → extension   "no.wiltrus.grabbit.askFile" {id, grab, links}  the site turned Grabbit away, so
+//                                                                        fetch the file that grab was about
+//   extension → host → app    "no.wiltrus.grabbit.file" {id, link}
 //   app  → host → extension   "no.wiltrus.grabbit.askPictures" {id}     which pictures does the page have?
 //   extension → host → app    "no.wiltrus.grabbit.pictures" {id, links, title, page, focused, browser, error}
 //   app  → host               "no.wiltrus.grabbit.ping"                  are you there?
 //   host → app                "no.wiltrus.grabbit.pong"   {browser, extension}   the version of its code
 //   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
 //                                                                        you're not this version
+//
+// A link can be the file itself, as data:. A notification has no room for that, so then the app gets
+// {file} instead of {link}: where the link is written down. The app removes it.
 //
 // It quits when the browser closes the connection.
 //
@@ -72,9 +78,23 @@ func post(_ name: String, _ info: [String: Any]) {
     center.postNotificationName(.init(name), object: nil, userInfo: info, deliverImmediately: true)
 }
 
+/// The link in a message from the extension, as the app gets it.
+func linkInfo(_ message: [String: Any]) -> [String: Any] {
+    let link = message["link"] as? String ?? ""
+    guard link.utf8.count > 100_000 else { return ["link": link] }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-link-" + UUID().uuidString)
+    do { try Data(link.utf8).write(to: file) } catch { return ["link": ""] }
+    return ["file": file.path]
+}
+
 center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue: .main) { note in
     let id = note.userInfo?["id"] as? String ?? ""
     send(["type": "grab", "id": id])
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.askFile"), object: nil, queue: .main) { note in
+    let info = note.userInfo ?? [:]
+    send(["type": "file", "id": info["id"] as? String ?? "", "grab": info["grab"] as? String ?? "",
+          "links": info["links"] as? [String] ?? []])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPictures"), object: nil, queue: .main) { note in
     send(["type": "pictures", "id": note.userInfo?["id"] as? String ?? ""])
@@ -91,7 +111,7 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.reload"), object: nil, que
 Thread.detachNewThread {
     while let header = readExactly(4) {
         let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian)
-        guard length > 0, length < 1 << 20, let body = readExactly(length),
+        guard length > 0, length < 64 << 20, let body = readExactly(length),
               let message = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { break }
         DispatchQueue.main.async {
             switch message["type"] as? String {
@@ -101,9 +121,11 @@ Thread.detachNewThread {
                 post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
             case "result":
                 var info: [String: Any] = ["browser": browser]
-                for key in ["id", "link", "page", "error"] { info[key] = message[key] as? String ?? "" }
+                for key in ["id", "page", "error"] { info[key] = message[key] as? String ?? "" }
                 info["focused"] = message["focused"] as? Bool ?? false
-                post("no.wiltrus.grabbit.result", info)
+                post("no.wiltrus.grabbit.result", info.merging(linkInfo(message)) { $1 })
+            case "file":
+                post("no.wiltrus.grabbit.file", ["id": message["id"] as? String ?? ""].merging(linkInfo(message)) { $1 })
             case "pictures":
                 var info: [String: Any] = ["browser": browser, "links": message["links"] as? [String] ?? [],
                                            "focused": message["focused"] as? Bool ?? false]

@@ -882,6 +882,52 @@ class PageAgain(unittest.TestCase):
             self.assertFalse(save.main("url", b"data:image/svg+xml,hello" + page.encode())["ok"])
             self.assertEqual([p.suffix for p in Path(tmp).iterdir()], [".svg"])
 
+    def test_a_file_the_browser_hands_over(self):
+        """A picture with no address of its own, and one from a site that turned Grabbit away."""
+        picture = drawing(640, 480)
+        text = "data:image/jpeg;base64," + save.base64.b64encode(picture).decode()  # What it says it is doesn't matter.
+        page = "#grabbit-from=https%3A%2F%2Fchat.example.com%2Froom%3Fid%3D1"
+        link = "https://files.example.net/private/whole.png" + page
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "load_config", dict):
+            first, again = (save.main("url", (text + page).encode()) for _ in range(2))
+            self.assertEqual((first["ok"], first["site"], first["page"]), (True, "chat.example.com", "https://chat.example.com/room?id=1"))
+            saved = Path(first["files"][0])
+            self.assertEqual((saved.read_bytes(), saved.suffix, again["message"][:7]), (picture, ".png", "Already"))
+            # The other one is known by its own address from then on.
+            asked = save.main("url", (text + "#grabbit-link=" + urllib.parse.quote(link, safe="")).encode())
+            self.assertEqual((asked["ok"], asked["site"], asked["page"]), (True, "chat.example.com", "https://chat.example.com/room?id=1"))
+            self.assertNotEqual(asked["files"], first["files"])
+            self.assertEqual(save.main("url", link.encode())["message"][:7], "Already")
+            for junk in ("data:text/html;base64,PGh0bWw+", "data:image/png;base64,####", "data:,", "data:"):
+                with self.subTest(junk=junk):
+                    self.assertFalse(save.main("url", (junk + page).encode())["ok"])
+            self.assertEqual(len(list(Path(tmp).iterdir())), 2)
+
+    def test_the_browser_is_asked_for_what_a_site_refused(self):
+        page = "#grabbit-from=https%3A%2F%2Fwork.example.com%2Fboard"
+        def ask(link, reason="refused", ok=False):
+            answer = {"ok": ok, "reason": reason, "message": "", "files": []}
+            with mock.patch.object(save, "download_alone", return_value=answer), mock.patch.object(save, "named_post", return_value=None), \
+                    mock.patch.object(save, "content_type", return_value="text/html"):
+                return save.main("url", link.encode()).get("ask")
+
+        self.assertEqual(ask("https://files.example.net/a.png" + page), ["https://files.example.net/a.png"])
+        self.assertEqual(ask("https://files.example.net/view?id=7" + page, "login"), ["https://files.example.net/view?id=7"])
+        # The original first, and the picture that was shown last.
+        self.assertEqual(ask("https://work.example.com/wp-content/uploads/a-300x200.jpg" + page, "missing"),
+                         ["https://work.example.com/wp-content/uploads/a.jpg", "https://work.example.com/wp-content/uploads/a-300x200.jpg"])
+        self.assertEqual(ask("https://work.example.com/file.png" + page + "&grabbit-image=https%3A%2F%2Ffiles.example.net%2Fsmall.png"),
+                         ["https://work.example.com/file.png", "https://files.example.net/small.png"])
+        # Not when it came, when nothing answers, or for what isn't one file: a page, a player, a post.
+        self.assertIsNone(ask("https://files.example.net/a.png" + page, None, ok=True))
+        self.assertIsNone(ask("https://files.example.net/a.png" + page, "timeout"))
+        self.assertIsNone(ask("https://files.example.net/a.png"))
+        self.assertIsNone(ask("https://work.example.com/board" + page))
+        self.assertIsNone(ask("https://player.example.net/1" + page + "&grabbit-frame"))
+        self.assertIsNone(ask("https://work.example.com/film" + page + "&grabbit-length=9.00&grabbit-more"))
+        self.assertIsNone(ask("https://www.instagram.com/p/ABC123/", "login"))
+
     def check_page(self, answers, **patches):
         """A site that asks for a browser check, and what its page answers each time."""
         post, calls = save.parse("https://dribbble.com/shots/123"), []
