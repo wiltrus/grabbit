@@ -570,6 +570,36 @@ test("The whole page: every picture once, at its largest, without icons, videos 
         "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p))
 })
 
+const GOOGLE = `<script>x=[1,[0,"aB_1-x",["https://encrypted-tbn0.gstatic.com/images?q\\u003dtbn:A\\u0026s",168,300],["https://a.example/one.jpg?w\\u003d9",1080,1920],null]]</script>
+    <div data-docid="aB_1-x" data-lpage="https://a.example/post"><a id=hovered href="/imgres?q=x&amp;imgurl=https%3A%2F%2Fa.example%2Fone.jpg%3Fw%3D9&amp;imgrefurl=https%3A%2F%2Fa.example%2Fpost%23top">
+        <img id=one src="https://encrypted-tbn0.gstatic.com/images?q=tbn:A"></a><a id=title href="https://a.example/post">One</a></div>
+    <div data-docid="aB_1-x" data-lpage="https://a.example/post"><img id=early src="data:image/jpeg;base64,AA"></div>
+    <div data-docid="later"><img id=later src="https://encrypted-tbn0.gstatic.com/images?q=tbn:B"></div>`
+const about = (murl, purl) => JSON.stringify({ murl, purl }).replace(/"/g, "&quot;")
+const BING = `<div class=imgpt><a class=iusc m="${about("http://b.example/two.jpg", "https://b.example/")}"><img id=two src="https://th.bing.com/th/id/1"></a><p id=text>Two</p></div>
+    <a class=iusc m="broken"><img id=broken src="https://th.bing.com/th/id/2"></a>`
+
+test("Picture searches: where the picture is, not the small copy", () => {
+    const google = "https://www.google.com/search?q=x&udm=2", bing = "https://www.bing.com/images/search?q=x"
+    const one = "https://a.example/one.jpg?w=9#grabbit-from=https%3A%2F%2Fa.example%2Fpost"
+    for (const at of ["#one", "#title", "#early"]) assert.equal(run(google, GOOGLE, at), one, at)
+    // Google didn't say where this one is.
+    assert.match(run(google, GOOGLE, "#later"), /^https:\/\/encrypted-tbn0/)
+    for (const at of ["#two", "#text"]) assert.equal(run(bing, BING, at), "https://b.example/two.jpg#grabbit-from=https%3A%2F%2Fb.example%2F")
+    assert.match(run(bing, BING, "#broken"), /^https:\/\/th\.bing\.com/)
+    // Only the open one is known.
+    const duck = "https://duckduckgo.com/?q=x&iai=https%3A%2F%2Fc.example%2Fthree.jpg"
+    assert.match(run(duck, "<aside><div id=x></div></aside>", "#x"), /^https:\/\/c\.example\/three\.jpg#grabbit-from=/)
+    assert.equal(run(duck, "<figure><div id=x></div></figure>", "#x"), "")
+    // The same on any other site is only a page.
+    assert.match(run("https://example.com/", GOOGLE, "#one"), /^https:\/\/encrypted-tbn0/)
+})
+
+test("The whole page: a picture search gives the pictures it found", () => {
+    assert.deepEqual(wholePage("https://www.google.com/search?q=x&udm=2", GOOGLE).links, ["https://a.example/one.jpg?w=9"])
+    assert.deepEqual(wholePage("https://www.bing.com/images/search?q=x", BING).links, ["https://b.example/two.jpg"])
+})
+
 test("The whole page: a small background and one in a shadow root", () => {
     const { window } = new JSDOM("<div id=host></div><div id=small style='background-image:url(/dot.png)'></div>", { url: "https://example.com/" })
     window.document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<img src='/inside.jpg' width='300'>"

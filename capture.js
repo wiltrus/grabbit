@@ -611,8 +611,53 @@ const pick = outside => {
                 && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
         }
 
+        // A picture search shows small copies of pictures on other sites, and knows where each of them is: Google in
+        // the link it puts under the pointer, Bing next to the picture, DuckDuckGo in the address when one is open.
+        const SEARCH = /(?:^|\.)(google|bing|duckduckgo)\.[a-z.]{2,6}$/i.exec(location.hostname)?.[1].toLowerCase()
+        // The picture, with the page it is on as #grabbit-from=, instead of the search.
+        function original(link, on) {
+            const href = withPage(String(link || "").replace(/^http:/, "https:"))
+            return href && /^https?:/.test(on || "") ? href.split(FROM)[0] + FROM + encodeURIComponent(on.split("#")[0]) : href
+        }
+        function searched(element) {
+            if (SEARCH === "google") {
+                const tile = element.closest("[data-docid]")
+                const link = element.closest("a[href*='/imgres?']") || tile?.querySelector("a[href*='/imgres?']")
+                const about = link ? new URL(link.href, location.href).searchParams : new Map()
+                return original(about.get("imgurl") || (tile && googled().get(tile.dataset.docid)), about.get("imgrefurl") || tile?.dataset.lpage)
+            }
+            if (SEARCH === "bing") {
+                const tile = element.closest("[m], [data-m]") || element.closest(".imgpt, .iuscp")?.querySelector("[m]")
+                const about = binged(tile)
+                if (about) return about
+                // The open one is in a frame over the others, that belongs to the page.
+                try { element = [...element.contentDocument.querySelectorAll(HOVER)].pop() } catch (e) { return "" }
+                return element ? searched(element) : ""
+            }
+            const open = SEARCH === "duckduckgo" && element.closest("aside") && new URLSearchParams(location.search).get("iai")
+            return open ? original(open) : ""
+        }
+        function binged(tile) {
+            try {
+                const about = JSON.parse(tile.getAttribute("m") || tile.getAttribute("data-m"))
+                return original(about.murl, about.purl)
+            } catch (e) { return "" }
+        }
+        // Google's pictures by their number, from the page's own data. It doesn't have those that came on the way down.
+        function googled() {
+            const found = new Map()
+            for (const script of document.scripts || []) {
+                for (const m of script.textContent.matchAll(/"([\w-]+)",\["https:[^"]*",\d+,\d+\],\["(https?:[^"]+)",\d+,\d+\]/g)) {
+                    try { found.set(m[1], JSON.parse('"' + m[2] + '"')) } catch (e) { /* Not text after all. */ }
+                }
+            }
+            return found
+        }
+
         function generic(element, pageAllowed) {
             if (!element || !element.closest) return ""
+            const elsewhere = SEARCH && searched(element)
+            if (elsewhere) return elsewhere
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
@@ -756,7 +801,11 @@ const pick = outside => {
             }
             const media = link => SOUND_FILE.test(new URL(link).pathname) || /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(link).pathname)
                 ? "other" : "image"
-            look(document)
+            // A picture search: the pictures, not the small copies of them.
+            const where = SEARCH === "google" ? googled() : new Map()
+            if (where.size) for (const tile of document.querySelectorAll("[data-docid]")) add(original(where.get(tile.dataset.docid)))
+            if (SEARCH === "bing") for (const tile of document.querySelectorAll("[m]")) add(binged(tile))
+            if (!links.size) look(document)
             return { title: document.title || "", links: [...links] }
         }
         if (wholePage === true) return pictures()

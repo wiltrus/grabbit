@@ -12,6 +12,7 @@ Sites are described by the JSON files in sites/. See docs/adding-a-site.md.
 """
 import atexit
 import base64
+import concurrent.futures
 import datetime
 import errno
 import fcntl
@@ -20,6 +21,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import math
 import os
 import plistlib
 import re
@@ -317,7 +319,9 @@ def generic(url, content_type=None):
         return None
     bare = link.split("#")[0]
     host = (page and urlsplit(page).hostname) or u.hostname
-    kind = media_kind(u.path, content_type)
+    # A server that makes smaller copies has the picture's own name in its link, and can call its answer anything.
+    named = made_from(link)
+    kind = media_kind(u.path, content_type) or (media_kind(urlsplit(named).path, None) if named else None)
     toot = not kind and MASTODON_POST.fullmatch(u.path)
     streams, length = ([], 0) if kind or toot else shown_streams(url)
     if streams:  # A page can have several videos. The length tells them apart.
@@ -384,7 +388,7 @@ SIZED_BY_PATH = [
     (r"assets\.awwwards\.com", r"^/awards/media/cache/[^/]+/", "/awards/"),
     (r"media\d*\.giphy\.com", r"^(/media/.+)/[^/]+\.webp$", r"\1/giphy.gif"),  # Few programs open moving WebP.
     (r"media\d*\.tenor\.com", r"^((?:/m)?/[\w-]{11})AA[AP]\w{2}/([^/.]+)\.\w+$", r"\1AAAAC/\2.gif"),
-    (r"res\.cloudinary\.com", r"^(/[^/]+/image/upload/)(?:[^/]+/)+?(v\d+/.+)$", r"\1\2"),
+    (r"res\.cloudinary\.com", r"^(/[^/]+/(?:image/upload|images)/)(?:[^/]+/)+?(v\d+/.+)$", r"\1\2"),
     (r"media\.(?:wired|vogue|newyorker|gq|vanityfair|architecturaldigest|pitchfork)\.com",
      r"^(/photos/[0-9a-f]+)/[^/]+/[^/]+/", r"\1/master/pass/"),  # Condé Nast.
     (r"f4\.bcbits\.com", r"^(/img/\w+)_\d+(?:\.\w+)?$", r"\1_0"),  # Bandcamp.
@@ -540,6 +544,11 @@ def made_from(link):
             found = re.sub(r"^(https?:)/+", r"\1//", m[1] if re.match(r"https?:/", m[1], re.I) else unquote(m[1]), flags=re.I)
         elif m := re.search(r"/(?:cdn-cgi/image|_ipx)/[^/]+(/.+)$", u.path):
             found = m[1]
+        elif m := re.search(r"/(aHR0c[\w/+=-]+)(?:\.\w{3,4})?$", u.path):  # imgproxy, as Brave's picture search uses.
+            try:
+                found = base64.b64decode(m[1].replace("/", "") + "===", altchars=b"-_").decode()
+            except ValueError:
+                pass
     if not found:
         return None
     original = urljoin(link, re.sub(r"^http:", "https:", found))
@@ -2485,7 +2494,9 @@ def fetch_pictures(links, referer, tmp, before, total):
     quoted = lambda text: '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     setup = Path(tmp) / "links"
     setup.write_text("".join(f"url = {quoted(link)}\noutput = {quoted(Path(tmp) / name)}\n" for name, link in links.items()))
-    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--parallel-max", "6", "--connect-timeout", "15",
+    # Six from one server is what browsers do. A picture search has them on hundreds.
+    most = max(6, min(16, len({urlsplit(link).hostname for link in links.values()})))
+    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--parallel-max", str(most), "--connect-timeout", "15",
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY
            + (["-e", referer] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
@@ -2503,6 +2514,53 @@ def fetch_pictures(links, referer, tmp, before, total):
         errors.seek(0)
         came = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")]
         return came, errors.read()[-4000:].decode(errors="replace")
+
+
+def larger_pictures(pictures, referer, tmp):
+    """The pictures of a page that Grabbit has guesses for, in the best version, as for one picture. A page can
+    have hundreds from one server, so it is asked about three of them first, and about the rest only when a guess
+    gave a larger one. Returns {number: file}, and how many links were asked for."""
+    tmp, servers, guesses, found = Path(tmp), {}, {}, {}
+    for i, links in enumerate(pictures):
+        if guess := [x for x in perhaps_larger(links[-1]) if x not in links][:3]:
+            guesses[i] = guess
+            servers.setdefault(urlsplit(links[-1]).hostname, []).append(i)
+    first = {i: guesses[i] for some in servers.values() for i in (some[0], some[len(some) // 2], some[-1])}
+    files = lambda i, tried: [tmp / f"{i:04}-{n}" for n in range(len(tried[i]) + len(pictures[i][-2:]))]
+
+    def fetch(tried, before, after):
+        links = {path.name: link for i in tried for path, link in zip(files(i, tried), tried[i] + pictures[i][-2:])}
+        came, _ = fetch_pictures(links, referer, tmp, before, before + len(links) + after + len(pictures) - len(guesses))
+        for name in links.keys() - set(came):
+            (tmp / name).unlink(missing_ok=True)
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            return len(links), dict(zip(tried, pool.map(lambda i: largest(files(i, tried)), tried)))
+
+    def keep(tried, best):
+        for i, path in best.items():
+            if path:
+                found[i] = path.rename(tmp / f"{i:04}")
+            for other in files(i, tried):
+                other.unlink(missing_ok=True)
+
+    if not first:
+        return found, 0
+    asked, best = fetch(first, 0, 2 * (len(guesses) - len(first)))
+    right = {}  # Which guess was right, by server.
+    for host, some in servers.items():
+        for i in (i for i in some if best.get(i)):
+            tried = files(i, first)
+            sizes = picture_sizes([best[i], tried[-1]]) if tried.index(best[i]) < len(first[i]) and tried[-1].exists() else {}
+            if len(sizes) == 2 and math.prod(sizes[best[i]]) > math.prod(sizes[tried[-1]]) * 1.05:
+                right[host] = tried.index(best[i])
+    keep(first, best)
+    more = {i: [guesses[i][right[host]]] for host in right for i in servers[host]
+            if i not in first and right[host] < len(guesses[i])}
+    if more:
+        number, best = fetch(more, asked, 0)
+        asked += number
+        keep(more, best)
+    return found, asked
 
 
 def too_small(paths):
@@ -2532,8 +2590,8 @@ def save_page(data):
     """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
     main() gets here by the mode "page" alone, never by a link."""
     try:
-        asked = json.loads(data)
-        page, title, entries = str(asked["page"]), str(asked.get("title") or ""), list(asked["links"])
+        about = json.loads(data)
+        page, title, entries = str(about["page"]), str(about.get("title") or ""), list(about["links"])
         host = HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower())
     except (ValueError, KeyError, TypeError):
         return result(False, "Grabbit couldn't read this page.", reason="invalid")
@@ -2545,13 +2603,17 @@ def save_page(data):
     sweep()
     SUPPORT.mkdir(parents=True, exist_ok=True)
     with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
-        arrived, errors, tiny = {}, [], 0
+        arrived, errors = {}, []
+        came, asked = larger_pictures(pictures, referer, tmp)
+        for i, path in came.items():
+            arrived[i] = path.rename(path.with_suffix(EXTENSIONS[mime_type(path)]))
         for turn in range(max(map(len, pictures))):
             # The next link to try, for those that haven't come yet.
             links = {f"{i:04}": found[turn] for i, found in enumerate(pictures) if i not in arrived and turn < len(found)}
             if not links:
                 continue
-            came, err = fetch_pictures(links, referer, tmp, len(arrived), len(arrived) + len(links))
+            came, err = fetch_pictures(links, referer, tmp, asked, asked + len(links))
+            asked += len(links)
             errors.append(err)
             for name in came:
                 path = Path(tmp) / name

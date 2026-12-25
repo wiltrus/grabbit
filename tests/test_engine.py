@@ -1290,6 +1290,21 @@ class WholePage(unittest.TestCase):
                          [[base + f"/thumb/a/ab/A.jpg/{w}px-A.jpg" for w in (3840, 1920, 1280)] + [base + "/thumb/a/ab/A.jpg/500px-A.jpg?utm=1"],
                           [base + "/a/ac/B.svg", base + "/thumb/a/ac/B.svg/500px-B.svg.png"], ["https://example.com/a[1].jpg"]])
 
+    def test_a_guess_is_tried_on_three_before_all(self):
+        page = [f"https://a.example.com/{n}.png?w=240" for n in range(6)] + [f"https://b.example.com/{n}.png?w=240" for n in range(6)]
+        for n, link in enumerate(page):
+            self.files[link] = drawing(240, 160, seed=n + 1)
+            if n < 6:  # The other server only has what the page shows.
+                self.files[link.split("?")[0]] = drawing(480, 320, seed=n + 1)
+        out = self.grab(*page)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(sorted(save.picture_sizes([Path(f) for f in out["files"]]).values()), [[240, 160]] * 6 + [[480, 320]] * 6)
+        self.assertEqual([Path(f).name for f in out["files"]][:7:3], ["001_0.png", "004_3.png", "007_0.png"])
+        both = lambda *links: [x for link in links for x in (link.split("?")[0], link)]
+        self.assertEqual(self.asked, [both(page[0], page[3], page[5], page[6], page[9], page[11]), both(page[1], page[2], page[4]),
+                                      [page[7], page[8], page[10]]])
+        self.assertEqual([p.name for p in self.root.iterdir()], [Path(out["files"][0]).parent.name])
+
     def test_nothing_to_save_leaves_nothing_behind(self):
         for links in ([], ["https://example.com/gone.png"]):
             self.assertFalse(self.grab(*links)["ok"])

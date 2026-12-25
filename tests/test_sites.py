@@ -852,6 +852,8 @@ class MoreSites(unittest.TestCase):
             "https://miro.medium.com/v2/resize:fit:700/format:webp/1*a.png": "https://miro.medium.com/v2/1*a.png",
             "https://res.cloudinary.com/x/image/upload/f_auto,w_300/t_Big/v17/Dir/a.jpg":
                 "https://res.cloudinary.com/x/image/upload/v17/Dir/a.jpg",
+            "https://res.cloudinary.com/x/images/c_scale,w_448/f_auto,q_auto:eco/v17/Dir/a.jpg?_i=AA":
+                "https://res.cloudinary.com/x/images/v17/Dir/a.jpg",
             "https://media.wired.com/photos/6b1c/16:9/w_1280,c_limit/a.jpg": "https://media.wired.com/photos/6b1c/master/pass/a.jpg",
             "https://static.wixstatic.com/media/a~mv2.png/v1/fill/w_5,h_5/x.png": "https://static.wixstatic.com/media/a~mv2.png",
             "https://shop.example.com/cdn/shop/files/a_400x.jpg?v=1": "https://shop.example.com/cdn/shop/files/a.jpg",
@@ -942,6 +944,9 @@ class MoreSites(unittest.TestCase):
             "https://cdn.example.com/image/fetch/w_600,f_auto/https%3A%2F%2Fexample.org%2Fa.jpg%3Fv%3D1": "https://example.org/a.jpg?v=1",
             "https://cdn.example.com/fit/https:/example.org/a.jpg": "https://example.org/a.jpg",
             "https://example.com/thumb.php?src=http://example.org/a.jpg&w=90": "https://example.org/a.jpg",
+            "https://imgs.search.brave.com/zsKg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9leGFt/cGxlLm9yZy9hLmpw/Zz93PTk": "https://example.org/a.jpg?w=9",
+            "https://example.com/insecure/fit/300/aHR0cDovL2V4YW1wbGUub3JnL2EuanBn.webp": "https://example.org/a.jpg",
+            "https://example.com/aHR0cNotReally/a": None,
             "https://example.com/show?u=user&image=big": None,  # Names no picture.
             "https://example.com/a.jpg?w=640": None,
             "https://example.com/proxy?url=https://router.local/a.jpg": None,
@@ -951,6 +956,12 @@ class MoreSites(unittest.TestCase):
             for link, original in cases.items():
                 with self.subTest(link=link):
                     self.assertEqual(save.made_from(link), original)
+
+    def test_a_resizer_is_known_by_what_it_names(self):
+        # Without asking the server, which can call a picture text.
+        with mock.patch.object(save, "is_local", return_value=False), mock.patch.object(save, "content_type", side_effect=AssertionError):
+            post = save.generic_post("https://imgs.search.brave.com/zsKg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9leGFt/cGxlLm9yZy9hLmpw/Zz93PTk")
+        self.assertEqual(post["perhaps"], ["https://example.org/a.jpg", "https://example.org/a.jpg?w=9"])
 
     def test_guesses_for_any_site(self):
         cases = {
