@@ -285,6 +285,53 @@ test("Any site: a video that hasn't loaded, and a preview that links to its own 
     assert.equal(run(PAGE, `<a href="/watch/7"><video id=x src="blob:https://example.com/1"></video></a>`, "#x"), "https://example.com/watch/7")
 })
 
+test("Any site: a video that waits for someone to press play", () => {
+    const at = "https://film.example/work", from = "#grabbit-from=" + encodeURIComponent(at)
+    const youtube = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" + from, vimeo = "https://vimeo.com/123456789" + from
+    const cases = [
+        // YouTube's own still, wherever it is.
+        ["<img id=x src='https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'>", youtube],
+        ["<div id=x style='background-image: url(https://i3.ytimg.com/vi_webp/dQw4w9WgXcQ/sddefault.webp)'></div>", youtube],
+        ["<lite-youtube videoid='dQw4w9WgXcQ'><button id=x></button></lite-youtube>", youtube],
+        ["<lite-vimeo videoid='123456789' id=x></lite-vimeo>", vimeo],
+        ["<div data-plyr-provider='vimeo' data-plyr-embed-id='123456789'><div id=x></div></div>", vimeo],
+        // A still of the site's own in a link to the video, or in a box that names it.
+        ["<a href='https://vimeo.com/123456789'><img id=x src='/still.jpg'></a>", vimeo],
+        ["<a href='https://youtu.be/dQw4w9WgXcQ?t=9'><img id=x src='/still.jpg'></a>", youtube],
+        [`<div data-settings='{"video_type":"youtube","youtube_url":"https:\\/\\/www.youtube.com\\/watch?v=dQw4w9WgXcQ"}'><div><img id=x src='/still.jpg'></div></div>`, youtube],
+        ["<div data-html='&lt;iframe src=&quot;//player.vimeo.com/video/123456789?app_id=1&amp;amp;x=2&quot;&gt;'><img id=x src='/still.jpg'></div>", vimeo],
+        // Several, or none: the picture under the pointer.
+        ["<div data-list='https://vimeo.com/123456789 https://vimeo.com/987654321'><img id=x src='/still.jpg'></div>", "https://film.example/still.jpg" + from],
+        ["<a href='https://vimeo.com/someone'><img id=x src='/still.jpg'></a>", "https://film.example/still.jpg" + from],
+        ["<a href='https://www.instagram.com/p/ABC123/'><img id=x src='/still.jpg'></a>", "https://film.example/still.jpg" + from],
+    ]
+    for (const [html, found] of cases) assert.equal(run(at, html, "#x"), found, html)
+    // A picture search is for pictures, also when it finds a still.
+    const tile = `<div data-docid=a><a href="/imgres?imgurl=https%3A%2F%2Fi.ytimg.com%2Fvi%2FdQw4w9WgXcQ%2Fmaxresdefault.jpg"><img id=x src="data:,"></a></div>`
+    assert.match(run("https://www.google.com/search?udm=2", tile, "#x"), /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/maxresdefault\.jpg#/)
+})
+
+test("Any site: a link to a post, in a mail or a chat", () => {
+    const at = "https://outlook.office.com/mail/inbox/id/AAQk", link = href => run(at, `<p>See <a id=x href="${href}">this</a></p>`, "#x")
+    const safe = to => "https://eur03.safelinks.protection.outlook.com/?url=" + encodeURIComponent(to) + "&amp;data=05%7C02&amp;reserved=0"
+    assert.equal(link("https://www.instagram.com/p/ABC123/?igsh=x"), "https://www.instagram.com/p/ABC123/")
+    assert.equal(link(safe("https://www.instagram.com/reel/ABC123/?igsh=x")), "https://www.instagram.com/p/ABC123/")
+    assert.equal(link(safe("https://www.tiktok.com/@nasa/video/7719814009528290582?is_from_webapp=1")), "https://www.tiktok.com/@nasa/video/7719814009528290582")
+    // Short links, which Grabbit follows.
+    assert.equal(link("https://www.facebook.com/share/r/1AbC/"), "https://www.facebook.com/share/r/1AbC/")
+    assert.equal(link(safe("https://fb.watch/xyz/")), "https://fb.watch/xyz/")
+    // Pages that aren't a post, and addresses that aren't one.
+    for (const other of ["https://www.instagram.com/nasa/", "https://example.com/", "mailto:a@example.com", safe("https://example.com/"), safe("https://")]) assert.equal(link(other), "", other)
+})
+
+test("Any site: posts put into an article", () => {
+    const frame = src => run("https://news.example/a", `<iframe id=x src="${src}"></iframe>`, "#x").split("#")[0]
+    assert.equal(frame("https://embed.bsky.app/embed/did:plc:z72i7/app.bsky.feed.post/3n4xmoj7k2c26?id=1"), "https://bsky.app/profile/did:plc:z72i7/post/3n4xmoj7k2c26")
+    assert.equal(frame("https://embed.reddit.com/r/pics/comments/abc123/t/?embed=true"), "https://www.reddit.com/comments/abc123/")
+    assert.equal(frame("https://www.facebook.com/plugins/video.php?height=476&amp;href=https%3A%2F%2Fwww.facebook.com%2Fnasa%2Fvideos%2F123456%2F"), "https://www.facebook.com/watch/?v=123456")
+    assert.equal(frame("https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FdQw4w9WgXcQ"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+})
+
 test("Any site: a player from another site", () => {
     const frame = src => run(PAGE, `<div><iframe id=x src="${src}"></iframe></div>`, "#x")
     assert.equal(frame("https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ" + FROM)

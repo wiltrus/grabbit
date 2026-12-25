@@ -416,6 +416,55 @@ const pick = outside => {
             return found || (pageAllowed ? location.href + streams(null) : "")
         }
 
+        // The post on one of these sites that a link leads to, also by way of an address that only names it, such
+        // as Outlook's and Google's (…?url=https%3A%2F%2F…). Grabbit follows a short link itself.
+        function leadsTo(href, sites, short) {
+            let u
+            try { u = new URL(href, location.href) } catch (e) { return "" }
+            for (let link of [u.href, ...[...u.searchParams.values()].filter(v => /^https?:\/\//.test(v))]) {
+                link = link.replace(/^http:/, "https:")
+                for (const s of sites) {
+                    const post = normalize(s, link)
+                    if (post) return post
+                    if (!short || !s.short) continue
+                    try { u = new URL(link) } catch (e) { continue }
+                    const host = u.hostname.toLowerCase().replace(PREFIX, "")
+                    if (s.short.some(r => full(r.host, host) && full(r.url, u.pathname))) return link.split("#")[0]
+                }
+            }
+            return ""
+        }
+
+        // A video that isn't on the page until someone presses play: a link to YouTube around its still, or a box
+        // that only says which video it is for.
+        const VIDEO_SITES = SITES.filter(s => /^(?:YT|VM|TikTok)$/.test(s.key))
+        const VIDEO_LINK = /(?:https?:)?\/\/(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be|vimeo\.com|tiktok\.com)\/[^\s"'<>\\]+/g
+        function waiting(element) {
+            const anchor = element.closest("a[href]"), link = leadsTo(anchor?.href, VIDEO_SITES)
+            // A link in a text, as in a mail, leads to the video's own page. That has no use for this one.
+            if (link) return link + (/\S/.test(anchor.textContent) && !anchor.querySelector("img, picture, svg, video") ? "" : from)
+            for (const e of around(element, 5)) {
+                const kind = /^lite-(youtube|vimeo)/i.exec(e.tagName)?.[1].toLowerCase() || e.getAttribute("data-plyr-provider")
+                const id = kind && (e.getAttribute("videoid") || e.getAttribute("data-plyr-embed-id"))
+                if (id && /^[\w-]+$/.test(id)) {
+                    const found = leadsTo(kind === "vimeo" ? "https://vimeo.com/" + id : "https://www.youtube.com/watch?v=" + id, VIDEO_SITES)
+                    if (found) return found + from
+                }
+                const named = new Set()
+                for (const { name, value } of e.attributes) {
+                    // Addresses in JSON have \/ for /, and an <iframe> in an attribute has &amp; for &.
+                    if (!name.startsWith("data-") || value.length > 20000) continue
+                    for (const [found] of value.replace(/\\\//g, "/").replace(/&amp;/g, "&").matchAll(VIDEO_LINK)) named.add(leadsTo(found, VIDEO_SITES))
+                }
+                named.delete("")
+                if (named.size === 1) return [...named][0] + from
+                if (named.size) return ""  // Several. Don't guess.
+            }
+            return ""
+        }
+        // YouTube's own still of a video, on another site.
+        const STILL = /^https:\/\/(?:i\d?\.ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\/([\w-]{11})\//
+
         // A player from another site inside the page: YouTube or Vimeo in an article. A site Grabbit
         // knows gives its post. Any other player is a page for yt-dlp to try. Small frames are ads and
         // buttons. The page goes along, since some videos only play on the page they were made for.
@@ -424,10 +473,8 @@ const pick = outside => {
             const link = withPage(src)
             if (!link) return ""
             if (isAd(src)) return /^imasdk\./.test(new URL(src).hostname) ? behindAd(frame, !site) : ""
-            for (const s of SITES) {
-                const post = normalize(s, src)
-                if (post) return post + "#grabbit-from=" + encodeURIComponent(page)
-            }
+            const post = leadsTo(src, SITES)
+            if (post) return post + from
             const box = frame.getBoundingClientRect ? frame.getBoundingClientRect() : {}
             return box.width >= 300 && box.height >= 160 ? link + IN_FRAME : ""
         }
@@ -656,8 +703,14 @@ const pick = outside => {
 
         function generic(element, pageAllowed) {
             if (!element || !element.closest) return ""
-            const elsewhere = SEARCH && searched(element)
+            const elsewhere = SEARCH && searched(element) || pageAllowed && waiting(element)
             if (elsewhere) return elsewhere
+            const found = atPointer(element, pageAllowed)
+            const still = pageAllowed && STILL.exec(found)
+            return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
+        }
+
+        function atPointer(element, pageAllowed) {
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
@@ -817,6 +870,8 @@ const pick = outside => {
         if (isAd(location.href)) return ""  // Inside the advertising player's own frame.
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
+        // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
+        if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // The browser doesn't tell the page when the pointer goes on into another site's player: the page
         // still thinks it is on what it passed last. So the extension looks inside there too.
         if (!post && found.includes(FROM) && !found.includes(IN_FRAME) && pointed.tagName !== "IFRAME"

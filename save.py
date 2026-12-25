@@ -220,6 +220,15 @@ def split_page(url):
     return link, (page if re.fullmatch(r"https?://\S+", page) else None)
 
 
+def referrer(page, *links):
+    """What a browser tells a server about the page its files are on: the whole address on the page's own site,
+    and to others only which site it is. So nobody learns which mail or document a picture was in."""
+    site = re.match(r"https?://[^/?#]+", page or "")
+    if not site:
+        return None
+    return page if all(link.startswith(site[0] + "/") for link in links) else site[0] + "/"
+
+
 # This Mac and the local network. A page decides which link Grabbit gets, so without this check it
 # could make Grabbit fetch from a router or a local server. Not 100.64/10 or 198.18/15: VPNs and
 # proxies (Tailscale, Surge, Clash) give public sites addresses there.
@@ -329,7 +338,7 @@ def generic(url, content_type=None):
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
-            "videoArgs": (["--referer", page] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS,
+            "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS,
             "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
         "key": "Web_" + hashlib.sha256(bare.encode()).hexdigest()[:16],
         # Saved as where the file came from.
@@ -351,7 +360,7 @@ def content_type(url, referer=None):
     """What the server says a link is, like "image/jpeg", or "". Asks for the headers, then
     for the first byte, since some servers don't answer the first question."""
     base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10", "-A", USER_AGENT] + WEB_ONLY
-            + (["-e", referer] if referer else []) + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
+            + (["-e", referrer(referer, url)] if referer else []) + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
     kind = ""
     for ask in (["-I"], ["-r", "0-0"]):
         try:
@@ -1332,7 +1341,7 @@ def site_cookies(path, urls, browser):
 
 def file_command(link, referer, target):
     return (["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G", "-A", USER_AGENT]
-            + WEB_ONLY + (["-e", referer] if referer else []) + ["-o", str(target), link])
+            + WEB_ONLY + (["-e", referrer(referer, link)] if referer else []) + ["-o", str(target), link])
 
 
 # ---------------------------------------------------------------- the largest version
@@ -1342,7 +1351,7 @@ def versions_command(links, referer, folder):
     long before run_download() gives up on all of them."""
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--remove-on-error", "--connect-timeout", "6",
             "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M", "-A", USER_AGENT] + WEB_ONLY
-           + (["-e", referer] if referer else []))
+           + (["-e", referrer(referer, *links)] if referer else []))
     for i, link in enumerate(links):
         cmd += ["-o", str(Path(folder) / str(i)), link]
     return cmd
@@ -1503,7 +1512,7 @@ def fetch_all(links, referer):
     found = {}
     with tempfile.TemporaryDirectory() as folder:
         cmd = ["/usr/bin/curl", "-q", "-sL", "-Z", "--compressed", "--max-time", "12", "--max-filesize", "20M",
-               "-A", USER_AGENT] + WEB_ONLY + (["-e", referer] if referer else [])
+               "-A", USER_AGENT] + WEB_ONLY + (["-e", referrer(referer, *links)] if referer else [])
         for i, link in enumerate(links):
             cmd += ["-g", "-o", f"{folder}/{i}", link]
         if links:
@@ -1550,7 +1559,7 @@ def join_parts(texts, referer, folder):
     if not pictures or not sounds:
         return max(pictures)[1] if pictures else ""
     _, picture, codec = max(pictures)
-    part = {"protocol": "m3u8_native", "ext": "mp4", "http_headers": {"User-Agent": USER_AGENT, **({"Referer": referer} if referer else {})}}
+    part = {"protocol": "m3u8_native", "ext": "mp4", "http_headers": {"User-Agent": USER_AGENT, **({"Referer": referrer(referer, picture)} if referer else {})}}
     both = Path(folder, "both.json")
     both.write_text(json.dumps({"id": "both", "title": "both", "ext": "mp4", "extractor": "generic", "extractor_key": "Generic", "formats": [
         {**part, "format_id": "sound", "url": sounds[0], "vcodec": "none", "acodec": "mp4a.40.2"},
@@ -2068,12 +2077,12 @@ def build_commands(post, tmp, config):
                 args += download.get("compatibleArgs", [])
             if post.get("embedded"):
                 # Some Vimeo videos only play on the pages they were made for.
-                args += ["--referer", post["embedded"]]
+                args += ["--referer", referrer(post["embedded"], post["video_url"])]
             links = [post["video_url"]]
             if method == "stream":
                 links = streams
                 site = urlsplit(post["media"])
-                args += ["--referer", post["media"], "--add-headers", f"Origin:https://{site.netloc}",
+                args += ["--referer", referrer(post["media"], *links), "--add-headers", f"Origin:https://{site.netloc}",
                          "--concurrent-fragments", "4"]
             for link in links:
                 if link.startswith("/"):  # What join_parts() wrote.
@@ -2498,7 +2507,7 @@ def fetch_pictures(links, referer, tmp, before, total):
     most = max(6, min(16, len({urlsplit(link).hostname for link in links.values()})))
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--parallel-max", str(most), "--connect-timeout", "15",
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY
-           + (["-e", referer] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
+           + (["-e", referrer(referer, *links.values())] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
         shown = None
         while True:

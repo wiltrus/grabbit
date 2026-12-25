@@ -15,6 +15,12 @@
       "url": "/profile/([\\w.:-]+)/post/(\\w+)/?",
       "id": "$2",
       "canonical": "https://bsky.app/profile/$1/post/$2"
+    },
+    {
+      "host": "embed\\.bsky\\.app",
+      "url": "/embed/(did:[\\w.:-]+)/app\\.bsky\\.feed\\.post/(\\w+)/?",
+      "id": "$2",
+      "canonical": "https://bsky.app/profile/$1/post/$2"
     }
   ],
   "capture": {

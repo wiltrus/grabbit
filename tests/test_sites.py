@@ -405,11 +405,11 @@ class Generic(unittest.TestCase):
         self.assertEqual(curl[0], "/usr/bin/curl")
         self.assertIn("-fsSL", curl)
         self.assertEqual(curl[curl.index("--max-filesize") + 1], "2G")
-        self.assertEqual(curl[curl.index("-e") + 1], self.PAGE)
+        self.assertEqual(curl[curl.index("-e") + 1], "https://www.example.com/")  # Only the site, as in a browser.
         self.assertIn("Safari", curl[curl.index("-A") + 1])
         self.assertEqual(curl[-1], self.IMAGE)  # Without the fragment.
         ytdlp = commands["v"]
-        self.assertEqual(ytdlp[ytdlp.index("--referer") + 1], self.PAGE)
+        self.assertEqual(ytdlp[ytdlp.index("--referer") + 1], "https://www.example.com/")
         self.assertIn("--playlist-items", ytdlp)
         self.assertEqual(ytdlp[-1], self.IMAGE)
 
@@ -483,6 +483,14 @@ class Generic(unittest.TestCase):
             save.download, save.ROOT, save.is_local = old_download, old_root, old_local
         self.assertTrue(answer["ok"])
         self.assertTrue(answer["message"].startswith("Web_"))
+
+    def test_servers_learn_no_more_than_from_a_browser(self):
+        mail = "https://outlook.office.com/mail/inbox/id/AAQk?x=1"
+        self.assertEqual(save.referrer(mail, "https://cdn.example.net/a.png"), "https://outlook.office.com/")
+        self.assertEqual(save.referrer(mail, "https://outlook.office.com/a.png"), mail)
+        self.assertEqual(save.referrer(mail, "https://outlook.office.com/a.png", "https://cdn.example.net/a.png"), "https://outlook.office.com/")
+        self.assertEqual(save.referrer(mail, "https://outlook.office.com.example.net/a.png"), "https://outlook.office.com/")
+        self.assertIsNone(save.referrer(None, "https://cdn.example.net/a.png"))
 
     def test_referer_has_no_line_break(self):
         # $ in a regex also matches before a final newline, which would go into the Referer header.

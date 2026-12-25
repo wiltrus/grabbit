@@ -92,6 +92,8 @@
   {"url": "https://bsky.app/profile/theonion.com/post/3n5ekvkhdz42s", "key": "Bluesky_3n5ekvkhdz42s", "canonical": "https://bsky.app/profile/theonion.com/post/3n5ekvkhdz42s"},
   {"url": "https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3n4xmoj7k2c26?x=1", "key": "Bluesky_3n4xmoj7k2c26", "canonical": "https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3n4xmoj7k2c26"},
   {"url": "https://bsky.app/profile/theonion.com", "key": null},
+  {"url": "https://embed.bsky.app/embed/did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n4xmoj7k2c26?id=1&ref_url=x", "key": "Bluesky_3n4xmoj7k2c26", "canonical": "https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3n4xmoj7k2c26"},
+  {"url": "https://embed.reddit.com/r/pics/comments/abc123/title/?embed=true&theme=dark", "key": "Reddit_abc123", "canonical": "https://www.reddit.com/comments/abc123/"},
   {"url": "https://mastodon.social/@Gargron/117836567239385294", "key": "Mastodon_117836567239385294", "canonical": "https://mastodon.social/@Gargron/117836567239385294"},
   {"url": "https://snabelen.no/@someone@mastodon.art/117836567239385294/", "key": "Mastodon_117836567239385294", "canonical": "https://snabelen.no/@someone@mastodon.art/117836567239385294"},
   {"url": "https://mastodon.social/@Gargron", "key": null},

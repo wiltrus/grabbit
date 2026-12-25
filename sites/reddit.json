@@ -13,7 +13,7 @@
       "method": "direct"
     },
     {
-      "host": "reddit\\.com",
+      "host": "(?:embed\\.)?reddit\\.com",
       "url": "/(?:(?:(?:r|u|user)/[\\w-]+/)?comments|gallery)/([a-z0-9]+)(?:/.*)?",
       "id": "$1",
       "canonical": "https://www.reddit.com/comments/$1/"
