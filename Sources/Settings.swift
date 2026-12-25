@@ -314,6 +314,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func resetShortcut() { apply(.standard) }
 
+    /// True when the shortcut was pressed as the new keys for itself. macOS gives it to Grabbit as the
+    /// shortcut, so the window never sees the keys.
+    func keptShortcut() -> Bool {
+        guard recording, window?.isKeyWindow == true else { return false }
+        refresh()
+        return true
+    }
+
     private func stopRecording() {
         recording = false
         if let monitor { NSEvent.removeMonitor(monitor) }

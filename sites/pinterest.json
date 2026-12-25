@@ -1,10 +1,11 @@
 {
   "name": "Pinterest",
   "key": "Pinterest",
+  "short": [{ "host": "pin\\.it", "url": "/.+" }],
   "rules": [
     {
       "host": "(?:[a-z]{2}\\.)?pinterest\\.[a-z.]{2,6}",
-      "url": "/pin/(?:[^/]*--)?(\\d+)/?",
+      "url": "/pin/(?:[^/]*--)?(\\d+)(?:/sent)?/?",
       "id": "$1",
       "canonical": "https://www.pinterest.com/pin/$1/"
     },

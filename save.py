@@ -13,6 +13,7 @@ Sites are described by the JSON files in sites/. See docs/adding-a-site.md.
 import atexit
 import base64
 import datetime
+import errno
 import fcntl
 import functools
 import hashlib
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import unicodedata
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -152,6 +154,35 @@ def parse(url):
     return None
 
 
+def is_short(url):
+    """True for a link that only leads to the post, like the ones the phone apps copy. A site file
+    lists them under "short"."""
+    u = urlsplit(url)
+    host = HOST_PREFIX.sub("", (u.hostname or "").lower())
+    return any(re.fullmatch(link["host"], host) and re.fullmatch(link["url"], u.path)
+               for site in SITES for link in site.get("short", []))
+
+
+def long_link(url):
+    """The post a short link leads to, or the link as it was when that can't be told. Stops at the first
+    address a site file knows: the next one can be a page that asks for a login. curl says what it is,
+    since Instagram and Facebook send a browser to a page with a script instead."""
+    step = url
+    for _ in range(4):
+        if not is_short(step) and (step == url or parse(step)):
+            return step
+        try:
+            step = subprocess.run(["/usr/bin/curl", "-q", "-s", "--max-time", "10", "--proto", "=https",
+                                   "-o", "/dev/null", "-w", "%{redirect_url}", step.partition("#")[0]],
+                                  capture_output=True, text=True, timeout=15).stdout.strip()
+            host = urlsplit(step).hostname
+        except (OSError, subprocess.SubprocessError, ValueError):
+            break
+        if not step.startswith("https://") or is_local(host):
+            break
+    return url
+
+
 # ---------------------------------------------------------------- any other site
 
 GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
@@ -273,7 +304,7 @@ def generic(url, content_type=None):
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
-            "videoArgs": (["--referer", page] if page else []) + ["--playlist-items", "1"],
+            "videoArgs": (["--referer", page] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS,
             "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
         "key": "Web_" + hashlib.sha256(bare.encode()).hexdigest()[:16],
         # Saved as where the file came from.
@@ -495,14 +526,18 @@ def vendor_with(package):
     return updated if whole and package_version(updated, package) > package_version(own, package) else own
 
 
+def package_in(folder, package):
+    return [sys.executable, "-IB", "-c",
+            f"import sys; sys.path.insert(0, sys.argv.pop(1)); from {package} import main; sys.exit(main())",
+            str(folder)]
+
+
 def package_command(package, program):
     """Runs a Python package from vendor_with(), or whatever is installed on the Mac (Homebrew and
     friends)."""
     folder = vendor_with(package)
     if folder:
-        return [sys.executable, "-IB", "-c",
-                f"import sys; sys.path.insert(0, sys.argv.pop(1)); from {package} import main; sys.exit(main())",
-                str(folder)]
+        return package_in(folder, package)
     if BUNDLED:
         return None
     found = tool(program)
@@ -538,11 +573,32 @@ def result(ok, message, files=(), reason=None, page=None, site=None, account=Non
 
 # ---------------------------------------------------------------- progress and accounts
 
+# Which of a page's videos yt-dlp took, and how many there are: "1 6", "1 NA" when it didn't count them, or
+# "NA NA" when the page has only that one.
+PLACE_FILE = "place.txt"
+PLACE_ARGS = ["--print-to-file", "video:%(playlist_index)s %(playlist_count)s", PLACE_FILE]
+
+
+def place_on_page(tmp):
+    """What to say when a page had more videos than the one that was saved. A streaming video under the pointer
+    only gives the page it is on, and there yt-dlp takes the first one."""
+    try:
+        index, count = (Path(tmp) / PLACE_FILE).read_text().split()[:2]
+    except (OSError, ValueError):
+        return ""
+    if index == "NA" or count == "1":
+        return ""
+    return f" This is the first of {count} videos on the page." if count.isdigit() else " This is the first video on the page."
+
+
 # Lines save.py writes on stderr while it works, for the app's menu bar. stdout stays one line of JSON.
 PROGRESS = "GRABBIT-PROGRESS"
 STAGE = "GRABBIT-STAGE"
 # Asks yt-dlp for its progress on its own lines, as a plain number ("42.1", or "NA" when unknown).
-PROGRESS_ARGS = ["--newline", "--progress-template", "download:" + PROGRESS + " %(progress._percent)s"]
+# And to say when it starts and finishes working on what has arrived: "started", "finished".
+WORKING = "GRABBIT-WORKING"
+PROGRESS_ARGS = ["--newline", "--progress-template", "download:" + PROGRESS + " %(progress._percent)s",
+                 "--progress-template", "postprocess:" + WORKING + " %(progress.status)s"]
 # Who posted it, as yt-dlp knows it. Written into the temporary folder before the download starts.
 ACCOUNT_FILE = "account.json"
 ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator})j", ACCOUNT_FILE]
@@ -732,11 +788,11 @@ def expected_files(tmp, sub):
 
 
 UNREACHABLE = "Could not reach the site. Check your connection, and that no firewall is blocking Grabbit."
+NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
     ("drm", r"\bDRM\b", "This video is DRM protected, so it can't be downloaded."),
-    ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded",
-     "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."),
+    ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded", NO_ROOM),
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
     ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host",
      UNREACHABLE),
@@ -747,9 +803,10 @@ FAILURES = [
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
      "Facebook hides this post from visitors who aren't logged in. In Grabbit's settings, pick the browser you're logged in with."),
+    # Before "blocked": Reddit's own address for the post answered, and then gallery-dl was turned away.
+    ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("blocked", r"blocked by network security",
      "Reddit is turning Grabbit away. In Grabbit's settings, pick the browser you're logged in to Reddit with."),
-    ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
@@ -888,13 +945,15 @@ def download_sizes(tmp):
 
 def run_download(cmd, tmp, deadline):
     """Runs one downloader. Returns (exit code, new deadline, error output).
-    The deadline moves forward whenever a file grows, so slow but steady downloads finish.
+    The deadline moves forward whenever a file grows, so slow but steady downloads finish, and while yt-dlp works
+    on files that have arrived. A long video on a slow drive takes minutes to put together, and doesn't grow
+    while ffmpeg moves its index to the front.
     Progress the downloader prints on stdout is passed on to the app (see tell())."""
     if time.monotonic() >= deadline:
         raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS)
     sizes = dict(download_sizes(tmp))  # A previous attempt's files aren't progress.
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
-        read, partial, shown = 0, b"", None
+        read, partial, shown, working = 0, b"", None, False
 
         def output():
             errors.seek(0)
@@ -906,12 +965,15 @@ def run_download(cmd, tmp, deadline):
         def progress():
             # Only whole lines, and only when the whole percent changes, so the app isn't flooded.
             # pread, not seek and read: the downloader writes through the same file offset.
-            nonlocal read, partial, shown
+            nonlocal read, partial, shown, working
             chunk = os.pread(out.fileno(), 1 << 20, read)
             read += len(chunk)
             lines = (partial + chunk).split(b"\n")
             partial = lines.pop()[-1000:]
-            for value in progress_values(b"\n".join(lines).decode(errors="replace")):
+            text = b"\n".join(lines).decode(errors="replace")
+            for state in re.findall(WORKING + r" (\w+)", text):
+                working = state != "finished"
+            for value in progress_values(text):
                 if int(value) != shown:
                     shown = int(value)
                     tell(PROGRESS, f"{value:.1f}")
@@ -922,6 +984,8 @@ def run_download(cmd, tmp, deadline):
                     sizes[inode] = size
                     deadline = time.monotonic() + IDLE_SECONDS
             progress()
+            if working:
+                deadline = time.monotonic() + IDLE_SECONDS
             if proc.poll() is not None:
                 progress()
                 return proc.returncode, deadline, output()
@@ -1031,19 +1095,19 @@ def cookie_file():
 cookie_problem = None
 
 
-def cookie_args(config, url, as_file=False):
-    """Borrow the login from a browser's cookies, only when the user chose one in Settings.
-    Reading them can make macOS ask for Keychain access, so this is never on by default.
-    A browser that isn't on this Mac is skipped: asking for it would fail every download.
-    as_file always gives a cookies.txt, for curl."""
+def cookie_args(config, *urls):
+    """Borrow the login for these links' sites from a browser's cookies, only when the user chose one in
+    Settings. Reading them can make macOS ask for the Keychain password, so this is never on by default, and
+    it is done here and not by the downloaders: they are stopped when nothing arrives for a while, in the
+    middle of someone typing. One at a time, so several grabs don't ask at once.
+    A browser that isn't on this Mac is skipped: asking for it would fail every download."""
     global cookie_problem
     browser = str(config.get("cookiesFrom") or "").lower()
     if not has_cookies(browser):
         return []
-    if browser not in OWN_BROWSERS and not as_file:
-        return ["--cookies-from-browser", browser]
     try:
-        return ["--cookies", site_cookies(cookie_file(), url, browser)]
+        with only_one("login.lock", browser):
+            return ["--cookies", site_cookies(cookie_file(), urls, browser)]
     except Exception as e:  # Keychain refused, locked database, a change in the browser
         cookie_problem = f"Could not read browser cookies: failed to decrypt ({type(e).__name__})"
         return []
@@ -1056,10 +1120,10 @@ def site_domain(url):
     return ".".join(parts[-keep:])
 
 
-def site_cookies(path, url, browser):
-    """Aside, Arc, Dia and Comet keep their login like Chrome does, but under their own names, which
-    yt-dlp and gallery-dl don't know. Copies the cookies for this one site into a cookies.txt they can both read.
-    Also used for other browsers when a tool needs a cookies.txt (curl, for pages)."""
+def site_cookies(path, urls, browser):
+    """Copies the cookies for these links' sites, and no others, into a cookies.txt that yt-dlp, gallery-dl and
+    curl can read. Aside, Arc, Dia and Comet keep their login like Chrome does, but under their own names,
+    which yt-dlp doesn't know."""
     folder = vendor_with("yt_dlp")
     if folder:
         sys.path.insert(0, str(folder))
@@ -1075,12 +1139,25 @@ def site_cookies(path, url, browser):
 
     browser_cookies._get_chromium_based_browser_settings = settings
     browser_cookies.CHROMIUM_BASED_BROWSERS = set(browser_cookies.CHROMIUM_BASED_BROWSERS) | set(OWN_BROWSERS)
-    jar = browser_cookies.extract_cookies_from_browser(browser, logger=browser_cookies.YDLLogger())
-    domain = site_domain(url)
+    domains = {site_domain(url) for url in urls}
+
+    def wanted(host):
+        return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+    process = getattr(browser_cookies, "_process_chrome_cookie", None)
+    if process:
+        # Decrypting takes a millisecond for each, and a browser can hold ten thousand.
+        browser_cookies._process_chrome_cookie = lambda decryptor, host, *rest: (
+            process(decryptor, host, *rest) if wanted(host.decode(errors="replace").lstrip(".")) else (True, None))
+    try:
+        jar = browser_cookies.extract_cookies_from_browser(browser, logger=browser_cookies.YDLLogger())
+    finally:
+        browser_cookies._get_chromium_based_browser_settings = known
+        if process:
+            browser_cookies._process_chrome_cookie = process
     out = browser_cookies.YoutubeDLCookieJar(str(path))
     for cookie in jar:
-        host = cookie.domain.lstrip(".")
-        if host == domain or host.endswith("." + domain):
+        if wanted(cookie.domain.lstrip(".")):
             out.set_cookie(cookie)
     out.save(ignore_discard=True, ignore_expires=True)
     return str(path)
@@ -1258,11 +1335,11 @@ FACEBOOK_POST = re.compile(r"/posts/(pfbid\w+|\d+)$")
 
 
 def facebook_story(text, source):
-    """What Facebook's page for a post says about it: (the number its pictures are under, their ids).
+    """What Facebook's page for a post says about it: (the number its pictures are under, their ids, the ids of its videos).
     The page also holds other posts, of the same page or from the feed of whoever is logged in, often
     before the one that was asked for. A pfbid link has a new name for the post each time, so the
     number comes from the page's own storyID: S:_I<who>:<post>:<post>, in base64.
-    The number is None when the page doesn't say, and the pictures when it doesn't show the post."""
+    The number is None when the page doesn't say, and the ids when it doesn't show the post."""
     number = FACEBOOK_POST.search(source)[1]
     if not number.isdigit():
         number = None
@@ -1275,7 +1352,7 @@ def facebook_story(text, source):
                 number = found[1]
                 break
         if not number:
-            return None, None
+            return None, None, None
     best = None
     for data in page_json(text, number):
         for story in walk(data):
@@ -1285,35 +1362,45 @@ def facebook_story(text, source):
             shared = story.get("attached_story")
             shared = shared if isinstance(shared, dict) else {}
             for part, owner in ((story["attachments"], number), (shared, str(shared.get("post_id") or ""))):
-                pictures = list(dict.fromkeys(
-                    str(m["id"]) for item in walk(part) if isinstance(m := item.get("media"), dict)
-                    and m.get("__typename") == "Photo" and m.get("id")))
-                if pictures:
+                media = [m for item in walk(part) if isinstance(m := item.get("media"), dict) and m.get("id")]
+                pictures, videos = (list(dict.fromkeys(str(m["id"]) for m in media if m.get("__typename") == kind))
+                                    for kind in ("Photo", "Video"))
+                if pictures or videos:
                     break
-            if best is None or len(pictures) > len(best[1]):
-                best = (owner if pictures else number), pictures
-    return best or (number, None)
+            if best is None or len(pictures) + len(videos) > len(best[1]) + len(best[2]):
+                best = (owner if pictures else number), pictures, videos
+    return best or (number, None, None)
 
 
 def facebook_post(source, jar):
-    """Reads the page of a post. Returns (its number, the link to give gallery-dl). The number is None when
-    the page doesn't say. The link is None when the page doesn't show the post, as happens now and then,
-    and "" when the post has no pictures."""
+    """Reads the page of a post. Returns (its number, the link to give gallery-dl, the link to give yt-dlp).
+    The number is None when the page doesn't say. The link for gallery-dl is None when the page doesn't show
+    the post, as happens now and then: gallery-dl gets the post itself, and another_post() looks at what it
+    found. A link is "" when there's nothing to fetch. yt-dlp never gets the post itself. It takes the first
+    video on the page, and when the post has none, that is one from the feed of whoever is logged in."""
     number = None
     for _ in range(3):
         run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "15", "-A", USER_AGENT]
-                             + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else []) + [source], capture_output=True)
+                             + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
+                             + ["-w", "\n%{url_effective}", source], capture_output=True)
         if run.returncode:
             break
-        number, pictures = facebook_story(run.stdout.decode(errors="replace"), source)
+        text, _, landed = run.stdout.decode(errors="replace").rpartition("\n")
+        # A post that is one video or one picture sends the browser on to that.
+        on = re.search(r'http-equiv="refresh" content="0;\s*url=(https:[^"]+)"', text, re.I)
+        post = parse(html.unescape(on[1]) if on else landed)
+        if post and post["site"].get("key") == "FB" and not FACEBOOK_POST.search(post["source"]):
+            return (number, post["source"], "") if "fbid=" in post["source"] else (number, "", post["video_url"])
+        number, pictures, videos = facebook_story(text, source)
         if pictures is None:
             continue
+        video = "https://www.facebook.com/watch/?v=" + videos[0] if videos else ""
         if len(pictures) == 1:
-            return number, "https://www.facebook.com/photo/?fbid=" + pictures[0]
+            return number, "https://www.facebook.com/photo/?fbid=" + pictures[0], video
         if pictures and number:
-            return number, "https://www.facebook.com/media/set/?set=pcb." + number
-        return number, "" if not pictures else None
-    return number, None
+            return number, "https://www.facebook.com/media/set/?set=pcb." + number, video
+        return number, "" if not pictures else None, video
+    return number, None, ""
 
 
 # A post on any Mastodon server: example.social/@name/117836567239385294, also for names on other servers.
@@ -1445,7 +1532,7 @@ def build_commands(post, tmp, config):
     download = post["site"].get("download", {})
     commands, missing = [], []
     # The cookie arguments: read once, and only for a tool that can use them.
-    login = functools.cache(lambda: cookie_args(config, post["source"]))
+    login = functools.cache(lambda: cookie_args(config, post["source"], post["video_url"]))
 
     for method in post["methods"]:
         if method == "direct":
@@ -1472,7 +1559,7 @@ def build_commands(post, tmp, config):
             reader = download.get("page")
             if reader not in PAGES:
                 continue
-            jar = cookie_args(config, post["source"], as_file=True)[1:] if PAGES[reader][1] else []
+            jar = cookie_args(config, post["source"])[1:] if PAGES[reader][1] else []
             commands.append((page_command(reader, post["source"], tmp + "/p", jar), "p"))
         elif method == "video":
             ytdlp = ytdlp_command()
@@ -1512,6 +1599,7 @@ BROWSER_IDS = {"aside": "at.studio.AsideBrowser", "chrome": "com.google.Chrome",
                "comet": "ai.perplexity.comet", "firefox": "org.mozilla.firefox", "safari": "com.apple.Safari"}
 CHECK_SECONDS = 75
 CHECKED = "asked for a browser check"
+TOO_MUCH = "HTTP Error 429"
 
 
 def cookies_changed(browser):
@@ -1540,14 +1628,16 @@ def pass_check(config, source, again):
     tell(STAGE, "browser")
     waited = time.monotonic()
     with only_one("check.lock", browser):
+        answer, busy = None, False
         if time.monotonic() - waited > 1:
             answer = again()
-            if CHECKED not in answer[1]:
+            busy = TOO_MUCH in answer[1]  # The page the first one opened is still loading.
+            if not busy and CHECKED not in answer[1]:
                 return answer
         seen = cookies_changed(browser)
-        if subprocess.run(["/usr/bin/open", "-g", "-b", BROWSER_IDS[browser], source], capture_output=True).returncode:
+        if not busy and subprocess.run(["/usr/bin/open", "-g", "-b", BROWSER_IDS[browser], source], capture_output=True).returncode:
             return None
-        answer, busy, end = None, False, time.monotonic() + CHECK_SECONDS
+        end = time.monotonic() + CHECK_SECONDS
         while time.monotonic() < end:
             time.sleep(5 if busy else 1)
             now = cookies_changed(browser)
@@ -1555,7 +1645,7 @@ def pass_check(config, source, again):
                 continue
             seen = now
             answer = again()
-            busy = "HTTP Error 429" in answer[1]
+            busy = TOO_MUCH in answer[1]
             if not busy and CHECKED not in answer[1]:
                 break
     return answer
@@ -1564,9 +1654,10 @@ def pass_check(config, source, again):
 def flaky(sub, err):
     """Failures that often go away on the next try. Facebook answers now and then with a page
     gallery-dl can't read, and crashes on. Vimeo's player page answers 401 for about a third of
-    the requests, also for public videos."""
-    return (sub == "g" and "An unexpected error occurred" in err) or \
-           (sub == "v" and "Unable to download webpage: HTTP Error 401" in err)
+    the requests, also for public videos. ArtStation turns one away now and then."""
+    often = {"g": r"An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
+             "v": r"Unable to download webpage: HTTP Error 401"}
+    return sub in often and re.search(often[sub], err) is not None
 
 
 def sweep():
@@ -1598,9 +1689,11 @@ def download(post):
             return result(False, REINSTALL, reason="tool", **about)
         facebook = post["site"].get("key") == "FB" and FACEBOOK_POST.search(source)
         if facebook:
-            number, link = facebook_post(source, cookie_args(config, source, as_file=True)[1:])
-            if link is not None:
-                commands = [(cmd[:-1] + [link] if sub == "g" else cmd, sub) for cmd, sub in commands if link or sub != "g"]
+            number, *links = facebook_post(source, cookie_args(config, source)[1:])
+            links = dict(zip("gv", links))
+            commands = [(cmd[:-1] + [links[sub]] if links.get(sub) else cmd, sub) for cmd, sub in commands if links.get(sub) != ""]
+            if not commands and not missing:
+                errors.append("Found no pictures or videos")
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
         for cmd, sub in commands:
@@ -1617,7 +1710,7 @@ def download(post):
                         break
                     if sub == "p" and code and CHECKED in err and attempt == 0:
                         def again():
-                            jar = cookie_args(config, source, as_file=True)[1:]
+                            jar = cookie_args(config, source)[1:]
                             reader = post["site"]["download"]["page"]
                             code, _, err = run_download(page_command(reader, source, tmp + "/p", jar), tmp,
                                                         time.monotonic() + 2 * IDLE_SECONDS)
@@ -1728,8 +1821,10 @@ def download(post):
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, **about)
                 kept = ". A file couldn't be converted, so you got the original." if original else ""
-                return result(True, f"Saved {total} from {name} to {folder_name()}{kept}", existing + saved,
-                              reason="original" if original else None, account=account, **about)
+                first = place_on_page(tmp) if sub == "v" else ""
+                return result(True, f"Saved {total} from {name} to {folder_name()}{kept or first and '.'}{first}",
+                              existing + saved, reason="first" if first else "original" if original else None,
+                              account=account, **about)
     if cookie_problem:
         errors.insert(0, cookie_problem)
     reason, message = explain(errors, missing)
@@ -1758,6 +1853,7 @@ def save_link(url):
 
 def save_post(url):
     try:
+        url = long_link(url)
         post = parse(url)
         if post and post["site"].get("key") == "VM":
             post["embedded"] = split_page(url)[1]
@@ -1781,7 +1877,11 @@ def save_post(url):
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
             return result(False, REINSTALL, reason="ffmpeg")
         return result(False, "Could not download this post.", reason="failed")
-    except (OSError, subprocess.SubprocessError):
+    except OSError as e:
+        if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.EDQUOT):
+            raise  # The save folder: a locked or full drive, or one macOS doesn't let Grabbit into.
+        return result(False, "Could not download this post.", reason="failed")
+    except subprocess.SubprocessError:
         return result(False, "Could not download this post.", reason="failed")
 
 
@@ -1917,7 +2017,8 @@ def update():
         failed = run.returncode != 0
     except subprocess.TimeoutExpired:
         errors, failed = "timed out", True
-    if failed or not (fresh / "yt_dlp").is_dir() or not (fresh / "gallery_dl").is_dir():
+    # A new version that doesn't start would stop every download until the next one, also in a reinstalled Grabbit.
+    if failed or not all(version_of(package_in(fresh, package)) for package in ("yt_dlp", "gallery_dl")):
         shutil.rmtree(fresh, ignore_errors=True)
         reason, message = explain([errors], [])
         return result(False, "Update failed. " + (message if reason == "network" else "Try again later."),
@@ -1961,7 +2062,10 @@ def main(mode, data=b""):
 
 def trim(url):
     """Drops the full stop, comma or closing bracket of the sentence a link was copied from, but
-    keeps a ")" that belongs to the link, like in https://en.wikipedia.org/wiki/Mercury_(planet)."""
+    keeps a ")" that belongs to the link, like in https://en.wikipedia.org/wiki/Mercury_(planet). A link
+    from capture.js ends with the page, whose last character may be a full stop: …/wiki/Apple_Inc."""
+    if FROM_PAGE in url:
+        return url
     while url and url[-1] in ".,)":
         if url[-1] == ")" and url.count("(") >= url.count(")"):
             break
@@ -1982,8 +2086,8 @@ def stop(signum, frame):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, stop)
+    mode = sys.argv[1]
     try:
-        mode = sys.argv[1]
         # The app snapshots Save To when a grab joins the queue. Older callers use config.json.
         if mode in ("url", "png") and len(sys.argv) == 3:
             ROOT = Path(sys.argv[2])
@@ -1991,6 +2095,12 @@ if __name__ == "__main__":
             out = main(mode, sys.stdin.buffer.read() if mode in ("url", "png") else b"")
     except Stopped:
         out = result(False, "This took too long, so Grabbit stopped it.", reason="stopped")
-    except OSError:
-        out = result(False, "Grabbit couldn't save here. Choose another folder under Save To in the menu bar.", reason="folder")
+    except OSError as e:
+        out = result(False, NO_ROOM, reason="full") if e.errno in (errno.ENOSPC, errno.EDQUOT) else \
+            result(False, "Grabbit couldn't save here. Choose another folder under Save To in the menu bar.", reason="folder")
+    except Exception:
+        # Without an answer, the app says that Grabbit is damaged and must be downloaded again.
+        traceback.print_exc()
+        out = result(False, "Update failed. Try again later.", reason="update") if mode == "update" else \
+            result(False, "Could not download this post.", reason="failed")
     print(json.dumps(out))

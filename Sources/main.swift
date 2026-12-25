@@ -393,7 +393,7 @@ class Actions: NSObject {
             let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
             let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
             show([joke, message].compactMap { $0 }.joined(separator: " "),
-                 !ok ? .failed : reason == "partial" ? .note("!") : .saved)
+                 !ok ? .failed : ["partial", "first"].contains(reason) ? .note("!") : .saved)
             if ok {
                 History.shared.record(files: files,
                                       page: answer["page"] as? String ?? link,
@@ -559,7 +559,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
         show(Notifier.reloadAdvice(old), .note("!"), keep: true)
     }
 }
-Hotkey.onPress = { actions.capture() }
+Hotkey.onPress = { if !settings.keptShortcut() { actions.capture() } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
     actions.jobs.forEach { $0.cancel() }

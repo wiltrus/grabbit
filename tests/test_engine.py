@@ -194,7 +194,7 @@ class Progress(unittest.TestCase):
     def test_cancel_while_reading_the_login(self):
         # Reading cookies can wait for the Keychain, and goes on without them after an error.
         with mock.patch.object(save, "has_cookies", return_value=True), \
-                mock.patch.object(save, "cookie_file"), \
+                mock.patch.object(save, "cookie_file"), mock.patch.object(save, "only_one", lambda *a: save.nullcontext()), \
                 mock.patch.object(save, "site_cookies", side_effect=save.Stopped):
             with self.assertRaises(save.Stopped):
                 save.cookie_args({"cookiesFrom": "aside"}, "https://example.com/")
@@ -205,6 +205,18 @@ class Progress(unittest.TestCase):
             deadline = time.monotonic() + 3
             _, end, _ = save.run_download(["/usr/bin/true"], tmp, deadline)
             self.assertEqual(end, deadline)
+
+    def test_working_on_what_has_arrived_may_take_time(self):
+        # ffmpeg moves the index of a finished video to the front. It doesn't grow meanwhile, and on a slow drive
+        # that takes longer than the limit for a quiet downloader.
+        said = "echo 'GRABBIT-WORKING started'; sleep 1.2; echo 'GRABBIT-WORKING finished'"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 0.5):
+            code, _, _ = save.run_download(["/bin/sh", "-c", said], tmp, time.monotonic() + 0.5)
+            self.assertEqual(code, 0)
+            # And then the limit is back, for the next file.
+            with self.assertRaises(save.subprocess.TimeoutExpired):
+                save.run_download(["/bin/sh", "-c", said + "; sleep 5"], tmp, time.monotonic() + 0.5)
+        self.assertIn("postprocess:GRABBIT-WORKING %(progress.status)s", save.with_extras(["yt-dlp", "url"], "v"))
 
     def test_quiet_downloader_still_times_out(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 0.5), \
@@ -394,6 +406,41 @@ class Results(unittest.TestCase):
             self.assertEqual([Path(f).name for f in answer["files"]], [f"2026-12-21_{post['key']}_01.mp4"])
 
 
+class Trouble(unittest.TestCase):
+    """What the app hears when saving can't work, through the program itself. Nothing here uses the network."""
+
+    def answer(self, data, folder, mode="url", breaks="pass"):
+        """breaks: Python that runs first, to make something fail."""
+        start = f"import errno, runpy, sys, tempfile; {breaks}; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+        with tempfile.TemporaryDirectory() as support:
+            run = subprocess.run([sys.executable, "-I", "-c", start, str(ROOT / "save.py"), mode, str(folder)], input=data,
+                                 capture_output=True, env={"HOME": support, "GRABBIT_SUPPORT": support})
+        return json.loads(run.stdout)
+
+    def test_a_locked_folder_is_named_as_the_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "locked"
+            folder.mkdir(mode=0o555)
+            for data, mode in ((b"https://192.0.2.1/a.jpg", "url"), (b"data:image/svg+xml,<svg><path/></svg>", "url"), (b"x", "png")):
+                with self.subTest(data=data):
+                    self.assertEqual(self.answer(data, folder, mode)["reason"], "folder")
+            folder.chmod(0o755)
+
+    def test_a_full_disk_is_named_as_the_reason(self):
+        full = "f = lambda *a, **k: (_ for _ in ()).throw(OSError(errno.ENOSPC, 'x')); tempfile.TemporaryDirectory = tempfile.mkstemp = f"
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, mode in ((b"https://192.0.2.1/a.jpg", "url"), (b"data:image/svg+xml,<svg><path/></svg>", "url"), (b"x", "png")):
+                with self.subTest(data=data):
+                    self.assertEqual(self.answer(data, tmp, mode, full)["reason"], "full")
+
+    def test_the_unexpected_still_gives_an_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.answer(b"https://exa\x00mple.com/a.jpg", tmp)["reason"], "failed")
+            # Not about a post: the app shows this answer after Update Download Tools.
+            broken = "from pathlib import Path; real = Path.is_dir; Path.is_dir = lambda p: 1 / 0 if p.name == 'vendor' else real(p)"
+            self.assertEqual(self.answer(b"", tmp, "update", broken)["reason"], "update")
+
+
 class PartialPosts(unittest.TestCase):
     """A post of several files where only some come through. The downloader is a shell stand-in."""
 
@@ -577,6 +624,15 @@ class PageAgain(unittest.TestCase):
             answer = save.download(save.parse("https://instagram.com/p/abc/"))
         self.assertEqual((answer["ok"], len(answer["files"])), (True, 1))
 
+    def test_what_is_worth_another_try(self):
+        page = "for 'https://www.artstation.com/projects/V8G8Wn.json'"
+        for sub, err, again in (("g", f"[artstation][error] HttpError: '403 Forbidden' {page}", True),
+                                ("g", f"[artstation][error] ChallengeError: Cloudflare challenge (403 Forbidden) {page}", True),
+                                ("g", "[bluesky][error] HttpError: '403 Forbidden' for 'https://example.com/a'", False),
+                                ("v", "Unable to download webpage: HTTP Error 401: Unauthorized", True),
+                                ("p", "An unexpected error occurred", False)):
+            self.assertEqual(save.flaky(sub, err), again, err)
+
     def test_the_video_downloader_runs_again_after_a_401_from_the_page(self):
         script = "echo x >> runs; [ $(wc -l < runs) = 2 ] && mkdir v && echo a > v/1.mp4 && exit 0; " \
                  "echo 'ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 401: Unauthorized' >&2; exit 1"
@@ -604,7 +660,7 @@ class PageAgain(unittest.TestCase):
             with self.subTest(found=found), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                     mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
-                    mock.patch.object(save, "facebook_post", return_value=("111", None)), \
+                    mock.patch.object(save, "facebook_post", return_value=("111", None, "")), \
                     mock.patch.object(save, "cookie_args", return_value=[]):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
                 self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "wrongpost"))
@@ -617,7 +673,7 @@ class PageAgain(unittest.TestCase):
                     mock.patch.object(save, "load_config", lambda: {"cookiesFrom": "chrome"}), \
                     mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
-                    mock.patch.object(save, "facebook_post", return_value=("111", None)), \
+                    mock.patch.object(save, "facebook_post", return_value=("111", None, "")), \
                     mock.patch.object(save, "cookie_args", return_value=[]):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
             self.assertEqual((Path(counter) / "runs").read_text().split(), ["x"] * 2)
@@ -637,12 +693,47 @@ class PageAgain(unittest.TestCase):
         for source in (number, pfbid):
             with self.subTest(source=source):
                 one = page(friend, {"post_id": "111", "attachments": [photo(7), {"x": photo(7)}]})
-                self.assertEqual(save.facebook_story(one, source), ("111", ["7"]))
-                self.assertEqual(save.facebook_story(page(friend), source), ("111", None))
-                self.assertEqual(save.facebook_story(page(friend, {"post_id": "111", "attachments": []}), source), ("111", []))
+                self.assertEqual(save.facebook_story(one, source), ("111", ["7"], []))
+                self.assertEqual(save.facebook_story(page(friend), source), ("111", None, None))
+                self.assertEqual(save.facebook_story(page(friend, {"post_id": "111", "attachments": []}), source), ("111", [], []))
+                film = {"post_id": "111", "attachments": [{"media": {"__typename": "Video", "id": "8"}}]}
+                self.assertEqual(save.facebook_story(page(friend, film), source), ("111", [], ["8"]))
                 shared = {"post_id": "111", "attachments": [], "attached_story": {"post_id": "222", "attachments": [photo(4), photo(5)]}}
-                self.assertEqual(save.facebook_story(page(friend, shared), source), ("222", ["4", "5"]))
-        self.assertEqual(save.facebook_story("<html>", pfbid), (None, None))
+                self.assertEqual(save.facebook_story(page(friend, shared), source), ("222", ["4", "5"], []))
+        self.assertEqual(save.facebook_story("<html>", pfbid), (None, None, None))
+
+    def test_a_video_from_the_feed_is_not_the_post(self):
+        """yt-dlp takes the first video on the page of a post, so it's only given a video that is the post's own."""
+        def page(*attachments):
+            feed = [{"post_id": "999", "attachments": [{"media": {"__typename": "Video", "id": "5"}}]},
+                    {"post_id": "111", "attachments": list(attachments)}]
+            return f'<script type="application/json">{json.dumps(feed)}</script>'
+
+        def media(kind, i):
+            return {"media": {"__typename": kind, "id": str(i)}}
+
+        def sends_on(to):
+            return f'<html><meta http-equiv="refresh" content="0;url={to}" /></html>'
+
+        www, source = "https://www.facebook.com", "https://www.facebook.com/NASA/posts/111"
+        for text, landed, links in (
+                (page(media("GenericAttachmentMedia", 3)), source, ("", "")),  # A link to another site.
+                (page(media("Video", 8)), source, ("", www + "/watch/?v=8")),
+                (page(media("Photo", 7)), source, (www + "/photo/?fbid=7", "")),
+                (page(media("Photo", 7), media("Photo", 6)), source, (www + "/media/set/?set=pcb.111", "")),
+                (sends_on(www + "/NASA/videos/a-title/8/?a=1&amp;b=2"), source, ("", www + "/watch/?v=8")),
+                ("<html>", www + "/reel/8/", ("", www + "/reel/8")),
+                ("<html>", source, (None, "")), ("<html>", www + "/login/?next=x", (None, ""))):
+            run = mock.Mock(returncode=0, stdout=f"{text}\n{landed}".encode())
+            with self.subTest(text=text[-80:], landed=landed), mock.patch.object(save.subprocess, "run", return_value=run):
+                self.assertEqual(save.facebook_post(source, [])[1:], links)
+
+    def test_a_facebook_post_without_anything_to_save(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "build_commands", return_value=([(["false", "x"], "g"), (["false", "x"], "v")], [])), \
+                mock.patch.object(save, "facebook_post", return_value=("111", "", "")), \
+                mock.patch.object(save, "cookie_args", return_value=[]):
+            self.assertEqual(save.download(save.parse("https://www.facebook.com/NASA/posts/111"))["reason"], "nomedia")
 
     def test_only_the_set_of_the_post_is_trusted(self):
         for number, set_id, wrong in (("111", "pcb.111", False), ("111", "pcb.222", True), (None, "pcb.222", True),
@@ -710,6 +801,14 @@ class PageAgain(unittest.TestCase):
         self.assertTrue(answer["ok"])
         self.assertEqual(len(calls), 3)
         self.assertEqual(opened, [["/usr/bin/open", "-g", "-b", "com.google.Chrome", "https://dribbble.com/shots/123"]])
+
+    def test_the_one_that_waited_for_its_turn_does_not_give_up(self):
+        busy, clock = "HTTP Error 429", iter(range(0, 1000, 2))
+        with mock.patch.object(save.time, "monotonic", lambda: next(clock)):
+            answer, calls, opened = self.check_page([True, busy, busy, False])
+        self.assertTrue(answer["ok"])
+        # The first one has opened the page already.
+        self.assertEqual((len(calls), opened), (4, []))
 
     def test_too_many_requests_right_after_the_check_passes(self):
         answer, calls, opened = self.check_page([True, "HTTP Error 429", "HTTP Error 429", False])
@@ -796,6 +895,36 @@ class PageAgain(unittest.TestCase):
             self.assertEqual(len(fetched), 2)
 
 
+class ManyVideos(unittest.TestCase):
+    """A streaming video only gives the page it is on, and yt-dlp takes the first video there."""
+
+    def grab(self, place):
+        def run(cmd, tmp, deadline):
+            self.assertIn(save.PLACE_FILE, cmd)
+            (Path(tmp) / "v").mkdir()
+            (Path(tmp) / "v/1.mp4").write_bytes(b"video")
+            if place:
+                (Path(tmp) / save.PLACE_FILE).write_text(place + "\n")
+            return 0, deadline, ""
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                mock.patch.object(save, "content_type", lambda *a: "text/html"), \
+                mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
+                mock.patch.object(save, "load_config", lambda: {}), mock.patch.object(save, "folder_name", lambda: "Refs"), \
+                mock.patch.object(save, "needs_conversion", lambda p: False), mock.patch.object(save, "run_download", run):
+            out = save.download(save.generic_post("https://news.example/story"))
+        self.assertTrue(out["ok"])
+        return out["message"], out["reason"]
+
+    def test_says_when_the_page_had_more(self):
+        self.assertEqual(self.grab("1 6"), ("Saved 1 from news.example to Refs. This is the first of 6 videos on the page.", "first"))
+        self.assertEqual(self.grab("1 NA"), ("Saved 1 from news.example to Refs. This is the first video on the page.", "first"))
+
+    def test_says_nothing_about_the_only_one(self):
+        for place in ("NA NA", "1 1", "", "x"):
+            self.assertEqual(self.grab(place), ("Saved 1 from news.example to Refs", None))
+
+
 class ToolUpdate(unittest.TestCase):
     """update() with a stand-in for pip."""
 
@@ -807,17 +936,22 @@ class ToolUpdate(unittest.TestCase):
         (self.support / "vendor/old").touch()
         (self.support / "last-update").write_text("1")
         self.installed = []
+        self.run = subprocess.run
         patch = mock.patch.multiple(save, SUPPORT=self.support, BUNDLED=False, ytdlp_command=lambda: ["y"],
                                     gallery_command=lambda: ["g"], downloader_versions=lambda: ["1", "1"])
         patch.start()
         self.addCleanup(patch.stop)
 
-    def pip(self, cmd, code=0, **kwargs):
+    def pip(self, cmd, code=0, works=True, **kwargs):
+        if "pip" not in cmd:  # Whether the new tools start.
+            return self.run(cmd, **kwargs)
         self.assertGreater(kwargs["timeout"], 0)
         target = Path(cmd[cmd.index("--target") + 1])
         self.installed.append(cmd[cmd.index("--target") + 2:])
         for package in ("yt_dlp", "gallery_dl", "yt_dlp-2027.1.2.dist-info"):
             (target / package).mkdir(parents=True, exist_ok=True)
+            (target / package / "__init__.py").write_text(
+                "def main(): print('2027.1.2')" if works or package != "gallery_dl" else "import something_new")
         (target / "yt_dlp-2027.1.2.dist-info/METADATA").write_text(
             "Requires-Dist: yt-dlp-ejs==0.9.1; extra == 'default'\n")
         return subprocess.CompletedProcess(cmd, code, "", "")
@@ -832,6 +966,13 @@ class ToolUpdate(unittest.TestCase):
     def test_failed_install_keeps_the_working_copy(self):
         with mock.patch.object(subprocess, "run", lambda cmd, **kw: self.pip(cmd, code=1, **kw)):
             self.assertFalse(save.update()["ok"])
+        self.assertTrue((self.support / "vendor/old").exists())
+        self.assertFalse((self.support / "vendor.new").exists())
+
+    def test_new_tools_that_do_not_start_are_left_out(self):
+        with mock.patch.object(subprocess, "run", lambda cmd, **kw: self.pip(cmd, works=False, **kw)):
+            answer = save.update()
+        self.assertEqual((answer["ok"], answer["message"]), (False, "Update failed. Try again later."))
         self.assertTrue((self.support / "vendor/old").exists())
         self.assertFalse((self.support / "vendor.new").exists())
 

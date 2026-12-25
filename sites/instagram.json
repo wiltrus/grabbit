@@ -1,10 +1,11 @@
 {
   "name": "Instagram",
   "key": "IG",
+  "short": [{ "host": "instagram\\.com", "url": "/share/.+" }],
   "rules": [
     {
       "host": "instagram\\.com",
-      "url": "/(?:[\\w.]+/)?(?:p|reels?|tv)/([\\w-]+)(?:/embed(?:/captioned)?)?/?",
+      "url": "/(?:(?!share/)[\\w.]+/)?(?:p|reels?|tv)/([\\w-]+)(?:/embed(?:/captioned)?)?/?",
       "id": "$1",
       "canonical": "https://www.instagram.com/p/$1/"
     }

@@ -46,12 +46,12 @@ const link = await tab.evaluate(() => {
         function known(site) {
             const capture = site.capture || {}
             const current = normalize(site, location.href)
-            if (capture.preferCurrent && current) return current
             if (!pointed) return current
 
-            // 1. A link right under the pointer.
+            // 1. A link right under the pointer. Below an open post there are often others.
             const direct = normalize(site, pointed.closest("a[href]")?.href)
             if (direct) return direct
+            if (capture.preferCurrent && current) return current
 
             // 2. The card (post container) under the pointer.
             const card = (capture.cards || []).map(selector => pointed.closest(selector)).find(Boolean)
@@ -118,9 +118,25 @@ const link = await tab.evaluate(() => {
         // grabbit-host takes a message of 1 MB at most.
         const MOST = 900000
 
-        // A picture written into the page as data:image/svg+xml instead of a link to a file.
+        // A picture written into the page as data:image/svg+xml instead of a link to a file. One with nothing
+        // in it only keeps the place for another picture.
         function svgData(url) {
-            return /^data:image\/svg\+xml[;,]/i.test(url || "") && url.length < MOST ? url.replace(/#/g, "%23") + from : ""
+            const m = /^data:image\/svg\+xml([;,][^,]*)/i.exec(url || "")
+            if (!m || url.length >= MOST) return ""
+            let text = url.slice(url.indexOf(",") + 1)
+            try { text = /;base64/i.test(m[1]) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) {}
+            return DRAWS.test(text) ? url.replace(/#/g, "%23") + from : ""
+        }
+        const DRAWS = /<(?:\w+:)?(?:path|rect|circle|ellipse|line|polyline|polygon|text|image|use|foreignObject)\b/i
+
+        // An empty picture of a few pixels, stretched to keep the place for the real one: a background, or
+        // a picture that a script puts in later.
+        function isSpacer(img) {
+            return img.naturalWidth > 0 && img.naturalWidth <= 16 && img.naturalHeight <= 16
+        }
+
+        function isShowing(e) {
+            return !e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
         }
 
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
@@ -133,30 +149,39 @@ const link = await tab.evaluate(() => {
             if (!root || !view || tooSmall(root, DRAWING)) return ""
             const INHERITED = ["fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
                 "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "color",
-                "clip-rule", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor"]
+                "clip-rule", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor",
+                "marker-start", "marker-mid", "marker-end"]
             const OWN = { opacity: "1", display: "", "stop-color": "rgb(0, 0, 0)", "stop-opacity": "1", "clip-path": "none",
                 mask: "none", filter: "none", "mix-blend-mode": "normal", "vector-effect": "none" }
             const local = value => value.replace(/url\((["']?)[^"')]*#([^"')]+)\1\)/g, "url(#$2)")
             const copy = root.cloneNode(true)
             const originals = [root, ...root.querySelectorAll("*")], copies = [copy, ...copy.querySelectorAll("*")]
             if (originals.length > 5000) return ""
-            originals.forEach((e, i) => {
-                const style = view.getComputedStyle(e), above = i ? view.getComputedStyle(e.parentElement) : null
-                const set = (name, value) => { if (value) copies[i].setAttribute(name, local(value)) }
+            // above: the style it inherits from. use: it is shown by a <use>, and takes the colour of that instead.
+            const dress = (e, to, above, use, whole) => {
+                const style = view.getComputedStyle(e), colour = style.getPropertyValue("color")
+                const set = (name, value) => { if (value) to.setAttribute(name, local(value)) }
                 for (const name of INHERITED) {
                     const value = style.getPropertyValue(name)
-                    if (copies[i].hasAttribute(name) || value !== above?.getPropertyValue(name)) set(name, value)
+                    const said = use ? e.style?.getPropertyValue(name) || e.getAttribute(name) || "" : ""
+                    if (/^(?:currentcolor|inherit|context-\w+)$/i.test(said)) set(name, said)
+                    else if (to.hasAttribute(name) || value !== above?.getPropertyValue(name)) {
+                        set(name, use && !said && value === colour && /^(?:fill|stroke)$/.test(name) ? "currentColor" : value)
+                    }
                 }
-                // The drawing itself can be faded by the pointer on it.
-                for (const name in OWN) {
-                    const value = style.getPropertyValue(name)
-                    if (i && (name === "display" ? value === "none" : value !== OWN[name])) set(name, value)
+                if (whole) {
+                    for (const name in OWN) {
+                        const value = style.getPropertyValue(name)
+                        if (name === "display" ? value === "none" : value !== OWN[name]) set(name, value)
+                    }
+                    const moved = style.getPropertyValue("transform")
+                    if (moved && moved !== "none" && !to.hasAttribute("transform") && /^matrix\(/.test(moved)) set("transform", moved)
                 }
-                const moved = style.getPropertyValue("transform")
-                if (i && moved && moved !== "none" && !copies[i].hasAttribute("transform") && /^matrix\(/.test(moved)) set("transform", moved)
-                copies[i].removeAttribute("style")
-                copies[i].removeAttribute("class")
-            })
+                to.removeAttribute("style")
+                to.removeAttribute("class")
+            }
+            // The drawing itself can be faded by the pointer on it, so it's not taken whole.
+            originals.forEach((e, i) => dress(e, copies[i], i ? view.getComputedStyle(e.parentElement) : null, false, i > 0))
             const box = root.getBoundingClientRect()
             const width = box.width || parseFloat(root.getAttribute("width")) || 0
             const height = box.height || parseFloat(root.getAttribute("height")) || 0
@@ -165,6 +190,7 @@ const link = await tab.evaluate(() => {
             }
             if (width && height) { copy.setAttribute("width", +width.toFixed(2)); copy.setAttribute("height", +height.toFixed(2)) }
             // What it points to outside itself, and what that points to.
+            const shown = new Set()  // Through a <use>.
             const missing = () => {
                 const names = new Set()
                 for (const e of [copy, ...copy.querySelectorAll("*")]) {
@@ -174,6 +200,7 @@ const link = await tab.evaluate(() => {
                         const [file, name] = a.value.split("#")
                         if (file && new URL(file, location.href).href !== page) return null
                         if (name) { names.add(name); a.value = "#" + name }
+                        if (name && e.localName === "use") shown.add(name)
                     }
                 }
                 const have = new Set([...copy.querySelectorAll("[id]")].map(e => e.id))
@@ -192,7 +219,10 @@ const link = await tab.evaluate(() => {
                         defs.setAttribute("data-borrowed", "")
                         copy.prepend(defs)
                     }
-                    defs.append(other.cloneNode(true))
+                    const borrowed = other.cloneNode(true), use = shown.has(name)
+                    const from = [other, ...other.querySelectorAll("*")], to = [borrowed, ...borrowed.querySelectorAll("*")]
+                    from.forEach((e, i) => dress(e, to[i], i || use ? view.getComputedStyle(e.parentElement || e) : null, use, true))
+                    defs.append(borrowed)
                     added = true
                 }
                 if (!added) break
@@ -250,7 +280,8 @@ const link = await tab.evaluate(() => {
         function bestImage(img) {
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
-            const plain = [img.currentSrc, img.getAttribute("data-src"), img.getAttribute("data-original"), img.src]
+            const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
+            const plain = [shown[0], img.getAttribute("data-src"), img.getAttribute("data-original"), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
             let best = null
             for (const c of [...sets, ...plain]) {
@@ -349,14 +380,13 @@ const link = await tab.evaluate(() => {
             if (!element.getBoundingClientRect) return null
             const box = covers(element)
             if (!box.width || !box.height) return null
-            const showing = e => !e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
             for (const parent of around(element, 12)) {
                 let best = null, most = box.width * box.height * 0.4
                 for (const e of parent.querySelectorAll("img, video")) {
                     const r = e.getBoundingClientRect()
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    if (width <= 0 || height <= 0 || width * height < most || !showing(e)) continue
+                    if (width <= 0 || height <= 0 || width * height < most || !isShowing(e)) continue
                     best = e
                     most = width * height
                 }
@@ -421,13 +451,16 @@ const link = await tab.evaluate(() => {
                 if (own) return own
             }
             // 4. A background picture on the element or a parent.
+            const below = [...underneath(element), covered(element)].filter(Boolean)
             for (const e of around(element, 4)) {
                 const found = backgroundOf(e)
-                if (found) return found
+                // Something shown until the real picture has loaded in front of it doesn't count.
+                const front = found && below.find(m => e.contains(m) && isShowing(m) && fromMedia(m, pageAllowed))
+                if (found) return front ? fromMedia(front, pageAllowed) : found
             }
             // 5. A picture or video under a layer on top of it.
-            for (const e of [...underneath(element), covered(element)]) {
-                const found = e && fromMedia(e, pageAllowed)
+            for (const e of below) {
+                const found = fromMedia(e, pageAllowed)
                 if (found) return found
             }
             // 6. The only video in a box around the pointer, like a player with its controls.

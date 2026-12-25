@@ -2,6 +2,7 @@
   "name": "LinkedIn",
   "key": "LinkedIn",
   "download": { "methods": ["page", "video"], "page": "linkedin" },
+  "short": [{ "host": "lnkd\\.in", "url": "/.+" }],
   "rules": [
     {
       "host": "(?:[a-z]{2}\\.)?linkedin\\.com",

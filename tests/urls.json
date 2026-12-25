@@ -12,6 +12,9 @@
   {"url": "https://www.reddit.com/r/design/s/AbC9xyz", "key": "Reddit_AbC9xyz", "canonical": "https://www.reddit.com/r/design/s/AbC9xyz"},
   {"url": "https://i.redd.it/abc_123.jpg", "key": "RedditImg_abc_123", "canonical": "https://i.redd.it/abc_123.jpg"},
   {"url": "https://www.reddit.com/r/design/", "key": null},
+  {"url": "https://www.reddit.com/user/some-one_1/comments/abc123/some_title/", "key": "Reddit_abc123", "canonical": "https://www.reddit.com/comments/abc123/"},
+  {"url": "https://www.reddit.com/u/some-one_1/s/AbC9xyz", "key": "Reddit_AbC9xyz", "canonical": "https://www.reddit.com/u/some-one_1/s/AbC9xyz"},
+  {"url": "https://www.reddit.com/user/some-one_1/comments/", "key": null},
   {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "key": "YT_dQw4w9WgXcQ", "canonical": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
   {"url": "https://m.youtube.com/watch?list=x&v=dQw4w9WgXcQ", "key": "YT_dQw4w9WgXcQ", "canonical": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
   {"url": "https://www.youtube.com/shorts/dQw4w9WgXcQ", "key": "YT_dQw4w9WgXcQ", "canonical": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
@@ -92,5 +95,11 @@
   {"url": "https://mastodon.social/@Gargron/117836567239385294", "key": "Mastodon_117836567239385294", "canonical": "https://mastodon.social/@Gargron/117836567239385294"},
   {"url": "https://snabelen.no/@someone@mastodon.art/117836567239385294/", "key": "Mastodon_117836567239385294", "canonical": "https://snabelen.no/@someone@mastodon.art/117836567239385294"},
   {"url": "https://mastodon.social/@Gargron", "key": null},
-  {"url": "https://mastodon.social/tags/art", "key": null}
+  {"url": "https://mastodon.social/tags/art", "key": null},
+  {"url": "https://www.instagram.com/share/p/BAKO-f_Mje", "key": null},
+  {"url": "https://www.instagram.com/share/reel/BAFahiiJP_/", "key": null},
+  {"url": "https://www.pinterest.com/pin/172896073190938748/sent/?invite_code=1", "key": "Pinterest_172896073190938748", "canonical": "https://www.pinterest.com/pin/172896073190938748/"},
+  {"url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0GcpWT&id=61585523332277&rdid=E4X", "key": "FB_pfbid0GcpWT", "canonical": "https://www.facebook.com/61585523332277/posts/pfbid0GcpWT"},
+  {"url": "https://m.facebook.com/story.php?id=61575682628799&story_fbid=122103872900856087", "key": "FB_122103872900856087", "canonical": "https://www.facebook.com/61575682628799/posts/122103872900856087"},
+  {"url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0GcpWT", "key": null}
 ]

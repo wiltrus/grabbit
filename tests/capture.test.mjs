@@ -32,8 +32,11 @@ test("urls.json agrees with the JavaScript rules", () => {
 })
 
 test("Instagram: the open post wins, a feed picks the post under the pointer", () => {
-    assert.equal(run("https://www.instagram.com/p/AAA111/", "<a href='/p/BBB222/'><img id=x></a>", "#x"),
-        "https://www.instagram.com/p/AAA111/")
+    const open = `<article><img id=x><a href='/p/AAA111/c/1/'>1 h</a><a href='/p/CCC333/'>c</a></article>
+        <h2>More posts from nasa</h2><a href='/nasa/p/BBB222/'><img id=y></a>`
+    assert.equal(run("https://www.instagram.com/p/AAA111/", open, "#x"), "https://www.instagram.com/p/AAA111/")
+    // Below the open post, the picture under the pointer is another post.
+    assert.equal(run("https://www.instagram.com/p/AAA111/", open, "#y"), "https://www.instagram.com/p/BBB222/")
     const feed = "<article><a href='/p/BBB222/'><div id=x></div></a></article>"
     assert.equal(run("https://www.instagram.com/", feed, "#x"), "https://www.instagram.com/p/BBB222/")
     const two = "<article><div id=x></div><a href='/p/AAA111/'>a</a><a href='/p/BBB222/'>b</a></article>"
@@ -51,6 +54,8 @@ test("X: the timestamp of the tweet under the pointer", () => {
 test("Reddit: the open post wins, a card gives its permalink", () => {
     assert.equal(run("https://www.reddit.com/r/a/comments/abc123/t/", "<div id=x></div>", "#x"),
         "https://www.reddit.com/comments/abc123/")
+    assert.equal(run("https://www.reddit.com/r/a/comments/abc123/t/", "<a href='/r/b/comments/def456/other/'><img id=x></a>", "#x"),
+        "https://www.reddit.com/comments/def456/")
     const feed = "<shreddit-post permalink='/r/a/comments/zzz999/title/'><div id=x></div></shreddit-post>"
     assert.equal(run("https://www.reddit.com/r/a/", feed, "#x"), "https://www.reddit.com/comments/zzz999/")
 })
@@ -178,6 +183,32 @@ function placed(html, boxes) {
     }
     return { dom, at: id => resolve(sites, location, document, document.getElementById(id)) }
 }
+
+test("Any site: a background shown until the picture has loaded is not the picture", () => {
+    const page = placed(`<a id=card href="/story" style="background-image:url(/placeholder.png)"><div id=title>T</div><img id=photo src="/photo.jpg"></a>
+        <div id=hero style="background-image:url(/hero.jpg)"><h1 id=heading>H</h1><img id=logo src="/logo.png"></div>`,
+        { card: [0, 0, 400, 300], title: [0, 0, 400, 300], photo: [0, 0, 400, 300],
+          hero: [0, 400, 1200, 600], heading: [0, 400, 1200, 500], logo: [0, 400, 100, 100] })
+    assert.equal(page.at("title"), "https://example.com/photo.jpg" + FROM)
+    // A small picture on top of a background is not in front of all of it.
+    assert.equal(page.at("heading"), "https://example.com/hero.jpg" + FROM)
+})
+
+test("Any site: an empty picture in front of the real one is not the picture", () => {
+    const empty = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'></svg>"
+    const page = placed(["/dot.gif", "data:image/svg+xml," + encodeURIComponent(empty), "data:image/svg+xml;base64," + btoa(empty), "/faded.jpg"]
+        .map((src, i) => `<div id=box${i} style="background-image:url(/real.jpg)"><img id=img${i} src="${src}"><a id=link${i} href="/story"></a></div>`).join("")
+        + `<img id=later src="/dot.gif" data-src="/real.jpg">`,
+        Object.fromEntries([0, 1, 2, 3].flatMap(i => ["box", "img", "link"].map(name => [name + i, [0, i * 300, 400, 300]])).concat([["later", [0, 1200, 400, 300]]])))
+    for (const id of ["img0", "later"]) {
+        const dot = page.dom.window.document.getElementById(id)
+        Object.defineProperties(dot, { naturalWidth: { value: 1 }, naturalHeight: { value: 1 } })
+    }
+    page.dom.window.document.getElementById("img3").checkVisibility = () => false
+    for (const id of ["link0", "img0", "link1", "img1", "link2", "img2", "link3", "later"]) {
+        assert.equal(page.at(id), "https://example.com/real.jpg" + FROM, id)
+    }
+})
 
 test("Any site: a picture that ignores the pointer, under a link", () => {
     const page = placed(`<div><img id=photo src="/photo.jpg"><img id=next src="/next.jpg"><a id=link href="/story/2"></a></div>
@@ -331,6 +362,19 @@ test("Any site: a drawing in the page becomes a file, with what it borrows and w
     assert.equal(run(page, `<svg id=x width="80" height="80"><use href="/icons.svg#a"/></svg>`, "#x"), "")
 })
 
+test("Any site: what a drawing borrows brings the colours of the page's style sheet", () => {
+    const svg = drawn("https://example.com/about", `<style>.red { fill: rgb(200, 0, 0) } .stop { stop-color: rgb(0, 0, 200) } .fade { fill: url("#fade") }</style>
+        <svg style="display:none"><linearGradient id="fade"><stop class="stop" offset="1"/></linearGradient>
+            <symbol id="mark"><path class="red" d="M0 0h9"/><circle r="4" style="fill: rgb(0, 99, 0)"/><rect width="4" fill="currentColor"/></symbol></svg>
+        <svg id=x width="80" height="40"><use href="#mark"/><rect class="fade" width="5" height="5"/></svg>`, "#x")
+    assert.match(svg, /<path[^>]+fill="rgb\(200, 0, 0\)"/)
+    assert.match(svg, /<circle[^>]+fill="rgb\(0, 99, 0\)"/)
+    // The colour of the place it's shown in, not of the place it comes from.
+    assert.match(svg, /<rect[^>]+fill="currentColor"/i)
+    assert.match(svg, /<stop[^>]+stop-color="rgb\(0, 0, 200\)"/)
+    assert.doesNotMatch(svg, /class=| style=/)
+})
+
 test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {
     const page = "https://example.com/about", icon = `<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`
     assert.match(run(page, `<div><a href="/home">${icon}</a></div>`, "a"), /^data:/)
@@ -346,8 +390,8 @@ test("Any site: drawings as files and in the link itself, and sound", () => {
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     assert.equal(run(page, `<img id=x src="/logo.svg" width="40" height="40">`, "#x"), "https://example.com/logo.svg" + from)
     assert.equal(run(page, `<object id=x data="/logo.svg"></object>`, "#x"), "https://example.com/logo.svg" + from)
-    assert.equal(run(page, `<img id=x src="data:image/svg+xml,<svg fill='%23f00'/>" width="40">`, "#x"),
-        "data:image/svg+xml,<svg fill='%23f00'/>" + from)
+    assert.equal(run(page, `<img id=x src="data:image/svg+xml,<svg fill='%23f00'><path/></svg>" width="40">`, "#x"),
+        "data:image/svg+xml,<svg fill='%23f00'><path/></svg>" + from)
     assert.equal(run(page, `<img id=x src="data:image/png;base64,AAAA" width="400">`, "#x"), "")
     assert.equal(run(page, `<audio id=x src="/a.mp3"></audio>`, "#x"), "https://example.com/a.mp3" + from)
     assert.equal(run(page, `<a id=x href="/a.flac">Listen</a>`, "#x"), "https://example.com/a.flac" + from)

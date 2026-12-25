@@ -40,6 +40,7 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `download.sound` | `true` to also save sound, when a post holds no picture or video. |
 | `download.videoArgs` | Extra yt-dlp arguments, for example a `--referer`. |
 | `download.compatibleArgs` | Extra yt-dlp arguments used when Settings has "Compatible" quality. |
+| `short` | Short links and share links that lead to a post, such as `pin.it/…`: a list of `{ "host": …, "url": … }`, matched like the rules below. Grabbit asks where they lead first, and then uses the rules. |
 
 ### `rules`
 The first rule that matches wins. A link matches when `host` and `url` both match completely. The host has `www.`, `m.`, `mobile.`, `old.` and `new.` removed first. Only `https` links count.
@@ -55,13 +56,13 @@ The first rule that matches wins. A link matches when `host` and `url` both matc
 | `key` | Optional. Overrides the file-name prefix for this rule. |
 | `method` | Optional. Use one method only, for this rule. |
 
-Use only syntax that works in both Python and JavaScript: groups, `(?:…)`, `\w`, `\d`, character classes, `|`. No named groups.
+Use only syntax that works in both Python and JavaScript: groups, `(?:…)`, `\w`, `\d`, character classes, `|`, `(?!…)`. No named groups.
 
 ### `capture` (the pointer)
 When you press the shortcut, Grabbit looks at the page you're on, in this order:
 
-1. The open page, first, if `preferCurrent` is `true` and it is a post.
-2. A link right under the pointer.
+1. A link right under the pointer.
+2. The open page, if `preferCurrent` is `true` and it is a post.
 3. The post container ("card") under the pointer. `cards` are CSS selectors for it. Inside the card, `cardAttribute` (an attribute holding the link) is tried, then each of `links`.
 4. The open page.
 

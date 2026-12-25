@@ -78,6 +78,8 @@ class Sites(unittest.TestCase):
             "HTTP Error 403: Forbidden. Please log in": "login",
             "video: 1 does not pass filter (!is_live), skipping ..": "live",
             "AbortExtraction: You've been blocked by network security.": "blocked",
+            # A post with only text. Reddit's own address said so, and gallery-dl was then turned away.
+            "Found no pictures or videos in this post\nYou've been blocked by network security.": "nomedia",
             "HTTP Error 429: Too Many Requests": "ratelimit",
             "Temporary failure in name resolution": "network",
             "curl: (6) Could not resolve host: example.com": "network",
@@ -119,31 +121,29 @@ class Cookies(unittest.TestCase):
     def test_off_by_default(self):
         for config in ({}, {"cookiesFrom": ""}, {"cookiesFrom": None}, {"cookiesFrom": "netscape; rm -rf"}):
             for cmd in self.commands(config):
-                self.assertNotIn("--cookies-from-browser", cmd)
-
-    def test_on_when_chosen(self):
-        with mock.patch.object(save, "has_cookies", lambda browser: True):
-            commands = self.commands({"cookiesFrom": "Chrome"})
-        for cmd in commands:
-            i = cmd.index("--cookies-from-browser")
-            self.assertEqual(cmd[i + 1], "chrome")
-            # The link is still the last argument.
-            self.assertTrue(cmd[-1].startswith("https://"))
+                self.assertFalse([a for a in cmd if a.startswith("--cookies")])
 
     def test_skipped_when_browser_is_missing(self):
         # Choosing a browser that isn't installed used to fail every download with "needs a login".
         with mock.patch.object(save, "has_cookies", lambda browser: False):
             for cmd in self.commands({"cookiesFrom": "chromium"}):
-                self.assertNotIn("--cookies-from-browser", cmd)
+                self.assertFalse([a for a in cmd if a.startswith("--cookies")])
 
-    def test_browsers_the_downloaders_do_not_know(self):
-        # Arc, Dia, Comet and Aside: Grabbit reads the login and hands over a file.
-        for browser in save.OWN_BROWSERS:
+    def test_grabbit_reads_the_login_itself(self):
+        # Never --cookies-from-browser: macOS can ask for the Keychain password then, and the downloaders are
+        # stopped after 15 seconds without anything arriving. Read once, not once for each downloader.
+        for browser in save.COOKIE_STORES:
+            asked = []
             with self.subTest(browser), mock.patch.object(save, "has_cookies", lambda b: True), \
-                    mock.patch.object(save, "site_cookies", lambda path, url, b: b + ".txt"):
-                for cmd in self.commands({"cookiesFrom": browser}):
+                    mock.patch.object(save, "only_one", lambda *a: save.nullcontext()), \
+                    mock.patch.object(save, "site_cookies", lambda path, urls, b: asked.append(urls) or b + ".txt"):
+                commands = self.commands({"cookiesFrom": browser.capitalize()})
+                self.assertEqual(len(commands), 2)
+                for cmd in commands:
                     self.assertEqual(cmd[cmd.index("--cookies") + 1], browser + ".txt")
                     self.assertNotIn("--cookies-from-browser", cmd)
+                    self.assertTrue(cmd[-1].startswith("https://"))  # The link is still the last argument.
+                self.assertEqual(len(asked), 1)
 
     def test_every_choice_in_settings_can_be_read(self):
         source = (ROOT / "Sources/Settings.swift").read_text()
@@ -185,6 +185,24 @@ class Cookies(unittest.TestCase):
     def test_only_this_sites_cookies(self):
         self.assertEqual(save.site_domain("https://www.instagram.com/p/x/"), "instagram.com")
         self.assertEqual(save.site_domain("https://www.bbc.co.uk/x"), "bbc.co.uk")
+        # The page and the player in it, and nobody else.
+        import http.cookiejar, tempfile, types
+
+        def cookie(domain):
+            return http.cookiejar.Cookie(0, "a", "1", None, False, domain, True, True, "/", True, True, None, False, None, None, {})
+
+        class Jar(http.cookiejar.MozillaCookieJar):
+            pass
+
+        reader = types.SimpleNamespace(
+            _get_chromium_based_browser_settings=None, CHROMIUM_BASED_BROWSERS=set(), YDLLogger=lambda: None,
+            YoutubeDLCookieJar=Jar, extract_cookies_from_browser=lambda browser, logger: [
+                cookie(d) for d in (".example.com", "www.example.com", ".player.net", ".notexample.com", ".bank.com")])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "vendor_with", lambda p: None), \
+                mock.patch.dict("sys.modules", {"yt_dlp": types.SimpleNamespace(cookies=reader)}):
+            path = save.site_cookies(tmp + "/c.txt", ["https://www.example.com/a", "https://cdn.player.net/b"], "chrome")
+            found = [line.split("\t")[0].removeprefix("#HttpOnly_") for line in Path(path).read_text().splitlines() if "\t" in line]
+        self.assertEqual(sorted(found), [".example.com", ".player.net", "www.example.com"])
 
     def test_unreadable_cookies_are_not_a_login_problem(self):
         text = 'ERROR: could not find chromium cookies database in "/Users/x/Library/Application Support/Chromium"'
@@ -502,6 +520,45 @@ class Links(unittest.TestCase):
         self.assertEqual(self.link("(" + wiki + ")"), wiki)
         page = "https://example.com/a.jpg#grabbit-from=" + "https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FMercury_(planet)"
         self.assertEqual(self.link(page), page)
+        # The full stop is the page's own. A link from capture.js is never part of a sentence.
+        page = "https://example.com/a.jpg#grabbit-from=" + "https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FApple_Inc."
+        self.assertEqual(self.link(page), page)
+
+    def follow(self, link, hops):
+        """long_link() with a web where each address sends curl on to the next. Also what was asked for."""
+        asked = []
+
+        def curl(cmd, **kwargs):
+            asked.append(cmd[-1])
+            return mock.Mock(stdout=hops.get(cmd[-1], ""))
+
+        with mock.patch.object(save.subprocess, "run", curl), mock.patch.object(save, "is_local", lambda host: host == "router"):
+            return save.long_link(link), asked
+
+    def test_short_links_lead_to_the_post(self):
+        share = "https://www.instagram.com/share/p/BAKO-f_Mje"
+        post = "https://www.instagram.com/p/DDwv5NgM0XU/?igsh=ZGUz"
+        self.assertEqual(self.follow(share, {share: post}), (post, [share]))
+        # Stops at the post. The next address could be a page that asks for a login.
+        share, post = "https://www.facebook.com/share/p/15aELd8KgeK/", "https://www.facebook.com/permalink.php?story_fbid=pfbid0Gc&id=615"
+        self.assertEqual(self.follow(share, {share: post, post: "https://www.facebook.com/login/"}), (post, [share]))
+        # Over an address nobody knows.
+        pin, on = "https://pin.it/3FjHo9YqN", "https://api.pinterest.com/url_shortener/3FjHo9YqN/redirect/"
+        post = "https://www.pinterest.com/pin/172896073190938748/sent/?invite_code=1"
+        self.assertEqual(self.follow(pin, {pin: on, on: post})[0], post)
+
+    def test_a_short_link_that_leads_nowhere_stays(self):
+        share = "https://vm.tiktok.com/ZM686Q4ER/"
+        for hops in ({}, {share: "https://www.tiktok.com/?_r=1"}, {share: "https://router/"}, {share: "ftp://example.com/"},
+                     {share: share}):
+            with self.subTest(hops=hops):
+                found, asked = self.follow(share, hops)
+                self.assertEqual(found, share)
+                self.assertLess(len(asked), 6)
+
+    def test_other_links_are_not_asked_about(self):
+        for link in ("https://www.instagram.com/p/ABC123/", "https://example.com/share/1", "https://www.facebook.com/NASA/posts/12"):
+            self.assertEqual(self.follow(link, {}), (link, []))
 
     def test_keys_are_safe_file_names(self):
         site = {"name": "Loose", "key": "Loose", "rules": [

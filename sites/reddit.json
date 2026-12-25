@@ -2,6 +2,7 @@
   "name": "Reddit",
   "key": "Reddit",
   "download": { "methods": ["video", "page", "gallery"], "page": "reddit" },
+  "short": [{ "host": "reddit\\.com", "url": "/(?:r|u|user)/[\\w-]+/s/\\w+/?" }],
   "rules": [
     {
       "host": "i\\.redd\\.it",
@@ -13,7 +14,7 @@
     },
     {
       "host": "reddit\\.com",
-      "url": "/(?:(?:r/\\w+/)?comments|gallery)/([a-z0-9]+)(?:/.*)?",
+      "url": "/(?:(?:(?:r|u|user)/[\\w-]+/)?comments|gallery)/([a-z0-9]+)(?:/.*)?",
       "id": "$1",
       "canonical": "https://www.reddit.com/comments/$1/"
     },
@@ -25,7 +26,7 @@
     },
     {
       "host": "reddit\\.com",
-      "url": "/r/\\w+/s/(\\w+)/?",
+      "url": "/(?:r|u|user)/[\\w-]+/s/(\\w+)/?",
       "id": "$1",
       "canonical": "https://www.reddit.com$0"
     }

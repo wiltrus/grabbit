@@ -5,6 +5,7 @@
     "methods": ["gallery", "video"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
+  "short": [{ "host": "facebook\\.com", "url": "/share/.+" }, { "host": "fb\\.watch", "url": "/.+" }],
   "rules": [
     {
       "host": "facebook\\.com",
@@ -48,6 +49,13 @@
       "url": "/([\\w.-]+)/posts/(?:[\\w.%-]+/)?(pfbid\\w+|\\d+)/?",
       "id": "$2",
       "canonical": "https://www.facebook.com/$1/posts/$2"
+    },
+    {
+      "host": "facebook\\.com",
+      "url": "/(?:permalink|story)\\.php\\?(?=(?:.*&)?story_fbid=(pfbid\\w+|\\d+)(?:&|$))(?=(?:.*&)?id=(\\d+)(?:&|$)).*",
+      "query": true,
+      "id": "$1",
+      "canonical": "https://www.facebook.com/$2/posts/$1"
     },
     {
       "host": "facebook\\.com",

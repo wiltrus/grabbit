@@ -5,6 +5,7 @@
     "methods": ["video", "gallery"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
+  "short": [{ "host": "v[mt]\\.tiktok\\.com", "url": "/.+" }, { "host": "tiktok\\.com", "url": "/t/.+" }],
   "rules": [
     {
       "host": "tiktok\\.com",
