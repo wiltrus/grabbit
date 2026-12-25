@@ -134,6 +134,7 @@ async function onHostMessage(message) {
     }
     // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.
     if (message.type === "reload") return ext.runtime.reload()
+    if (message.type === "pictures") return pictures(message.id)
     if (message.type !== "grab") return
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
     try {
@@ -159,6 +160,31 @@ async function onHostMessage(message) {
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.
         // Without access to websites, no page can.
+        reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
+    }
+    port?.postMessage(reply)
+}
+
+// Save All Pictures on Page in Grabbit's menu. Its own question and its own answer, apart from the
+// shortcut's. Only ever for the window in front, since no pointer says which page was meant.
+async function pictures(id) {
+    const reply = { type: "pictures", id, focused: false, page: "", title: "", links: [], error: "" }
+    try {
+        const win = await ext.windows.getLastFocused()
+        reply.focused = Boolean(win.focused)
+        const [tab] = await ext.tabs.query({ active: true, windowId: win.id })
+        if (!reply.focused || !tab) reply.error = NOT_IN_FRONT
+        else {
+            reply.page = (tab.url || "").slice(0, 4096)
+            const [frame] = await ext.scripting.executeScript({
+                target: { tabId: tab.id },
+                func: grabbitPictures,
+                args: [GRABBIT_SITES],
+            })
+            reply.links = frame?.result?.links ?? []
+            reply.title = (frame?.result?.title ?? "").slice(0, 300)
+        }
+    } catch (e) {
         reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
     }
     port?.postMessage(reply)

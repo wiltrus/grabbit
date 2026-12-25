@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Grabbit",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Lets the Grabbit Mac app save the post under your pointer when you press its shortcut.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArMJbH9sEwRth8jhABTrBSVo/IdiUTJVKCiQOxhbLM5ez7HVESVmmLbLKi0uqpFIBhHwgUwX6yvReFNAwqrQKM8PcHRgvvS1dbSxjNxf9rD8Mq93oDni1Z9KDk4D5VbIPVl7NXfwp8OAsZ6O4LtyaWUgKf+yImyZnrlrGUrUz5QRvCx0icFf8bcyqbdZf4vvBAWN7EloiVXsTEqmv7XrkquHXvIt6CPDj0KGoZDA/flvwTrW3CdgAooLdHkeWe72rRHSoJOX4vaYeQlTXMFShGl8CZXJBrkxxkL3IiguXk3dU0EUBIDwj0L0NMAQ4quhG3CraC62MjjEQ9ZAHsK9e/QIDAQAB",
   "minimum_chrome_version": "110",

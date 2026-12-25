@@ -501,3 +501,47 @@ test("Any site: the play button of a player built from web components", () => {
     shadow.querySelectorAll = s => plain(s === ":hover:not(x-none)" ? "svg" : s)
     assert.equal(page.at("player"), "https://example.com/film.mp4" + FROM)
 })
+
+function wholePage(url, html, sizes = {}) {
+    const { window } = new JSDOM(html, { url })
+    for (const [id, [width, height]] of Object.entries(sizes)) {
+        window.document.getElementById(id).getBoundingClientRect = () => ({ left: 0, top: 0, width, height, right: width, bottom: height })
+    }
+    return resolve(sites, window.location, window.document, null, true)
+}
+
+const GALLERY = `<title>Birds</title>
+    <img src="/logo.png" width="40" height="40">
+    <img id=a src="/a.jpg" width="600" srcset="/a-300.jpg 300w, /a-2000.jpg 2000w">
+    <a href="/full/b.jpg"><img src="/thumb/b.jpg" width="80" height="60"></a>
+    <a href="/story"><img src="/c.webp" width="300"></a>
+    <img src="/a.jpg" width="600" srcset="/a-300.jpg 300w, /a-2000.jpg 2000w">
+    <img src="data:image/gif;base64,AAAA" data-src="/lazy.jpg">
+    <img src="/blank.gif" data-src="/lazy2.jpg" width="1" height="1">
+    <a href="/film.mp4"><img src="/still.jpg" width="400"></a>
+    <div style="background-image: url(/hero.jpg)"></div>
+    <img src="http://insecure.com/x.jpg" width="400">
+    <video src="/clip.mp4" poster="/poster.jpg"></video><svg width="300" height="300"><path d="M0 0h9"/></svg>`
+
+test("The whole page: every picture once, at its largest, without icons, videos and drawings", () => {
+    const { title, links } = wholePage("https://example.com/birds", GALLERY)
+    assert.equal(title, "Birds")
+    assert.deepEqual([...links], ["a-2000.jpg", "full/b.jpg#https://example.com/thumb/b.jpg", "c.webp", "lazy.jpg",
+        "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p))
+})
+
+test("The whole page: a small background and one in a shadow root", () => {
+    const { window } = new JSDOM("<div id=host></div><div id=small style='background-image:url(/dot.png)'></div>", { url: "https://example.com/" })
+    window.document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<img src='/inside.jpg' width='300'>"
+    window.document.getElementById("small").getBoundingClientRect = () => ({ width: 20, height: 20 })
+    assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["https://example.com/inside.jpg"])
+})
+
+test("The shortcut never takes the whole page", () => {
+    const url = "https://example.com/birds"
+    // One link, for the picture under the pointer, however many the page has.
+    assert.equal(run(url, GALLERY, "#a"), "https://example.com/a-2000.jpg#grabbit-from=" + encodeURIComponent(url))
+    assert.equal(run(url, GALLERY, null), "")
+    // Off unless the app asks for it, and then only once in the file.
+    assert.equal(script.split("/*WHOLE PAGE*/false").length, 2)
+})

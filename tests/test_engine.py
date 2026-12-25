@@ -1,5 +1,6 @@
 """File names, duplicates, progress and the result fields the app keeps in its history.
 Run with: python3 -m unittest discover -s tests"""
+import ast
 import importlib.util
 import json
 import signal
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 import urllib.parse
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("save_engine", ROOT / "save.py")
 save = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(save)
+
+
+class Source(unittest.TestCase):
+    def test_no_name_is_used_twice(self):
+        """Python keeps the last of two functions with the same name, and says nothing. Two branches had one each."""
+        tree = ast.parse((ROOT / "save.py").read_text())
+        names = [node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+        self.assertEqual(sorted(names), sorted(set(names)))
 
 
 class Naming(unittest.TestCase):
@@ -1084,6 +1094,96 @@ class ToolUpdate(unittest.TestCase):
         self.assertTrue((self.support / "vendor/old").exists())
         self.assertFalse((self.support / "vendor.new").exists())
         self.assertFalse((self.support / "last-update").exists())
+
+
+class WholePage(unittest.TestCase):
+    """Save All Pictures on Page, with a stand-in for curl's part."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "Grabs"
+        self.root.mkdir()
+        self.files, self.asked = {}, []
+        for name, value in (("ROOT", self.root), ("SUPPORT", Path(folder.name) / "support"), ("fetch_pictures", self.fetch),
+                            ("is_local", lambda host: host == "router.local")):
+            patch = mock.patch.object(save, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def picture(self, tail, width=800):
+        chunk = lambda kind, data: (len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big"))
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", width.to_bytes(4, "big") * 2 + b"\x08\0\0\0\0")
+                + chunk(b"tEXt", b"n\0" + tail) + chunk(b"IDAT", zlib.compress(bytes(width * (width + 1)))) + chunk(b"IEND", b""))
+
+    def fetch(self, links, referer, tmp, before, total):
+        self.asked.append(list(links.values()))
+        came = [name for name, link in links.items() if link in self.files]
+        for name in came:
+            (Path(tmp) / name).write_bytes(self.files[links[name]])
+        return came, "" if len(came) == len(links) else "curl: (56) The requested URL returned error: 404"
+
+    def grab(self, *links, page="https://www.example.com/birds", title="Birds"):
+        return save.main("page", json.dumps({"page": page, "title": title, "links": links}).encode())
+
+    def test_all_in_one_folder_in_order(self):
+        a, b = "https://example.com/a.png", "https://example.com/b.png"
+        self.files = {a: self.picture(b"a"), b: self.picture(b"b")}
+        out = self.grab(a, b)
+        self.assertTrue(out["ok"], out)
+        folder = f"{save.day()}_example.com_Birds"
+        self.assertEqual([Path(f).relative_to(self.root).as_posix() for f in out["files"]],
+                         [f"{folder}/001_a.png", f"{folder}/002_b.png"])
+        self.assertEqual(out["message"], f"Saved 2 pictures from example.com to Grabs/{folder}")
+        self.assertEqual([p.name for p in self.root.iterdir()], [folder])
+        # Again, with one more further down the page: only that one is new.
+        self.assertEqual(self.grab(a, b)["reason"], "already")
+        c = "https://example.com/c.png"
+        self.files[c] = self.picture(b"c")
+        out = self.grab(a, b, c)
+        self.assertIn("Saved 1 more picture from", out["message"])
+        self.assertEqual([Path(f).name for f in out["files"]], ["001_a.png", "002_b.png", "003_c.png"])
+        # Another page of the same name gets its own folder.
+        out = self.grab(a, page="https://www.example.com/other")
+        self.assertEqual(Path(out["files"][0]).parent.name, folder + "_2")
+
+    def test_falls_back_and_says_what_is_missing(self):
+        full, thumb = "https://example.com/full", "https://example.com/thumb.png"
+        self.files = {full: b"<html>a page about it</html>", thumb: self.picture(b"t")}
+        out = self.grab(full + "#" + thumb, "https://example.com/gone.png")
+        self.assertEqual(self.asked, [[full, "https://example.com/gone.png"], [thumb]])
+        self.assertEqual((out["ok"], out["reason"], len(out["files"])), (True, "partial", 1))
+        self.assertIn("1 didn't come through", out["message"])
+
+    def test_leaves_out_doubles_dots_and_the_local_network(self):
+        links = [f"https://example.com/{n}.png" for n in "abc"]
+        self.files = {links[0]: self.picture(b"same"), links[1]: self.picture(b"same"), links[2]: self.picture(b"", 1)}
+        out = self.grab(*links, "https://router.local/x.png", "file:///etc/passwd", "http://example.com/d.png")
+        self.assertEqual(len(out["files"]), 1)
+        self.assertIsNone(out["reason"])
+        self.assertEqual(self.asked, [links])
+
+    def test_wikimedia_gives_its_widest_copies(self):
+        base = "https://upload.wikimedia.org/wikipedia/commons"
+        self.assertEqual(save.page_links(["https://en.wikipedia.org/wiki/File:A.jpg#" + base + "/thumb/a/ab/A.jpg/500px-A.jpg?utm=1",
+                                          base + "/thumb/a/ac/B.svg/500px-B.svg.png", "https://example.com/a[1].jpg"]),
+                         [[base + f"/thumb/a/ab/A.jpg/{w}px-A.jpg" for w in (3840, 1920, 1280)] + [base + "/thumb/a/ab/A.jpg/500px-A.jpg?utm=1"],
+                          [base + "/a/ac/B.svg", base + "/thumb/a/ac/B.svg/500px-B.svg.png"], ["https://example.com/a[1].jpg"]])
+
+    def test_nothing_to_save_leaves_nothing_behind(self):
+        for links in ([], ["https://example.com/gone.png"]):
+            self.assertFalse(self.grab(*links)["ok"])
+        for data in (b"", b"[]", b"https://example.com/a.png", b'{"page": "x"}'):
+            self.assertEqual(save.main("page", data)["reason"], "invalid")
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_link_never_becomes_a_whole_page(self):
+        asked = json.dumps({"page": "https://example.com", "title": "", "links": ["https://example.com/a.png"] * 2})
+        with mock.patch.object(save, "save_page", side_effect=AssertionError), \
+                mock.patch.object(save, "save_post", return_value={"ok": True}) as one:
+            save.main("url", b"https://example.com/a.png")
+            save.main("url", asked.encode())
+        self.assertEqual([c.args for c in one.call_args_list], [("https://example.com/a.png",)])
 
 
 if __name__ == "__main__":

@@ -147,7 +147,8 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
 }
 
 /// The capture script with the site files filled in. Sites in Application Support override bundled ones.
-func captureScript() -> URL? {
+/// wholePage: the pictures on the whole page instead of what is under the pointer.
+func captureScript(wholePage: Bool = false) -> URL? {
     var sites: [String: Any] = [:]
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
@@ -155,10 +156,11 @@ func captureScript() -> URL? {
                let json = try? JSONSerialization.jsonObject(with: data) { sites[name] = json }
         }
     }
-    guard let source = try? String(contentsOfFile: resources + "/capture.js", encoding: .utf8),
+    guard var source = try? String(contentsOfFile: resources + "/capture.js", encoding: .utf8),
           let json = try? JSONSerialization.data(withJSONObject: sites.keys.sorted().map { sites[$0]! }),
           let text = String(data: json, encoding: .utf8) else { return nil }
-    let file = Config.supportFolder.appendingPathComponent("capture-run.js")
+    let file = Config.supportFolder.appendingPathComponent(wholePage ? "capture-page.js" : "capture-run.js")
+    if wholePage { source = source.replacingOccurrences(of: "/*WHOLE PAGE*/false", with: "true") }
     try? FileManager.default.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
     do { try source.replacingOccurrences(of: "/*SITES*/[]", with: text).write(to: file, atomically: true, encoding: .utf8) }
     catch { return nil }
@@ -199,6 +201,22 @@ class Actions: NSObject {
         capturing = true
         show("Looking in Aside…", .busy(nil))
         // Read the pointer right away, even while the previous download is running.
+        askAside(script) { answer in
+            self.capturing = false
+            guard let link = answer?.first(where: {
+                $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.drawing) })?.dropFirst(8) else {
+                show(answer == nil ? Quips.say("noAnswer", "Aside isn't answering. Is it running?")
+                                   : Quips.say("nothing", "Point right at the picture or video."), .failed)
+                NSSound.beep()
+                return
+            }
+            self.enqueue(Data(link.utf8), mode: "url", link: String(link))
+        }
+    }
+
+    /// Runs a script in Aside's page in front. Calls back on the main queue with the lines it printed,
+    /// or nil if Aside didn't answer.
+    private func askAside(_ script: URL, done: @escaping ([String]?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             // A file, not a pipe: a process the tool leaves behind would keep a pipe open, and the
             // shortcut busy.
@@ -210,8 +228,7 @@ class Actions: NSObject {
             cli.arguments = ["repl", "--host", "local", "--agent", "other", "--title", "Grabbit", "--file", script.path]
             cli.standardError = FileHandle.nullDevice
             cli.standardInput = FileHandle.nullDevice
-            var url: String?
-            var failed = true
+            var lines: [String]?
             do {
                 cli.standardOutput = try FileHandle(forWritingTo: answer)
                 try cli.run()
@@ -223,24 +240,12 @@ class Actions: NSObject {
                 }
                 cli.waitUntilExit()
                 let bytes = try Data(contentsOf: answer)
-                failed = cli.terminationStatus != 0
-                if !failed, let line = String(decoding: bytes, as: UTF8.self)
-                    .split(whereSeparator: { $0.isNewline }).first(where: {
-                        $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.drawing) }) {
-                    url = String(line.dropFirst(8))
+                if cli.terminationStatus == 0 {
+                    lines = String(decoding: bytes, as: UTF8.self).split(whereSeparator: { $0.isNewline }).map(String.init)
                 }
             } catch {}
-            let result = url
-            DispatchQueue.main.async {
-                self.capturing = false
-                guard let link = result else {
-                    show(failed ? Quips.say("noAnswer", "Aside isn't answering. Is it running?")
-                                : Quips.say("nothing", "Point right at the picture or video."), .failed)
-                    NSSound.beep()
-                    return
-                }
-                self.enqueue(Data(link.utf8), mode: "url", link: link)
-            }
+            let printed = lines
+            DispatchQueue.main.async { done(printed) }
         }
     }
 
@@ -281,6 +286,64 @@ class Actions: NSObject {
                 NSSound.beep()
             }
         }
+    }
+
+    // MARK: All pictures on the page
+
+    /// The menu's Save All Pictures on Page. Never reached from the shortcut, and never downloads
+    /// anything before the user has seen how many there are and said yes.
+    @objc func savePage() {
+        guard !capturing else { NSSound.beep(); return }
+        let browser = NSWorkspace.shared.frontmostApplication
+        let id = browser?.bundleIdentifier ?? ""
+        func fail(_ reason: String, _ message: String) {
+            show(Quips.say(reason, message), .failed)
+            NSSound.beep()
+        }
+        let received = { (outcome: BrowserBridge.PageOutcome) in
+            self.capturing = false
+            let name = BrowserBridge.browser(id)?.name ?? "Aside"
+            switch outcome {
+            case .page(let page): self.confirm(page, from: browser)
+            case .unreadable: fail("unreadable", "\(name) doesn't let extensions read this page.")
+            case .hidden: fail("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
+                + "the browser’s extensions page, Details on Grabbit.")
+            case .noAnswer: fail("noAnswer", name == "Aside" ? "Aside isn't answering. Is it running?"
+                : "Open Grabbit Settings and click Set Up next to Browser.")
+            }
+        }
+        if id == "at.studio.AsideBrowser" {
+            guard FileManager.default.isExecutableFile(atPath: asideCLI.path),
+                  let script = captureScript(wholePage: true) else { return received(.noAnswer) }
+            capturing = true
+            show("Looking for pictures in Aside…", .busy(nil))
+            askAside(script) { lines in received(lines.map(BrowserBridge.Page.init(lines:)).map { $0.map { .page($0) } ?? .unreadable } ?? .noAnswer) }
+        } else if let known = BrowserBridge.browser(id) {
+            guard known.family != .safari else {
+                return fail("noAnswer", "Safari only tells Grabbit which page is open. Open it in Chrome, Firefox or another browser with Grabbit’s extension.")
+            }
+            capturing = true
+            show("Looking for pictures in \(known.name)…", .busy(nil))
+            BrowserBridge.pictures(from: id, done: received)
+        } else {
+            fail("nothing", "Open the page in your browser first.")
+        }
+    }
+
+    private func confirm(_ page: BrowserBridge.Page, from browser: NSRunningApplication?) {
+        guard !page.links.isEmpty else {
+            show(Quips.say("nothing", "Found no pictures on this page. Scroll down first if they show up on the way."), .failed)
+            NSSound.beep()
+            return
+        }
+        guard let input = try? JSONSerialization.data(withJSONObject: [
+            "page": page.address, "title": page.title, "links": page.links]) else { return }
+        show("Found \(page.links.count == 1 ? "1 picture" : "\(page.links.count) pictures")", .note("?"))
+        let alert = page.question(folder: Config.shared.saveFolder.lastPathComponent)
+        app.activate(ignoringOtherApps: true)
+        let yes = alert.runModal() == .alertFirstButtonReturn
+        browser?.activate()  // Back to the page.
+        if yes { enqueue(input, mode: "page", link: page.address) } else { show("Nothing saved.", .note("×")) }
     }
 
     // MARK: Cancel
@@ -450,6 +513,7 @@ let cancelItem = add("Cancel Download", #selector(Actions.cancel), key: ".")
 cancelItem.isHidden = true
 menu.addItem(.separator())
 _ = add("Save from Clipboard", #selector(Actions.save))
+_ = add("Save All Pictures on Page…", #selector(Actions.savePage))
 
 /// Fills the Save To and Recent submenus each time one opens.
 final class SubmenuFiller: NSObject, NSMenuDelegate {
