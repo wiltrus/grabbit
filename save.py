@@ -1012,7 +1012,7 @@ FAILURES = [
 PERMANENT = ("drm", "login", "private", "missing")
 
 # Failures where the browser may still get the file, since that is where the login is.
-ASK_BROWSER = ("login", "private", "refused", "missing", "ratelimit", "check", "filetype", "unsupported", "failed")
+ASK_BROWSER = ("login", "cookies", "private", "refused", "missing", "ratelimit", "check", "filetype", "unsupported", "failed")
 
 
 def explain(errors, missing_tools):
