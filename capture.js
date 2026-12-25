@@ -436,6 +436,13 @@ const pick = outside => {
             return e.tagName === "IMG" ? playingBehind(e, pageAllowed) || bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
         }
 
+        // The picture that was taken from under something else, for the outline.
+        let taken = null
+        const take = (e, found) => {
+            if (found) taken = e
+            return found
+        }
+
         function backgroundOf(element) {
             const view = document.defaultView
             const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
@@ -504,6 +511,55 @@ const pick = outside => {
                 if (best) return best
             }
             return null
+        }
+
+        // The picture of a card with a link stretched over all of it, text and price included: the only
+        // large one in there. Several about as large are for the pointer to choose between, and it can't
+        // through the link.
+        function ofCard(element) {
+            const view = document.defaultView
+            const link = element.closest?.("a[href]")
+            if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
+            const box = covers(link), own = link.getBoundingClientRect()
+            // Not an underline or an arrow drawn the same way.
+            const stretched = box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
+                const style = view.getComputedStyle(link, pseudo)
+                return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
+            })
+            if (!stretched && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
+            for (const parent of around(link, 12).slice(1)) {
+                const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
+                    const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
+                    const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
+                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e)
+                }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
+                if (!inside.length) continue
+                const [{ e, r }, next] = inside
+                const apart = next && (Math.abs(next.r.left - r.left) > r.width / 2 || Math.abs(next.r.top - r.top) > r.height / 2)
+                return apart && next.r.width * next.r.height * 2 > r.width * r.height ? null : e
+            }
+            return null
+        }
+
+        // A background picture under a layer that isn't in it, or on a box further out: a large picture with
+        // its title in several boxes on top. Never the wallpaper of the whole page, or a pattern.
+        function backdrop(element) {
+            const view = document.defaultView
+            if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
+            const box = element.getBoundingClientRect()
+            if (!box.width || !box.height) return ""
+            const below = document.elementsFromPoint?.(box.left + box.width / 2, box.top + box.height / 2) || []
+            for (const e of new Set([...below, ...around(element, 12)])) {
+                if (e === document.body || e === document.documentElement) continue
+                const r = e.getBoundingClientRect(), style = view.getComputedStyle(e)
+                if (!/url\(/.test(style.backgroundImage) || style.position === "fixed" || r.height > view.innerHeight * 1.1) continue
+                if (r.width * r.height * 2 < box.width * box.height || !isShowing(e)) continue
+                const repeats = style.backgroundRepeat || "repeat", size = style.backgroundSize || "auto"
+                if (!/no-repeat/.test(repeats) && !/cover|contain|100%/.test(size)) continue
+                const found = take(e, backgroundOf(e))
+                if (found) return found
+            }
+            return ""
         }
 
         // A drawing on top of a picture or video that is rather part of that: an arrow in the middle of it, or
@@ -599,11 +655,11 @@ const pick = outside => {
                 const found = backgroundOf(e)
                 // Something shown until the real picture has loaded in front of it doesn't count.
                 const front = found && below.find(m => e.contains(m) && isShowing(m) && fromMedia(m, pageAllowed))
-                if (found) return front ? fromMedia(front, pageAllowed) : playingBehind(e, pageAllowed) || found
+                if (found) return front ? take(front, fromMedia(front, pageAllowed)) : take(e, playingBehind(e, pageAllowed) || found)
             }
             // 5. A picture or video under a layer on top of it.
             for (const e of below) {
-                const found = fromMedia(e, pageAllowed)
+                const found = take(e, fromMedia(e, pageAllowed))
                 if (found) return found
             }
             // 6. The only video in a box around the pointer, like a player with its controls.
@@ -615,7 +671,9 @@ const pick = outside => {
                 if (frames.length === 1) return frames[0]
                 if (frames.length > 1) break
             }
-            return pageAllowed ? drawingAt(element) : ""
+            // 7. The picture of a card with a link over all of it, or a background further down or out.
+            const card = ofCard(element)
+            return (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "")
         }
 
         // Web components keep their content in a shadow root, where :hover on the page only finds the
@@ -725,7 +783,7 @@ const pick = outside => {
                 found = file.split("#")[0] + "#grabbit-from=" + encodeURIComponent(post)
             }
         }
-        flash(document, pointed, found)
+        flash(document, !post && taken || pointed, found)
         return found
     }
 

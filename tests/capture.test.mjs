@@ -231,6 +231,46 @@ test("Any site: a link stretched over its whole card", () => {
     assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
 })
 
+test("Any site: the picture of a card that is mostly text, through the link over all of it", () => {
+    // A product: picture, energy label and price under a link that covers it all.
+    const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><img id=label src="/label.png">
+            <h2><a id=link href="/product/2">Name</a></h2></div>
+        <div id=wide><div><img id=one src="/one.jpg"><img id=two src="/two.jpg"></div><a id=over href="/both"></a></div>
+        <div id=bar><img id=logo src="/logo.png"><a id=menu href="/menu">Menu</a></div>`,
+        { card: [0, 0, 240, 500], photo: [24, 10, 192, 192], label: [10, 220, 110, 40], link: [0, 220, 235, 42],
+          wide: [300, 0, 600, 900], one: [300, 0, 290, 200], two: [610, 0, 290, 200], over: [300, 0, 600, 900],
+          bar: [0, 1000, 1200, 80], logo: [0, 1000, 200, 60], menu: [600, 1020, 60, 30] })
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    page.dom.window.document.getElementById("bar").style.position = "relative"
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""', width: "240px", height: "500px" }
+        : pseudo === "::after" && e.id === "menu" ? { position: "absolute", content: '""', width: "60px", height: "2px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+    // Two as large: can't tell which one the pointer is on. And a line under a word in the menu covers nothing.
+    assert.equal(page.at("over"), "")
+    assert.equal(page.at("menu"), "")
+})
+
+test("Any site: a background picture under a layer next to it, or further out", () => {
+    const deep = html => "<div>".repeat(6) + html + "</div>".repeat(6)
+    const page = placed(`<div><div id=visual style="background: url(/visual.jpg) center / cover no-repeat"></div><div id=text>Title</div></div>
+        <section id=hero style="background: url(/hero.jpg) center / cover">${deep("<p id=deep>Text</p>")}</section>
+        <section id=paper style="background-image: url(/pattern.png)">${deep("<p id=onpaper>Text</p>")}</section>
+        <section id=long style="background: url(/long.jpg) center / cover">${deep("<p id=onlong>Text</p>")}</section>
+        <section id=wall style="background: url(/wall.jpg) center / cover; position: fixed">${deep("<p id=onwall>Text</p>")}</section>`,
+        { visual: [0, 0, 1200, 600], text: [100, 100, 900, 400], hero: [0, 600, 1200, 600], deep: [100, 700, 300, 40],
+          paper: [0, 1200, 1200, 600], onpaper: [100, 1300, 300, 40], long: [0, 1800, 1200, 4000], onlong: [100, 1900, 300, 40],
+          wall: [0, 0, 1200, 700], onwall: [100, 100, 300, 40] })
+    const { document } = page.dom.window, visual = document.getElementById("visual"), text = document.getElementById("text")
+    document.elementsFromPoint = (x, y) => x === 550 && y === 300 ? [text, visual] : []
+    assert.equal(page.at("text"), "https://example.com/visual.jpg" + FROM)
+    assert.equal(page.at("deep"), "https://example.com/hero.jpg" + FROM)
+    visual.checkVisibility = () => false  // Another slide of a carousel.
+    assert.equal(page.at("text"), "")
+    // Never a pattern, the background of a long page or one that stays put behind everything.
+    for (const id of ["onpaper", "onlong", "onwall"]) assert.equal(page.at(id), "", id)
+})
+
 test("Any site: a <source> for phones is left alone", () => {
     const dom = new JSDOM(`<picture><source media="(max-width: 700px)" srcset="/phone.jpg, /phone@2x.jpg 2x">
         <source media="(min-width: 701px)" srcset="/desk.webp, /desk@2x.webp 2x"><source srcset="/other@3x.jpg 3x"><img id=x src="/desk.jpg"></picture>`, { url: PAGE })
