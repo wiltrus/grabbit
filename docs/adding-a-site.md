@@ -100,7 +100,8 @@ A found file gets the page added as `#grabbit-from=<page>`, and after it what el
 | `&grabbit-file=<link>` | Another size or format of the same video. |
 | `&grabbit-name=<text>` | What the page calls a sound, for the file name. |
 | `&grabbit-length=`, `&grabbit-stream=` | A video in pieces, see below. |
-| `&grabbit-at=<seconds>` | **Save Video Frame**: how far into the video the picture is. With `&grabbit-live` it is the time of day, `&grabbit-auto` means the player picks the quality, and `&grabbit-locked` that the video has DRM. |
+| `&grabbit-at=<seconds>` | **Save Video Frame**: how far into the video the picture is. With `&grabbit-live` it is the time of day, `&grabbit-auto` means the player picks the quality, `&grabbit-late=<seconds>` that the page was busy and answered that long after the shortcut, and `&grabbit-locked` that the video has DRM. |
+| `&grabbit-heavy=<MB>` | Only the page has the file, and it is too large for the browser to hand over. `save.py` looks for it on the page, and says why if it isn't there. |
 | `&grabbit-frame`, `&grabbit-more` | For the extension, which then looks further: inside the frame under the pointer, or once more as part of the page, where it can read what the player keeps. |
 
 ### Videos in pieces
