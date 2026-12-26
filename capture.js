@@ -1369,7 +1369,7 @@ const pick = asked => {
         let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null, silent = 0
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
-        const parentOf = e => e.parentElement || e.getRootNode().host || null, FRAME = /^I?FRAME$/
+        const parentOf = e => e.parentElement || e.getRootNode().host || null
         // Can be seen through, as browsers write colours.
         const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
@@ -1506,8 +1506,14 @@ const pick = asked => {
             send(what)
         }
         const send = what => view === view.parent ? tell(what) : view.parent.postMessage(what, "*")
-        // A frame that came, or was loaded again, after the rabbit was out has none of this. Then it is put in there too.
+        // A frame that came, or was loaded again, after the rabbit was out has none of this, and not every browser says that
+        // the pointer went in there. So when nothing is heard any more, it's put in the new ones too. More than once, since
+        // a frame may still be loading.
         const again = () => send({ grabbit: id, again: true })
+        function listen(wait = 150) {
+            clearTimeout(silent)
+            if (!put && !dropped && wait < 5000) silent = setTimeout(() => { if (view.length) again(); listen(wait * 3) }, wait)
+        }
 
         // The link for what it was let go on, and where that is now. Grabbit asks a moment later, and by then the page can
         // have moved on, and have something else in that place. Only found once, and not before the page has told: the
@@ -1550,7 +1556,6 @@ const pick = asked => {
         function move(e, free = false) {
             if (put && !free) return
             clearTimeout(leaving)
-            clearTimeout(silent)
             inFrame = null
             at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
             if (!free) spot(e)
@@ -1559,6 +1564,7 @@ const pick = asked => {
             where = { screen: [e.screenX, e.screenY], time, ratio: ratio() }
             look(document.elementFromPoint(at.x, at.y) || e.target, free || dropped)
             say(free)
+            listen()
             if (free || dropped) keep()
         }
 
@@ -1570,13 +1576,7 @@ const pick = asked => {
                 move(e)
                 if (thing) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }
             },
-            dragleave: e => {
-                e.stopImmediatePropagation()
-                const into = e.relatedTarget
-                if (!into) leave()
-                clearTimeout(silent)
-                if (view.length && !put && (!into || FRAME.test(into.tagName))) silent = setTimeout(again, 60)
-            },
+            dragleave: e => { e.stopImmediatePropagation(); if (!e.relatedTarget) leave() },
             drop: e => { e.stopImmediatePropagation(); e.preventDefault(); dropped = true; move(e) },
             // It was let go before this was here to hear about it, and the pointer moves on. That says where the page is.
             pointermove: e => spot(e),
@@ -1594,7 +1594,8 @@ const pick = asked => {
                 const frame = frameOf(document, e.source)
                 if (!frame || (put && !what.free)) return
                 inFrame = e.source
-                for (const timer of [leaving, asked, silent]) clearTimeout(timer)
+                clearTimeout(leaving)
+                clearTimeout(asked)
                 // From its places to the ones here.
                 const [left, top, size] = insideOf(frame)
                 at = globalThis.grabbitAt = { x: left + what.at[0] * size, y: top + what.at[1] * size }
@@ -1607,6 +1608,7 @@ const pick = asked => {
                 }
                 dropped ||= what.dropped
                 say(what.free, what)
+                listen()
                 if (what.free || dropped) keep()
             },
         }
@@ -1646,16 +1648,17 @@ const pick = asked => {
             put = true
             said = ""
             clearTimeout(leaving)
+            clearTimeout(silent)
             const here = () => move({ clientX: x, clientY: y, screenX: screen[0], screenY: screen[1], timeStamp: performance.now() }, true)
             const on = deepest(x, y)
-            if (!on?.contentWindow || !FRAME.test(on.tagName)) return here()
+            if (!on?.contentWindow || !/^I?FRAME$/.test(on.tagName)) return here()
             // The page in the frame knows better, if it answers. One that is silent may be new, and gets a little longer.
             const [left, top, size] = insideOf(on), place = [(x - left) / size, (y - top) / size]
             const ask = n => {
                 if (n === 6) return here()
                 asked = setTimeout(ask, 60, n + 1)
                 on.contentWindow?.postMessage({ grabbit: id, place, screen }, "*")
-                if (n === 1) again()
+                if (n === 1 || n === 3) again()
             }
             ask(0)
         }

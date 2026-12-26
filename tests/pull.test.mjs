@@ -225,7 +225,7 @@ test("a page in a frame tells the page around it", async () => {
     window.pull("c")
     window.grabbitPlace([218, 363], [100, 200, 1000, 880], 1)
     await sleep(450)
-    assert.deepEqual(told.slice(silent).map(one => one.here ? "here" : one.again ? "again" : one.free), ["here", "again", true])
+    assert.deepEqual(told.slice(silent).map(one => one.here ? "here" : one.again ? "again" : one.free), ["here", "again", "again", true])
     assert.deepEqual([last().at, asked.length], [[118, 83], 6])
 })
 
@@ -237,21 +237,24 @@ test("a frame that came after the rabbit was out gets to hear about it", async (
     const tell = what => window.dispatchEvent(new window.MessageEvent("message", { data: { grabbit: "a", ...what }, source: frame.contentWindow }))
     const inside = { at: [10, 20], screen: [210, 350], ratio: 1, turns: 0, dropped: false, free: false, thing }
     const again = () => told.filter(one => one.again).length
-    // The pointer has gone in there, and it says nothing.
+    // The frame comes under the pointer, and nothing is heard any more.
     window.pull("a")
+    await sleep(200)
+    assert.equal(again(), 0)  // It isn't here yet.
+    frame.remove()
     drag("dragover", 200, 510)
     drag("dragleave", 200, 510)
-    await sleep(120)
-    assert.deepEqual([again(), last()], [1, { grabbit: "a", out: true }])
-    // One that does isn't disturbed.
-    drag("dragover", 200, 510)
-    drag("dragleave", 200, 510)
-    tell(inside)
-    await sleep(120)
-    assert.deepEqual([again(), last().thing.key], [1, "k"])
+    document.body.append(frame)
+    await sleep(200)
+    assert.deepEqual([again(), told.filter(one => one.out).length], [1, 1])
+    await sleep(500)
+    assert.equal(again(), 2)  // It may have been loading.
+    // Now it tells, and is left alone.
+    for (let n = 0; n < 5; n++) { tell({ ...inside, at: [n, 20] }); await sleep(60) }
+    assert.deepEqual([again(), last().thing.key], [2, "k"])
     // Another frame in there has the same wish.
     tell({ again: true })
-    assert.equal(again(), 2)
+    assert.equal(again(), 3)
     // Let go in there. It's asked until it is listening.
     window.pull("b")
     frame.contentWindow.postMessage = what => { asked.push(plain(what)); if (asked.length === 3) tell({ ...inside, grabbit: "b", free: true }) }
