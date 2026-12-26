@@ -175,6 +175,7 @@ func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String
 }
 
 let asideCLI = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/aside")
+private let asideSilent = "Aside isn't answering. Quit it, open it again, and try once more."
 
 class Actions: NSObject {
     var capturing = false
@@ -219,29 +220,45 @@ class Actions: NSObject {
         capturing = true
         show("Looking in Aside…", .busy(nil))
         // Read the pointer right away, even while the previous download is running.
-        askAside(script, for: moment ? 10 : 5) { answer in
+        askAside(script, for: moment ? 10 : 6) { answer in
             self.capturing = false
-            guard let link = answer.flatMap(self.link) else {
-                show(answer == nil ? Quips.say("noAnswer", "Aside isn't answering. Is it running?") : self.nothing(moment), .failed)
+            guard let link = answer.link else {
+                switch answer {
+                case .lines: show(self.nothing(moment), .failed)
+                case .unreadable: show(Quips.say("unreadable", "Aside doesn't let Grabbit read this page."), .failed)
+                case .busy: show(Quips.say("timeout", "The page is busy. Give it a moment, and press again."), .failed)
+                case .silent: show(Quips.say("noAnswer", asideSilent), .failed)
+                }
                 NSSound.beep()
                 return
             }
             self.enqueue(Data(link.utf8), mode: "url", link: link) { links, done in
                 guard let script = captureScript(files: links) else { return done(nil) }
-                self.askAside(script, for: 30) { done($0.flatMap(self.link)) }
+                self.askAside(script, for: 30) { done($0.link) }
             }
         }
     }
 
-    /// The link capture.js printed.
-    private func link(in lines: [String]) -> String? {
-        lines.first { $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.itself) }
-            .map { String($0.dropFirst(8)) }
+    /// What Aside answered: the lines capture.js printed, or why there are none.
+    private enum Answer {
+        case lines([String])
+        /// A page Aside keeps to itself.
+        case unreadable
+        /// Nothing in time. The page keeps the script waiting.
+        case busy
+        /// Something is wrong between Aside and its command line tool.
+        case silent
+
+        /// The link among the lines.
+        var link: String? {
+            guard case .lines(let lines) = self else { return nil }
+            return lines.first { $0.hasPrefix("GRABBIT:https://") || $0.hasPrefix("GRABBIT:" + BrowserBridge.itself) }
+                .map { String($0.dropFirst(8)) }
+        }
     }
 
-    /// Runs a script in Aside's page in front. Calls back on the main queue with the lines it printed,
-    /// or nil if Aside didn't answer.
-    private func askAside(_ script: URL, for seconds: TimeInterval = 5, done: @escaping ([String]?) -> Void) {
+    /// Runs a script in Aside's page in front. Calls back on the main queue.
+    private func askAside(_ script: URL, for seconds: TimeInterval, done: @escaping (Answer) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             // A file, not a pipe: a process the tool leaves behind would keep a pipe open, and the
             // shortcut busy.
@@ -253,10 +270,11 @@ class Actions: NSObject {
             cli.arguments = ["repl", "--host", "local", "--agent", "other", "--title", "Grabbit", "--file", script.path]
             cli.standardError = FileHandle.nullDevice
             cli.standardInput = FileHandle.nullDevice
-            var lines: [String]?
+            var result = Answer.silent
             do {
                 cli.standardOutput = try FileHandle(forWritingTo: answer)
                 try cli.run()
+                let start = Date()
                 DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
                     if cli.isRunning { cli.terminate() }
                 }
@@ -264,13 +282,15 @@ class Actions: NSObject {
                     if cli.isRunning { kill(cli.processIdentifier, SIGKILL) }
                 }
                 cli.waitUntilExit()
-                let bytes = try Data(contentsOf: answer)
-                if cli.terminationStatus == 0 {
-                    lines = String(decoding: bytes, as: UTF8.self).split(whereSeparator: { $0.isNewline }).map(String.init)
-                }
+                let late = Date().timeIntervalSince(start) >= seconds
+                let lines = String(decoding: try Data(contentsOf: answer), as: UTF8.self)
+                    .split(whereSeparator: { $0.isNewline }).map(String.init)
+                if cli.terminationStatus == 0 { result = .lines(lines) }
+                else if lines.contains("GRABBIT-UNREADABLE") { result = .unreadable }
+                else if late { result = .busy }
             } catch {}
-            let printed = lines
-            DispatchQueue.main.async { done(printed) }
+            let answered = result
+            DispatchQueue.main.async { done(answered) }
         }
     }
 
@@ -342,11 +362,10 @@ class Actions: NSObject {
             let name = BrowserBridge.browser(id)?.name ?? "Aside"
             switch outcome {
             case .page(let page): self.confirm(page, from: browser)
-            case .unreadable: fail("unreadable", "\(name) doesn't let extensions read this page.")
+            case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page.")
             case .hidden: fail("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
                 + "the browser’s extensions page, Details on Grabbit.")
-            case .noAnswer: fail("noAnswer", name == "Aside" ? "Aside isn't answering. Is it running?"
-                : "Open Grabbit Settings and click Set Up next to Browser.")
+            case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings and click Set Up next to Browser.")
             case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
             }
         }
@@ -355,7 +374,14 @@ class Actions: NSObject {
                   let script = captureScript(wholePage: true) else { return received(.noAnswer) }
             capturing = true
             show("Looking for pictures in Aside…", .busy(nil))
-            askAside(script) { lines in received(lines.map(BrowserBridge.Page.init(lines:)).map { $0.map { .page($0) } ?? .unreadable } ?? .noAnswer) }
+            askAside(script, for: 8) { answer in
+                switch answer {
+                case .lines(let lines): received(BrowserBridge.Page(lines: lines).map { .page($0) } ?? .unreadable)
+                case .unreadable: received(.unreadable)
+                case .busy: received(.busy)
+                case .silent: received(.noAnswer)
+                }
+            }
         } else if let known = BrowserBridge.browser(id) {
             guard known.family != .safari else {
                 return fail("noAnswer", "Safari only tells Grabbit which page is open. Open it in Chrome, Firefox or another browser with Grabbit’s extension.")

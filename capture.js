@@ -1,5 +1,6 @@
 // Run locally by Aside when the hotkey is pressed.
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
+// GRABBIT-UNREADABLE if Aside doesn't let anyone read the page.
 // The link is https, or data: for what has no address on the web: a drawing that is part of the page, or a
 // picture that only this page has.
 // For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
@@ -11,7 +12,9 @@
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
-const tab = await attachActiveBrowserTab()
+let tab
+// Aside keeps some pages to itself, like its settings. Then Grabbit can say so.
+try { tab = await attachActiveBrowserTab() } catch (e) { console.log("GRABBIT-UNREADABLE"); throw e }
 const pick = outside => {
     const SITES = /*SITES*/[]
 
