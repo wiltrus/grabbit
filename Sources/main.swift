@@ -315,6 +315,12 @@ class Actions: NSObject {
                     : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
                 show(Quips.say("noAnswer", help), .failed)
                 NSSound.beep()
+            case .busy(let page?):
+                // save.py goes by the address if that is a post, and says that the page is busy if not.
+                self.enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
+            case .busy:
+                show(Quips.say("timeout", "The page is busy. Give it a moment, and press again."), .failed)
+                NSSound.beep()
             }
         }
     }
@@ -341,6 +347,7 @@ class Actions: NSObject {
                 + "the browser’s extensions page, Details on Grabbit.")
             case .noAnswer: fail("noAnswer", name == "Aside" ? "Aside isn't answering. Is it running?"
                 : "Open Grabbit Settings and click Set Up next to Browser.")
+            case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
             }
         }
         if id == "at.studio.AsideBrowser" {

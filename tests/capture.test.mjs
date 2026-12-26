@@ -964,6 +964,11 @@ test("Save Video Frame: what the video under the pointer shows, at the size it p
     assert.equal(which(film.replace(">", " data-at=0>")), "film", "the first picture of one without a still")
     // Too large for the app to be handed.
     assert.equal(videoFrame(url, film, "#film", take, { png: "data:image/png;base64," + "A".repeat(6e7) })[0].slice(0, 28), "data:image/jpeg;base64,/9j/#")
+    // The page was busy when the shortcut was pressed, and the film has gone on. One that is held shows the same.
+    const pressed = seconds => ({ ...take, asked: Date.now() - seconds * 1000 })
+    assert.match(videoFrame(url, film, "#film", pressed(3.8))[0], /&grabbit-at=12\.35&grabbit-late=3\.[89]&grabbit-auto$/)
+    assert.equal(videoFrame(url, film, "#film", pressed(0.5))[0], link)
+    assert.equal(videoFrame(url, film.replace(">", " data-held>"), "#film", pressed(3.8))[0], link)
     // Off unless the app asks for it, and then only once in the file.
     assert.equal(script.split("/*MOMENT*/false").length, 2)
     assert.equal(videoFrame(url, film, "#film")[0].includes("&grabbit-at="), false)

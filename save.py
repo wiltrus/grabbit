@@ -209,7 +209,7 @@ SHOWN_PICTURE = "&grabbit-image="
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
 # Save Video Frame: how far into the video it is. For a broadcast, the time of the day.
-MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked|auto))*)")
+MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked|auto|late=\d+\.\d))*)")
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
@@ -2735,19 +2735,22 @@ def download(post):
 
 
 # The app adds this to the address of the open page, when it couldn't see what the pointer was on.
-# With "=extension", the browser could show it with Grabbit's extension.
-ONLY_PAGE = re.compile(r"#grabbit-page(=extension)?$")
+# With "=extension", the browser could show it with Grabbit's extension. With "=busy", it has the extension, but
+# the page didn't answer in time.
+ONLY_PAGE = re.compile(r"#grabbit-page(?:=(extension|busy))?$")
 
 
 def save_link(url):
     if moment := MOMENT.search(url.partition(FROM_PAGE)[2]):
         if "&grabbit-locked" in moment[2]:
             return result(False, "This video is DRM protected, so its picture can't be saved.", reason="drm", page=split_page(url)[1])
-        return moment_from_file(url, float(moment[1]))
+        return moment_from_file(url, float(moment[1]), moment[2])
     page = ONLY_PAGE.search(url)
     if not page:
         return save_post(url)
     url = url[:page.start()]
+    if page[1] == "busy" and not parse(url):
+        return result(False, "The page is busy. Give it a moment, and press again.", reason="timeout", page=url)
     out = save_post(url)
     if not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia") and not parse(url):
         out["reason"] = "page"
@@ -3109,7 +3112,8 @@ def clock(seconds, units=False):
 
 def save_moment(data, page, at, about=""):
     """The picture a video showed, named after the video and how far into it that was. about: what capture.js knows
-    about it. With &grabbit-auto the player picks the quality, so a small picture can be had larger."""
+    about it. With &grabbit-auto the player picks the quality, so a small picture can be had larger. With
+    &grabbit-late= the page was too busy to answer at once, and the video went on meanwhile."""
     post = page and parse(page)
     site = post["site"] if post else {}
     source = post["source"] + (site.get("at", "").replace("$1", str(int(at))) if "&grabbit-live" not in about else "") if post else page
@@ -3127,10 +3131,14 @@ def save_moment(data, page, at, about=""):
         out["message"] = f"Saved the picture at {clock(at)} from {name} to {folder_name()}. {width} × {height}."
         if "&grabbit-auto" in about and min(width, height) < 720:
             out["message"] += " Pick a higher quality in the player for a sharper one."
+        if late := re.search(r"&grabbit-late=([\d.]+)", about):
+            seconds = round(float(late[1]))
+            out["message"] += (f" The page was busy, so it's from {seconds} second{'s' if seconds > 1 else ''} after you pressed."
+                               " Pause the video first for the exact picture.")
     return out
 
 
-def moment_from_file(url, at):
+def moment_from_file(url, at, about=""):
     """A picture from a video on another site, which the browser shows, but lets no page read. Fetches the video, and
     takes the picture from that."""
     page = split_page(url)[1]
@@ -3158,7 +3166,7 @@ def moment_from_file(url, at):
                 subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{max(0, start):.3f}", "-i", str(video),
                                 "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
                 if picture.exists() and picture.stat().st_size:
-                    return save_moment(picture.read_bytes(), page, at)
+                    return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])
     return result(False, message, reason=reason, page=page)
 

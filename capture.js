@@ -231,7 +231,8 @@ const pick = outside => {
         // tells about it, so the right frame of the page can be asked. "take" gives the picture it shows right now, at the
         // size it plays and without the player's buttons, with the post or page it is from and how far into it that is.
         // The browser lets no page read the pictures of a video from another site. Then it is the file, for save.py to look in.
-        function moment({ moment, from: top }) {
+        // asked: when the shortcut was pressed. A busy page answers late, and then a video that plays has gone on.
+        function moment({ moment, from: top, asked }) {
             const view = document.defaultView, all = [], box = e => e.getBoundingClientRect()
             const size = e => {
                 const r = box(e)
@@ -264,7 +265,8 @@ const pick = outside => {
             const now = new Date(), live = video.duration === Infinity || video.currentTime > 1e6
             const seconds = live ? now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() : video.currentTime
             const from = FROM + encodeURIComponent(site && known(site) || top || page)
-            const at = "&grabbit-at=" + seconds.toFixed(2) + (live ? "&grabbit-live" : "")
+            const late = asked && !video.paused ? (Date.now() - asked) / 1000 : 0
+            const at = "&grabbit-at=" + seconds.toFixed(2) + (live ? "&grabbit-live" : "") + (late > 1 ? "&grabbit-late=" + late.toFixed(1) : "")
             flash(document, video, "data:,")
             const picture = document.createElement("canvas")
             picture.width = video.videoWidth
@@ -1339,11 +1341,14 @@ const files = /*FILES*/null
 const videoFrame = /*MOMENT*/false
 let link = files || videoFrame ? "" : await tab.evaluate(pick)
 if (videoFrame) {
+    // The page may be busy. The frames only get a moment, so that starts when it answers.
+    const asked = Date.now()
+    await tab.evaluate(() => true)
     // Another player in the way must never stop the grab.
     const late = new Promise(done => setTimeout(done, 1200)), frames = [tab, ...tab.frames().slice(1, 60)]
     const seen = await Promise.all(frames.map(f => Promise.race([f.evaluate(pick, { moment: "look" }), late]).catch(() => null)))
     const right = frames[grabbitShowing(seen)]
-    if (right) link = await right.evaluate(pick, { moment: "take", from: tab.url().split("#")[0] })
+    if (right) link = await right.evaluate(pick, { moment: "take", from: tab.url().split("#")[0], asked })
 } else if (files) {
     for (const file of files.filter(file => file.startsWith("https://"))) {
         const answer = await fetch(file).catch(() => null)

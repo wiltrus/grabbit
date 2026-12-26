@@ -18,6 +18,8 @@ const ALL_SITES = { origins: ["<all_urls>"] }
 const NO_ACCESS = "no-host-permission"
 // Another window has the keyboard: a private one, or one of another profile. The extension only sees its own.
 const NOT_IN_FRONT = "not-in-front"
+// The page didn't answer in time. The app has its address, and doesn't have to ask macOS for it.
+const BUSY = "busy"
 let port = null
 let retryDelay = 1000
 let state = { connected: false, error: "Connecting to Grabbit…" }
@@ -79,6 +81,13 @@ async function showAccess() {
     } catch {}
 }
 
+// The answer, or null if it takes longer than this.
+async function within(ms, answer) {
+    let timer
+    const late = new Promise((done) => { timer = setTimeout(done, ms, null) })
+    try { return await Promise.race([answer, late]) } finally { clearTimeout(timer) }
+}
+
 // Asks every frame of the page. An advertisement can hang in one of them, and the browser keeps all the
 // answers until the last one has come. So each frame also tells on its own, and this goes on without the
 // late ones: the app doesn't wait for long either.
@@ -89,15 +98,12 @@ async function askFrames(tabId, outside) {
     }
     ext.runtime.onMessage.addListener(hear)
     try {
-        return await Promise.race([
-            ext.scripting.executeScript({
-                target: { tabId, allFrames: true },
-                injectImmediately: true,
-                func: grabbitPick,
-                args: [GRABBIT_SITES, outside, tell],
-            }),
-            new Promise((done) => setTimeout(() => done(told), 800)),
-        ])
+        return await within(800, ext.scripting.executeScript({
+            target: { tabId, allFrames: true },
+            injectImmediately: true,
+            func: grabbitPick,
+            args: [GRABBIT_SITES, outside, tell],
+        })) ?? told
     } finally {
         ext.runtime.onMessage.removeListener(hear)
     }
@@ -116,6 +122,7 @@ async function findLink(tabId, page) {
         const [frame] = await ext.scripting.executeScript({
             target: { tabId, ...(frameIds && { frameIds }) },
             world,
+            injectImmediately: true,  // What the pointer is on is there, even if the page is still loading.
             func: grabbitPick,
             args: [GRABBIT_SITES, ...outside],
         })
@@ -141,13 +148,17 @@ async function findLink(tabId, page) {
 
 // Save Video Frame. Every frame of the page tells about its video, and the one that was meant takes the picture.
 async function findMoment(tabId, page) {
+    const asked = Date.now()
+    // The page may be busy. The frames only get a moment, so that starts when it answers.
+    await ext.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: () => true })
     const all = await askFrames(tabId, { moment: "look" })
     const right = all[grabbitShowing(all.map((frame) => frame.result))]
     if (!right) return ""
     const [frame] = await ext.scripting.executeScript({
         target: { tabId, frameIds: [right.frameId] },
+        injectImmediately: true,
         func: grabbitPick,
-        args: [GRABBIT_SITES, { moment: "take", from: page.split("#")[0] }],
+        args: [GRABBIT_SITES, { moment: "take", from: page.split("#")[0], asked }],
     })
     return typeof frame?.result === "string" ? frame.result : ""
 }
@@ -174,6 +185,7 @@ async function onHostMessage(message) {
             if (!reply.focused) {
                 const [over] = await ext.scripting.executeScript({
                     target: { tabId: tab.id },
+                    injectImmediately: true,
                     func: () => document.querySelector(":hover:not(x-none)") !== null,
                 })
                 if (!over?.result) {
@@ -182,8 +194,10 @@ async function onHostMessage(message) {
                     return
                 }
             }
-            reply.link = await (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "")
-            if (reply.link) answered = message.id
+            // The app waits for 6 seconds.
+            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || ""))
+            if (link === null) reply.error = BUSY
+            else if (link) { reply.link = link; answered = message.id }
         }
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.
@@ -228,11 +242,14 @@ async function pictures(id) {
         if (!reply.focused || !tab) reply.error = NOT_IN_FRONT
         else {
             reply.page = (tab.url || "").slice(0, 4096)
-            const [frame] = await ext.scripting.executeScript({
+            const look = (injectImmediately) => ext.scripting.executeScript({
                 target: { tabId: tab.id },
+                injectImmediately,
                 func: grabbitPictures,
                 args: [GRABBIT_SITES],
             })
+            // Every picture, once the page has loaded. One that takes too long gives what it has.
+            const [frame] = await within(2500, look(false)) ?? await look(true)
             reply.links = frame?.result?.links ?? []
             reply.title = (frame?.result?.title ?? "").slice(0, 300)
         }

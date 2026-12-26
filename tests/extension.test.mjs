@@ -75,7 +75,7 @@ function fakeBrowser() {
 
 test("the extension reads itself again when the app asks", () => {
     const chrome = fakeBrowser()
-    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, setTimeout, GRABBIT_CODE: "1", importScripts() {} })
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout, setTimeout, GRABBIT_CODE: "1", importScripts() {} })
     chrome.hear[0]({ type: "hello", version: "2" })
     assert.equal(chrome.reloads.length, 0)
     chrome.hear[0]({ type: "reload" })
@@ -86,7 +86,7 @@ test("old code under a new manifest reloads itself, once", async () => {
     const run = async (manifest, marks) => {
         const chrome = fakeBrowser()
         chrome.api.runtime.getManifest = () => ({ version: manifest })
-        const context = vm.createContext({ chrome: chrome.api, setTimeout, Response, caches: {
+        const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, Response, caches: {
             open: async () => ({ match: async (k) => marks.has(k), put: async (k) => marks.add(k) }),
         } })
         for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
@@ -106,14 +106,14 @@ test("background.js loads the page script only where nothing loaded it yet", () 
     const chrome = fakeBrowser()
     const imported = []
     vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), {
-        chrome: chrome.api, setTimeout, GRABBIT_CODE: "1", importScripts: (...files) => imported.push(...files),
+        chrome: chrome.api, clearTimeout, setTimeout, GRABBIT_CODE: "1", importScripts: (...files) => imported.push(...files),
     })
     assert.deepEqual(imported, ["generated/core.js", "generated/sites.js"])
     assert.equal(chrome.sent[0].type, "hello")
 
     // Firefox: an event page. The manifest loads the generated scripts first. No importScripts.
     const firefoxBrowser = fakeBrowser()
-    const context = vm.createContext({ chrome: {}, browser: firefoxBrowser.api, setTimeout })
+    const context = vm.createContext({ chrome: {}, browser: firefoxBrowser.api, clearTimeout, setTimeout })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(firefox, file), "utf8"), context)
     }
@@ -124,7 +124,7 @@ test("background.js loads the page script only where nothing loaded it yet", () 
 test("a page in a window behind only counts when the pointer is on it", async () => {
     const ask = async (focused, hovered) => {
         const chrome = fakeBrowser()
-        const context = vm.createContext({ chrome: chrome.api, setTimeout, document: { querySelector: () => (hovered ? {} : null) } })
+        const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, document: { querySelector: () => (hovered ? {} : null) } })
         for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
             vm.runInContext(readFileSync(join(out, file), "utf8"), context)
         }
@@ -144,7 +144,7 @@ test("a page in a window behind only counts when the pointer is on it", async ()
 
 test("a player in a frame, and a player that has to be asked", async () => {
     const chrome = fakeBrowser()
-    const context = vm.createContext({ chrome: chrome.api, setTimeout })
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(out, file), "utf8"), context)
     }
@@ -180,7 +180,7 @@ test("a player in a frame, and a player that has to be asked", async () => {
 
 test("a frame that hangs doesn't keep the others quiet", async () => {
     const chrome = fakeBrowser(), waits = []
-    const context = vm.createContext({ chrome: chrome.api, setTimeout: (f, ms) => { waits.push(ms); setTimeout(f, 5) } })
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 100, ...rest) } })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(out, file), "utf8"), context)
     }
@@ -189,7 +189,7 @@ test("a frame that hangs doesn't keep the others quiet", async () => {
     const listeners = chrome.told.size
     let answers
     chrome.api.scripting = { executeScript: ({ target, args }) => {
-        if (!target.allFrames) return Promise.resolve([{ result: args[1]?.moment ? "data:image/png;base64,iVBO#frame" + target.frameIds : "https://player.example.org/1#grabbit-from=x&grabbit-frame" }])
+        if (!target.allFrames) return Promise.resolve([{ result: args?.[1]?.moment ? "data:image/png;base64,iVBO#frame" + target.frameIds : "https://player.example.org/1#grabbit-from=x&grabbit-frame" }])
         const tell = (message, frameId) => chrome.told.forEach(hear => hear(message, { frameId }))
         answers(args[1]).forEach((answer, frameId) => tell({ tell: args[2], answer }, frameId))
         tell({ tell: "another grab", answer: { depth: 1, over: true, link: "https://vimeo.com/2", size: 9 } }, 9)
@@ -203,11 +203,53 @@ test("a frame that hangs doesn't keep the others quiet", async () => {
     assert.equal(await ask("grab"), "https://vimeo.com/1#grabbit-from=https%3A%2F%2Fnews.example.com%2F1")
     answers = what => [null, { over: 0, size: 900, depth: 1 }].slice(0, what.moment ? 2 : 0)
     assert.equal(await ask("moment"), "data:image/png;base64,iVBO#frame1")
-    // None of them said anything: the frame's own address is still there. In time for the app, which waits 1.5 seconds.
+    // None of them said anything: the frame's own address is still there.
     answers = () => []
     assert.equal(await ask("grab"), "https://player.example.org/1#grabbit-from=x&grabbit-frame")
-    assert.ok(waits.every(ms => ms <= 1000), String(waits))
+    // In time for the app, which waits 6 seconds.
+    assert.deepEqual([...new Set(waits)].sort((a, b) => a - b), [800, 5000])
     assert.equal(chrome.told.size, listeners)
+})
+
+test("a page that is still loading answers too", async () => {
+    const chrome = fakeBrowser(), waits = []
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 100, ...rest) }, document: { querySelector: () => ({}) } })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+        vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    }
+    let focused = true, loading = true, stuck = false, asked = []
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://example.com/" }] }
+    // The browser keeps a script until the page has loaded, unless it's told not to.
+    chrome.api.scripting = { executeScript: ({ func, args, injectImmediately = false, target }) => {
+        asked.push(injectImmediately)
+        if (stuck || loading && !injectImmediately) return new Promise(() => {})
+        const result = func.name === "grabbitPictures" ? { title: "T", links: ["https://example.com/a.jpg"] }
+            : args?.[1]?.moment === "look" ? { over: 0, size: 9, depth: 0 } : args?.[1]?.moment ? "data:image/png;base64,iVBO"
+            : args ? "https://example.com/a.jpg#grabbit-from=x&grabbit-more" : func()
+        return Promise.resolve([{ frameId: 0, result }])
+    } }
+    const ask = async type => {
+        asked = []
+        await chrome.hear[0]({ type, id: "a" })
+        return chrome.sent.at(-1)
+    }
+    assert.equal((await ask("grab")).link, "https://example.com/a.jpg#grabbit-from=x&grabbit-more")
+    assert.equal((await ask("moment")).link, "data:image/png;base64,iVBO")
+    focused = false
+    assert.equal((await ask("grab")).link, "https://example.com/a.jpg#grabbit-from=x&grabbit-more")
+    // All its pictures: it gets a moment to finish first, in time for the app, which waits 8 seconds.
+    focused = true
+    assert.deepEqual([(await ask("pictures")).links.length, asked], [1, [false, true]])
+    assert.ok(waits.at(-1) >= 1000 && waits.at(-1) <= 4000, String(waits))
+    loading = false
+    assert.deepEqual([(await ask("pictures")).links.length, asked], [1, [false]])
+    // It can't answer at all: the app is told, in time, and gets the address.
+    stuck = true
+    for (const type of ["grab", "moment"]) {
+        const { link, page, error, focused } = await ask(type)
+        assert.deepEqual([link, page, error, focused, waits.at(-1) < 6000], ["", "https://example.com/", "busy", true, true], type)
+    }
 })
 
 test("a frame tells the extension what it found, when it is asked to", () => {
@@ -224,7 +266,7 @@ test("a frame tells the extension what it found, when it is asked to", () => {
 test("all pictures on the page is its own question, and the shortcut never gets that answer", async () => {
     const ask = async (type, focused = true) => {
         const chrome = fakeBrowser(), ran = []
-        const context = vm.createContext({ chrome: chrome.api, setTimeout, document: { querySelector: () => ({}) } })
+        const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, document: { querySelector: () => ({}) } })
         for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
             vm.runInContext(readFileSync(join(out, file), "utf8"), context)
         }
@@ -253,7 +295,7 @@ test("all pictures on the page is its own question, and the shortcut never gets 
 
 test("the picture a video shows is its own question, to the frame that has the video", async () => {
     const chrome = fakeBrowser(), asked = []
-    const context = vm.createContext({ chrome: chrome.api, setTimeout })
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(out, file), "utf8"), context)
     }
@@ -261,7 +303,8 @@ test("the picture a video shows is its own question, to the frame that has the v
     chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
     let frames = []
     chrome.api.scripting = { executeScript: async ({ func, target, args }) => {
-        asked.push(JSON.parse(JSON.stringify([func.name, target, args[1] ?? null])))
+        asked.push(JSON.parse(JSON.stringify([func.name, target, args?.[1] ?? null])))
+        if (!args) return [{ result: func() }]
         if (args[1]?.moment === "look") return frames
         return [{ result: args[1]?.moment === "take" ? "data:image/png;base64,iVBO#grabbit-from=x&grabbit-at=1.00" : "https://vimeo.com/1" }]
     } }
@@ -274,10 +317,12 @@ test("the picture a video shows is its own question, to the frame that has the v
     frames = [{ frameId: 0, result: null }, video(7, 0, 900), video(9, 1, 100), { frameId: 11 }]
     const reply = await ask("moment")
     assert.deepEqual([reply.type, reply.id, reply.link], ["result", "a", "data:image/png;base64,iVBO#grabbit-from=x&grabbit-at=1.00"])
-    assert.deepEqual(asked, [["grabbitPick", { tabId: 2, allFrames: true }, { moment: "look" }],
-        ["grabbitPick", { tabId: 2, frameIds: [9] }, { moment: "take", from: "https://news.example.com/1" }]])
+    // The page itself first, since it can be busy.
+    assert.deepEqual(asked, [["func", { tabId: 2 }, null], ["grabbitPick", { tabId: 2, allFrames: true }, { moment: "look" }],
+        ["grabbitPick", { tabId: 2, frameIds: [9] }, { moment: "take", from: "https://news.example.com/1", asked: asked.at(-1)[2].asked }]])
+    assert.ok(Math.abs(Date.now() - asked.at(-1)[2].asked) < 5000)
     frames = [{ frameId: 0, result: null }]
-    assert.deepEqual([(await ask("moment")).link, asked.length], ["", 1])
+    assert.deepEqual([(await ask("moment")).link, asked.length], ["", 2])
     // The shortcut never gets that answer.
     assert.equal((await ask("grab")).link, "https://vimeo.com/1")
     assert.equal(JSON.stringify(asked).includes("moment"), false)
@@ -290,7 +335,7 @@ test("a file the site only gives to the browser", async () => {
     const answers = { "https://a.example/login": file("text/html; charset=utf-8"), "https://a.example/no": file("image/png", [1], false),
         "https://a.example/large": { ...file("image/png"), headers: new Headers({ "content-type": "image/png", "content-length": "90000000" }) },
         "https://a.example/yes": file("image/jpeg") }
-    const context = vm.createContext({ chrome: chrome.api, setTimeout, btoa, fetch: async (url, how) => {
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, btoa, fetch: async (url, how) => {
         asked.push([url, how.credentials])
         if (!answers[url]) throw new Error("Failed to fetch")
         return answers[url]

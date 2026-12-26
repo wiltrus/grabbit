@@ -996,10 +996,14 @@ class PageAgain(unittest.TestCase):
             live = grab(text(1280, 720) + since(video, "&grabbit-at=52325.00&grabbit-live&grabbit-auto"))
             self.assertEqual((names(live), live["page"]), (["YT_dQw4w9WgXcQ_14h32m05s00_01.png"], video))
             self.assertEqual(grab(text(1280, 720) + since("https://vimeo.com/76979871", "&grabbit-at=9.00"))["page"], "https://vimeo.com/76979871#t=9s")
+            for late, said in (("3.8", "4 seconds"), ("1.1", "1 second")):
+                slow = grab(text(1280, 720) + since(video, f"&grabbit-at=7.0{late[0]}&grabbit-late={late}&grabbit-auto"))
+                self.assertEqual(slow["message"].partition("720. ")[2], f"The page was busy, so it's from {said} after you pressed. "
+                                 "Pause the video first for the exact picture.")
             locked = grab("https://films.example.com/1" + since("https://films.example.com/1", "&grabbit-at=12.00&grabbit-locked"))
             self.assertEqual((locked["ok"], locked["reason"], locked["message"]), (False, "drm", "This video is DRM protected, so its picture can't be saved."))
             self.assertFalse(grab("data:image/png;base64,AAAA" + since(video, "&grabbit-at=1.00"))["ok"])
-            self.assertEqual(len(list(Path(tmp).iterdir())), 5)
+            self.assertEqual(len(list(Path(tmp).iterdir())), 7)
 
     def test_how_far_into_a_video(self):
         for seconds, said, name in ((0, "0:00", "0m00s00"), (9.99, "0:09", "0m09s99"), (83.46, "1:23", "1m23s46"),
@@ -1037,6 +1041,7 @@ class PageAgain(unittest.TestCase):
         out = grab()
         self.assertEqual((out["ok"], out["message"][:36], out["message"][-10:]), (True, "Saved the picture at 0:01 from examp", "800 × 800."), out)
         self.assertEqual((asked, out["page"]), ([film, "0.962"], page))  # The picture that begins at 0.96.
+        self.assertIn("2 seconds after you pressed", grab(at="1.00&grabbit-late=2.0")["message"])
         self.assertTrue(grab(at="0.00")["ok"])
         self.assertEqual(asked, [film, "0.000"])
         # Past the last picture: the one before.

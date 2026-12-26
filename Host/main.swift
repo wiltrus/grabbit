@@ -6,6 +6,7 @@
 //
 //   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
+//                                                                        error "busy": the page didn't answer in time
 //   app  → host → extension   "no.wiltrus.grabbit.askMoment" {id}       what does the video under it show right now?
 //                                                                        The answer is a result, as for grab.
 //   app  → host → extension   "no.wiltrus.grabbit.askFile" {id, grab, links}  the site turned Grabbit away, so

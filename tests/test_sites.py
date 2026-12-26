@@ -492,6 +492,17 @@ class Generic(unittest.TestCase):
                 self.assertEqual(out["reason"], expected)
                 self.assertEqual("extension" in out["message"], link.endswith("=extension"))
         self.assertFalse(any("grabbit" in url for url in seen))
+        # The extension is there, but the page didn't answer it. The address is used only when it is a post.
+        seen.clear()
+        with mock.patch.object(save, "save_post", answer(True, None)):
+            for page in ("https://example.com/article", "https://www.youtube.com/", "https://x.com/home"):
+                with self.subTest(page):
+                    out = save.save_link(page + "#grabbit-page=busy")
+                    self.assertEqual((out["ok"], out["reason"], out["page"]), (False, "timeout", page))
+            self.assertEqual(seen, [])
+            for page in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://x.com/NASA/status/1"):
+                self.assertTrue(save.save_link(page + "#grabbit-page=busy")["ok"])
+            self.assertEqual(seen, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://x.com/NASA/status/1"])
 
     def test_a_page_with_many_videos(self):
         pages = {"https://www.youtube.com": ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"),

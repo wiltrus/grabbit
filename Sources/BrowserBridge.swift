@@ -15,6 +15,8 @@ enum BrowserBridge {
     private static let noAccess = "no-host-permission"
     /// What it answers when the pointer isn't on any window it can see.
     private static let notInFront = "not-in-front"
+    /// What it answers when the page didn't answer it in time.
+    private static let busy = "busy"
 
     enum Family { case chromium, firefox, safari }
 
@@ -87,6 +89,8 @@ enum BrowserBridge {
         case hidden
         /// No extension answered and the address couldn't be read either.
         case noAnswer
+        /// The extension is there, but the page didn't answer it in time. The page's address, if it said.
+        case busy(String?)
         /// No extension in this browser, and the user hasn't been offered to add it from here before.
         case needsExtension
     }
@@ -102,12 +106,17 @@ enum BrowserBridge {
         var spare: Outcome?
     }
     private static var waiting: [String: Question] = [:]
+    /// The browsers whose helper has answered the last ping, and the version of the extension there.
+    private static var there: [String: String] = [:]
     private static var observing = false
     private static let center = DistributedNotificationCenter.default()
 
     private static func observe() {
         guard !observing else { return }
         observing = true
+        center.addObserver(forName: .init("no.wiltrus.grabbit.pong"), object: nil, queue: .main) { note in
+            if let browser = note.userInfo?["browser"] as? String { there[browser] = note.userInfo?["extension"] as? String ?? "" }
+        }
         center.addObserver(forName: .init("no.wiltrus.grabbit.result"), object: nil, queue: .main) { note in
             let info = note.userInfo ?? [:]
             guard let id = info["id"] as? String, let asked = waiting[id] else { return }
@@ -120,8 +129,12 @@ enum BrowserBridge {
             let outcome: Outcome
             if let link = link(in: info) { outcome = .link(link, grab: id) }
             // The extension is there but may not read pages. Same as no extension: set it up.
-            else if error == noAccess { outcome = .noAnswer }
+            else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
+            else if error == busy {
+                // The address is no help when what a video shows was asked for.
+                outcome = .busy((info["page"] as? String).flatMap { !asked.moment && $0.hasPrefix("https://") ? $0 : nil })
+            }
             else { outcome = error.isEmpty ? .nothing : .unreadable }
             if focused { return answer(id, outcome) }
             // With two profiles open, both answer, and the one behind can be first. Give the window with
@@ -152,7 +165,21 @@ enum BrowserBridge {
 
     private static func answer(_ id: String, _ outcome: Outcome) {
         guard let asked = waiting.removeValue(forKey: id) else { return }
-        if case .noAnswer = outcome, !asked.moment { fallback(asked.browser, asked.done) } else { asked.done(outcome) }
+        guard case .noAnswer = outcome else { return asked.done(outcome) }
+        if asked.moment { asked.done(silence(asked.browser)) } else { fallback(asked.browser, asked.done) }
+    }
+
+    /// Why nothing came. The helper answers a ping at once, however long the page takes. An extension from
+    /// before 0.7.0 doesn't know every question, so it has to be set up again.
+    private static func silence(_ bundleID: String) -> Outcome { there[bundleID] == UpdateFiles.current ? .busy(nil) : .noAnswer }
+
+    /// Asks who is there. Without the extension there is nothing to wait for. With it, a busy page takes a moment,
+    /// and so does a picture from a 4K video, or a film that only the page has.
+    private static func wait(for bundleID: String, atMost seconds: Double, then stop: @escaping () -> Void) {
+        there = [:]
+        center.postNotificationName(.init("no.wiltrus.grabbit.ping"), object: nil, userInfo: nil, deliverImmediately: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if there[bundleID] == nil { stop() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: stop)
     }
 
     /// Asks the browser in front for the post under the pointer. Calls back on the main queue.
@@ -163,10 +190,7 @@ enum BrowserBridge {
         waiting[id] = Question(browser: bundleID, moment: moment, done: done)
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
                                     userInfo: ["id": id], deliverImmediately: true)
-        // A picture from a 4K video takes a moment to write down.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (moment ? 6 : 1.5)) {
-            answer(id, waiting[id]?.spare ?? .noAnswer)
-        }
+        wait(for: bundleID, atMost: 6) { answer(id, waiting[id]?.spare ?? .noAnswer) }
     }
 
     /// A site can keep a file for those who are logged in, and turn Grabbit away. Asks the browser that found it
@@ -226,14 +250,15 @@ enum BrowserBridge {
             return alert
         }
     }
-    enum PageOutcome { case page(Page), unreadable, hidden, noAnswer }
+    enum PageOutcome { case page(Page), unreadable, hidden, noAnswer, busy }
 
     /// Asks the browser in front for every picture on its page, for Save All Pictures on Page. Apart from
     /// grab() on purpose: the shortcut must never get more than what the pointer is on.
     static func pictures(from bundleID: String, done: @escaping (PageOutcome) -> Void) {
+        observe()
         let id = UUID().uuidString
         var token: NSObjectProtocol?
-        var spare = PageOutcome.noAnswer
+        var hidden = false
         func finish(_ outcome: PageOutcome) {
             guard let observer = token else { return }
             token = nil
@@ -247,7 +272,7 @@ enum BrowserBridge {
             guard from.isEmpty || from == bundleID else { return }
             let error = info["error"] as? String ?? ""
             // Another profile of the same browser may still have the window in front.
-            if error == notInFront { spare = .hidden; return }
+            if error == notInFront { hidden = true; return }
             if error == noAccess { return finish(.noAnswer) }
             if !error.isEmpty { return finish(.unreadable) }
             finish(.page(Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [])))
@@ -255,11 +280,15 @@ enum BrowserBridge {
         center.postNotificationName(.init("no.wiltrus.grabbit.askPictures"), object: nil, userInfo: ["id": id],
                                     deliverImmediately: true)
         // A long page takes a moment to go through.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { finish(spare) }
+        wait(for: bundleID, atMost: 8) {
+            if hidden { finish(.hidden) } else if case .busy = silence(bundleID) { finish(.busy) } else { finish(.noAnswer) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if hidden { finish(.hidden) } }
     }
 
     /// No extension here. The page in front is better than nothing, where the browser can tell.
     private static func fallback(_ bundleID: String, _ done: (Outcome) -> Void) {
+        guard there[bundleID] == nil else { return done(silence(bundleID)) }
         let offered = "offeredSetup." + bundleID
         if browsers[bundleID]?.family != .safari, !UserDefaults.standard.bool(forKey: offered) {
             UserDefaults.standard.set(true, forKey: offered)
