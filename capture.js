@@ -280,12 +280,12 @@ const pick = outside => {
                 const paint = picture.getContext("2d")
                 paint.drawImage(video, 0, 0, picture.width, picture.height)
                 // A locked video (DRM) is only black.
-                if (video.mediaKeys && !painted(picture)) return page + from + at + "&grabbit-locked"
+                if (video.mediaKeys && !painted(picture)) return page + from + at + LOCKED
                 const file = picture.toDataURL("image/png"), smaller = file.length < MOST_HANDED ? file : picture.toDataURL("image/jpeg", 0.95)
                 // The player picks the quality, and more can be had by asking it.
                 return smaller + from + at + (/^blob:/.test(video.currentSrc) ? "&grabbit-auto" : "")
             } catch (e) {
-                if (video.mediaKeys) return page + from + at + "&grabbit-locked"
+                if (video.mediaKeys) return page + from + at + LOCKED
                 const file = withPage(video.currentSrc).split("#")[0]
                 return file ? file + from + at : ""
             }
@@ -516,11 +516,13 @@ const pick = outside => {
         // load a list of the pieces first, and the browser remembers that address. Every list the page
         // loaded or names goes along, with the length of this video, so save.py can tell which one it is.
         // Some players never say the length, and that of an advertisement is no help. Then it is 0.
-        // Nothing for a video the browser holds the key to (DRM).
+        // Of a video the browser holds the key to (DRM), only that it is locked. save.py then says so.
+        const LOCKED = "&grabbit-locked"
         function streams(video, length = 0) {
             const view = document.defaultView
             const seconds = isFinite(video?.duration) && video.duration > 0 ? video.duration : length
-            if (!view || video?.mediaKeys) return ""
+            if (!view) return ""
+            if (video?.mediaKeys) return from + LOCKED
             const lists = new Set()
             const add = href => {
                 try {
@@ -1038,9 +1040,10 @@ const pick = outside => {
             const found = atPointer(element, pageAllowed)
             const sound = pageAllowed && found && isWave(element, found) && soundAt(element)
             if (sound) return sound
-            // Only instead of a picture, or nothing.
-            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE)) && ownVideo(element, found)
-            if (own) return own
+            // Only instead of a picture, a locked video, or nothing.
+            const locked = found.endsWith(LOCKED) ? LOCKED : ""
+            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE)) && ownVideo(element, locked ? "" : found)
+            if (own) return own + locked
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
         }
@@ -1328,7 +1331,7 @@ const pick = outside => {
     const link = depth && on ? resolve(SITES, location, document, on) : ""
     // A player that hasn't started shows a picture. Then its own page is the better answer.
     const own = Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
-    const still = !own && link.includes("grabbit-from=") && !link.includes("&grabbit-length=")
+    const still = !own && link.includes("grabbit-from=") && !/&grabbit-(?:length=|locked)/.test(link)
         && !/\.(?:mp4|mov|webm|m4v)#/i.test(link)
     return { depth, over: Boolean(hovered), link: still && outside ? "" : link }
     // </pick>

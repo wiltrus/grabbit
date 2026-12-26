@@ -746,9 +746,21 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     assert.ok(!link.includes("&grabbit-more"))
 })
 
-test("Any site: no lists for a locked video", () => {
-    const page = playing(`<video id=x src="blob:https://example.com/1"></video>`, { x: { ...BOX, key: {} } }, ["https://cdn.example.com/a.mpd"])
-    assert.equal(page.at("x"), PAGE)
+test("Any site: a locked video says that it is locked, and brings no lists", () => {
+    const film = `<video id=x src="blob:https://example.com/1"></video>`, lists = ["https://cdn.example.com/a.mpd"], locked = { ...BOX, key: {} }
+    const link = PAGE + FROM + "&grabbit-locked"
+    assert.equal(playing(film, { x: locked }, lists).at("x"), link)
+    // Its buttons, and the still that was left in front of it.
+    const player = playing(`<div>${film}<img id=still src="/still.jpg"><div id=buttons><button id=play>Play</button></div></div>`,
+        { x: locked, still: { box: BOX.box }, buttons: { box: [0, 400, 800, 50] }, play: { box: [20, 410, 30, 30] } }, lists)
+    for (const id of ["still", "buttons", "play"]) assert.equal(player.at(id), link, id)
+    // In a list of videos, the page it links to is still the better answer.
+    assert.equal(playing(`<a href="/watch/7">${film}</a>`, { x: locked }).at("x"), "https://example.com/watch/7")
+    // What the page tells search engines about it is worth a try. The film page itself isn't a picture of it.
+    const about = v => `<script type="application/ld+json">${JSON.stringify({ "@type": "VideoObject", ...v })}</script><div class=player>${film}</div>`
+    assert.equal(playing(about({ contentUrl: "/films/one.mp4" }), { x: locked }).at("x"), "https://example.com/films/one.mp4" + FROM + "&grabbit-locked")
+    assert.equal(playing(about({ duration: "PT38S" }), { x: locked }, lists).at("x"),
+        PAGE + FROM + "&grabbit-length=38.00&grabbit-stream=" + encodeURIComponent(lists[0]) + "&grabbit-locked")
 })
 
 test("Any site: the player is asked when the browser didn't remember the list", () => {

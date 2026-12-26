@@ -515,6 +515,24 @@ class Generic(unittest.TestCase):
                 self.assertEqual(out["message"], "original" if ok else "The file is 135 MB, and only the page has it. "
                                  "Use the page's own download button.")
 
+    def test_a_locked_video(self):
+        """The browser holds the key to it (DRM). Some players ask for a key they never use, so the page gets its chance."""
+        page = "https://play.example/film/1"
+        link = page + "#grabbit-from=https%3A%2F%2Fplay.example%2Ffilm%2F1&grabbit-locked"
+        locked = "This video is DRM protected, so it can't be downloaded."
+        for reason in (None, "unsupported", "failed", "nomedia", "login", "geo", "live", "timeout", "drm", "full", "toolarge", "tool", "ffmpeg"):
+            own = reason in (None, "full", "toolarge", "tool", "ffmpeg")  # There was a video after all.
+            asks = {"ask": [page]} if reason == "login" else {}
+            with self.subTest(reason), mock.patch.object(save, "save_post", lambda url: {**save.result(not reason, "original", reason=reason), **asks}):
+                out = save.save_link(link)
+                self.assertEqual((out["ok"], out["reason"], out["message"], out.get("ask")),
+                                 (not reason, reason if own else "drm", "original" if own else locked, None))
+                self.assertEqual(out["page"], None if own else page)
+        # The browser isn't asked for the page as if it were a file, also when its address has more after a #.
+        post = save.generic("https://play.example/#/film/1#grabbit-from=https%3A%2F%2Fplay.example%2F&grabbit-locked")
+        self.assertEqual(post["methods"], ["video"])
+        self.assertEqual(save.for_browser(post, "https://play.example/#/film/1#grabbit-from=https%3A%2F%2Fplay.example%2F&grabbit-locked"), [])
+
     def test_a_page_with_many_videos(self):
         pages = {"https://www.youtube.com": ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"),
                  "https://tv.nrk.no": ("", "/", "/serie/exit", "/serie/exit/sesong/2", "/serie/dagsrevyen/sesong/202612/", "/kategori/humor")}

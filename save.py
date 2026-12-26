@@ -1190,10 +1190,11 @@ def expected_files(tmp, sub):
 
 UNREACHABLE = "Could not reach the site. Check your connection, and that no firewall is blocking Grabbit."
 SILENT = "Nothing is coming through. Check your connection. If you use a firewall such as LuLu, allow Grabbit in it."
+LOCKED = "This video is DRM protected, so it can't be downloaded."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
-    ("drm", r"\bDRM\b", "This video is DRM protected, so it can't be downloaded."),
+    ("drm", r"\bDRM\b", LOCKED),
     ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded", NO_ROOM),
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
     ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host",
@@ -2740,13 +2741,21 @@ def download(post):
 ONLY_PAGE = re.compile(r"#grabbit-page(?:=(extension|busy))?$")
 # And capture.js this, with how many MB it is, for a file only the page has that the browser can't hand over.
 HEAVY = re.compile(r"&grabbit-heavy=(\d+)")
+# And this, when the browser holds the key to the video (DRM).
+HAS_KEY = "&grabbit-locked"
 
 
 def save_link(url):
+    locked = HAS_KEY in url.partition(FROM_PAGE)[2]
     if moment := MOMENT.search(url.partition(FROM_PAGE)[2]):
-        if "&grabbit-locked" in moment[2]:
+        if locked:
             return result(False, "This video is DRM protected, so its picture can't be saved.", reason="drm", page=split_page(url)[1])
         return moment_from_file(url, float(moment[1]), moment[2])
+    if locked:
+        # Some players ask for a key they never use, so the page gets its chance.
+        out = save_post(url)
+        found = out["ok"] or out["reason"] in ("full", "toolarge", "tool", "ffmpeg")
+        return out if found else result(False, LOCKED, reason="drm", page=split_page(url)[1])
     if heavy := HEAVY.search(url.partition(FROM_PAGE)[2]):
         out = save_post(url)
         return out if out["ok"] else result(False, f"The file is {heavy[1]} MB, and only the page has it. Use the page's own "
@@ -2783,7 +2792,7 @@ def for_browser(post, url):
     Grabbit away: it may be behind a login. Nothing for a page, or a player in one."""
     if post["site"].get("key") != "Web" or not post.get("referer") or post["streams"] or post["media"] == post["referer"]:
         return []
-    if re.search(r"&grabbit-(?:frame|length)", url):
+    if re.search(r"&grabbit-(?:frame|length|locked)", url):
         return []
     links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") else [])
     return list(dict.fromkeys(links))
