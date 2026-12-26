@@ -521,8 +521,8 @@ class Generic(unittest.TestCase):
         page = "https://play.example/film/1"
         link = page + "#grabbit-from=https%3A%2F%2Fplay.example%2Ffilm%2F1&grabbit-locked"
         locked = "This video is DRM protected, so it can't be downloaded."
-        for reason in (None, "unsupported", "failed", "nomedia", "login", "geo", "live", "timeout", "drm", "full", "toolarge", "tool", "ffmpeg"):
-            own = reason in (None, "full", "toolarge", "tool", "ffmpeg")  # There was a video after all.
+        for reason in (None, "unsupported", "failed", "nomedia", "login", "geo", "live", "timeout", "drm", "full", "toolarge", "tool", "ffmpeg", "network"):
+            own = reason in (None, "full", "toolarge", "tool", "ffmpeg", "network")  # There was a video after all, or nobody could look.
             asks = {"ask": [page]} if reason == "login" else {}
             with self.subTest(reason), mock.patch.object(save, "save_post", lambda url: {**save.result(not reason, "original", reason=reason), **asks}):
                 out = save.save_link(link)

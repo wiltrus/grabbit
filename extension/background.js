@@ -130,9 +130,9 @@ async function findLink(tabId, page, pulled = false) {
         return frame?.result
     }
     const askPage = async (world, frameIds, outside = null) => {
-        // The page's own scripts don't know the place.
-        const at = pulled && (world === "MAIN" ? await run(() => globalThis.grabbitAt ?? true, [], frameIds) : true)
-        return run(grabbitPick, [GRABBIT_SITES, outside, null, at], frameIds, world)
+        // The page's own scripts don't know the place. If the page has moved on, that is where the thing is now.
+        const at = pulled && (world === "MAIN" ? await run(() => globalThis.grabbitGot ? grabbitGot.place() : globalThis.grabbitAt ?? true, [], frameIds) : true)
+        return at === null ? "" : run(grabbitPick, [GRABBIT_SITES, outside, null, at], frameIds, world)
     }
     let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
     if (typeof link !== "string") link = ""
@@ -147,7 +147,8 @@ async function findLink(tabId, page, pulled = false) {
     }
     if (link.includes(ASK_PLAYER)) {
         const better = await ask().catch(() => "")
-        if (typeof better === "string" && better.includes("&grabbit-stream=")) link = better
+        const same = !pulled || better?.split("#")[0] === link.split("#")[0]  // Something else can have come in its place.
+        if (typeof better === "string" && better.includes("&grabbit-stream=") && same) link = better
     }
     return link
 }
@@ -290,6 +291,10 @@ function hear(what, tab) {
     if (!now || what.grabbit !== now.id || !tab) return
     const { grabbit, ...sight } = what, { thing, turns, dropped } = sight
     now.heard.add(tab.id)
+    if (what.again) {  // A frame there is new. The ones that have it already do nothing.
+        now.tabs.delete(tab.id)
+        return follow(now, tab)
+    }
     port?.postMessage({ type: "sight", id: now.id, tab: tab.id, ...sight })
     const page = [tab.id, turns].join(), name = thing && [page, thing.key, ...thing.box.map(Math.round)].join()
     const same = now.on?.name === name, old = thing?.kind === "video" && Date.now() - now.sentAt > 1200

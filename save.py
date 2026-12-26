@@ -2754,8 +2754,9 @@ def save_link(url):
     if locked:
         # Some players ask for a key they never use, so the page gets its chance.
         out = save_post(url)
-        found = out["ok"] or out["reason"] in ("full", "toolarge", "tool", "ffmpeg")
-        return out if found else result(False, LOCKED, reason="drm", page=split_page(url)[1])
+        # Without a network nobody has looked, so nobody knows.
+        told = out["ok"] or out["reason"] in ("full", "toolarge", "tool", "ffmpeg", "network")
+        return out if told else result(False, LOCKED, reason="drm", page=split_page(url)[1])
     if heavy := HEAVY.search(url.partition(FROM_PAGE)[2]):
         out = save_post(url)
         return out if out["ok"] else result(False, f"The file is {heavy[1]} MB, and only the page has it. Use the page's own "

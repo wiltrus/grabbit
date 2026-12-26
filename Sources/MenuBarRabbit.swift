@@ -99,12 +99,13 @@ final class MenuBarRabbit {
             guard let self, !self.away, self.mark == .none else { return }
             self.show(mark)
         }
+        // The wheel stood still while it was away.
+        if case .busy(let share) = mark { turn(to: share) }
         guard hop, !Motion.reduced else {
             pose = Pose()
             draw()
             return settle()
         }
-        if case .busy(let share) = mark { turn(to: share) }
         func pop(_ k: CGFloat) -> CGFloat { 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2) }
         move(0.42, then: settle) { k in
             let up = k < 0.55, e = pop(up ? k / 0.55 : (k - 0.55) / 0.45)

@@ -31,7 +31,8 @@
 // The question about the link is grab, as for the shortcut, with {pull, host, tab}: only the page it was let go on.
 //
 // A link can be the file itself, as data:. A notification has no room for that, so then the app gets
-// {file} instead of {link}: where the link is written down. The app removes it.
+// {file} instead of {link}: where the link is written down. The app removes it. An answer that comes when the
+// app has stopped waiting is removed here.
 //
 // It quits when the browser closes the connection.
 //
@@ -92,13 +93,23 @@ func post(_ name: String, _ info: [String: Any]) {
     center.postNotificationName(.init(name), object: nil, userInfo: info, deliverImmediately: true)
 }
 
+let written = "grabbit-link-", temporary = FileManager.default.temporaryDirectory
+
 /// The link in a message from the extension, as the app gets it.
 func linkInfo(_ message: [String: Any]) -> [String: Any] {
     let link = message["link"] as? String ?? ""
     guard link.utf8.count > 100_000 else { return ["link": link] }
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-link-" + UUID().uuidString)
+    let file = temporary.appendingPathComponent(written + UUID().uuidString)
     do { try Data(link.utf8).write(to: file) } catch { return ["link": ""] }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? FileManager.default.removeItem(at: file) }
     return ["file": file.path]
+}
+
+/// Those that were left when a browser quit first.
+for file in (try? FileManager.default.contentsOfDirectory(at: temporary, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+where file.lastPathComponent.hasPrefix(written) {
+    let since = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSinceNow ?? 0
+    if since < -3600 { try? FileManager.default.removeItem(at: file) }
 }
 
 center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue: .main) { note in

@@ -1273,6 +1273,11 @@ const pick = asked => {
         return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
     }
 
+    // The link is the file one of the videos here plays.
+    function playsHere(document, link) {
+        return Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
+    }
+
     // What belongs together with what was taken: the box around the pointer that mentions the post or file (its id,
     // or the file name), else the picture or video under the pointer, else null, when the page was taken.
     function outlined(document, pointed, link) {
@@ -1361,10 +1366,10 @@ const pick = asked => {
         globalThis.grabbitLeave?.()  // One rabbit at a time.
         const view = window, root = document.documentElement, mark = Math.random().toString(36).slice(2, 8)
         let at = null, where = null, element = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
-        let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null
+        let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null, silent = 0
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
-        const parentOf = e => e.parentElement || e.getRootNode().host || null
+        const parentOf = e => e.parentElement || e.getRootNode().host || null, FRAME = /^I?FRAME$/
         // Can be seen through, as browsers write colours.
         const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
@@ -1501,6 +1506,34 @@ const pick = asked => {
             send(what)
         }
         const send = what => view === view.parent ? tell(what) : view.parent.postMessage(what, "*")
+        // A frame that came, or was loaded again, after the rabbit was out has none of this. Then it is put in there too.
+        const again = () => send({ grabbit: id, again: true })
+
+        // The link for what it was let go on, and where that is now. Grabbit asks a moment later, and by then the page can
+        // have moved on, and have something else in that place. Only found once, and not before the page has told: the
+        // rabbit is to be off with it at once.
+        function keep() {
+            const on = element, { x, y } = at, inside = deepest(x, y) || on, from = inside?.getBoundingClientRect()
+            let kept = null
+            const got = globalThis.grabbitGot = () => {
+                if (kept) return kept
+                let link = ""
+                try { link = resolve(SITES, location, document, on, { at: { x, y } }) } catch (e) {}
+                return kept = { link, own: playsHere(document, link) }
+            }
+            // null when it's gone, or out of the window.
+            got.place = () => {
+                const now = inside?.isConnected ? inside.getBoundingClientRect() : null
+                const to = now && { x: x + now.left - from.left, y: y + now.top - from.top }
+                return to && to.x >= 0 && to.y >= 0 && to.x < innerWidth && to.y < innerHeight ? to : null
+            }
+            setTimeout(got)
+        }
+        function deepest(x, y) {
+            let on = document.elementFromPoint(x, y)
+            for (let e = on; e && (e = e.shadowRoot?.elementFromPoint(x, y)) && e !== on;) on = e
+            return on
+        }
 
         // Out of the page, or on its way into a frame in it, which then tells.
         function leave() {
@@ -1517,6 +1550,7 @@ const pick = asked => {
         function move(e, free = false) {
             if (put && !free) return
             clearTimeout(leaving)
+            clearTimeout(silent)
             inFrame = null
             at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
             if (!free) spot(e)
@@ -1525,6 +1559,7 @@ const pick = asked => {
             where = { screen: [e.screenX, e.screenY], time, ratio: ratio() }
             look(document.elementFromPoint(at.x, at.y) || e.target, free || dropped)
             say(free)
+            if (free || dropped) keep()
         }
 
         // Before the page hears about it. One that takes files must not think that this is one.
@@ -1535,7 +1570,13 @@ const pick = asked => {
                 move(e)
                 if (thing) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }
             },
-            dragleave: e => { e.stopImmediatePropagation(); if (!e.relatedTarget) leave() },
+            dragleave: e => {
+                e.stopImmediatePropagation()
+                const into = e.relatedTarget
+                if (!into) leave()
+                clearTimeout(silent)
+                if (view.length && !put && (!into || FRAME.test(into.tagName))) silent = setTimeout(again, 60)
+            },
             drop: e => { e.stopImmediatePropagation(); e.preventDefault(); dropped = true; move(e) },
             // It was let go before this was here to hear about it, and the pointer moves on. That says where the page is.
             pointermove: e => spot(e),
@@ -1544,16 +1585,16 @@ const pick = asked => {
                 if (e.data?.grabbit !== id || !e.source || e.source === view) return
                 e.stopImmediatePropagation()
                 const what = JSON.parse(JSON.stringify(e.data))  // Firefox lets nobody change what another page has sent.
-                // From the page this frame is in: the place, when only that knew it.
-                if (what.place) return e.source === view.parent && settle(...what.place, what.screen)
+                // From the page this frame is in: the place, when only that knew it. It can ask more than once.
+                if (what.place) return e.source === view.parent && !put && settle(...what.place, what.screen)
+                if (what.again) return again()
                 // What it says comes a little late, and by then the pointer can be on something else here.
                 if (what.out) return inFrame === e.source && leave()
                 if (what.time < where?.time || (dropped && !what.dropped)) return
                 const frame = frameOf(document, e.source)
                 if (!frame || (put && !what.free)) return
                 inFrame = e.source
-                clearTimeout(leaving)
-                clearTimeout(asked)
+                for (const timer of [leaving, asked, silent]) clearTimeout(timer)
                 // From its places to the ones here.
                 const [left, top, size] = insideOf(frame)
                 at = globalThis.grabbitAt = { x: left + what.at[0] * size, y: top + what.at[1] * size }
@@ -1566,6 +1607,7 @@ const pick = asked => {
                 }
                 dropped ||= what.dropped
                 say(what.free, what)
+                if (what.free || dropped) keep()
             },
         }
         function frameOf(root, source) {
@@ -1605,21 +1647,23 @@ const pick = asked => {
             said = ""
             clearTimeout(leaving)
             const here = () => move({ clientX: x, clientY: y, screenX: screen[0], screenY: screen[1], timeStamp: performance.now() }, true)
-            let on = document.elementFromPoint(x, y)
-            for (let e = on; e && (e = e.shadowRoot?.elementFromPoint(x, y)) && e !== on;) on = e
-            if (!on?.contentWindow || !/^I?FRAME$/.test(on.tagName)) return here()
-            // The page in the frame knows better, if it answers.
-            const [left, top, size] = insideOf(on)
-            asked = setTimeout(here, 150)
-            on.contentWindow.postMessage({ grabbit: id, place: [(x - left) / size, (y - top) / size], screen }, "*")
+            const on = deepest(x, y)
+            if (!on?.contentWindow || !FRAME.test(on.tagName)) return here()
+            // The page in the frame knows better, if it answers. One that is silent may be new, and gets a little longer.
+            const [left, top, size] = insideOf(on), place = [(x - left) / size, (y - top) / size]
+            const ask = n => {
+                if (n === 6) return here()
+                asked = setTimeout(ask, 60, n + 1)
+                on.contentWindow?.postMessage({ grabbit: id, place, screen }, "*")
+                if (n === 1) again()
+            }
+            ask(0)
         }
         globalThis.grabbitLeave = left => {
             if (left && left !== id) return  // Another one is out already.
-            for (const timer of [leaving, asked, end]) clearTimeout(timer)
+            for (const timer of [leaving, asked, silent, end]) clearTimeout(timer)
             for (const [name, act] of Object.entries(heard)) view.removeEventListener(name, act, true)
-            delete globalThis.grabbitAt
-            delete globalThis.grabbitPlace
-            delete globalThis.grabbitLeave
+            for (const name of ["grabbitAt", "grabbitGot", "grabbitPlace", "grabbitLeave"]) delete globalThis[name]
         }
         globalThis.grabbitLeave.id = id
         const end = setTimeout(globalThis.grabbitLeave, 90000)
@@ -1638,15 +1682,19 @@ const pick = asked => {
             setTimeout(done, most, null)
             wake()
         })
-        return follow(SITES, pull, what => { news = { ...what, number: news.number + 1 }; wake() })
+        // again is only a wish, and what it was over still counts.
+        return follow(SITES, pull, what => {
+            news = { ...(what.again ? news : what), again: (news.again || 0) + (what.again ? 1 : 0), number: news.number + 1 }
+            wake()
+        })
     }
     // <pick>
     // Runs in the page, and with what that found (outside) in each of its frames. at is the place where the rabbit
-    // was let go, or true for the one that follow() remembers.
-    const place = at === true ? globalThis.grabbitAt : at
+    // was let go, or true for the one that follow() remembers. That has kept what was there, too.
+    const place = at === true ? globalThis.grabbitAt : at, got = at === true && globalThis.grabbitGot?.()
     // Pages without a doctype only match links with a bare :hover, so it needs company.
     const hovered = at ? place && document.elementFromPoint(place.x, place.y) : Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
-    if (typeof outside !== "string") return resolve(SITES, location, document, hovered, place ? { at: place } : outside)
+    if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, place ? { at: place } : outside)
     // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
     // its own can be in the way, so then it is about the video that fills the frame.
     let depth = 0
@@ -1657,9 +1705,9 @@ const pick = asked => {
         return r.width * r.height * 2 > innerWidth * innerHeight
     })
     const on = hovered || filling
-    const link = depth && on ? resolve(SITES, location, document, on, place && { at: place }) : ""
+    const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, place && { at: place }) : ""
     // A player that hasn't started shows a picture. Then its own page is the better answer.
-    const own = Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
+    const own = got ? got.own : playsHere(document, link)
     const still = !own && link.includes("grabbit-from=") && !/&grabbit-(?:length=|locked)/.test(link)
         && !/\.(?:mp4|mov|webm|m4v)#/i.test(link)
     return { depth, over: Boolean(hovered), link: still && outside ? "" : link }
@@ -1710,7 +1758,7 @@ if (pull) {
     globalThis.look = async () => {
         const now = (await listBrowserTabs()).filter(one => one.active).sort((a, b) => b.focusedWindow - a.focusedWindow).slice(0, 6)
         await Promise.all(now.filter(one => !watched.some(old => old.id === one.targetId)).map(async one => {
-            const page = { id: one.targetId, last: 0, tab: null, seen: null, name: "", since: 0, shown: "", photo: "", taken: 0, turns: 0 }
+            const page = { id: one.targetId, last: 0, tab: null, seen: null, name: "", since: 0, shown: "", photo: "", taken: 0, turns: 0, again: 0 }
             watched.push(page)
             try { await listen(page.tab = await attachBrowserTab(one.targetId)) } catch (e) {
                 page.tab = null
@@ -1740,12 +1788,14 @@ if (pull) {
         const [page, news] = await Promise.race([sleep(400).then(() => []), ...pages.map(page =>
             page.tab.evaluate(([last, most]) => globalThis.grabbitHeard ? globalThis.grabbitHeard(last, most) : "gone", [page.last, waits ? 40 : 150])
                 .catch(() => sleep(150).then(() => null)).then(news => [page, news]))])
-        if (news === "gone") { page.last = page.taken = 0; await listen(page.tab).catch(() => sleep(100)); return }  // It was loaded again.
+        if (news === "gone") { page.last = page.taken = page.again = 0; await listen(page.tab).catch(() => sleep(100)); return }  // It was loaded again.
         if (news) {
-            const { grabbit, number, ...sight } = news, thing = news.thing
+            const { grabbit, number, again, ...sight } = news, thing = news.thing
+            // A frame there is new. The ones that have it already do nothing.
+            if (again !== page.again) await everywhere(page.tab, pick, { pull })
             const name = thing ? [thing.key, news.turns, ...thing.box.map(Math.round)].join() : ""
             if (name !== page.name) page.since = Date.now()
-            Object.assign(page, { last: number, seen: news, name })
+            Object.assign(page, { last: number, seen: news, name, again })
             console.log("GRABBIT-HEARD:" + JSON.stringify({ ...sight, tab: watched.indexOf(page) }))
         }
         for (const page of pages) {

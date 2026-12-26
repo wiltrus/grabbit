@@ -219,12 +219,45 @@ test("a page in a frame tells the page around it", async () => {
     assert.deepEqual(asked, [{ grabbit: "b", place: [10, 20], screen: [218, 363] }])
     tell({ grabbit: "b", thing, free: true })
     assert.deepEqual([last().free, last().thing.key], [true, "k"])
-    // One that doesn't answer isn't waited for.
+    // One that doesn't answer isn't waited for, for long.
     const silent = told.length
+    asked.length = 0
     window.pull("c")
     window.grabbitPlace([218, 363], [100, 200, 1000, 880], 1)
-    await sleep(200)
-    assert.deepEqual([told.length, last().free, last().at], [silent + 2, true, [118, 83]])
+    await sleep(450)
+    assert.deepEqual(told.slice(silent).map(one => one.here ? "here" : one.again ? "again" : one.free), ["here", "again", true])
+    assert.deepEqual([last().at, asked.length], [[118, 83], 6])
+})
+
+test("a frame that came after the rabbit was out gets to hear about it", async () => {
+    const boxes = { body: [0, 0, 1000, 800], frame: [100, 50, 600, 400], words: [20, 500, 400, 40] }
+    const { window, document, drag, told, last } = page("<body id=body><p id=words>Words</p><iframe id=frame></iframe></body>", boxes)
+    const frame = document.getElementById("frame"), asked = [], thing = { key: "k", kind: "picture", box: [0, 0, 300, 200], round: 0, behind: "" }
+    Object.defineProperty(frame, "offsetWidth", { value: 600 })
+    const tell = what => window.dispatchEvent(new window.MessageEvent("message", { data: { grabbit: "a", ...what }, source: frame.contentWindow }))
+    const inside = { at: [10, 20], screen: [210, 350], ratio: 1, turns: 0, dropped: false, free: false, thing }
+    const again = () => told.filter(one => one.again).length
+    // The pointer has gone in there, and it says nothing.
+    window.pull("a")
+    drag("dragover", 200, 510)
+    drag("dragleave", 200, 510)
+    await sleep(120)
+    assert.deepEqual([again(), last()], [1, { grabbit: "a", out: true }])
+    // One that does isn't disturbed.
+    drag("dragover", 200, 510)
+    drag("dragleave", 200, 510)
+    tell(inside)
+    await sleep(120)
+    assert.deepEqual([again(), last().thing.key], [1, "k"])
+    // Another frame in there has the same wish.
+    tell({ again: true })
+    assert.equal(again(), 2)
+    // Let go in there. It's asked until it is listening.
+    window.pull("b")
+    frame.contentWindow.postMessage = what => { asked.push(plain(what)); if (asked.length === 3) tell({ ...inside, grabbit: "b", free: true }) }
+    window.grabbitPlace([210, 350], [100, 200, 1000, 880], 1)
+    await sleep(450)
+    assert.deepEqual([asked.length, last().free, last().thing.key], [3, true, "k"])
 })
 
 test("a frame the rabbit has left says so late, and the place it was let go is kept", async () => {
@@ -310,6 +343,43 @@ test("what it was let go on is saved, wherever the pointer is now", () => {
     assert.equal(pick(true), "")
 })
 
+test("what it was let go on is saved, also when the page has moved on", async () => {
+    const boxes = { ...BOXES }, { window, dom, drag } = page(STORY, boxes)
+    const pick = (at, outside) => window.eval(`((SITES, outside, at) => {${part("core")}${part("pick")}})`)([], outside, at)
+    const letGo = { drop: () => drag("drop", 200, 100), place: () => window.grabbitPlace([300, 380], [100, 200, 1000, 880], 1) }
+    for (const how in letGo) {
+        Object.assign(boxes, BOXES)
+        window.pull(how)
+        drag("dragover", 200, 100)
+        assert.equal("grabbitGot" in window, false)  // Still on its way.
+        letGo[how]()
+        await sleep(5)
+        // The video is there now, and the page has another address.
+        Object.assign(boxes, { one: [20, -40, 400, 100], film: [20, 60, 480, 270] })
+        dom.reconfigure({ url: "https://example.com/another" })
+        assert.match(pick({ x: 200, y: 100 }), /film\.mp4/)
+        assert.match(pick(true), /one\.jpg#grabbit-from=https%3A%2F%2Fexample\.com%2Fstory/)
+        // Where it is now, for the page's own scripts. Nowhere, when it's out of the window or gone.
+        assert.deepEqual(plain(window.grabbitGot.place()), { x: 200, y: 40 })
+        boxes.one = [20, -400, 400, 300]
+        assert.equal(window.grabbitGot.place(), null)
+        window.grabbitLeave()
+        assert.equal("grabbitGot" in window, false)
+        dom.reconfigure({ url: "https://example.com/story" })
+    }
+    // Asked before the page had the time.
+    Object.assign(boxes, BOXES)
+    window.pull("c")
+    letGo.drop()
+    assert.match(pick(true), /one\.jpg/)
+    // Let go on words: nothing is saved, whatever comes there.
+    window.pull("d")
+    drag("drop", 200, 410)
+    await sleep(5)
+    boxes.one = [20, 300, 400, 300]
+    assert.equal(pick(true), "")
+})
+
 // MARK: The extension
 
 const temp = mkdtempSync(join(tmpdir(), "grabbit-pull-"))
@@ -322,7 +392,7 @@ function browser() {
     const windows = { 1: { id: 1, left: 0, top: 30, width: 900, height: 700 }, 2: { id: 2, left: 0, top: 30, width: 900, height: 700 } }
     const tabs = { 11: { id: 11, windowId: 1, active: true, url: "https://example.com/a" }, 21: { id: 21, windowId: 2, active: true, url: "https://example.com/b" },
         22: { id: 22, windowId: 2, active: false, url: "https://example.com/c" } }
-    const sent = [], ran = [], hear = [], state = { hidden: {}, closed: new Set(), access: true, last: 2 }
+    const sent = [], ran = [], hear = [], state = { hidden: {}, closed: new Set(), access: true, last: 2, answer: null }
     const api = {
         runtime: { connectNative: () => ({ onMessage: { addListener: f => hear.push(f) }, onDisconnect: events(), postMessage: m => sent.push(plain(m)) }),
             getManifest: () => ({ version: "1" }), onStartup: events(), onInstalled: events(), onMessage: events(), reload() {} },
@@ -330,12 +400,12 @@ function browser() {
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         tabs: { onActivated: events(), onUpdated: events(), query: async () => Object.values(tabs).filter(tab => tab.active), get: async id => tabs[id] },
         windows: { get: async id => windows[id], getLastFocused: async () => ({ id: state.last, focused: true }) },
-        scripting: { executeScript: async ({ target, func, args }) => {
+        scripting: { executeScript: async ({ target, func, args, world }) => {
             if (state.closed.has(target.tabId)) throw new Error("Cannot access a chrome:// URL")
             ran.push({ tab: target.tabId, all: Boolean(target.allFrames), func: func.name, args: args?.filter(one => !Array.isArray(one) || typeof one[0] === "number") })
             if (func.name === "grabbitFollow") return []
-            if (func.name === "grabbitPick") return [{ frameId: 0, result: "https://example.com/one.jpg#grabbit-from=x" }]
-            return [{ frameId: 0, result: vm.runInNewContext(`(${func})(...args)`, { args, document: { hidden: Boolean(state.hidden[target.tabId]) }, grabbitPlace() {}, grabbitLeave() {} }) }]
+            if (func.name === "grabbitPick") return [{ frameId: 0, result: state.answer?.(world, args.at(-1)) ?? "https://example.com/one.jpg#grabbit-from=x" }]
+            return [{ frameId: 0, result: vm.runInNewContext(`(${func})(...args)`, { args, document: { hidden: Boolean(state.hidden[target.tabId]) }, grabbitPlace() {}, grabbitLeave() {}, ...state.page }) }]
         } },
     }
     const context = vm.createContext({ chrome: api, clearTimeout, setTimeout })
@@ -360,6 +430,10 @@ test("the extension listens in the pages in front, and passes on what they tell"
     for (const f of api.tabs.onUpdated.all) await f(11, { status: "loading" }, tabs[11])
     for (const f of api.tabs.onUpdated.all) await f(11, { title: "Something else" }, tabs[11])
     assert.deepEqual(ran.slice(2).map(one => one.tab), [22, 11])
+    // A frame came later. It's put in there too, and that is nothing for Grabbit.
+    ran.length = sent.length = 0
+    tell(21, { grabbit: "a", again: true })
+    assert.deepEqual([ran.map(one => [one.tab, one.all, one.func]), sent], [[[21, true, "grabbitFollow"]], []])
     // Back again: the pages are told, and nothing more is passed on.
     ran.length = sent.length = 0
     await ask({ type: "back", id: "another" })
@@ -414,11 +488,32 @@ test("the link is for the page and the place where it was let go", async () => {
     assert.equal(ran.at(-1).args.at(-1), false)
 })
 
+test("the player is asked about the thing that was let go on, wherever that is now", async () => {
+    const { sent, state, ask } = browser(), film = "https://example.com/film#grabbit-from=x&grabbit-length=9.00", asked = []
+    const grab = async (id, place, stream) => {
+        asked.length = 0
+        state.answer = (world, at) => { asked.push([world, plain(at)]); return world === "MAIN" ? stream : film + "&grabbit-more" }
+        state.page = { grabbitAt: { x: 1, y: 2 }, ...(place !== undefined && { grabbitGot: Object.assign(() => ({}), { place: () => place }) }) }
+        await ask({ type: "grab", id, pull: "a", tab: 11 })
+        return sent.at(-1).link
+    }
+    const better = film + "&grabbit-stream=https%3A%2F%2Fexample.com%2Ffilm.m3u8", other = better.replaceAll("film", "other")
+    await ask({ type: "pull", id: "a" })
+    assert.equal(await grab("1", undefined, better), better)
+    assert.deepEqual(asked, [["ISOLATED", true], ["MAIN", { x: 1, y: 2 }]])
+    assert.equal(await grab("2", { x: 1, y: 40 }, better), better)
+    assert.deepEqual(asked[1], ["MAIN", { x: 1, y: 40 }])
+    // Another video there, or none of it left.
+    assert.equal(await grab("3", { x: 1, y: 40 }, other), film + "&grabbit-more")
+    assert.equal(await grab("4", null, better), film + "&grabbit-more")
+    assert.deepEqual(asked, [["ISOLATED", true]])
+})
+
 // MARK: Aside
 
 // Aside's own session: tabs that run what they are given in a page, and what is printed.
 async function session(pages) {
-    const printed = [], disk = {}, shots = [], tabs = pages.map(({ window }, n) => ({ n, url: () => "https://example.com/story", frames: () => [null],
+    const printed = [], disk = {}, shots = [], tabs = pages.map(({ window }, n) => ({ n, url: () => "https://example.com/story", frames: () => [null, ...(pages[n].frames ?? [])],
         evaluate: async (act, about) => plain(await window.eval(`(${act})`)(about)), screenshot: async about => { shots.push([n, about]); return pages[n].stuck ? sleep(9e3) : Buffer.from("tab " + n) } }))
     const fs = { writeFile: async (file, what) => { disk[file] = String(what) }, rm: async file => { delete disk[file] } }
     const code = script.replace("/*PULL*/null", '"a"').replace("const pull =", "var pull ="), names = {
@@ -467,6 +562,19 @@ test("Aside: a new picture of the page when it has moved on, and none when there
     one.window.dispatchEvent(new one.window.Event("scroll"))
     assert.equal(await over(600, 100), "")
     assert.equal(Object.keys(disk).length, 2)
+})
+
+test("Aside: a frame that came later is listened to as well, and nothing the page told is lost", async () => {
+    const one = page(STORY.replace("</body>", "<iframe id=frame></iframe></body>"), { ...BOXES, frame: [600, 400, 300, 200] }), { run } = await session([one]), put = []
+    one.frames = [{ evaluate: async (act, about) => { put.push(plain(about)) } }]
+    await run("await hear()")
+    one.drag("dragover", 200, 100)
+    one.window.dispatchEvent(new one.window.MessageEvent("message", { data: { grabbit: "a", again: true }, source: one.document.getElementById("frame").contentWindow }))
+    const [line] = await run("await hear()"), heard = JSON.parse(line.replace("GRABBIT-HEARD:", ""))
+    assert.deepEqual([put, heard.thing.box, heard.again], [[{ pull: "a" }], [20, 20, 400, 300], undefined])
+    one.drag("dragover", 600, 100)
+    await run("await hear()")
+    assert.equal(put.length, 1)
 })
 
 test("Aside: the place on the screen goes to the page in that window", async () => {

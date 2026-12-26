@@ -157,7 +157,16 @@ final class Lookout {
             // Everything but the first part takes its time when it's the file itself.
             self?.rest(of: link, length) { answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? .link($0, grab: "") : .nothing) }
         }))
-        DispatchQueue.main.asyncAfter(deadline: .now() + most) { [weak self] in if self?.fetching != true { answer(.busy(nil)) } }
+        // A file may take longer than that, as long as more of it keeps coming.
+        partAt = ProcessInfo.processInfo.systemUptime
+        func wait(_ seconds: Double) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                guard !answered else { return }
+                let left = most - (ProcessInfo.processInfo.systemUptime - (self?.partAt ?? 0))
+                if self?.fetching == true, left > 0 { wait(left) } else { answer(.busy(nil)) }
+            }
+        }
+        wait(most)
     }
 
     /// It's back, and what it took has been answered.
@@ -204,7 +213,9 @@ final class Lookout {
     private var code: String?, wanted = false
     /// What to ask next. While there's nothing else, it's what the rabbit is over.
     private var questions: [(code: String, done: (([String]?) -> Void)?)] = []
-    private var lookAgain = false, fetching = false, asideHeard = 0.0
+    private var lookAgain = false, asideHeard = 0.0
+    /// A file is on its way in parts, and when the last one came.
+    private var fetching = false, partAt = 0.0
 
     private func openAside() {
         line = AsideLine(tool)
@@ -304,10 +315,14 @@ final class Lookout {
             fetching = false
             return done(text)
         }
-        fetching = true
+        (fetching, partAt) = (true, ProcessInfo.processInfo.systemUptime)
         questions.insert(("piece(\(text.count))", { [weak self] lines in
             // Aside can have something to say itself, between brackets.
-            guard let self, let more = lines?.first(where: { !$0.hasPrefix("[") }), !more.isEmpty else { return done("") }
+            guard let self else { return done("") }
+            guard let more = lines?.first(where: { !$0.hasPrefix("[") }), !more.isEmpty else {
+                self.fetching = false
+                return done("")
+            }
             self.rest(of: text + more, length, done: done)
         }), at: 0)
     }
