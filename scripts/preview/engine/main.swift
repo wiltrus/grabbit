@@ -55,6 +55,14 @@ blocker.cancel()
 wait(10) { waited }
 check(waited, "a waiting download that was cancelled never runs")
 
+let asking = EngineJob()
+var heard = 0
+asking.onCancel = { heard += 1 }
+asking.goOn()
+asking.cancel()
+asking.cancel()
+check(heard == 1 && asking.isCancelled, "Cancel doesn't wait for a browser that was asked for the file")
+
 // The engine may have finished while the menu was open and its callback was waiting.
 let completed = EngineJob()
 var delivered = false

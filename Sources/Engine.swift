@@ -13,6 +13,8 @@ final class EngineJob {
     var stage: String?
     /// Asks the browser the link came from for the file. Takes the links to try, and gives a data: link.
     var ask: ((_ links: [String], _ done: @escaping (String?) -> Void) -> Void)?
+    /// Called by Cancel while nothing runs that can be stopped: the browser can take its time to answer.
+    var onCancel: (() -> Void)?
 
     init(folder: URL? = nil) { self.folder = folder }
 
@@ -30,6 +32,7 @@ final class EngineJob {
         let running = process
         lock.unlock()
         if running?.isRunning == true { running?.terminate() }
+        onCancel?()
     }
 
     /// save.py is done, but the job isn't: the browser gets to try. Cancel counts again.

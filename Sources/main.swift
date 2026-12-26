@@ -474,12 +474,18 @@ class Actions: NSObject {
                 job.goOn()
                 job.stage = "ask"
                 showProgress()
-                ask(links) { file in
+                var answered = false
+                let done = { (file: String?) in
+                    guard !answered else { return }  // Cancel was first.
+                    answered = true
+                    job.onCancel = nil
                     job.stage = nil
                     guard let file, !job.isCancelled else { return self.finish(job, answer, mode: mode, link: link) }
                     let name = link.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
                     self.run(job, Data((file + "#grabbit-link=" + name).utf8), mode: mode, link: link, before: answer)
                 }
+                job.onCancel = { DispatchQueue.main.async { done(nil) } }  // When all of them are cancelled.
+                ask(links, done)
                 return
             }
             // Why the site said no is of more use than what was wrong with the browser's file.
