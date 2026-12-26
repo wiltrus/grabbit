@@ -9,19 +9,23 @@
 // or the video's file and how far into it the picture is, when only Grabbit can read that file.
 // When a site turned Grabbit away from a file, Grabbit puts links in place of FILES below. Then the browser,
 // which has the login, fetches the first of them that is a file.
+// When the rabbit is pulled out of the menu bar, Grabbit puts a name for it in place of PULL, and keeps the line to
+// Aside open. See the end of this file. PULLED is on when it has been let go, and what is there is asked for.
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
 let tab
 // Aside keeps some pages to itself, like its settings. Then Grabbit can say so.
 try { tab = await attachActiveBrowserTab() } catch (e) { console.log("GRABBIT-UNREADABLE"); throw e }
-const pick = outside => {
+const pick = asked => {
+    const { outside, at, pull } = asked || {}
     const SITES = /*SITES*/[]
 
     // <core>
     // tests/capture.test.mjs runs everything between the core markers.
     // task is only for the commands apart from the shortcut. true is Save All Pictures on Page: then the answer is
     // {title, links} for every picture, and the pointer doesn't matter. {moment} is Save Video Frame, see moment().
+    // {at} is where the rabbit was let go, and with {live} it's still on its way: see follow().
     function resolve(SITES, location, document, pointed, task) {
         const PREFIX = /^(?:www|mobile|old|new|m)\./
         const full = (pattern, text) => new RegExp("^(?:" + pattern + ")$").test(text)
@@ -105,6 +109,13 @@ const pick = outside => {
         const from = FROM + encodeURIComponent(page)
 
         const HOVER = ":hover:not(x-none)"  // Pages without a doctype only match links with a bare :hover.
+        // What the pointer is on inside a web component, or in a frame that is part of the page. While something is
+        // dragged, and right after, :hover still says where the pointer was before. The place itself doesn't.
+        const inside = (root, left = 0, top = 0) => {
+            if (!task?.at) return [...root.querySelectorAll(HOVER)].pop()
+            const found = root.elementFromPoint?.(task.at.x - left, task.at.y - top)
+            return root.contains(found) ? found : null
+        }
         const AD_HOST = /^(?:.+\.)?(?:imasdk\.googleapis\.com|gvt1\.com|2mdn\.net|doubleclick\.net|googlesyndication\.com)$/i
         const AD_PATH = /doubleclick\.net|googlesyndication\.com|\/dclk_video_ads\//i
 
@@ -122,6 +133,18 @@ const pick = outside => {
         // A picture's link often doesn't say that it is one, and some servers don't answer when save.py has to ask.
         function asPicture(link) {
             return /^https:/.test(link) && !isFile(link, PICTURE_FILE, FILM_FILE, SOUND_FILE) ? link + "&grabbit-picture" : link
+        }
+
+        // What a link leads to, as far as it says so itself: "picture", "video", "sound" or "post".
+        function kindOf(link) {
+            if (!/^https:/.test(link)) return { "data:image": "picture", "data:video": "video", "data:audio": "sound" }[link.split("/")[0]] || ""
+            if (isFile(link, SOUND_FILE)) return "sound"
+            if (isFile(link, FILM_FILE)) return "video"
+            if (isFile(link, PICTURE_FILE) || link.includes("&grabbit-picture")) return "picture"
+            const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
+            const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
+            if (!from) return ""
+            return from.download?.methods?.join() === "video" || /\/(?:video|reel|watch)\b/.test(pathname) ? "video" : "post"
         }
 
         function mediaLink(href) {
@@ -499,7 +522,7 @@ const pick = outside => {
             if (link) return link.split("#")[0]
             const found = streams(video)
             // A whole file, as chats have them, and not a stream.
-            const whole = !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
+            const whole = !task?.live && !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
             return whole || location.href + found
         }
 
@@ -523,6 +546,7 @@ const pick = outside => {
             const seconds = isFinite(video?.duration) && video.duration > 0 ? video.duration : length
             if (!view) return ""
             if (video?.mediaKeys) return from + LOCKED
+            if (task?.live) return from  // Reading the whole page takes time. That is for when it's let go.
             const lists = new Set()
             const add = href => {
                 try {
@@ -1010,7 +1034,8 @@ const pick = outside => {
                 const about = binged(tile)
                 if (about) return about
                 // The open one is in a frame over the others, that belongs to the page.
-                try { element = [...element.contentDocument.querySelectorAll(HOVER)].pop() } catch (e) { return "" }
+                const box = element.getBoundingClientRect()
+                try { element = inside(element.contentDocument, box.left, box.top) } catch (e) { return "" }
                 return element ? searched(element) : ""
             }
             const open = SEARCH === "duckduckgo" && element.closest("aside") && new URLSearchParams(location.search).get("iai")
@@ -1077,7 +1102,7 @@ const pick = outside => {
             if (element.tagName === "IFRAME") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
-            const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? handOver(heard) : "")
+            const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")
             if (sound) return sound
             // A logo or an illustration. One in a button is rather a sign on top of something else, like the
             // arrow on a video, so that waits until nothing else was found. On sites Grabbit knows, drawings are
@@ -1129,7 +1154,7 @@ const pick = outside => {
         function anywhere(element, pageAllowed) {
             const outer = element
             for (let inner = element; inner && inner.shadowRoot;) {
-                inner = [...inner.shadowRoot.querySelectorAll(HOVER)].pop()
+                inner = inside(inner.shadowRoot)
                 if (inner) element = inner
             }
             while (element) {
@@ -1237,49 +1262,57 @@ const pick = outside => {
                 found = file.split("#")[0] + "#grabbit-from=" + encodeURIComponent(post)
             }
         }
-        flash(document, !post && taken || pointed, found)
+        const shown = !post && taken || pointed
+        if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
+        flash(document, shown, found)
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
     }
 
+    // What belongs together with what was taken: the box around the pointer that mentions the post or file (its id,
+    // or the file name), else the picture or video under the pointer, else null, when the page was taken.
+    function outlined(document, pointed, link) {
+        const view = document.defaultView, root = document.documentElement
+        const width = view.innerWidth, height = view.innerHeight
+        const rect = e => e && e.getBoundingClientRect ? e.getBoundingClientRect() : null
+        const visible = r => r && r.width >= 24 && r.height >= 24 && r.bottom > 0 && r.right > 0
+            && r.top < height && r.left < width
+
+        let id = "", page = false
+        try {
+            const u = new URL(link.split("#")[0])
+            id = u.searchParams.get("v") || u.pathname.split("/").filter(Boolean).pop() || ""
+            page = u.href === view.location.href.split("#")[0]
+        } catch (e) {}
+        const mentions = e => id.length >= 3 && (
+            Array.from(e.attributes || []).some(a => a.value.includes(id)) ||
+            Array.from(e.querySelectorAll ? e.querySelectorAll("a[href]") : []).some(a => a.href.includes(id)))
+
+        let target = null
+        for (let e = pointed, depth = 0; e && e !== document.body && e !== root && depth < 12;
+             e = e.parentElement, depth++) {
+            const r = rect(e)
+            if (r && r.width * r.height > width * height * 0.9) break  // As big as the page.
+            if (visible(r) && mentions(e)) { target = e; break }
+        }
+        if (!target && !page && pointed && pointed.closest) {
+            const media = pointed.closest("img, video, picture, audio, svg, canvas")
+            target = visible(rect(media)) ? media : visible(rect(pointed)) ? pointed : null
+        }
+        return target
+    }
+
     // Outlines what was grabbed for half a second, so it is clear what the shortcut took. A layer
     // fixed on top of the page: it never moves anything or takes a click, and is removed after.
-    // Picks the box around the pointer that mentions the post or file (its id, or the file name),
-    // else the picture or video under the pointer, else the whole window when the page was taken.
+    // The whole window when the page was taken.
     function flash(document, pointed, link) {
         try {
             const view = document.defaultView
             const root = document.documentElement
             if (!link || !view || !view.requestAnimationFrame || !root) return
             const width = view.innerWidth, height = view.innerHeight
-            const rect = e => e && e.getBoundingClientRect ? e.getBoundingClientRect() : null
-            const visible = r => r && r.width >= 24 && r.height >= 24 && r.bottom > 0 && r.right > 0
-                && r.top < height && r.left < width
-
-            let id = "", page = false
-            try {
-                const u = new URL(link.split("#")[0])
-                id = u.searchParams.get("v") || u.pathname.split("/").filter(Boolean).pop() || ""
-                page = u.href === view.location.href.split("#")[0]
-            } catch (e) {}
-            const mentions = e => id.length >= 3 && (
-                Array.from(e.attributes || []).some(a => a.value.includes(id)) ||
-                Array.from(e.querySelectorAll ? e.querySelectorAll("a[href]") : []).some(a => a.href.includes(id)))
-
-            let target = null
-            for (let e = pointed, depth = 0; e && e !== document.body && e !== root && depth < 12;
-                 e = e.parentElement, depth++) {
-                const r = rect(e)
-                if (r && r.width * r.height > width * height * 0.9) break  // As big as the page.
-                if (visible(r) && mentions(e)) { target = e; break }
-            }
-            if (!target && !page && pointed && pointed.closest) {
-                const media = pointed.closest("img, video, picture, audio, svg, canvas")
-                target = visible(rect(media)) ? media : visible(rect(pointed)) ? pointed : null
-            }
-
-            const inset = 3, r = rect(target)
+            const inset = 3, r = outlined(document, pointed, link)?.getBoundingClientRect()
             let left = inset, top = inset, right = width - inset, bottom = height - inset
             if (r) {
                 left = Math.max(r.left, inset); top = Math.max(r.top, inset)
@@ -1312,12 +1345,228 @@ const pick = outside => {
     }
     // </core>
 
+    // <follow>
+    // The rabbit has been pulled out of the menu bar, and can be let go on something here. Tells what it is over each
+    // time that changes: what kind of thing it is, and where. Grabbit draws on top of everything itself, so nothing
+    // is changed in the page. Runs in every frame. One that is inside another page tells that page, which knows where
+    // the frame is, and may have a better answer.
+    // tell gets { id, at, screen, time, ratio, thing }: where the pointer is in the page and on the screen, when that
+    // was, how many of the screen's dots there are to the page's, and { key, kind, box, round, behind } or null.
+    function follow(SITES, id, tell) {
+        globalThis.grabbitLeave?.()  // One rabbit at a time.
+        const view = window, root = document.documentElement, mark = Math.random().toString(36).slice(2, 8)
+        let at = null, where = null, element = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
+        let turns = 0, dropped = false
+        const parentOf = e => e.parentElement || e.getRootNode().host || null
+
+        // The picture or video itself, out of the post or the card it is in: the one the pointer is on, or else the
+        // largest. The card, when there is no large one. null for the whole page.
+        function loot({ link, on, post }) {
+            // Too small to get a ring is still what was meant, when it's the file itself.
+            const target = outlined(document, on, link) || (!post && on?.closest?.("img, video, audio, svg, canvas"))
+            if (/^(?:img|video|canvas|svg|audio|iframe|object|embed)$/i.test(target?.tagName)) return target
+            const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
+            const largest = (box, least) => {
+                const all = []
+                const look = root => {
+                    for (const e of root.querySelectorAll("*")) {
+                        if (e.shadowRoot) look(e.shadowRoot)
+                        if (e.tagName !== "VIDEO" && !(target && e.tagName === "IMG")) continue
+                        const r = e.getBoundingClientRect()
+                        if (r.width < 60 || r.height < 60 || r.width * r.height < least) continue
+                        if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue
+                        if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+                        all.push({ e, area: r.width * r.height, over: r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom })
+                    }
+                }
+                look(box)
+                return all.sort((a, b) => b.over - a.over || b.area - a.area)[0]?.e
+            }
+            if (!target) return largest(document, innerWidth * innerHeight * 0.05)
+            // On the words, the picture can be next to them. It is the right one when it leads to the same.
+            for (let box = target, n = 0; box && box !== document.body && box !== root && n < 5; box = parentOf(box), n++) {
+                const one = largest(box, size(box) * 0.15)
+                if (one && (!n || leads(one) === link)) return one
+            }
+            return target
+        }
+        function leads(e) {
+            const r = e.getBoundingClientRect(), middle = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+            try { return resolve(SITES, location, document, e, { at: middle, live: true }).link } catch (e) { return "" }
+        }
+
+        // In the words Grabbit uses for it. The element knows, when the link doesn't.
+        function kindOf({ link, on, kind }, e) {
+            if (kind) return kind
+            if (e?.tagName === "AUDIO") return "sound"
+            return /^(?:VIDEO|IFRAME)$/.test(e?.tagName) || on?.tagName === "IFRAME" || link.split("#")[0] === location.href.split("#")[0] ? "video" : "picture"
+        }
+
+        // Where it shows: not what is outside the window, or cut off by a box around it.
+        function boxOf(one) {
+            let [left, top, right, bottom] = [0, 0, innerWidth, innerHeight]
+            const cut = r => { left = Math.max(left, r.left); top = Math.max(top, r.top); right = Math.min(right, r.right); bottom = Math.min(bottom, r.bottom) }
+            if (one.e) cut(one.e.getBoundingClientRect())
+            const whole = [left, top, right - left, bottom - top]
+            for (const e of one.around) cut(e.getBoundingClientRect())
+            // Something placed outside the box it belongs to isn't cut off after all.
+            return right - left < whole[2] / 4 || bottom - top < whole[3] / 4 ? whole : [left, top, right - left, bottom - top]
+        }
+
+        function describe(found) {
+            const e = loot(found), kind = kindOf(found, e), around = []
+            let behind = "", round = 0
+            const radius = (style, w, h) => parseFloat(style.borderTopLeftRadius) * (/%/.test(style.borderTopLeftRadius) ? Math.min(w, h) / 100 : 1) || 0
+            for (let a = e && parentOf(e); a && a !== document.body && a !== root; a = parentOf(a)) {
+                if (view.getComputedStyle(a).overflowX !== "visible") around.push(a)
+            }
+            const one = { e, kind, around, frame: found.link.includes("&grabbit-frame") }, box = one.box = boxOf(one)
+            for (const a of e ? [e, ...around] : []) {
+                const r = a.getBoundingClientRect()
+                if (a === e || (Math.abs(r.width - box[2]) < 3 && Math.abs(r.height - box[3]) < 3)) round = Math.max(round, radius(view.getComputedStyle(a), r.width, r.height))
+            }
+            // The page's own colour there, for the empty place that is left.
+            for (let a = e && parentOf(e) || document.body; a && !behind; a = parentOf(a)) {
+                const colour = view.getComputedStyle(a).backgroundColor
+                if (!/^(?:transparent|rgba\(.*, 0(?:\.[0-4]\d*)?\))$/.test(colour)) behind = colour
+            }
+            const same = thing && thing.e === e && thing.kind === kind
+            return Object.assign(one, { key: same ? thing.key : mark + ++number, round: Math.min(round, box[2] / 2, box[3] / 2), behind })
+        }
+
+        function look(on) {
+            const now = performance.now()
+            if (on === element && !on?.shadowRoot && now - lookedAt < 400) {
+                if (thing) thing.box = boxOf(thing)
+                return
+            }
+            element = on
+            lookedAt = now
+            let found = null
+            try { found = on && resolve(SITES, location, document, on, { at, live: true }) } catch (e) {}
+            try { thing = found?.link ? describe(found) : null } catch (e) { thing = null }
+        }
+
+        // from: what the page in a frame here has found. turns counts how often something was scrolled, so a picture
+        // of the page from before that isn't used.
+        function say(free, from) {
+            const own = from?.thing && (!thing || thing.frame) ? from.thing : thing
+            const what = { grabbit: id, at: [at.x, at.y], ...where, turns: turns + (from?.turns || 0), dropped, free,
+                thing: own && { key: own.key, kind: own.kind, box: own.box.map(n => Math.round(n * 10) / 10), round: own.round, behind: own.behind } }
+            const state = JSON.stringify([what.thing, what.turns, dropped, free]), now = performance.now()
+            // Something new at once, and otherwise now and then, for where the page is on the screen.
+            if (state === said && now - saidAt < 60) return
+            said = state
+            saidAt = now
+            send(what)
+        }
+        const send = what => view === view.parent ? tell(what) : view.parent.postMessage(what, "*")
+
+        // Out of the page, or on its way into a frame in it, which then tells.
+        function leave() {
+            clearTimeout(leaving)
+            delete globalThis.grabbitAt
+            leaving = setTimeout(() => {
+                element = thing = null
+                said = ""
+                send({ grabbit: id, out: true })
+            }, 90)
+        }
+
+        function move(e, free = false) {
+            clearTimeout(leaving)
+            at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
+            where = { screen: [e.screenX, e.screenY], time: Date.now() - Math.max(0, performance.now() - e.timeStamp), ratio: devicePixelRatio * (view.visualViewport?.scale || 1) }
+            look(document.elementFromPoint(at.x, at.y) || e.target)
+            say(free)
+        }
+
+        // Before the page hears about it. One that takes files must not think that this is one.
+        const heard = {
+            dragenter: e => { e.stopImmediatePropagation(); move(e) },
+            dragover: e => {
+                e.stopImmediatePropagation()
+                move(e)
+                if (thing) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" }
+            },
+            dragleave: e => { e.stopImmediatePropagation(); if (!e.relatedTarget) leave() },
+            drop: e => { e.stopImmediatePropagation(); e.preventDefault(); dropped = true; move(e) },
+            // The pointer moves on its own: it was let go before this was here to hear about it.
+            pointermove: e => { if (!e.buttons && !at) move(e, true) },
+            scroll: () => { turns++; if (at && thing) { thing.box = boxOf(thing); say(false) } },
+            message: e => {
+                const what = e.data
+                if (what?.grabbit !== id || !e.source || e.source === view) return
+                e.stopImmediatePropagation()
+                if (what.out) return leave()
+                const frame = frameOf(document, e.source)
+                if (!frame) return
+                clearTimeout(leaving)
+                // From its places to the ones here.
+                const r = frame.getBoundingClientRect(), style = view.getComputedStyle(frame), scale = r.width / frame.offsetWidth || 1
+                const left = r.left + (frame.clientLeft + parseFloat(style.paddingLeft)) * scale, top = r.top + (frame.clientTop + parseFloat(style.paddingTop)) * scale
+                at = globalThis.grabbitAt = { x: left + what.at[0] * scale, y: top + what.at[1] * scale }
+                where = { screen: what.screen, time: what.time, ratio: devicePixelRatio * (view.visualViewport?.scale || 1) }
+                look(frame)
+                if (what.thing) {
+                    const [x, y, w, h] = what.thing.box, l = Math.max(0, left + x * scale), t = Math.max(0, top + y * scale)
+                    what.thing.box = [l, t, Math.min(innerWidth, left + (x + w) * scale) - l, Math.min(innerHeight, top + (y + h) * scale) - t]
+                    what.thing.round *= scale
+                }
+                dropped ||= what.dropped
+                say(what.free, what)
+            },
+        }
+        function frameOf(root, source) {
+            for (const e of root.querySelectorAll("iframe, frame, object, embed")) if (e.contentWindow === source) return e
+            for (const e of root.querySelectorAll("*")) {
+                const found = e.shadowRoot && frameOf(e.shadowRoot, source)
+                if (found) return found
+            }
+            return null
+        }
+
+        // Let go before this was here. Then Grabbit knows the place on the screen, and where the window is.
+        globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots) => {
+            if (at) return
+            const scale = devicePixelRatio / dots, side = width - innerWidth * scale, edge = side > 16 ? 0 : side / 2
+            const page = view.mozInnerScreenX !== undefined ? [view.mozInnerScreenX * scale, view.mozInnerScreenY * scale]
+                : [left + (side > 16 ? side : edge), top + height - innerHeight * scale - edge]
+            const place = { clientX: (x - page[0]) / scale, clientY: (y - page[1]) / scale, screenX: x, screenY: y, timeStamp: performance.now() }
+            move(place, true)
+        }
+        globalThis.grabbitLeave = () => {
+            clearTimeout(leaving)
+            clearTimeout(end)
+            for (const [name, act] of Object.entries(heard)) view.removeEventListener(name, act, true)
+            delete globalThis.grabbitAt
+            delete globalThis.grabbitPlace
+            delete globalThis.grabbitLeave
+        }
+        const end = setTimeout(globalThis.grabbitLeave, 90000)
+        for (const [name, act] of Object.entries(heard)) view.addEventListener(name, act, true)
+        if (view === view.parent) tell({ grabbit: id, here: true, ratio: devicePixelRatio })
+    }
+    // </follow>
+
     if (/*WHOLE PAGE*/false) return "PAGE:" + JSON.stringify({ page: location.href, ...resolve(SITES, location, document, null, true) })
+    if (pull) {
+        // Grabbit asks what is new since the last time, and gets the answer when there is something.
+        let news = { number: 0 }, wake = () => {}
+        globalThis.grabbitHeard = last => new Promise(done => {
+            wake = () => { if (news.number > last) done(news) }
+            setTimeout(done, 800, null)
+            wake()
+        })
+        return follow(SITES, pull, what => { news = { ...what, number: news.number + 1 }; wake() })
+    }
     // <pick>
-    // Runs in the page, and with what that found (outside) in each of its frames.
+    // Runs in the page, and with what that found (outside) in each of its frames. at is the place where the rabbit
+    // was let go, or true for the one that follow() remembers.
+    const place = at === true ? globalThis.grabbitAt : at
     // Pages without a doctype only match links with a bare :hover, so it needs company.
-    const hovered = Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
-    if (typeof outside !== "string") return resolve(SITES, location, document, hovered, outside)
+    const hovered = at ? place && document.elementFromPoint(place.x, place.y) : Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
+    if (typeof outside !== "string") return resolve(SITES, location, document, hovered, place ? { at: place } : outside)
     // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
     // its own can be in the way, so then it is about the video that fills the frame.
     let depth = 0
@@ -1328,7 +1577,7 @@ const pick = outside => {
         return r.width * r.height * 2 > innerWidth * innerHeight
     })
     const on = hovered || filling
-    const link = depth && on ? resolve(SITES, location, document, on) : ""
+    const link = depth && on ? resolve(SITES, location, document, on, place && { at: place }) : ""
     // A player that hasn't started shows a picture. Then its own page is the better answer.
     const own = Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
     const still = !own && link.includes("grabbit-from=") && !/&grabbit-(?:length=|locked)/.test(link)
@@ -1356,16 +1605,54 @@ function grabbitShowing(frames) {
 
 const files = /*FILES*/null
 const videoFrame = /*MOMENT*/false
-let link = files || videoFrame ? "" : await tab.evaluate(pick)
-if (videoFrame) {
+const pull = /*PULL*/null, at = /*PULLED*/false
+let link = files || videoFrame || pull ? "" : await tab.evaluate(pick, { at })
+if (pull) {
+    // The rabbit is out. This runs in a session that stays open until it's back, and Grabbit then asks what is under it
+    // with hear(), for a picture of that with shot() and piece(), and says goodbye with leave().
+    const each = (one, act, about, most) => Promise.race([Promise.all(one.frames().slice(1, 40).map(f => f.evaluate(act, about).catch(() => null))), sleep(most)])
+    globalThis.watched = []
+    const watch = async one => {
+        await one.evaluate(pick, { pull })
+        watched.push({ tab: one, last: 0 })
+        await each(one, pick, { pull }, 200)
+    }
+    globalThis.hear = async () => {
+        const [n, news] = await Promise.race(watched.map(({ tab, last }, n) =>
+            tab.evaluate(last => globalThis.grabbitHeard?.(last), last).then(news => [n, news], () => sleep(800).then(() => [n, null]))))
+        if (news) watched[n].last = news.number
+        console.log("GRABBIT-HEARD:" + JSON.stringify(news ? { ...news, tab: n, target: watched[n].tab.targetId } : null))
+    }
+    let picture = ""
+    globalThis.shot = async (n, [x, y, width, height]) => {
+        picture = Buffer.from(await watched[n].tab.screenshot({ type: "jpeg", quality: width * height > 700000 ? 55 : 75, clip: { x, y, width, height } })).toString("base64")
+        piece(0)
+    }
+    // Aside cuts off an answer that is longer.
+    globalThis.piece = from => console.log("GRABBIT-SHOT:" + picture.length + ":" + picture.slice(from, from + 32000))
+    globalThis.place = (...where) => Promise.all(watched.map(({ tab }) => tab.evaluate(([x, y, window, dots]) => {
+        // Only in the window that it was let go on.
+        if (Math.abs(screenX - window[0]) < 3 && Math.abs(outerWidth - window[2]) < 3) globalThis.grabbitPlace?.([x, y], window, dots)
+    }, where).catch(() => null)))
+    globalThis.leave = () => Promise.all(watched.map(async ({ tab }) => {
+        const bye = () => { globalThis.grabbitLeave?.(); delete globalThis.grabbitHeard }
+        await tab.evaluate(bye).catch(() => null)
+        await each(tab, bye, null, 200)
+    }))
+    await watch(tab)
+    // The tab in front in the other windows.
+    const others = (await listBrowserTabs()).filter(one => one.active && one.targetId !== tab.targetId).slice(0, 4)
+    await Promise.all(others.map(async one => watch(await attachBrowserTab(one.targetId)).catch(() => null)))
+    console.log("GRABBIT-WATCHING")
+} else if (videoFrame) {
     // The page may be busy. The frames only get a moment, so that starts when it answers.
     const asked = Date.now()
     await tab.evaluate(() => true)
     // Another player in the way must never stop the grab.
     const late = new Promise(done => setTimeout(done, 1200)), frames = [tab, ...tab.frames().slice(1, 60)]
-    const seen = await Promise.all(frames.map(f => Promise.race([f.evaluate(pick, { moment: "look" }), late]).catch(() => null)))
+    const seen = await Promise.all(frames.map(f => Promise.race([f.evaluate(pick, { outside: { moment: "look" } }), late]).catch(() => null)))
     const right = frames[grabbitShowing(seen)]
-    if (right) link = await right.evaluate(pick, { moment: "take", from: tab.url().split("#")[0], asked })
+    if (right) link = await right.evaluate(pick, { outside: { moment: "take", from: tab.url().split("#")[0], asked } })
 } else if (files) {
     for (const file of files.filter(file => file.startsWith("https://"))) {
         const answer = await fetch(file).catch(() => null)
@@ -1381,7 +1668,7 @@ else if (typeof link === "string" && (!link || link.includes("&grabbit-frame")))
     try {
         const late = new Promise(done => setTimeout(done, 1200))
         const answers = await Promise.all(tab.frames().slice(1, 60).map(f =>
-            Promise.race([f.evaluate(pick, link), late]).catch(() => null)))
+            Promise.race([f.evaluate(pick, { outside: link, at }), late]).catch(() => null)))
         link = grabbitInside(answers, tab.url()) || link
     } catch (e) {}  // Another player in the way must never stop the grab.
 }
