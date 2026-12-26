@@ -428,6 +428,8 @@ class Generic(unittest.TestCase):
         ytdlp = commands["v"]
         self.assertEqual(ytdlp[ytdlp.index("--referer") + 1], "https://www.example.com/")
         self.assertIn("--playlist-items", ytdlp)
+        # An mp4 before an avi, and an avi before nothing.
+        self.assertRegex(ytdlp[ytdlp.index("-f") + 1], r"^bv\*\[ext!~='\^\(\?:avi\|.*\+ba/b\[ext!~=.*\]/bv\*\+ba/b$")
         self.assertEqual(ytdlp[-1], self.IMAGE)
 
     def test_commands_without_page(self):

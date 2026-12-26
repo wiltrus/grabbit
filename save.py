@@ -366,7 +366,7 @@ def generic(url, content_type=None):
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
-            "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS,
+            "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS + NEWER_ARGS,
             "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
         "key": "_".join(filter(None, ("Web", kind == "audio" and sound_name(url, link), hashlib.sha256(bare.encode()).hexdigest()[:16]))),
         # Saved as where the file came from.
@@ -836,6 +836,9 @@ def result(ok, message, files=(), reason=None, page=None, site=None, account=Non
 # "NA NA" when the page has only that one.
 PLACE_FILE = "place.txt"
 PLACE_ARGS = ["--print-to-file", "video:%(playlist_index)s %(playlist_count)s", PLACE_FILE]
+# The kinds of video from before mp4. The Internet Archive and a few others offer them next to a newer one.
+NEWER = r"[ext!~='^(?:avi|ogv|flv|f4v|wmv|asf|mpe?g|m2v|vob|3gp|rm|rmvb|divx)$']"
+NEWER_ARGS = ["-f", f"bv*{NEWER}+ba/b{NEWER}/bv*+ba/b"]
 
 
 def place_on_page(tmp):

@@ -333,12 +333,20 @@ test("Any site: a video that waits for someone to press play", () => {
         ["<a href='https://youtu.be/dQw4w9WgXcQ?t=9'><img id=x src='/still.jpg'></a>", youtube],
         [`<div data-settings='{"video_type":"youtube","youtube_url":"https:\\/\\/www.youtube.com\\/watch?v=dQw4w9WgXcQ"}'><div><img id=x src='/still.jpg'></div></div>`, youtube],
         ["<div data-html='&lt;iframe src=&quot;//player.vimeo.com/video/123456789?app_id=1&amp;amp;x=2&quot;&gt;'><img id=x src='/still.jpg'></div>", vimeo],
+        ["<div class='wistia_embed wistia_async_t4iedqjz0j popover=true'><div><img id=x src='/still.jpg'></div></div>", "https://fast.wistia.net/embed/iframe/t4iedqjz0j" + from],
+        ["<div class='wistia_async_foo'><img id=x src='/still.jpg'></div>", "https://film.example/still.jpg" + from],
         // Several, or none: the picture under the pointer.
         ["<div data-list='https://vimeo.com/123456789 https://vimeo.com/987654321'><img id=x src='/still.jpg'></div>", "https://film.example/still.jpg" + from],
         ["<a href='https://vimeo.com/someone'><img id=x src='/still.jpg'></a>", "https://film.example/still.jpg" + from],
         ["<a href='https://www.instagram.com/p/ABC123/'><img id=x src='/still.jpg'></a>", "https://film.example/still.jpg" + from],
     ]
     for (const [html, found] of cases) assert.equal(run(at, html, "#x"), found, html)
+    // A player that is a web component: what is under the pointer is inside it.
+    const { window } = new JSDOM("<wistia-player media-id=t4iedqjz0j></wistia-player>", { url: at })
+    const host = window.document.querySelector("wistia-player")
+    host.attachShadow({ mode: "open" }).innerHTML = "<div><div><div><div><div><div><button></button></div></div></div></div></div></div>"
+    const inside = resolve(sites, window.location, window.document, host.shadowRoot.querySelector("button"))
+    assert.equal(inside, "https://fast.wistia.net/embed/iframe/t4iedqjz0j" + from)
     // A picture search is for pictures, also when it finds a still.
     const tile = `<div data-docid=a><a href="/imgres?imgurl=https%3A%2F%2Fi.ytimg.com%2Fvi%2FdQw4w9WgXcQ%2Fmaxresdefault.jpg"><img id=x src="data:,"></a></div>`
     assert.match(run("https://www.google.com/search?udm=2", tile, "#x"), /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/maxresdefault\.jpg#/)
@@ -586,6 +594,18 @@ test("Any site: what a drawing borrows brings the colours of the page's style sh
     assert.match(svg, /<rect[^>]+fill="currentColor"/i)
     assert.match(svg, /<stop[^>]+stop-color="rgb\(0, 0, 200\)"/)
     assert.doesNotMatch(svg, /class=| style=/)
+})
+
+test("Any site: a drawing coloured by the style's variables has the colours it is shown in", () => {
+    const svg = drawn("https://example.com/about", `<svg style="display:none"><symbol id="mark">
+            <path fill="var(--ink)" d="M0 0h9"/><circle r="4" fill="var(--none, rgb(0, 99, 0))"/><rect width="4" stroke="var(--none, var(--edge, red))"/>
+            <text fill="var(--none, currentColor)">A</text></symbol></svg>
+        <svg id=x width="80" height="40" style="--ink: rgb(200, 0, 0); --edge: rgb(0, 0, 200)"><use href="#mark"/></svg>`, "#x")
+    assert.match(svg, /<path[^>]+fill="rgb\(200, 0, 0\)"/)
+    assert.match(svg, /<circle[^>]+fill="rgb\(0, 99, 0\)"/)
+    assert.match(svg, /<rect[^>]+stroke="rgb\(0, 0, 200\)"/)
+    assert.match(svg, /<text[^>]+fill="currentColor"/)
+    assert.doesNotMatch(svg, /var\(/)
 })
 
 test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {

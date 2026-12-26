@@ -255,14 +255,22 @@ const pick = outside => {
             const copy = root.cloneNode(true)
             const originals = [root, ...root.querySelectorAll("*")], copies = [copy, ...copy.querySelectorAll("*")]
             if (originals.length > 5000) return ""
+            // The style's variables, with the values they have here.
+            const here = view.getComputedStyle(root)
+            const settled = text => {
+                for (let i = 0; i < 4 && text.includes("var("); i++) {
+                    text = text.replace(/var\(\s*(--[\w-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/g, (_, name, other) => here.getPropertyValue(name).trim() || (other || "").trim())
+                }
+                return text
+            }
             // above: the style it inherits from. use: it is shown by a <use>, and takes the colour of that instead.
             const dress = (e, to, above, use, whole) => {
                 const style = view.getComputedStyle(e), colour = style.getPropertyValue("color")
                 const set = (name, value) => { if (value) to.setAttribute(name, local(value)) }
                 for (const name of INHERITED) {
                     const value = style.getPropertyValue(name)
-                    const said = use ? e.style?.getPropertyValue(name) || e.getAttribute(name) || "" : ""
-                    if (/^(?:currentcolor|inherit|context-\w+)$/i.test(said)) set(name, said)
+                    const own = use ? e.style?.getPropertyValue(name) || e.getAttribute(name) || "" : "", said = settled(own)
+                    if (/^(?:currentcolor|inherit|context-\w+)$/i.test(said) || said !== own) set(name, said)
                     else if (to.hasAttribute(name) || value !== above?.getPropertyValue(name)) {
                         set(name, use && !said && value === colour && /^(?:fill|stroke)$/.test(name) ? "currentColor" : value)
                     }
@@ -544,6 +552,12 @@ const pick = outside => {
             const anchor = element.closest("a[href]"), link = leadsTo(anchor?.href, VIDEO_SITES)
             // A link in a text, as in a mail, leads to the video's own page. That has no use for this one.
             if (link) return link + (/\S/.test(anchor.textContent) && !anchor.querySelector("img, picture, svg, video") ? "" : from)
+            // A Wistia player, the new kind and the old. Its video can also be asked for by its number.
+            for (let e = element; e; e = e.getRootNode().host) {
+                const box = e.closest("wistia-player[media-id], [class*='wistia_async_']")
+                const id = box && (box.getAttribute("media-id") || /wistia_async_(\w+)/.exec(box.getAttribute("class"))?.[1])
+                if (/^\w{10}$/.test(id || "")) return "https://fast.wistia.net/embed/iframe/" + id + from
+            }
             for (const e of around(element, 5)) {
                 const kind = /^lite-(youtube|vimeo)/i.exec(e.tagName)?.[1].toLowerCase() || e.getAttribute("data-plyr-provider")
                 const id = kind && (e.getAttribute("videoid") || e.getAttribute("data-plyr-embed-id"))
