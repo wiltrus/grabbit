@@ -1365,6 +1365,8 @@ const pick = asked => {
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
         const parentOf = e => e.parentElement || e.getRootNode().host || null
+        // Can be seen through, as browsers write colours.
+        const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
         // The picture or video itself, out of the post or the card it is in: the one the pointer is on, or else the
         // largest. The card, when there is no large one. null for the whole page: a post that is open, with the pointer
@@ -1380,7 +1382,7 @@ const pick = asked => {
                     for (const e of root.querySelectorAll("*")) {
                         if (e.shadowRoot) look(e.shadowRoot)
                         if (!/^(?:VIDEO|IMG)$/.test(e.tagName)) continue
-                        const r = e.getBoundingClientRect(), over = r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom
+                        const r = e.getBoundingClientRect(), over = r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom && !barOver(e, element)
                         if (!target && !over && e.tagName === "IMG") continue
                         if (r.width < 60 || r.height < 60 || r.width * r.height < (target || !over ? least : 10000)) continue
                         if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue
@@ -1411,6 +1413,31 @@ const pick = asked => {
             return /^(?:VIDEO|IFRAME)$/.test(e?.tagName) || on?.tagName === "IFRAME" || link.split("#")[0] === location.href.split("#")[0] ? "video" : "picture"
         }
 
+        // A header stays where it is when the page is scrolled, and hides what goes under it. That, or another bar like it,
+        // when on is a part of it. on is what lies on top of e.
+        function barOver(e, on) {
+            const own = new Set()
+            for (let a = e; a; a = parentOf(a)) own.add(a)
+            let solid = false
+            for (let a = on; a && !own.has(a); a = parentOf(a)) {
+                const style = view.getComputedStyle(a)
+                solid ||= !CLEAR.test(style.backgroundColor)
+                if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
+            }
+            return null
+        }
+        // The box without what is under such bars, at the top or at the bottom. There can be two of them in a row.
+        function uncovered(e, [left, top, width, height]) {
+            let from = top, to = top + height
+            const bar = y => {
+                const on = document.elementFromPoint(left + width / 2, y), r = on && barOver(e, on)?.getBoundingClientRect()
+                return r && r.left <= left + 2 && r.right >= left + width - 2 ? r : null
+            }
+            for (let n = 0, r; n < 3 && (r = bar(from + 1)) && r.bottom > from; n++) from = r.bottom
+            for (let n = 0, r; n < 3 && (r = bar(to - 1)) && r.top < to; n++) to = r.top
+            return to - from < 8 ? [left, top, width, height] : [left, from, width, to - from]
+        }
+
         // Where it shows: not what is outside the window, or cut off by a box around it.
         function boxOf(one) {
             let [left, top, right, bottom] = [0, 0, innerWidth, innerHeight]
@@ -1419,7 +1446,8 @@ const pick = asked => {
             const whole = [left, top, right - left, bottom - top]
             for (const e of one.around) cut(e.getBoundingClientRect())
             // Something placed outside the box it belongs to isn't cut off after all.
-            return right - left < whole[2] / 4 || bottom - top < whole[3] / 4 ? whole : [left, top, right - left, bottom - top]
+            const box = right - left < whole[2] / 4 || bottom - top < whole[3] / 4 ? whole : [left, top, right - left, bottom - top]
+            return one.e ? uncovered(one.e, box) : box
         }
 
         function describe(found) {
@@ -1437,7 +1465,7 @@ const pick = asked => {
             // The page's own colour there, for the empty place that is left.
             for (let a = e && parentOf(e) || document.body; a && !behind; a = parentOf(a)) {
                 const colour = view.getComputedStyle(a).backgroundColor
-                if (!/^(?:transparent|rgba\(.*, 0(?:\.[0-4]\d*)?\))$/.test(colour)) behind = colour
+                if (!CLEAR.test(colour)) behind = colour
             }
             const same = thing && thing.e === e && thing.kind === kind
             return Object.assign(one, { key: same ? thing.key : mark + ++number, round: Math.min(round, box[2] / 2, box[3] / 2), behind })
@@ -1454,6 +1482,8 @@ const pick = asked => {
             let found = null
             try { found = on && resolve(SITES, location, document, on, { at, live: true }) } catch (e) {}
             try { thing = found?.link ? describe(found) : null } catch (e) { thing = null }
+            // Found under what the pointer is on.
+            if (thing?.e && found.on !== on && barOver(thing.e, on)) thing = null
         }
 
         // from: what the page in a frame here has found. turns counts how often something was scrolled, so a picture
@@ -1530,7 +1560,7 @@ const pick = asked => {
                 look(frame)
                 if (what.thing) {
                     const [x, y, w, h] = what.thing.box, l = Math.max(0, left + x * size), t = Math.max(0, top + y * size)
-                    what.thing.box = [l, t, Math.min(innerWidth, left + (x + w) * size) - l, Math.min(innerHeight, top + (y + h) * size) - t]
+                    what.thing.box = uncovered(frame, [l, t, Math.min(innerWidth, left + (x + w) * size) - l, Math.min(innerHeight, top + (y + h) * size) - t])
                     what.thing.round *= size
                 }
                 dropped ||= what.dropped

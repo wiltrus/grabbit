@@ -85,6 +85,28 @@ test("in a post that is open, the picture the pointer is on lights up, also with
     }
 })
 
+test("a header that stays on top hides what has gone under it", () => {
+    const boxes = { body: [0, 0, 1000, 800], one: [20, -50, 400, 300], head: [0, 0, 1000, 60], find: [100, 10, 120, 40], foot: [0, 700, 1000, 100], two: [20, 600, 400, 300] }
+    const { window, document, drag, last } = page(`<body id=body><img id=one src="https://cdn.example.com/one.jpg"><img id=two src="https://cdn.example.com/two.jpg">
+        <div id=head style="position: sticky; background-color: rgb(255, 255, 255)"><span id=find>Find</span></div>
+        <div id=foot style="position: fixed; background-color: rgba(0, 0, 0, 0.9)"></div></body>`, boxes)
+    document.elementsFromPoint = (x, y) => [...document.querySelectorAll("*")].reverse().filter(e => {
+        const { left, top, right, bottom } = e.getBoundingClientRect()
+        return left <= x && x < right && top <= y && y < bottom
+    })
+    window.pull("a")
+    drag("dragover", 200, 100)
+    assert.deepEqual(last().thing.box, [20, 60, 400, 190])
+    drag("dragover", 150, 30)
+    assert.equal(last().thing, null)
+    drag("dragover", 200, 650)
+    assert.deepEqual(last().thing.box, [20, 600, 400, 100])
+    // One that can be seen through doesn't hide anything.
+    document.getElementById("head").style.backgroundColor = "rgba(255, 255, 255, 0.1)"
+    drag("dragover", 150, 30)
+    assert.deepEqual(last().thing.box, [20, 0, 400, 250])
+})
+
 test("what a post is called on the sites it knows", () => {
     const kinds = {
         video: ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://vimeo.com/1248920630", "https://tv.nrk.no/program/MSUS23030415", "https://www.tiktok.com/@nasa/video/7720719284049022221"],
