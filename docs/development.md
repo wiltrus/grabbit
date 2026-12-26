@@ -32,7 +32,7 @@ scripts/readme-images.sh                     # the README's demo and pictures (n
 | `Host/` | `grabbit-host`, the small helper browsers start to talk to the app |
 | `extension/` | The browser extension. `scripts/build-extension.py` adds the rules from `capture.js` and `sites/` |
 | `save.py` | The download engine |
-| `capture.js` | Finds the post under the pointer. Shared by Aside and the extension |
+| `capture.js` | Finds the post under the pointer, also while the rabbit is pulled down. Shared by Aside and the extension |
 | `sites/` | One file per site, see [adding a site](adding-a-site.md) |
 | `scripts/` | Build, release and notarization |
 

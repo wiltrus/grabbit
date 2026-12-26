@@ -23,6 +23,12 @@ A free menu-bar app for macOS 13 and later.</p>
 
 **No browser setup?** Copy a picture or a public video link, click the rabbit in the menu bar and choose **Save from Clipboard**.
 
+## Rather drag than press keys?
+
+Pull the rabbit down from the menu bar. What it can take lights up under it. Let go, and the rabbit runs off with it. Changed your mind? Take it back up to the menu bar, or press Esc.
+
+You get the same file as with ⌃⌥S, in the same browsers. In Safari it takes the page in front.
+
 ## What it saves
 
 Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
@@ -47,7 +53,7 @@ It is as large as the video plays, so pick a higher quality in the player for a 
 
 Rabbit → **Save All Pictures on Page…**. Grabbit counts the pictures and asks before it saves anything. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
 
-This is separate from the shortcut: ⌃⌥S always saves just what you point at. Icons, avatars and videos are left out, and so are pictures the page hasn't loaded yet, so scroll down first on long pages. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
+This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it down, always take just what you point at. Icons, avatars and videos are left out, and so are pictures the page hasn't loaded yet, so scroll down first on long pages. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
 
 ## The rabbit tells you what happens
 
@@ -75,7 +81,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, or choose **Save Video Frame** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
+The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
 
 ## Settings
 

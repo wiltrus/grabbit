@@ -138,7 +138,7 @@ test("a page in a frame tells the page around it", async () => {
     frame.contentWindow.postMessage = what => asked.push(plain(what))
     // What it sends can't be changed. Firefox throws then, and the answer would be lost.
     const tell = what => {
-        const data = { grabbit: "a", at: [10, 20], screen: [218, 363], time: 5, ratio: 1.5, turns: 0, dropped: false, free: false, ...what }
+        const data = { grabbit: "a", at: [10, 20], screen: [218, 363], time: Date.now(), ratio: 1.5, turns: 0, dropped: false, free: false, ...what }
         for (const part of [data, data.thing, data.thing?.box]) Object.freeze(part)
         window.dispatchEvent(new window.MessageEvent("message", { data, source: frame.contentWindow }))
     }
@@ -167,6 +167,35 @@ test("a page in a frame tells the page around it", async () => {
     window.grabbitPlace([218, 363], [100, 200, 1000, 880], 1)
     await sleep(200)
     assert.deepEqual([told.length, last().free, last().at], [silent + 2, true, [118, 83]])
+})
+
+test("a frame the rabbit has left says so late, and the place it was let go is kept", async () => {
+    const boxes = { body: [0, 0, 1000, 800], frame: [500, 20, 300, 200], one: [20, 20, 400, 300] }
+    const { window, document, drag, told, last } = page(`<body id=body><img id=one src="https://cdn.example.com/one.jpg"><iframe id=frame></iframe></body>`, boxes)
+    const source = document.getElementById("frame").contentWindow, thing = { key: "k", kind: "picture", box: [0, 0, 300, 200], round: 0, behind: "" }
+    const tell = what => window.dispatchEvent(new window.MessageEvent("message", { data: { grabbit: "a", ...what }, source }))
+    const inside = { at: [10, 20], screen: [610, 320], time: Date.now(), ratio: 1, turns: 0, dropped: false, free: false, thing }
+    window.pull("a")
+    tell(inside)
+    assert.equal(last().thing.key, "k")
+    await sleep(5)
+    drag("dragover", 200, 100)
+    drag("drop", 200, 100)
+    const count = told.length
+    tell(inside)
+    tell({ ...inside, time: undefined })  // Firefox
+    tell({ out: true })
+    await sleep(120)
+    assert.equal(told.length, count)
+    assert.deepEqual(plain(window.grabbitAt), { x: 200, y: 100 })
+    assert.deepEqual([last().dropped, last().thing.box], [true, [20, 20, 400, 300]])
+    // Out of the page from there.
+    window.pull("a2")
+    tell({ ...inside, grabbit: "a2", time: Date.now() })
+    tell({ grabbit: "a2", out: true })
+    await sleep(120)
+    assert.deepEqual(last(), { grabbit: "a2", out: true })
+    assert.equal(window.grabbitAt, undefined)
 })
 
 test("let go before the browser knew: Grabbit gives the place on the screen", async () => {

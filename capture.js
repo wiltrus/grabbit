@@ -1359,7 +1359,7 @@ const pick = asked => {
         globalThis.grabbitLeave?.()  // One rabbit at a time.
         const view = window, root = document.documentElement, mark = Math.random().toString(36).slice(2, 8)
         let at = null, where = null, element = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
-        let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2
+        let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
         const parentOf = e => e.parentElement || e.getRootNode().host || null
@@ -1469,7 +1469,7 @@ const pick = asked => {
 
         // Out of the page, or on its way into a frame in it, which then tells.
         function leave() {
-            if (put) return
+            if (put || dropped) return
             clearTimeout(leaving)
             delete globalThis.grabbitAt
             leaving = setTimeout(() => {
@@ -1482,6 +1482,7 @@ const pick = asked => {
         function move(e, free = false) {
             if (put && !free) return
             clearTimeout(leaving)
+            inFrame = null
             at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
             if (!free) spot(e)
             // In Firefox everything in a drag has the time it began, so there Grabbit has to do without.
@@ -1510,9 +1511,12 @@ const pick = asked => {
                 const what = JSON.parse(JSON.stringify(e.data))  // Firefox lets nobody change what another page has sent.
                 // From the page this frame is in: the place, when only that knew it.
                 if (what.place) return e.source === view.parent && settle(...what.place, what.screen)
-                if (what.out) return leave()
+                // What it says comes a little late, and by then the pointer can be on something else here.
+                if (what.out) return inFrame === e.source && leave()
+                if (what.time < where?.time || (dropped && !what.dropped)) return
                 const frame = frameOf(document, e.source)
                 if (!frame || (put && !what.free)) return
+                inFrame = e.source
                 clearTimeout(leaving)
                 clearTimeout(asked)
                 // From its places to the ones here.

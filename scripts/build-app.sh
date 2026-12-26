@@ -77,7 +77,7 @@ info = dict(
     CFBundleShortVersionString=version, CFBundleVersion=version, LSMinimumSystemVersion="13.0",
     GrabbitBundledTools=tools == "1", LSUIElement=True, LSApplicationCategoryType="public.app-category.productivity",
     NSHumanReadableCopyright="© 2026 Marcus Wilter. MIT License.",
-    NSAppleEventsUsageDescription="Grabbit needs the address of your current tab to save a post when you press the shortcut.",
+    NSAppleEventsUsageDescription="Grabbit needs the address of your current tab to save a post when you press the shortcut or drop the rabbit there.",
     NSDocumentsFolderUsageDescription="Allow Grabbit to save pictures and videos in the folder you chose.",
     NSDesktopFolderUsageDescription="Allow Grabbit to save pictures and videos in the folder you chose.",
     NSDownloadsFolderUsageDescription="Allow Grabbit to save pictures and videos in the folder you chose.",
