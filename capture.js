@@ -4,6 +4,8 @@
 // picture that only this page has.
 // For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
 // GRABBIT-PAGE:{page, title, links} instead, and never a GRABBIT: line.
+// For Save Video Frame, it turns on MOMENT. Then the line is the picture a video shows right now, as a data: link,
+// or the video's file and how far into it the picture is, when only Grabbit can read that file.
 // When a site turned Grabbit away from a file, Grabbit puts links in place of FILES below. Then the browser,
 // which has the login, fetches the first of them that is a file.
 //
@@ -15,9 +17,9 @@ const pick = outside => {
 
     // <core>
     // tests/capture.test.mjs runs everything between the core markers.
-    // wholePage is only for Save All Pictures on Page, a command of its own. Then the answer is
-    // {title, links} for every picture, and the pointer doesn't matter.
-    function resolve(SITES, location, document, pointed, wholePage) {
+    // task is only for the commands apart from the shortcut. true is Save All Pictures on Page: then the answer is
+    // {title, links} for every picture, and the pointer doesn't matter. {moment} is Save Video Frame, see moment().
+    function resolve(SITES, location, document, pointed, task) {
         const PREFIX = /^(?:www|mobile|old|new|m)\./
         const full = (pattern, text) => new RegExp("^(?:" + pattern + ")$").test(text)
         const expand = (template, m) => template.replace(/\$(\d)/g, (_, n) => (m[+n] || ""))
@@ -216,6 +218,63 @@ const pick = outside => {
             }
             const file = copy.toDataURL("image/png"), smaller = file.length < MOST_HANDED ? file : copy.toDataURL("image/jpeg", 0.95)
             return smaller.startsWith("data:image/") ? smaller : ""  // "data:," when it's larger than a browser can paint.
+        }
+
+        // The video under the pointer, or the largest one on the screen, if it has something to show. moment "look" only
+        // tells about it, so the right frame of the page can be asked. "take" gives the picture it shows right now, at the
+        // size it plays and without the player's buttons, with the post or page it is from and how far into it that is.
+        // The browser lets no page read the pictures of a video from another site. Then it is the file, for save.py to look in.
+        function moment({ moment, from: top }) {
+            const view = document.defaultView, all = [], box = e => e.getBoundingClientRect()
+            const size = e => {
+                const r = box(e)
+                return Math.max(0, Math.min(r.right, view.innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, view.innerHeight) - Math.max(r.top, 0))
+                    * (e.paused ? 1 : 3)  // One that plays, unless it's a small one beside a film that is held.
+            }
+            const look = root => {
+                for (const e of root.querySelectorAll("*")) {
+                    if (e.shadowRoot) look(e.shadowRoot)
+                    // YouTube's advertisements play in the same player as the video.
+                    if (e.tagName !== "VIDEO" || isAd(e.currentSrc) || e.closest(".ad-showing")) continue
+                    // One that waits to be started shows its poster, and isn't a video yet to whoever looks at it.
+                    const started = !e.poster || e.currentTime > 0 || e.played.length
+                    if (started && e.videoWidth && e.readyState > 1 && size(e) && isShowing(e)) all.push(e)
+                }
+            }
+            if (!isAd(location.href)) look(document)
+            const middleIn = (a, b) => {
+                const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2
+                return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
+            }
+            const over = e => pointed ? +(e === pointed || middleIn(box(pointed), box(e)) || middleIn(box(e), box(pointed))) : 0
+            const video = all.sort((a, b) => over(b) - over(a) || size(b) - size(a))[0]
+            if (!video) return moment === "look" ? null : ""
+            let depth = 0
+            for (let w = view; w !== w.parent; w = w.parent) depth++
+            if (moment === "look") return { over: over(video), size: size(video), depth }
+            pointed = video
+            // A broadcast has no beginning, so there it is the time of the day.
+            const now = new Date(), live = video.duration === Infinity || video.currentTime > 1e6
+            const seconds = live ? now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() : video.currentTime
+            const from = FROM + encodeURIComponent(site && known(site) || top || page)
+            const at = "&grabbit-at=" + seconds.toFixed(2) + (live ? "&grabbit-live" : "")
+            flash(document, video, "data:,")
+            const picture = document.createElement("canvas")
+            picture.width = video.videoWidth
+            picture.height = video.videoHeight
+            try {
+                const paint = picture.getContext("2d")
+                paint.drawImage(video, 0, 0, picture.width, picture.height)
+                // A locked video (DRM) is only black.
+                if (video.mediaKeys && !painted(picture)) return page + from + at + "&grabbit-locked"
+                const file = picture.toDataURL("image/png"), smaller = file.length < MOST_HANDED ? file : picture.toDataURL("image/jpeg", 0.95)
+                // The player picks the quality, and more can be had by asking it.
+                return smaller + from + at + (/^blob:/.test(video.currentSrc) ? "&grabbit-auto" : "")
+            } catch (e) {
+                if (video.mediaKeys) return page + from + at + "&grabbit-locked"
+                const file = withPage(video.currentSrc).split("#")[0]
+                return file ? file + from + at : ""
+            }
         }
 
         // The <canvas> under the pointer, and others that lie on it or under it: many draw a chart or a map in
@@ -1119,12 +1178,13 @@ const pick = outside => {
             if (!links.size) look(document)
             return { title: document.title || "", links: [...links] }
         }
-        if (wholePage === true) return pictures()
+        if (task === true) return pictures()
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
         const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost)))
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
+        if (task?.moment) return moment(task)
         if (isAd(location.href)) return ""  // Inside the advertising player's own frame.
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
@@ -1223,7 +1283,7 @@ const pick = outside => {
     // Runs in the page, and with what that found (outside) in each of its frames.
     // Pages without a doctype only match links with a bare :hover, so it needs company.
     const hovered = Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
-    if (typeof outside !== "string") return resolve(SITES, location, document, hovered)
+    if (typeof outside !== "string") return resolve(SITES, location, document, hovered, outside)
     // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
     // its own can be in the way, so then it is about the video that fills the frame.
     let depth = 0
@@ -1253,11 +1313,23 @@ function grabbitInside(answers, page) {
     return !link || link.startsWith("data:") || link.includes("#grabbit-from=") ? link
         : link + "#grabbit-from=" + encodeURIComponent(page.split("#")[0])
 }
+// Save Video Frame: which of the frames has the video that was meant. Each has told about its own.
+function grabbitShowing(frames) {
+    const found = frames.map((video, at) => ({ ...video, at })).filter(video => video.size)
+    return found.sort((a, b) => b.over - a.over || (a.over && b.depth - a.depth) || b.size - a.size)[0]?.at ?? -1
+}
 // </inside>
 
 const files = /*FILES*/null
-let link = files ? "" : await tab.evaluate(pick)
-if (files) {
+const videoFrame = /*MOMENT*/false
+let link = files || videoFrame ? "" : await tab.evaluate(pick)
+if (videoFrame) {
+    // Another player in the way must never stop the grab.
+    const late = new Promise(done => setTimeout(done, 1200)), frames = [tab, ...tab.frames().slice(1, 60)]
+    const seen = await Promise.all(frames.map(f => Promise.race([f.evaluate(pick, { moment: "look" }), late]).catch(() => null)))
+    const right = frames[grabbitShowing(seen)]
+    if (right) link = await right.evaluate(pick, { moment: "take", from: tab.url().split("#")[0] })
+} else if (files) {
     for (const file of files.filter(file => file.startsWith("https://"))) {
         const answer = await fetch(file).catch(() => null)
         const type = (answer?.headers.get("content-type") || "").split(";")[0].trim().toLowerCase()

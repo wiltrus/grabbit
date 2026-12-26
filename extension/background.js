@@ -79,51 +79,77 @@ async function showAccess() {
     } catch {}
 }
 
+// Asks every frame of the page. An advertisement can hang in one of them, and the browser keeps all the
+// answers until the last one has come. So each frame also tells on its own, and this goes on without the
+// late ones: the app doesn't wait for long either.
+async function askFrames(tabId, outside) {
+    const told = [], tell = String(Math.random())
+    const hear = (message, sender) => {
+        if (message?.tell === tell) told.push({ frameId: sender.frameId, result: message.answer })
+    }
+    ext.runtime.onMessage.addListener(hear)
+    try {
+        return await Promise.race([
+            ext.scripting.executeScript({
+                target: { tabId, allFrames: true },
+                injectImmediately: true,
+                func: grabbitPick,
+                args: [GRABBIT_SITES, outside, tell],
+            }),
+            new Promise((done) => setTimeout(() => done(told), 800)),
+        ])
+    } finally {
+        ext.runtime.onMessage.removeListener(hear)
+    }
+}
+
 // The page script adds this when the pointer is on another site's player. Only the page inside the
 // frame knows what plays there, so the same script runs in that one too: the innermost frame with the
-// pointer in it. Advertising frames can load forever, so this doesn't wait for long.
+// pointer in it.
 const IN_FRAME = "&grabbit-frame"
 // And this when the browser didn't remember which stream a video plays. The player does, but only
 // scripts that are part of the page can see it. Firefox before 128 can't run one, and does without.
 const ASK_PLAYER = "&grabbit-more"
 
-async function insideFrame(tabId, outside, page, world = "ISOLATED") {
-    const all = await Promise.race([
-        ext.scripting.executeScript({
-            target: { tabId, allFrames: true },
-            world,
-            injectImmediately: true,
-            func: grabbitPick,
-            args: [GRABBIT_SITES, outside],
-        }).catch(() => []),
-        new Promise((done) => setTimeout(() => done([]), 1500)),
-    ])
-    return grabbitInside(all.map((frame) => frame.result), page)
-}
-
 async function findLink(tabId, page) {
-    const onPage = async (world) => {
+    const askPage = async (world, frameIds, ...outside) => {
         const [frame] = await ext.scripting.executeScript({
-            target: { tabId },
+            target: { tabId, ...(frameIds && { frameIds }) },
             world,
             func: grabbitPick,
-            args: [GRABBIT_SITES],
+            args: [GRABBIT_SITES, ...outside],
         })
-        return typeof frame?.result === "string" ? frame.result : ""
+        return frame?.result
     }
-    let link = await onPage("ISOLATED"), ask = onPage
+    let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
+    if (typeof link !== "string") link = ""
     if (!link || link.includes(IN_FRAME)) {
-        const outside = link, inside = await insideFrame(tabId, outside, page)
+        const outside = link, all = await askFrames(tabId, outside).catch(() => [])
+        const inside = grabbitInside(all.map((frame) => frame.result), page)
         if (inside) {
+            const right = all.find((frame) => frame.result?.link && inside.startsWith(frame.result.link))
             link = inside
-            ask = (world) => insideFrame(tabId, outside, page, world)
+            ask = async () => grabbitInside([await askPage("MAIN", [right.frameId], outside)], page)
         }
     }
     if (link.includes(ASK_PLAYER)) {
-        const better = await ask("MAIN").catch(() => "")
+        const better = await ask().catch(() => "")
         if (typeof better === "string" && better.includes("&grabbit-stream=")) link = better
     }
     return link
+}
+
+// Save Video Frame. Every frame of the page tells about its video, and the one that was meant takes the picture.
+async function findMoment(tabId, page) {
+    const all = await askFrames(tabId, { moment: "look" })
+    const right = all[grabbitShowing(all.map((frame) => frame.result))]
+    if (!right) return ""
+    const [frame] = await ext.scripting.executeScript({
+        target: { tabId, frameIds: [right.frameId] },
+        func: grabbitPick,
+        args: [GRABBIT_SITES, { moment: "take", from: page.split("#")[0] }],
+    })
+    return typeof frame?.result === "string" ? frame.result : ""
 }
 
 async function onHostMessage(message) {
@@ -136,7 +162,7 @@ async function onHostMessage(message) {
     if (message.type === "reload") return ext.runtime.reload()
     if (message.type === "pictures") return pictures(message.id)
     if (message.type === "file") return file(message)
-    if (message.type !== "grab") return
+    if (message.type !== "grab" && message.type !== "moment") return
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
     try {
         const win = await ext.windows.getLastFocused()
@@ -156,7 +182,7 @@ async function onHostMessage(message) {
                     return
                 }
             }
-            reply.link = await findLink(tab.id, tab.url || "")
+            reply.link = await (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "")
             if (reply.link) answered = message.id
         }
     } catch (e) {

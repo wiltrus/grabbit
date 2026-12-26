@@ -5,6 +5,7 @@
     "methods": ["video"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
+  "at": "&t=$1s",
   "many": [{ "host": "youtube\\.com", "url": "/?|/(?:@|channel/|c/|user/|feed/|results|playlist|hashtag/).*" }],
   "rules": [
     {

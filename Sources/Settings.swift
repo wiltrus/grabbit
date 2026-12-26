@@ -219,6 +219,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         stopRecording()
         shortcutButton.title = config.shortcut.display
         shortcutNote.stringValue = "Click the keys to change them."
+            + (config.shortcut.withOneMore.map { " \($0.display) saves the picture a video shows." } ?? "")
         resetButton.isHidden = config.shortcut == .standard
         folderLabel.stringValue = (config.saveFolder.path as NSString).abbreviatingWithTildeInPath
         qualityPopup.selectItem(at: config.quality == "best" ? 1 : 0)
@@ -314,11 +315,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func resetShortcut() { apply(.standard) }
 
-    /// True when the shortcut was pressed as the new keys for itself. macOS gives it to Grabbit as the
+    /// True when one of Grabbit's shortcuts was pressed as the new keys. macOS gives it to Grabbit as the
     /// shortcut, so the window never sees the keys.
-    func keptShortcut() -> Bool {
+    func keptShortcut(_ pressed: Shortcut?) -> Bool {
         guard recording, window?.isKeyWindow == true else { return false }
-        refresh()
+        if let pressed, pressed != Config.shared.shortcut { apply(pressed) } else { refresh() }
         return true
     }
 

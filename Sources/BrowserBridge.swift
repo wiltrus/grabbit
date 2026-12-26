@@ -95,6 +95,8 @@ enum BrowserBridge {
 
     private struct Question {
         let browser: String
+        /// The page's address is no help when what a video shows was asked for.
+        let moment: Bool
         let done: (Outcome) -> Void
         /// An answer from a window without the keyboard. Used if no better one comes.
         var spare: Outcome?
@@ -150,17 +152,19 @@ enum BrowserBridge {
 
     private static func answer(_ id: String, _ outcome: Outcome) {
         guard let asked = waiting.removeValue(forKey: id) else { return }
-        if case .noAnswer = outcome { fallback(asked.browser, asked.done) } else { asked.done(outcome) }
+        if case .noAnswer = outcome, !asked.moment { fallback(asked.browser, asked.done) } else { asked.done(outcome) }
     }
 
     /// Asks the browser in front for the post under the pointer. Calls back on the main queue.
-    static func grab(from bundleID: String, done: @escaping (Outcome) -> Void) {
+    /// moment: for what the video there shows right now instead. An extension from before 0.7.0 doesn't answer that.
+    static func grab(from bundleID: String, moment: Bool = false, done: @escaping (Outcome) -> Void) {
         observe()
         let id = UUID().uuidString
-        waiting[id] = Question(browser: bundleID, done: done)
-        center.postNotificationName(.init("no.wiltrus.grabbit.grab"), object: nil, userInfo: ["id": id],
-                                    deliverImmediately: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        waiting[id] = Question(browser: bundleID, moment: moment, done: done)
+        center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
+                                    userInfo: ["id": id], deliverImmediately: true)
+        // A picture from a 4K video takes a moment to write down.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (moment ? 6 : 1.5)) {
             answer(id, waiting[id]?.spare ?? .noAnswer)
         }
     }

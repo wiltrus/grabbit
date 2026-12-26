@@ -1,5 +1,5 @@
+import AppKit
 import Carbon
-import Foundation
 
 /// A global keyboard shortcut.
 struct Shortcut: Equatable {
@@ -8,6 +8,24 @@ struct Shortcut: Equatable {
     var label: String
 
     static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), label: "S")
+
+    /// The same with another key held down, for the picture a video shows: ⌃⌥⇧S. At least three of them,
+    /// and ⌃ among them, since the apps use the others: ⌥⇧⌘S is Save for Web. nil when all four are in use already.
+    var withOneMore: Shortcut? {
+        var all = modifiers, count = modifiers.nonzeroBitCount
+        let least = max(3, count + 1)
+        for key in [controlKey, shiftKey, optionKey, cmdKey] where count < least && all & UInt32(key) == 0 {
+            all |= UInt32(key)
+            count += 1
+        }
+        return count == least ? Shortcut(keyCode: keyCode, modifiers: all, label: label) : nil
+    }
+
+    /// For a menu.
+    var flags: NSEvent.ModifierFlags {
+        let known: [(Int, NSEvent.ModifierFlags)] = [(controlKey, .control), (optionKey, .option), (shiftKey, .shift), (cmdKey, .command)]
+        return known.reduce(into: []) { if modifiers & UInt32($1.0) != 0 { $0.insert($1.1) } }
+    }
 
     var display: String {
         var text = ""

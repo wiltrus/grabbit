@@ -201,6 +201,8 @@ FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
+# Save Video Frame: how far into the video it is. For a broadcast, the time of the day.
+MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked|auto))*)")
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
@@ -2550,8 +2552,13 @@ def download(post):
 # The app adds this to the address of the open page, when it couldn't see what the pointer was on.
 # With "=extension", the browser could show it with Grabbit's extension.
 ONLY_PAGE = re.compile(r"#grabbit-page(=extension)?$")
-# YouTube pages with many videos. yt-dlp would take one of them, and not the one that was meant.
+
+
 def save_link(url):
+    if moment := MOMENT.search(url.partition(FROM_PAGE)[2]):
+        if "&grabbit-locked" in moment[2]:
+            return result(False, "This video is DRM protected, so its picture can't be saved.", reason="drm", page=split_page(url)[1])
+        return moment_from_file(url, float(moment[1]))
     page = ONLY_PAGE.search(url)
     if not page:
         return save_post(url)
@@ -2876,6 +2883,8 @@ def save_handed(link):
     except ValueError:
         data, post = b"", None
     page = split_page(link[len(head):])[1]
+    if moment := MOMENT.search(after):
+        return save_moment(data, page, float(moment[1]), moment[2])
     post = post or {
         "site": {"name": HOST_PREFIX.sub("", (urlsplit(page).hostname or "").lower()) if page else "the page", "key": "Web",
                  "download": {"sound": True}},
@@ -2886,6 +2895,71 @@ def save_handed(link):
         if mime_type(file) not in EXTENSIONS:
             return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
         return download_alone({**post, "methods": ["handed"], "handed": str(file)})
+
+
+def clock(seconds, units=False):
+    """How far into a video something is: 1:23, or 1m23s45 for a file name."""
+    whole = int(seconds)
+    hours, minutes, rest = whole // 3600, whole // 60 % 60, whole % 60
+    if units:
+        return (f"{hours}h{minutes:02}m" if hours else f"{minutes}m") + f"{rest:02}s{int(seconds * 100 + 0.5) % 100:02}"
+    return f"{hours}:{minutes:02}:{rest:02}" if hours else f"{minutes}:{rest:02}"
+
+
+def save_moment(data, page, at, about=""):
+    """The picture a video showed, named after the video and how far into it that was. about: what capture.js knows
+    about it. With &grabbit-auto the player picks the quality, so a small picture can be had larger."""
+    post = page and parse(page)
+    site = post["site"] if post else {}
+    source = post["source"] + (site.get("at", "").replace("$1", str(int(at))) if "&grabbit-live" not in about else "") if post else page
+    name = site.get("name") or HOST_PREFIX.sub("", (urlsplit(page or "").hostname or "the page").lower())
+    key = post["key"] if post else "Web_" + hashlib.sha256((page or "").encode()).hexdigest()[:16]
+    with tempfile.TemporaryDirectory(prefix="grabbit-") as folder:
+        file = Path(folder, "file")
+        file.write_bytes(data)
+        width, height = picture_sizes([file]).get(file, (0, 0))
+        if not width or mime_type(file) not in EXTENSIONS:
+            return result(False, "Could not read the picture from this video.", reason="failed")
+        out = download_alone({"site": {"name": name, "key": "Web"}, "key": f"{key}_{clock(at, True)}", "source": source, "media": source,
+                              "video_url": source, "methods": ["handed"], "handed": str(file)})
+    if out["ok"] and not out["message"].startswith("Already in"):
+        out["message"] = f"Saved the picture at {clock(at)} from {name} to {folder_name()}. {width} × {height}."
+        if "&grabbit-auto" in about and min(width, height) < 720:
+            out["message"] += " Pick a higher quality in the player for a sharper one."
+    return out
+
+
+def moment_from_file(url, at):
+    """A picture from a video on another site, which the browser shows, but lets no page read. Fetches the video, and
+    takes the picture from that."""
+    page = split_page(url)[1]
+    try:
+        post = generic(url)
+    except ValueError:
+        post = None
+    if not post or is_local(urlsplit(post["media"]).hostname):
+        return result(False, "Could not read the picture from this video.", reason="failed")
+    errors = []
+    with tempfile.TemporaryDirectory(prefix="grabbit-") as folder:
+        video, picture = Path(folder, "video"), Path(folder, "picture.png")
+        for link in post["larger"][:2] + [post["media"]]:
+            try:
+                code, _, err = run_download(file_command(link, post["referer"], video), folder, time.monotonic() + IDLE_SECONDS)
+            except subprocess.TimeoutExpired:
+                return result(False, SILENT, reason="timeout", page=page)
+            errors.append(err)
+            if code or not mime_type(video).startswith("video/"):
+                continue
+            # The browser shows the last picture before that time, and ffmpeg gives the first one after it.
+            each = re.search(r"([\d.]+) fps", probe(video) or "")
+            each = 1 / float(each[1]) if each and float(each[1]) > 1 else 0.04
+            for start in (at - each + 0.002, at - 0.5, 0):
+                subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{max(0, start):.3f}", "-i", str(video),
+                                "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
+                if picture.exists() and picture.stat().st_size:
+                    return save_moment(picture.read_bytes(), page, at)
+    reason, message = explain(errors, [])
+    return result(False, message, reason=reason, page=page)
 
 
 def save_image(data):

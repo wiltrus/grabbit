@@ -6,6 +6,8 @@
 //
 //   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
+//   app  → host → extension   "no.wiltrus.grabbit.askMoment" {id}       what does the video under it show right now?
+//                                                                        The answer is a result, as for grab.
 //   app  → host → extension   "no.wiltrus.grabbit.askFile" {id, grab, links}  the site turned Grabbit away, so
 //                                                                        fetch the file that grab was about
 //   extension → host → app    "no.wiltrus.grabbit.file" {id, link}
@@ -90,6 +92,9 @@ func linkInfo(_ message: [String: Any]) -> [String: Any] {
 center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue: .main) { note in
     let id = note.userInfo?["id"] as? String ?? ""
     send(["type": "grab", "id": id])
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.askMoment"), object: nil, queue: .main) { note in
+    send(["type": "moment", "id": note.userInfo?["id"] as? String ?? ""])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askFile"), object: nil, queue: .main) { note in
     let info = note.userInfo ?? [:]

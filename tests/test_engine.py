@@ -905,6 +905,85 @@ class PageAgain(unittest.TestCase):
                     self.assertFalse(save.main("url", (junk + page).encode())["ok"])
             self.assertEqual(len(list(Path(tmp).iterdir())), 2)
 
+    def test_the_picture_a_video_shows(self):
+        """Save Video Frame: named after the video and how far into it that was."""
+        text = lambda width, height, seed=1: "data:image/png;base64," + save.base64.b64encode(drawing(width, height, seed)).decode()
+        since = lambda page, rest: "#grabbit-from=" + urllib.parse.quote(page, safe="") + rest
+        video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", dict):
+            grab = lambda link: save.main("url", link.encode())
+            where = " to " + Path(tmp).name
+            names = lambda out: [re.sub(r"^[\d-]{10}_", "", Path(f).name) for f in out["files"]]
+            first = grab(text(1920, 1080) + since(video, "&grabbit-at=83.46&grabbit-auto"))
+            self.assertEqual((first["ok"], first["message"], first["site"], first["page"]),
+                             (True, f"Saved the picture at 1:23 from YouTube{where}. 1920 × 1080.", "YouTube", video + "&t=83s"))
+            self.assertEqual(names(first), ["YT_dQw4w9WgXcQ_1m23s46_01.png"])
+            self.assertEqual(Path(first["files"][0]).read_bytes(), drawing(1920, 1080))
+            # The same moment again, and another one. The video itself isn't here yet.
+            self.assertEqual(grab(text(1920, 1080) + since(video, "&grabbit-at=83.46&grabbit-auto"))["message"][:7], "Already")
+            other = grab(text(640, 360) + since(video, "&grabbit-at=83.50&grabbit-auto"))
+            self.assertEqual(names(other), ["YT_dQw4w9WgXcQ_1m23s50_01.png"])
+            self.assertTrue(other["message"].endswith("640 × 360. Pick a higher quality in the player for a sharper one."), other["message"])
+            self.assertEqual(save.already_saved(Path(tmp), "YT_dQw4w9WgXcQ"), [])
+            # A file has only one quality, and an unknown page no address for a moment.
+            plain = grab(text(640, 360) + since("https://www.example.com/film", "&grabbit-at=3723.05"))
+            self.assertEqual((plain["message"], plain["page"], plain["site"]),
+                             (f"Saved the picture at 1:02:03 from example.com{where}. 640 × 360.", "https://www.example.com/film", "example.com"))
+            self.assertRegex(names(plain)[0], r"^Web_[0-9a-f]{16}_1h02m03s05_01\.png$")
+            live = grab(text(1280, 720) + since(video, "&grabbit-at=52325.00&grabbit-live&grabbit-auto"))
+            self.assertEqual((names(live), live["page"]), (["YT_dQw4w9WgXcQ_14h32m05s00_01.png"], video))
+            self.assertEqual(grab(text(1280, 720) + since("https://vimeo.com/76979871", "&grabbit-at=9.00"))["page"], "https://vimeo.com/76979871#t=9s")
+            locked = grab("https://films.example.com/1" + since("https://films.example.com/1", "&grabbit-at=12.00&grabbit-locked"))
+            self.assertEqual((locked["ok"], locked["reason"], locked["message"]), (False, "drm", "This video is DRM protected, so its picture can't be saved."))
+            self.assertFalse(grab("data:image/png;base64,AAAA" + since(video, "&grabbit-at=1.00"))["ok"])
+            self.assertEqual(len(list(Path(tmp).iterdir())), 5)
+
+    def test_how_far_into_a_video(self):
+        for seconds, said, name in ((0, "0:00", "0m00s00"), (9.99, "0:09", "0m09s99"), (83.46, "1:23", "1m23s46"),
+                                    (59.05, "0:59", "0m59s05"), (3600, "1:00:00", "1h00m00s00"), (36125.1, "10:02:05", "10h02m05s10")):
+            self.assertEqual((save.clock(seconds), save.clock(seconds, True)), (said, name))
+
+    def test_the_picture_from_a_video_on_another_site(self):
+        """The browser shows it, but lets no page read it. So it comes from the file."""
+        film, page = "https://cdn.example.net/film.mp4", "https://example.com/films"
+        asked = []
+        def grab(link=film, at="1.00", fetched=True, first=True):
+            asked.clear()
+            def fetch(cmd, folder, deadline):
+                if "-o" not in cmd:  # Then it's the picture itself, on its way to the folder.
+                    return download(cmd, folder, deadline)
+                asked.append(cmd[-1])
+                if fetched:
+                    Path(cmd[cmd.index("-o") + 1]).write_bytes(b"\0\0\0\x18ftypmp42" + b"\0" * 64)
+                return (0, "", "") if fetched else (22, "", "curl: (22) The requested URL returned error: 404")
+            def run(cmd, **how):
+                if cmd[0] != "/bin/ffmpeg":
+                    return real(cmd, **how)
+                self.assertFalse([part for part in cmd if "://" in part])  # It only reads the file.
+                asked.append(cmd[cmd.index("-ss") + 1])
+                if first or len(asked) > 2:
+                    Path(cmd[-1]).write_bytes(drawing(800, 800))
+                return mock.Mock(returncode=0)
+            real, download = subprocess.run, save.run_download
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", dict), \
+                    mock.patch.object(save, "run_download", fetch), mock.patch.object(save, "is_local", lambda host: host == "router.local"), \
+                    mock.patch.object(save, "probe", return_value="Video: h264, 800x800, 25 fps, 25 tbr"), \
+                    mock.patch.object(save, "tool", lambda name: "/bin/" + name), mock.patch.object(save.subprocess, "run", run):
+                return save.main("url", (link + "#grabbit-from=" + urllib.parse.quote(page, safe="") + "&grabbit-at=" + at).encode())
+
+        out = grab()
+        self.assertEqual((out["ok"], out["message"][:36], out["message"][-10:]), (True, "Saved the picture at 0:01 from examp", "800 × 800."), out)
+        self.assertEqual((asked, out["page"]), ([film, "0.962"], page))  # The picture that begins at 0.96.
+        self.assertTrue(grab(at="0.00")["ok"])
+        self.assertEqual(asked, [film, "0.000"])
+        # Past the last picture: the one before.
+        self.assertTrue(grab(at="9.00", first=False)["ok"])
+        self.assertEqual(asked, [film, "8.962", "8.500"])
+        gone = grab(fetched=False)
+        self.assertEqual((gone["ok"], gone["reason"], gone.get("ask")), (False, "missing", None))
+        self.assertFalse(grab("https://router.local/film.mp4")["ok"])
+        self.assertEqual(asked, [])
+
     def test_the_browser_is_asked_for_what_a_site_refused(self):
         page = "#grabbit-from=https%3A%2F%2Fwork.example.com%2Fboard"
         def ask(link, reason="refused", ok=False):

@@ -56,7 +56,7 @@ test("the Firefox build's scripts parse", () => {
 // A fake browser, just enough for background.js to start and say hello to grabbit-host.
 function fakeBrowser() {
     const listener = () => ({ addListener() {} })
-    const sent = [], reloads = [], hear = []
+    const sent = [], reloads = [], hear = [], told = new Set()
     const api = {
         runtime: {
             connectNative: () => ({
@@ -64,12 +64,13 @@ function fakeBrowser() {
             }),
             reload: () => reloads.push(1),
             getManifest: () => ({ version: "1" }),
-            onStartup: listener(), onInstalled: listener(), onMessage: listener(),
+            onStartup: listener(), onInstalled: listener(),
+            onMessage: { addListener: (f) => told.add(f), removeListener: (f) => told.delete(f) },
         },
         permissions: { contains: async () => true, onAdded: listener(), onRemoved: listener() },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     }
-    return { api, sent, reloads, hear }
+    return { api, sent, reloads, hear, told }
 }
 
 test("the extension reads itself again when the app asks", () => {
@@ -151,9 +152,9 @@ test("a player in a frame, and a player that has to be asked", async () => {
     chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
     const grab = async answer => {
         const asked = []
-        chrome.api.scripting = { executeScript: async ({ target, world, args }) => {
-            asked.push((target.allFrames ? "frames " : "page ") + world)
-            return [answer(target.allFrames, world, args[1])].flat().map(result => ({ result }))
+        chrome.api.scripting = { executeScript: async ({ target, world = "ISOLATED", args }) => {
+            asked.push((target.allFrames ? "frames " : target.frameIds ? "frame " + target.frameIds + " " : "page ") + world)
+            return [answer(target.allFrames, world, args[1])].flat().map((result, frameId) => ({ frameId, result }))
         } }
         await chrome.hear[0]({ type: "grab", id: "a" })
         return [chrome.sent.at(-1).link, asked]
@@ -169,8 +170,55 @@ test("a player in a frame, and a player that has to be asked", async () => {
     const page = "https://news.example.com/1#grabbit-from=x&grabbit-length=9.00", more = page + "&grabbit-stream=y&grabbit-more"
     assert.deepEqual(await grab((frames, world) => world === "MAIN" ? more : page + "&grabbit-more"), [more, ["page ISOLATED", "page MAIN"]])
     assert.equal((await grab((frames, world) => world === "MAIN" ? "" : page + "&grabbit-more"))[0], page + "&grabbit-more")
+    // The player in a frame: only that frame is asked again.
+    const inside = "https://player.example.org/1#grabbit-from=x&grabbit-length=9.00&grabbit-more"
+    assert.deepEqual(await grab((frames, world) => world === "MAIN" ? found(1, inside + "&grabbit-stream=y") : frames ? [found(0, ""), null, found(1, inside)] : outside),
+        [inside + "&grabbit-stream=y", ["page ISOLATED", "frames ISOLATED", "frame 2 MAIN"]])
     // A picture or a known post is never looked up again.
     assert.deepEqual(await grab(() => "https://vimeo.com/2"), ["https://vimeo.com/2", ["page ISOLATED"]])
+})
+
+test("a frame that hangs doesn't keep the others quiet", async () => {
+    const chrome = fakeBrowser(), waits = []
+    const context = vm.createContext({ chrome: chrome.api, setTimeout: (f, ms) => { waits.push(ms); setTimeout(f, 5) } })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+        vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    }
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1" }] }
+    const listeners = chrome.told.size
+    let answers
+    chrome.api.scripting = { executeScript: ({ target, args }) => {
+        if (!target.allFrames) return Promise.resolve([{ result: args[1]?.moment ? "data:image/png;base64,iVBO#frame" + target.frameIds : "https://player.example.org/1#grabbit-from=x&grabbit-frame" }])
+        const tell = (message, frameId) => chrome.told.forEach(hear => hear(message, { frameId }))
+        answers(args[1]).forEach((answer, frameId) => tell({ tell: args[2], answer }, frameId))
+        tell({ tell: "another grab", answer: { depth: 1, over: true, link: "https://vimeo.com/2", size: 9 } }, 9)
+        return new Promise(() => {})
+    } }
+    const ask = async type => {
+        await chrome.hear[0]({ type, id: "a" })
+        return chrome.sent.at(-1).link
+    }
+    answers = () => [{ depth: 0, over: true, link: "" }, { depth: 1, over: true, link: "https://vimeo.com/1" }]
+    assert.equal(await ask("grab"), "https://vimeo.com/1#grabbit-from=https%3A%2F%2Fnews.example.com%2F1")
+    answers = what => [null, { over: 0, size: 900, depth: 1 }].slice(0, what.moment ? 2 : 0)
+    assert.equal(await ask("moment"), "data:image/png;base64,iVBO#frame1")
+    // None of them said anything: the frame's own address is still there. In time for the app, which waits 1.5 seconds.
+    answers = () => []
+    assert.equal(await ask("grab"), "https://player.example.org/1#grabbit-from=x&grabbit-frame")
+    assert.ok(waits.every(ms => ms <= 1000), String(waits))
+    assert.equal(chrome.told.size, listeners)
+})
+
+test("a frame tells the extension what it found, when it is asked to", () => {
+    const dom = new JSDOM("<body></body>", { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", runScripts: "outside-only" }), told = []
+    dom.window.chrome = { runtime: { sendMessage: async message => { told.push(message); throw new Error("Nobody listens") } } }
+    const run = args => dom.window.eval(core + "\n" + sites + `\ngrabbitPick(GRABBIT_SITES${args})`)
+    const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert.equal(run(""), link)
+    assert.deepEqual(told, [])
+    assert.equal(run(", undefined, 'x1'"), link)
+    assert.deepEqual(JSON.parse(JSON.stringify(told)), [{ tell: "x1", answer: link }])
 })
 
 test("all pictures on the page is its own question, and the shortcut never gets that answer", async () => {
@@ -201,6 +249,38 @@ test("all pictures on the page is its own question, and the shortcut never gets 
     // Not the page of a window behind.
     const behind = await ask("pictures", false)
     assert.deepEqual([behind.ran, behind.reply.error], [[], "not-in-front"])
+})
+
+test("the picture a video shows is its own question, to the frame that has the video", async () => {
+    const chrome = fakeBrowser(), asked = []
+    const context = vm.createContext({ chrome: chrome.api, setTimeout })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+        vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    }
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
+    let frames = []
+    chrome.api.scripting = { executeScript: async ({ func, target, args }) => {
+        asked.push(JSON.parse(JSON.stringify([func.name, target, args[1] ?? null])))
+        if (args[1]?.moment === "look") return frames
+        return [{ result: args[1]?.moment === "take" ? "data:image/png;base64,iVBO#grabbit-from=x&grabbit-at=1.00" : "https://vimeo.com/1" }]
+    } }
+    const ask = async type => {
+        asked.length = 0
+        await chrome.hear[0]({ type, id: "a" })
+        return chrome.sent.at(-1)
+    }
+    const video = (frameId, over, size) => ({ frameId, result: { over, size, depth: 1 } })
+    frames = [{ frameId: 0, result: null }, video(7, 0, 900), video(9, 1, 100), { frameId: 11 }]
+    const reply = await ask("moment")
+    assert.deepEqual([reply.type, reply.id, reply.link], ["result", "a", "data:image/png;base64,iVBO#grabbit-from=x&grabbit-at=1.00"])
+    assert.deepEqual(asked, [["grabbitPick", { tabId: 2, allFrames: true }, { moment: "look" }],
+        ["grabbitPick", { tabId: 2, frameIds: [9] }, { moment: "take", from: "https://news.example.com/1" }]])
+    frames = [{ frameId: 0, result: null }]
+    assert.deepEqual([(await ask("moment")).link, asked.length], ["", 1])
+    // The shortcut never gets that answer.
+    assert.equal((await ask("grab")).link, "https://vimeo.com/1")
+    assert.equal(JSON.stringify(asked).includes("moment"), false)
 })
 
 test("a file the site only gives to the browser", async () => {

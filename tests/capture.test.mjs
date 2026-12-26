@@ -859,6 +859,112 @@ test("The whole page: a small background and one in a shadow root", () => {
     assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["https://example.com/inside.jpg"])
 })
 
+// A page with videos. Each says in data-* what the browser would know about it.
+function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
+    const { window } = new JSDOM(html, { url }), painted = []
+    for (const e of window.document.querySelectorAll("[data-box]")) {
+        const [left, top, width, height] = e.dataset.box.split(" ").map(Number)
+        e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })
+    }
+    for (const e of window.document.querySelectorAll("video")) {
+        const { at = 12.345, length = 60, size = "1920 1080", ready = 4, locked, held } = e.dataset
+        const [videoWidth, videoHeight] = size.split(" ").map(Number)
+        const about = { videoWidth, videoHeight, readyState: +ready, currentTime: +at, duration: +length, paused: held !== undefined,
+            played: { length: +(at > 0) }, mediaKeys: locked === undefined ? null : {}, currentSrc: e.src }
+        for (const [name, value] of Object.entries(about)) Object.defineProperty(e, name, { value })
+    }
+    window.requestAnimationFrame = () => {}
+    window.HTMLCanvasElement.prototype.getContext = () => ({ clearRect() {}, drawImage(e) { painted.push(e.id) }, getImageData: read })
+    window.HTMLCanvasElement.prototype.toDataURL = function (type) {
+        painted.push(this.width + "x" + this.height)
+        read()
+        return type === "image/png" ? png : jpeg
+    }
+    const at = pointed ? window.document.querySelector(pointed) : null
+    return [resolve(sites, window.location, window.document, at, task), painted, window.document]
+}
+
+test("Save Video Frame: what the video under the pointer shows, at the size it plays", () => {
+    const url = "https://example.com/films", take = { moment: "take" }, from = "#grabbit-from=" + encodeURIComponent(url)
+    const film = "<video id=film src='blob:https://example.com/1' data-box='0 0 800 450'></video>"
+    const small = "<video id=small src='/loop.mp4' data-box='700 500 200 100' data-at=1.5></video>"
+    const [link, painted, page] = videoFrame(url, film + small, "#film", take)
+    assert.equal(link, "data:image/png;base64,iVBO" + from + "&grabbit-at=12.35&grabbit-auto")
+    assert.deepEqual(painted, ["film", "1920x1080"])
+    assert.ok(page.querySelector("[data-grabbit-flash]"), "shows which one it was")
+    // The one under the pointer, however small. Its buttons lie on top of it. The player doesn't pick a quality for a file.
+    const one = "data:image/png;base64,iVBO" + from + "&grabbit-at=1.50"
+    assert.equal(videoFrame(url, film + small, "#small", take)[0], one)
+    assert.equal(videoFrame(url, film + small + "<div id=buttons data-box='700 580 200 20'></div>", "#buttons", take)[0], one)
+    // Nothing under the pointer, as from the menu: the largest one, and rather one that plays.
+    const which = (html, at = null) => videoFrame(url, html, at, take)[1][0]
+    assert.equal(which(small + film), "film")
+    assert.equal(which(small + film.replace(">", " data-held>")), "film")
+    assert.equal(which(film.replace(">", " data-held>") + "<video id=other src='/b.mp4' data-box='0 450 800 300'></video>"), "other")
+    // Not started, so what it shows is a still. Not loaded, not on the screen, and none at all.
+    const still = film.replace(">", " poster='/still.jpg' data-at=0>")
+    for (const html of [still, film.replace("data-box", "data-ready=1 data-box"), film.replace("0 0 800", "0 900 800"), "<img id=film>"]) {
+        assert.equal(videoFrame(url, html, "#film", take)[0], "", html)
+        assert.equal(videoFrame(url, html, "#film", { moment: "look" })[0], null, html)
+    }
+    assert.equal(which(still + small), "small")
+    // An advertisement that plays on top of the film.
+    assert.equal(which(film.replace(">", " data-held>") + "<video id=ad src='https://r1.gvt1.com/videoplayback' data-box='0 0 800 450'></video>", "#film"), "film")
+    assert.equal(videoFrame(url, "<div class='html5-video-player ad-showing'>" + film + "</div>", "#film", take)[0], "")
+    assert.equal(videoFrame("https://imasdk.googleapis.com/js/core/bridge.html", film, "#film", { moment: "look" })[0], null)
+    assert.equal(which(film.replace(">", " data-at=0>")), "film", "the first picture of one without a still")
+    // Too large for the app to be handed.
+    assert.equal(videoFrame(url, film, "#film", take, { png: "data:image/png;base64," + "A".repeat(6e7) })[0].slice(0, 28), "data:image/jpeg;base64,/9j/#")
+    // Off unless the app asks for it, and then only once in the file.
+    assert.equal(script.split("/*MOMENT*/false").length, 2)
+    assert.equal(videoFrame(url, film, "#film")[0].includes("&grabbit-at="), false)
+})
+
+test("Save Video Frame: the post it is from, a broadcast, a locked video and a video from another site", () => {
+    const take = { moment: "take" }, box = "data-box='0 0 800 450'"
+    const film = `<video id=film src='blob:https://example.com/1' ${box}></video>`
+    const after = (url, html, task = take, how) => videoFrame(url, html, "#film", task, how)[0].split("#grabbit-from=")[1]
+    assert.equal(after("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x", film),
+        encodeURIComponent("https://www.youtube.com/watch?v=dQw4w9WgXcQ") + "&grabbit-at=12.35&grabbit-auto")
+    const tweet = `<article data-testid=tweet>${film}<a href="/user/status/111"><time>1h</time></a></article>`
+    assert.match(after("https://x.com/home", tweet), /^https%3A%2F%2Fx\.com%2Fuser%2Fstatus%2F111&/)
+    // A player in a frame: the page it is on, unless the frame itself is a post.
+    const inside = { moment: "take", from: "https://news.example.com/1" }
+    assert.match(after("https://player.example.net/1", film, inside), /^https%3A%2F%2Fnews\.example\.com%2F1&/)
+    assert.match(after("https://www.youtube.com/embed/dQw4w9WgXcQ", film, inside), /^https%3A%2F%2Fwww\.youtube\.com%2Fwatch%3Fv%3DdQw4w9WgXcQ&/)
+    // A broadcast has no beginning: the time of the day.
+    for (const about of ["data-length=Infinity", "data-at=1766712345.5"]) {
+        const [, seconds] = after("https://tv.example.com/", film.replace("data-box", about + " data-box")).match(/&grabbit-at=(\d+)\.00&grabbit-live&grabbit-auto$/)
+        assert.ok(+seconds < 86400)
+    }
+    // Locked: only black, or not even that.
+    const page = "https://films.example.com/1", locked = film.replace("data-box", "data-locked data-box")
+    const no = page + "#grabbit-from=" + encodeURIComponent(page) + "&grabbit-at=12.35&grabbit-locked"
+    const refuse = { read: () => { throw new Error("SecurityError") } }
+    assert.equal(videoFrame(page, locked, "#film", take, { dots: [255, 255] })[0], no)
+    assert.equal(videoFrame(page, locked, "#film", take, refuse)[0], no)
+    assert.match(videoFrame(page, locked, "#film", take)[0], /^data:image\/png/)
+    // The browser lets no page read a video from another site. Then the app looks in the file.
+    const away = `<video id=film src='https://cdn.example.net/a.mp4#t=3' ${box}></video>`
+    assert.equal(videoFrame(page, away, "#film", take, refuse)[0], "https://cdn.example.net/a.mp4#grabbit-from=" + encodeURIComponent(page) + "&grabbit-at=12.35")
+    assert.equal(videoFrame(page, film, "#film", take, refuse)[0], "")
+})
+
+test("Save Video Frame: which frame of the page has it", () => {
+    const { grabbitShowing } = new Function(script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitShowing }")()
+    const film = "<video id=film src='/a.mp4' data-box='0 0 800 450'></video><p id=text data-box='0 500 800 20'></p>"
+    const look = (at, more = "") => videoFrame("https://example.com/", film.replace("data-box", more + " data-box"), at, { moment: "look" })[0]
+    assert.deepEqual(look("#film"), { over: 1, size: 3 * 800 * 450, depth: 0 })
+    assert.deepEqual(look("#text", "data-held"), { over: 0, size: 800 * 450, depth: 0 })
+    assert.deepEqual(look(null), { over: 0, size: 3 * 800 * 450, depth: 0 })
+    const video = (over, size, depth = 1) => ({ over, size, depth })
+    assert.equal(grabbitShowing([null, video(0, 900), video(1, 100), undefined]), 2)
+    assert.equal(grabbitShowing([video(1, 900, 0), video(1, 100, 2), video(1, 500, 1)]), 1, "the innermost")
+    assert.equal(grabbitShowing([video(0, 100, 0), null, video(0, 900)]), 2)
+    assert.equal(grabbitShowing([null, undefined, {}]), -1)
+    assert.equal(grabbitShowing([]), -1)
+})
+
 test("The shortcut never takes the whole page", () => {
     const url = "https://example.com/birds"
     // One link, for the picture under the pointer, however many the page has.

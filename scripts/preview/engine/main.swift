@@ -1,6 +1,7 @@
 // Checks how the app runs save.py: progress lines arrive while it runs, the JSON answer at the end,
 // and Cancel stops it with SIGTERM. Built and run by scripts/check-engine.sh, with a stand-in for
 // save.py that prints like the real one, so nothing is downloaded.
+import Carbon
 import Foundation
 
 let python = CommandLine.arguments[1], script = CommandLine.arguments[2]
@@ -174,5 +175,12 @@ func checkStorage() throws {
           "settings come back after a restart")
 }
 try checkStorage()
+
+// The shortcut for the picture a video shows: the other one, with a key more.
+func keys(_ held: Int...) -> Shortcut { Shortcut(keyCode: 1, modifiers: held.reduce(0) { $0 | UInt32($1) }, label: "S") }
+let more = [Shortcut.standard, keys(cmdKey, shiftKey), keys(cmdKey, optionKey), keys(cmdKey), keys(), keys(controlKey, optionKey, shiftKey),
+            keys(controlKey, optionKey, shiftKey, cmdKey)].map { $0.withOneMore?.display ?? "none" }
+check(more == ["⌃⌥⇧S", "⌃⇧⌘S", "⌃⌥⌘S", "⌃⇧⌘S", "⌃⌥⇧S", "⌃⌥⇧⌘S", "none"], "the shortcut for a video's picture: \(more)")
+check(Shortcut.standard.withOneMore?.flags == [.control, .option, .shift], "the menu shows the same keys")
 
 exit(failures == 0 ? 0 : 1)

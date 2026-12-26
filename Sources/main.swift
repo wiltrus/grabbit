@@ -148,8 +148,9 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
 
 /// The capture script with the site files filled in. Sites in Application Support override bundled ones.
 /// wholePage: the pictures on the whole page instead of what is under the pointer.
+/// moment: the picture the video under the pointer shows right now.
 /// files: fetch the first of these that is a file, instead of looking at the page.
-func captureScript(wholePage: Bool = false, files: [String]? = nil) -> URL? {
+func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil) -> URL? {
     var sites: [String: Any] = [:]
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
@@ -161,8 +162,9 @@ func captureScript(wholePage: Bool = false, files: [String]? = nil) -> URL? {
           let json = try? JSONSerialization.data(withJSONObject: sites.keys.sorted().map { sites[$0]! }),
           let text = String(data: json, encoding: .utf8) else { return nil }
     let file = Config.supportFolder.appendingPathComponent(
-        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : "capture-run.js")
+        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : moment ? "capture-moment.js" : "capture-run.js")
     if wholePage { source = source.replacingOccurrences(of: "/*WHOLE PAGE*/false", with: "true") }
+    if moment { source = source.replacingOccurrences(of: "/*MOMENT*/false", with: "true") }
     if let files, let links = try? JSONSerialization.data(withJSONObject: files) {
         source = source.replacingOccurrences(of: "/*FILES*/null", with: String(decoding: links, as: UTF8.self))
     }
@@ -186,18 +188,29 @@ class Actions: NSObject {
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func quit() { app.terminate(nil) }
 
-    func capture() {
+    /// Save Video Frame in the menu.
+    @objc func saveMoment() { capture(moment: true) }
+
+    /// When the browser found nothing to give.
+    private func nothing(_ moment: Bool) -> String {
+        Quips.say("nothing", moment ? "Press play on a video first. Grabbit saves the picture it shows."
+                                    : "Point right at the picture or video.")
+    }
+
+    /// moment: only the picture that the video under the pointer shows right now.
+    func capture(moment: Bool = false) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let front, BrowserBridge.browser(front) != nil {
-            captureFromBrowser(front)
+            captureFromBrowser(front, moment: moment)
             return
         }
         guard front == "at.studio.AsideBrowser" else {
-            show("Press the shortcut in your browser, or copy a link and choose Save from Clipboard.", .failed)
+            show(moment ? "Open the video in your browser first."
+                        : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
         }
-        guard FileManager.default.isExecutableFile(atPath: asideCLI.path), let script = captureScript() else {
+        guard FileManager.default.isExecutableFile(atPath: asideCLI.path), let script = captureScript(moment: moment) else {
             show("Grabbit can’t connect to Aside. Copy the link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
@@ -206,11 +219,10 @@ class Actions: NSObject {
         capturing = true
         show("Looking in Aside…", .busy(nil))
         // Read the pointer right away, even while the previous download is running.
-        askAside(script) { answer in
+        askAside(script, for: moment ? 10 : 5) { answer in
             self.capturing = false
             guard let link = answer.flatMap(self.link) else {
-                show(answer == nil ? Quips.say("noAnswer", "Aside isn't answering. Is it running?")
-                                   : Quips.say("nothing", "Point right at the picture or video."), .failed)
+                show(answer == nil ? Quips.say("noAnswer", "Aside isn't answering. Is it running?") : self.nothing(moment), .failed)
                 NSSound.beep()
                 return
             }
@@ -263,12 +275,18 @@ class Actions: NSObject {
     }
 
     /// Chrome, Arc, Brave, Edge and others through the extension. Safari gives the page in front.
-    func captureFromBrowser(_ bundleID: String) {
+    func captureFromBrowser(_ bundleID: String, moment: Bool = false) {
         guard !capturing else { NSSound.beep(); return }
-        capturing = true
         let name = BrowserBridge.browser(bundleID)?.name ?? "the browser"
+        if moment, BrowserBridge.browser(bundleID)?.family == .safari {
+            show(Quips.say("noAnswer", "Safari only tells Grabbit which page is open. Open the video in Chrome, Firefox or another "
+                + "browser with Grabbit’s extension."), .failed)
+            NSSound.beep()
+            return
+        }
+        capturing = true
         show("Looking in \(name)…", .busy(nil))
-        BrowserBridge.grab(from: bundleID) { outcome in
+        BrowserBridge.grab(from: bundleID, moment: moment) { outcome in
             self.capturing = false
             switch outcome {
             case .link(let link, let grab):
@@ -279,7 +297,7 @@ class Actions: NSObject {
                 let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
                 self.enqueue(Data(address.utf8), mode: "url", link: page)
             case .nothing:
-                show(Quips.say("nothing", "Point right at the picture or video."), .failed)
+                show(self.nothing(moment), .failed)
                 NSSound.beep()
             case .unreadable:
                 show(Quips.say("unreadable", "\(name) doesn't let extensions read this page."), .failed)
@@ -550,7 +568,18 @@ let cancelItem = add("Cancel Download", #selector(Actions.cancel), key: ".")
 cancelItem.isHidden = true
 menu.addItem(.separator())
 _ = add("Save from Clipboard", #selector(Actions.save))
+let momentItem = add("Save Video Frame", #selector(Actions.saveMoment))
 _ = add("Save All Pictures on Page…", #selector(Actions.savePage))
+
+/// The shortcut for a video's picture is the other one with a key more, and follows it. When another app has it,
+/// the menu is still there, without the keys.
+func registerMoment() {
+    let keys = Config.shared.shortcut.withOneMore, free = keys.map { Hotkey.moment.register($0) == noErr } ?? false
+    if !free { Hotkey.moment.release() }
+    // Only a letter or a number looks right here. The others are told about in Settings.
+    momentItem.keyEquivalent = free && keys?.label.count == 1 ? keys!.label.lowercased() : ""
+    momentItem.keyEquivalentModifierMask = keys?.flags ?? []
+}
 
 /// Fills the Save To and Recent submenus each time one opens.
 final class SubmenuFiller: NSObject, NSMenuDelegate {
@@ -598,13 +627,16 @@ refreshStatus()
 
 let settings = SettingsWindow.shared
 settings.tryShortcut = { shortcut in
-    let status = Hotkey.register(shortcut)
+    // Someone can want that one for this.
+    Hotkey.moment.release()
+    let status = Hotkey.grab.register(shortcut)
     if status == noErr { return nil }
+    registerMoment()
     return status == OSStatus(eventHotKeyExistsErr)
         ? "\(shortcut.display) is already used by another app or by macOS. Pick another."
         : "That shortcut can't be used (error \(status))."
 }
-settings.onChange = { refreshStatus() }
+settings.onChange = { refreshStatus(); registerMoment() }
 settings.notificationsBlocked = Notifier.shared.blocked
 settings.runDoctor = { done in runEngine("doctor", timeout: 60, on: .global()) { done(($0?["checks"] as? [[String: Any]]) ?? []) } }
 settings.onUpdateTools = { done in
@@ -660,12 +692,14 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
         show(Notifier.reloadAdvice(old), .note("!"), keep: true)
     }
 }
-Hotkey.onPress = { if !settings.keptShortcut() { actions.capture() } }
+Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
+Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(moment: true) } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
     actions.jobs.forEach { $0.cancel() }
 }
-let registered = Hotkey.register(Config.shared.shortcut)
+let registered = Hotkey.grab.register(Config.shared.shortcut)
+registerMoment()
 if registered != noErr {
     show("\(Config.shared.shortcut.display) is taken. Open Settings to pick another.", .failed)
 }
