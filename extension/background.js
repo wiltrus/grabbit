@@ -91,7 +91,7 @@ async function within(ms, answer) {
 // Asks every frame of the page. An advertisement can hang in one of them, and the browser keeps all the
 // answers until the last one has come. So each frame also tells on its own, and this goes on without the
 // late ones: the app doesn't wait for long either.
-async function askFrames(tabId, outside) {
+async function askFrames(tabId, outside, at = null) {
     const told = [], tell = String(Math.random())
     const hear = (message, sender) => {
         if (message?.tell === tell) told.push({ frameId: sender.frameId, result: message.answer })
@@ -102,7 +102,7 @@ async function askFrames(tabId, outside) {
             target: { tabId, allFrames: true },
             injectImmediately: true,
             func: grabbitPick,
-            args: [GRABBIT_SITES, outside, tell],
+            args: [GRABBIT_SITES, outside, tell, at],
         })) ?? told
     } finally {
         ext.runtime.onMessage.removeListener(hear)
@@ -117,21 +117,27 @@ const IN_FRAME = "&grabbit-frame"
 // scripts that are part of the page can see it. Firefox before 128 can't run one, and does without.
 const ASK_PLAYER = "&grabbit-more"
 
-async function findLink(tabId, page) {
-    const askPage = async (world, frameIds, ...outside) => {
+// pulled: not what the pointer is on, but where the rabbit was let go. follow() in the page remembers that place.
+async function findLink(tabId, page, pulled = false) {
+    const run = async (func, args, frameIds, world = "ISOLATED") => {
         const [frame] = await ext.scripting.executeScript({
             target: { tabId, ...(frameIds && { frameIds }) },
             world,
             injectImmediately: true,  // What the pointer is on is there, even if the page is still loading.
-            func: grabbitPick,
-            args: [GRABBIT_SITES, ...outside],
+            func,
+            args,
         })
         return frame?.result
+    }
+    const askPage = async (world, frameIds, outside = null) => {
+        // The page's own scripts don't know the place.
+        const at = pulled && (world === "MAIN" ? await run(() => globalThis.grabbitAt ?? true, [], frameIds) : true)
+        return run(grabbitPick, [GRABBIT_SITES, outside, null, at], frameIds, world)
     }
     let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
     if (typeof link !== "string") link = ""
     if (!link || link.includes(IN_FRAME)) {
-        const outside = link, all = await askFrames(tabId, outside).catch(() => [])
+        const outside = link, all = await askFrames(tabId, outside, pulled).catch(() => [])
         const inside = grabbitInside(all.map((frame) => frame.result), page)
         if (inside) {
             const right = all.find((frame) => frame.result?.link && inside.startsWith(frame.result.link))
@@ -173,12 +179,16 @@ async function onHostMessage(message) {
     if (message.type === "reload") return ext.runtime.reload()
     if (message.type === "pictures") return pictures(message.id)
     if (message.type === "file") return file(message)
+    if (message.type === "pull") return pullOut(message.id)
+    if (message.type === "place") return putDown(message)
+    if (message.type === "back") return putBack(message.id)
     if (message.type !== "grab" && message.type !== "moment") return
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
+    const pulled = Boolean(message.pull)
     try {
-        const win = await ext.windows.getLastFocused()
+        const win = pulled ? { focused: true } : await ext.windows.getLastFocused()
         reply.focused = Boolean(win.focused)
-        const [tab] = await ext.tabs.query({ active: true, windowId: win.id })
+        const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await ext.tabs.query({ active: true, windowId: win.id })
         if (tab) {
             reply.page = (tab.url || "").slice(0, 4096)
             // Without the pointer on it, this page isn't the one that was meant.
@@ -195,7 +205,7 @@ async function onHostMessage(message) {
                 }
             }
             // The app waits for 6 seconds.
-            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || ""))
+            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled))
             if (link === null) reply.error = BUSY
             else if (link) { reply.link = link; answered = message.id }
         }
@@ -205,6 +215,12 @@ async function onHostMessage(message) {
         reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
     }
     port?.postMessage(reply)
+}
+
+function inBase64(bytes) {
+    const parts = []
+    for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
+    return btoa(parts.join(""))
 }
 
 // A site can keep a picture for those who are logged in, and turn Grabbit away. The browser has the login, so it
@@ -222,13 +238,120 @@ async function file({ id, grab, links }) {
             if (!answer.ok || !/^(?:(?:image|video|audio)\/|\w+\/octet-stream$)/.test(type) || answer.headers.get("content-length") > MOST) continue
             const bytes = new Uint8Array(await answer.arrayBuffer())
             if (!bytes.length || bytes.length > MOST) continue
-            const parts = []
-            for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)))
-            link = "data:" + type + ";base64," + btoa(parts.join(""))
+            link = "data:" + type + ";base64," + inBase64(bytes)
             break
         } catch {}
     }
     port?.postMessage({ type: "file", id, link })
+}
+
+// The rabbit has been pulled out of the menu bar, and may be let go on something in one of the windows here. Grabbit
+// draws it, and lights up what it is over. This tells what that is, sends a picture of it for the rabbit to run off
+// with, and the link when Grabbit asks for it as usual. See follow() in capture.js.
+let out = null
+
+async function pullOut(id) {
+    const old = out, now = out = { id, tabs: new Set(), heard: new Set(), on: null, sent: "", sentAt: 0, shot: null, took: [], timer: 0 }
+    if (old) leave(old)
+    for (const tab of await ext.tabs.query({ active: true }).catch(() => [])) follow(now, tab)
+}
+
+function follow(now, tab) {
+    if (out !== now || now.tabs.has(tab.id)) return
+    now.tabs.add(tab.id)
+    ext.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        injectImmediately: true,
+        func: grabbitFollow,
+        args: [GRABBIT_SITES, now.id],
+    }).catch(async () => {
+        const error = (await hasAccess()) ? "unreadable" : NO_ACCESS, win = await ext.windows.get(tab.windowId).catch(() => ({}))
+        if (out !== now || now.heard.has(tab.id)) return  // Only a frame in it was gone.
+        port?.postMessage({ type: "sight", id: now.id, tab: tab.id, error, window: [win.left ?? 0, win.top ?? 0, win.width ?? 0, win.height ?? 0] })
+    })
+}
+
+// Another tab was opened, or the rabbit was held over one until it came to the front.
+ext.tabs.onActivated.addListener(async ({ tabId }) => {
+    const now = out, tab = now && await ext.tabs.get(tabId).catch(() => null)
+    if (tab) follow(now, tab)
+})
+
+// Or it was loaded again.
+ext.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (!out || !change.status || !tab.active) return
+    out.tabs.delete(tabId)
+    follow(out, tab)
+})
+
+// What a page tells about it.
+function hear(what, tab) {
+    const now = out
+    if (!now || what.grabbit !== now.id || !tab) return
+    const { grabbit, ...sight } = what, { thing, turns, dropped } = sight
+    now.heard.add(tab.id)
+    port?.postMessage({ type: "sight", id: now.id, tab: tab.id, ...sight })
+    const page = [tab.id, turns].join(), name = thing && [page, thing.key, ...thing.box.map(Math.round)].join()
+    const same = now.on?.name === name, old = thing?.kind === "video" && Date.now() - now.sentAt > 1200
+    now.on = thing && { name, page, tab, thing, ratio: sight.ratio }
+    if (same && !dropped && !old) return
+    clearTimeout(now.timer)
+    // Not for everything it passes on the way.
+    if (thing && (now.sent !== name || old)) now.timer = setTimeout(picture, dropped || sight.free ? 0 : 60, now, dropped || sight.free)
+}
+
+// A picture of what it is over. One of the page serves for everything on it, until the page is scrolled or a video has
+// gone on. Chrome gives two of them a second. One is kept for when the rabbit is let go.
+async function picture(now, last) {
+    const on = now.on
+    if (out !== now || !on) return
+    const age = now.shot?.page === on.page ? Date.now() - now.shot.at : Infinity
+    try {
+        if (age > (on.thing.kind === "video" ? 1200 : 5000)) {
+            const wait = (now.took.at(last ? -2 : -1) ?? 0) + 1050 - Date.now()
+            if (wait > 0) { now.timer = setTimeout(picture, wait, now, last); return }
+            const at = Date.now()
+            now.took.push(at)
+            const page = await ext.tabs.captureVisibleTab(on.tab.windowId, { format: "jpeg", quality: 85 })
+            now.shot = { page: on.page, at, image: await createImageBitmap(await (await fetch(page)).blob()) }
+            if (now.on?.page !== on.page) return picture(now, last)
+        }
+        const { thing, name, ratio, tab } = now.on, [x, y, width, height] = thing.box.map((n) => n * ratio)
+        const less = Math.min(1, 1600 / Math.max(width, height)), size = (n) => Math.max(1, Math.round(n * less))
+        const canvas = new OffscreenCanvas(size(width), size(height))
+        canvas.getContext("2d").drawImage(now.shot.image, x, y, width, height, 0, 0, canvas.width, canvas.height)
+        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 })).arrayBuffer())
+        if (out !== now) return
+        now.sent = name
+        now.sentAt = now.shot.at
+        port?.postMessage({ type: "loot", id: now.id, tab: tab.id, key: thing.key, link: "data:image/jpeg;base64," + inBase64(bytes) })
+    } catch {}  // The rabbit then runs off with a blank card.
+}
+
+// It was let go before the page was listening. Then only Grabbit knows the place: on the screen, and in which window.
+async function putDown({ id, at, window: frame, dots }) {
+    const now = out
+    if (!now || now.id !== id) return
+    for (const tabId of now.tabs) {
+        const tab = await ext.tabs.get(tabId).catch(() => null), win = tab?.active && await ext.windows.get(tab.windowId).catch(() => null)
+        if (!win || Math.abs(win.left - frame[0]) > 3 || Math.abs(win.width - frame[2]) > 3) continue
+        ext.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: (...where) => { globalThis.grabbitPlace?.(...where) }, args: [at, frame, dots] }).catch(() => {})
+    }
+}
+
+// The rabbit is back in the menu bar.
+function putBack(id) {
+    if (!out || out.id !== id) return
+    const old = out
+    out = null
+    leave(old)
+}
+
+function leave(old) {
+    clearTimeout(old.timer)
+    for (const tabId of old.tabs) {
+        ext.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: (id) => { globalThis.grabbitLeave?.(id) }, args: [old.id] }).catch(() => {})
+    }
 }
 
 // Save All Pictures on Page in Grabbit's menu. Its own question and its own answer, apart from the
@@ -263,7 +386,8 @@ ext.runtime.onStartup.addListener(connect)
 ext.runtime.onInstalled.addListener(() => { connect(); showAccess() })
 ext.permissions.onAdded?.addListener(showAccess)
 ext.permissions.onRemoved?.addListener(showAccess)
-ext.runtime.onMessage.addListener((message, _sender, send) => {
+ext.runtime.onMessage.addListener((message, sender, send) => {
+    if (message?.pull) hear(message.pull, sender.tab)
     if (message === "status") send(state)
     if (message === "reconnect") { retryDelay = 1000; connect(); send(state) }
 })

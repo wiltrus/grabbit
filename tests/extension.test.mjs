@@ -69,6 +69,7 @@ function fakeBrowser() {
         },
         permissions: { contains: async () => true, onAdded: listener(), onRemoved: listener() },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+        tabs: { onActivated: listener(), onUpdated: listener() },
     }
     return { api, sent, reloads, hear, told }
 }

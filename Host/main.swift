@@ -19,6 +19,17 @@
 //   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
 //                                                                        you're not this version
 //
+// While the rabbit is out of the menu bar, see Sources/Lookout.swift:
+//
+//   app  → host → extension   "no.wiltrus.grabbit.askPull" {id}          what is it over? Tell each time that changes.
+//   extension → host → app    "no.wiltrus.grabbit.sight" {id, host, browser, sight}   that, as JSON
+//   extension → host → app    "no.wiltrus.grabbit.loot" {id, host, browser, key, link}   a picture of it
+//   app  → host → extension   "no.wiltrus.grabbit.askPlace" {id, at, window, dots}   it was let go there, before the
+//                                                                        page was listening
+//   app  → host → extension   "no.wiltrus.grabbit.endPull" {id}
+//
+// The question about the link is grab, as for the shortcut, with {pull, host, tab}: only the page it was let go on.
+//
 // A link can be the file itself, as data:. A notification has no room for that, so then the app gets
 // {file} instead of {link}: where the link is written down. The app removes it.
 //
@@ -91,8 +102,25 @@ func linkInfo(_ message: [String: Any]) -> [String: Any] {
 }
 
 center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue: .main) { note in
-    let id = note.userInfo?["id"] as? String ?? ""
-    send(["type": "grab", "id": id])
+    var question: [String: Any] = ["type": "grab", "id": note.userInfo?["id"] as? String ?? ""]
+    // Tabs have numbers. Those of another browser or profile are no use here.
+    if let pull = note.userInfo?["pull"] as? String {
+        guard note.userInfo?["host"] as? Int == Int(getpid()) else { return }
+        question["pull"] = pull
+        question["tab"] = note.userInfo?["tab"] as? Int ?? 0
+    }
+    send(question)
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.askPull"), object: nil, queue: .main) { note in
+    send(["type": "pull", "id": note.userInfo?["id"] as? String ?? ""])
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.askPlace"), object: nil, queue: .main) { note in
+    let info = note.userInfo ?? [:]
+    send(["type": "place", "id": info["id"] as? String ?? "", "at": info["at"] as? [Double] ?? [],
+          "window": info["window"] as? [Double] ?? [], "dots": info["dots"] as? Double ?? 2])
+}
+center.addObserver(forName: .init("no.wiltrus.grabbit.endPull"), object: nil, queue: .main) { note in
+    send(["type": "back", "id": note.userInfo?["id"] as? String ?? ""])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askMoment"), object: nil, queue: .main) { note in
     send(["type": "moment", "id": note.userInfo?["id"] as? String ?? ""])
@@ -125,8 +153,14 @@ Thread.detachNewThread {
                 extensionVersion = message["code"] as? String ?? ""
                 send(["type": "hello", "version": version])
                 post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
+            case "sight":
+                guard let sight = String(data: body, encoding: .utf8) else { break }
+                post("no.wiltrus.grabbit.sight", ["id": message["id"] as? String ?? "", "host": Int(getpid()), "browser": browser, "sight": sight])
+            case "loot":
+                post("no.wiltrus.grabbit.loot", ["id": message["id"] as? String ?? "", "host": Int(getpid()), "browser": browser,
+                                                 "tab": message["tab"] as? Int ?? 0, "key": message["key"] as? String ?? ""].merging(linkInfo(message)) { $1 })
             case "result":
-                var info: [String: Any] = ["browser": browser]
+                var info: [String: Any] = ["browser": browser, "host": Int(getpid())]
                 for key in ["id", "page", "error"] { info[key] = message[key] as? String ?? "" }
                 info["focused"] = message["focused"] as? Bool ?? false
                 post("no.wiltrus.grabbit.result", info.merging(linkInfo(message)) { $1 })
