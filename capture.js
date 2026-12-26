@@ -782,8 +782,9 @@ const pick = outside => {
         function knownSounds() {
             const found = new Map()
             for (const { url, contentUrl, name } of described(/Audio|Music/)) {
-                if (!SOUND_LINK.test(contentUrl)) continue
-                try { found.set(new URL(url || page, page).pathname, { link: contentUrl, name: String(name || "").slice(0, 80) }) } catch (e) { /* No address. */ }
+                const link = SOUND_LINK.test(contentUrl) && withPage(String(contentUrl).replace(/^http:/, "https:")).split("#")[0]
+                if (!link) continue
+                try { found.set(new URL(url || page, page).pathname, { link, name: String(name || "").slice(0, 80) }) } catch (e) { /* No address. */ }
             }
             return found
         }

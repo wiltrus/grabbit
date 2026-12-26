@@ -661,6 +661,9 @@ test("Any site: the page about one sound, pointed at in its player", () => {
         <script type="application/ld+json">{"@type": "AudioObject", "name": "Whoosh", "contentUrl": "https://cdn.example.net/a.mp3"}</script>`
     assert.equal(run(PAGE, html, "#wave"), "https://cdn.example.net/a.mp3" + FROM + "&grabbit-name=Whoosh")
     assert.equal(run(PAGE, html, "#text"), "")
+    for (const [link, full] of [["/a.mp3", "https://example.com/a.mp3"], ["http://cdn.example.net/a.mp3", "https://cdn.example.net/a.mp3"]]) {
+        assert.equal(run(PAGE, html.replace("https://cdn.example.net/a.mp3", link), "#wave"), full + FROM + "&grabbit-name=Whoosh", link)
+    }
     // Its name can be in the tags for previews.
     const tags = `<meta property="og:title" content="Rain"><meta property="og:audio" content="https://cdn.example.net/b.mp3">
         <div class=player data-mp3="https://cdn.example.net/b.mp3"><canvas id=wave></canvas></div>`

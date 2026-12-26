@@ -741,6 +741,9 @@ class Streams(unittest.TestCase):
         # Two players: nobody knows which. And a loose file could be anything.
         self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
         self.assertEqual(named('<a href="https://c.example/loop.mp4">'), "")
+        # An address nobody filled in says nothing about the other.
+        meta = '<meta property="og:video" content="https://%s/film.mp4">'
+        self.assertEqual(named(meta % "[domain]" + meta % "c.example"), "https://c.example/film.mp4" + self.FROM)
 
     def test_sites_with_an_answer_of_their_own(self):
         self.assertEqual(save.asks_player("https://www.tv2.no/video/sport/knust/20376801"), ("tv2", "20376801"))
@@ -1814,6 +1817,12 @@ class WholePage(unittest.TestCase):
         self.assertEqual(len(out["files"]), 1)
         self.assertIsNone(out["reason"])
         self.assertEqual(self.asked, [links])
+
+    def test_one_odd_address_does_not_stop_the_rest(self):
+        links = ["https://example.com/a.png", "https://example.com/show?src=https://[domain]/b.png"]
+        self.files = {link: self.picture(link.encode()) for link in links}
+        out = self.grab(links[0], "https://[domain]/c.png", links[1], "https://[domain]/d#https://[domain]/d.png")
+        self.assertEqual((out["ok"], out["reason"], len(out["files"])), (True, None, 2), out)
 
     def test_wikimedia_gives_its_copies(self):
         base = "https://upload.wikimedia.org/wikipedia/commons"

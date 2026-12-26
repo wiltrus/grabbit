@@ -1079,11 +1079,13 @@ class MoreSites(unittest.TestCase):
             "https://example.com/a.jpg?w=640": None,
             "https://example.com/proxy?url=https://router.local/a.jpg": None,
             "https://example.com/proxy?url=ftp://example.org/a.jpg": None,
+            "https://example.com/proxy?url=https://[domain]/a.jpg": None,  # Someone forgot to fill it in.
         }
         with mock.patch.object(save, "is_local", lambda host: host == "router.local"):
             for link, original in cases.items():
                 with self.subTest(link=link):
                     self.assertEqual(save.made_from(link), original)
+            self.assertEqual(save.larger("https://example.com/_next/image?url=https://[domain]/a.jpg&w=640"), [])
 
     def test_a_resizer_is_known_by_what_it_names(self):
         # Without asking the server, which can call a picture text.

@@ -618,6 +618,14 @@ IIIF = re.compile(r"/(?:full|square|(?:pct:)?[\d.]+(?:(?:,|%2C)[\d.]+){3})/(?:fu
                   r"/!?[\d.]+/(default|color|gray|native)\.\w+$", re.I)
 
 
+def full_link(text, base):
+    """A link as written on a page or in another link, in full. "" if it can't be read: https://[…"""
+    try:
+        return urlsplit(urljoin(base, text)).geturl() if text else ""
+    except ValueError:
+        return ""
+
+
 def larger(link):
     """Bigger versions of a picture link that image hosts are known to keep, best first.
     Pinterest serves thumbnails like /474x/…; the same path under /originals/ is the full picture.
@@ -670,11 +678,11 @@ def larger(link):
         return [f"https://cdn.discordapp.com{u.path}?" + "&".join(p for p in u.query.split("&") if p[:3] in ("ex=", "is=", "hm="))]
     if u.path.endswith("/_next/image"):
         # Next.js sites resize every picture through this address, with the original in ?url=.
-        source = parse_qs(u.query).get("url", [""])[0]
-        original = urlsplit(urljoin(link, source))
-        if source and original.scheme == "https" and original.hostname and (
+        source = full_link(parse_qs(u.query).get("url", [""])[0], link)
+        original = urlsplit(source)
+        if original.scheme == "https" and original.hostname and (
                 original.hostname == u.hostname or not is_local(original.hostname)):
-            return larger(original.geturl()) + [original.geturl()]
+            return larger(source) + [source]
     for pattern, size, *best in SIZED_BY_PATH:
         if re.fullmatch(pattern, host) and re.search(size, u.path):
             found = []
@@ -723,9 +731,7 @@ def made_from(link):
                 found = base64.b64decode(m[1].replace("/", "") + "===", altchars=b"-_").decode()
             except ValueError:
                 pass
-    if not found:
-        return None
-    original = urljoin(link, re.sub(r"^http:", "https:", found))
+    original = full_link(re.sub(r"^http:", "https:", found or ""), link)
     v = urlsplit(original)
     # A link can name anything. Never one on this Mac or its network.
     safe = v.scheme == "https" and v.hostname and (v.hostname == u.hostname or not is_local(v.hostname))
@@ -828,7 +834,7 @@ def page_picture(path, base):
     m = PAGE_PICTURE.search(text)
     if not m:
         return None
-    found = urljoin(base, html.unescape(m[1] or m[2]))
+    found = full_link(html.unescape(m[1] or m[2]), base)
     u = urlsplit(found)
     return found if u.scheme == "https" and u.hostname and not is_local(u.hostname) else None
 
@@ -1863,7 +1869,7 @@ def join_parts(texts, referer, folder):
         start = re.search(r"""#EXT-X-MAP:[^\n]*URI="([^"]+)""", text)
         piece = re.search(r"#EXTINF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
         if piece and "#EXT-X-KEY" not in text:
-            first[link] = [urljoin(link, m[1]) for m in (start, piece) if m]
+            first[link] = [full_link(m[1], link) for m in (start, piece) if m]
     pieces = fetch_all(list(dict.fromkeys(x for links in first.values() for x in links)), referer)
     pictures, sounds = [], []
     for link, links in first.items():
@@ -1907,7 +1913,7 @@ def matching_streams(links, length, referer, folder):
         if "#EXT-X-STREAM-INF" in text:
             inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
             if inside:
-                first[link] = urljoin(link, inside[1])
+                first[link] = full_link(inside[1], link)
     more = read_playlists(sorted(set(first.values()) - set(texts)), referer)
     found, lengths = [], []
     for i, (link, text) in enumerate(texts.items()):
@@ -1936,7 +1942,7 @@ def named_in_page(text, url):
             and isinstance(item.get("contentUrl"), str)]
     told += [m[2] for tag in re.findall(r"<meta\b[^>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
              for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
-    told = list(dict.fromkeys(urljoin(url, html.unescape(x)) for x in told))
+    told = list(filter(None, dict.fromkeys(full_link(html.unescape(x), url) for x in told)))
     lists = re.findall(r"https://[^\s\"'<>\\]{1,2000}?\.(?:m3u8|mpd)(?![\w/])[^\s\"'<>\\]*", plain)
     lists = list(dict.fromkeys([x for x in told if re.search(r"\.(?:m3u8|mpd)(?:$|\?)", x)] + lists))
     if 0 < len(lists) <= 16:
@@ -2119,7 +2125,7 @@ def dribbble_media(text, url):
     if not found:
         m = PAGE_PICTURE.search(text)
         if m:
-            picture = urljoin(url, html.unescape(m[1] or m[2]))
+            picture = full_link(html.unescape(m[1] or m[2]), url)
             found.append(larger(picture) + [picture])
     return found
 
@@ -2862,7 +2868,7 @@ def page_links(entries):
     safe, found, seen = {}, [], set()
     for entry in entries[:PAGE_PICTURES]:
         links = []
-        tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link)]
+        tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link) and full_link(link, link)]
         if len(tries) == 2 and WIKI_PAGE.search(tries[0]):
             tries = tries[1:]
         for link in tries:
