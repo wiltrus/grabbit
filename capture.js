@@ -145,7 +145,9 @@ const pick = asked => {
             const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
             const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
             if (!from) return ""
-            return from.download?.methods?.join() === "video" || /\/(?:video|reel|watch)\b/.test(pathname) ? "video" : "post"
+            // A site where a video is what it looks for first, and never pictures in the page, is there for videos.
+            const ways = from.download?.methods || [], films = ways[0] === "video" && !ways.includes("page") && !/\/photo\b/.test(pathname)
+            return films || /\/(?:video|reel|watch)\b/.test(pathname) ? "video" : "post"
         }
 
         function mediaLink(href) {
@@ -1365,7 +1367,8 @@ const pick = asked => {
         const parentOf = e => e.parentElement || e.getRootNode().host || null
 
         // The picture or video itself, out of the post or the card it is in: the one the pointer is on, or else the
-        // largest. The card, when there is no large one. null for the whole page.
+        // largest. The card, when there is no large one. null for the whole page: a post that is open, with the pointer
+        // on none of its pictures.
         function loot({ link, on, post }) {
             // Too small to get a ring is still what was meant, when it's the file itself.
             const target = outlined(document, on, link) || (!post && on?.closest?.("img, video, audio, svg, canvas"))
@@ -1376,12 +1379,13 @@ const pick = asked => {
                 const look = root => {
                     for (const e of root.querySelectorAll("*")) {
                         if (e.shadowRoot) look(e.shadowRoot)
-                        if (e.tagName !== "VIDEO" && !(target && e.tagName === "IMG")) continue
-                        const r = e.getBoundingClientRect()
-                        if (r.width < 60 || r.height < 60 || r.width * r.height < least) continue
+                        if (!/^(?:VIDEO|IMG)$/.test(e.tagName)) continue
+                        const r = e.getBoundingClientRect(), over = r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom
+                        if (!target && !over && e.tagName === "IMG") continue
+                        if (r.width < 60 || r.height < 60 || r.width * r.height < (target || !over ? least : 10000)) continue
                         if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue
                         if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
-                        all.push({ e, area: r.width * r.height, over: r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom })
+                        all.push({ e, area: r.width * r.height, over })
                     }
                 }
                 look(box)

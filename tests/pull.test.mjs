@@ -2,7 +2,7 @@
 import { after, afterEach, test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import vm from "node:vm"
@@ -70,6 +70,33 @@ test("the page tells what the rabbit is over, and takes it only there", () => {
     assert.deepEqual([last().thing.kind, last().thing.box], ["video", [20, 460, 480, 270]])
     assert.deepEqual(drag("dragover", 100, 410), { taken: false, effect: undefined })
     assert.equal(last().thing, null)
+})
+
+const sites = readdirSync(root + "sites").map(name => JSON.parse(readFileSync(root + "sites/" + name, "utf8")))
+
+test("in a post that is open, the picture the pointer is on lights up, also with something over it", () => {
+    const boxes = { body: [0, 0, 1000, 800], one: [100, 100, 280, 190], two: [390, 100, 280, 190], cover: [100, 100, 280, 190], face: [20, 20, 64, 64], words: [100, 400, 500, 60] }
+    const { window, drag, last } = page(`<body id=body><img id=face src="https://cdn.example.com/face.jpg"><img id=one src="https://cdn.example.com/one.jpg">
+        <img id=two src="https://cdn.example.com/two.jpg"><p id=words>Words</p><div id=cover role=button></div></body>`, boxes, "https://bsky.app/profile/theonion.com/post/3n5dq3lamd22r")
+    window.pull("a", sites)
+    for (const [x, y, box] of [[200, 200, boxes.one], [500, 200, boxes.two], [200, 420, [0, 0, 1000, 800]], [40, 40, [0, 0, 1000, 800]]]) {
+        drag("dragover", x, y)
+        assert.deepEqual([last().thing.kind, last().thing.box], ["post", box])
+    }
+})
+
+test("what a post is called on the sites it knows", () => {
+    const kinds = {
+        video: ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://vimeo.com/1248920630", "https://tv.nrk.no/program/MSUS23030415", "https://www.tiktok.com/@nasa/video/7720719284049022221"],
+        post: ["https://www.tiktok.com/@nasa/photo/7720374260904037646", "https://www.instagram.com/nasa/p/Dg74rqNj37P/", "https://x.com/NASA/status/2135098332821311956",
+            "https://www.reddit.com/r/EarthPorn/comments/1ynvhrp/last_light/", "https://www.behance.net/gallery/260159335/Butterfree"],
+    }
+    for (const kind in kinds) for (const url of kinds[kind]) {
+        const { window, drag, last } = page(STORY, BOXES, url)
+        window.pull("a", sites)
+        drag("dragover", 100, 410)
+        assert.equal(last().thing?.kind, kind, url)
+    }
 })
 
 test("the same thing keeps its name, also when the page is scrolled", async () => {
