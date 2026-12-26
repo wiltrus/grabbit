@@ -58,6 +58,11 @@ final class Heist {
     private var time = 0.0, start = Pose(), beat = 0, patience = 0.0
     private var taken: Target?, picture: CGImage?
 
+    /// Clear of the menu bar it came out of. On another screen it can be higher up than that.
+    fileprivate var clear: Bool {
+        act != .home && (r.y > bar + 3 || stages.first { $0.area.contains(icon) }?.area.contains(CGPoint(x: r.x, y: r.y)) == false)
+    }
+
     private var home: CGPoint {
         CGPoint(x: icon.x + (Heist.knot.x - Heist.middle.x) * Heist.size * Heist.small,
                 y: icon.y + (Heist.knot.y - Heist.middle.y) * Heist.size * Heist.small)
@@ -74,6 +79,9 @@ final class Heist {
         go(.out)
         done = false
     }
+
+    /// The middle of the icon in the menu bar is known better now.
+    func tie(to icon: CGPoint) { self.icon = icon }
 
     /// Turns the light on for this, and off for anything else.
     func light(_ target: Target?) {
@@ -272,15 +280,20 @@ extension NSScreen {
     private static var top: CGFloat { screens.first?.frame.maxY ?? 0 }
     static func place(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: top - point.y) }
     static func place(_ rect: NSRect) -> CGRect { CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height) }
-    /// Where its menu bar ends. In full screen that comes and goes, and doesn't count.
-    var bar: CGFloat { NSScreen.place(frame).minY + max(24, frame.maxY - visibleFrame.maxY) }
+    /// Where its menu bar ends. In full screen that comes and goes, and doesn't count. macOS can be set to have only one.
+    var bar: CGFloat {
+        let own = NSScreen.screensHaveSeparateSpaces || self == NSScreen.screens.first
+        return NSScreen.place(frame).minY + (own ? max(24, frame.maxY - visibleFrame.maxY) : 0)
+    }
 }
 
 /// One screen's part of the picture: a window that lets every click and drag through.
 final class Stage {
+    /// The screen, and where its menu bar ends.
+    let area: CGRect, bar: CGFloat
     let root = CALayer()
     private(set) var panel: NSPanel?
-    private let area: CGRect, bar: CGFloat, scale: CGFloat
+    private let scale: CGFloat
     /// What is hidden behind the menu bar, and what goes in front of it.
     private let under = CALayer(), over = CALayer()
     private let night = CALayer(), sheet = CAShapeLayer(), hole = CAShapeLayer(), note = CALayer()
@@ -296,7 +309,6 @@ final class Stage {
     }
     private static let black = colour(17, 17, 17), blue = colour(10, 132, 255), nightfall = colour(6, 7, 12, 0.66)
 
-    /// area is the screen, and bar is where its menu bar ends.
     init(area: CGRect, bar: CGFloat, scale: CGFloat, rabbit picture: CGImage?) {
         (self.area, self.bar, self.scale) = (area, bar, scale)
         root.isGeometryFlipped = true
@@ -381,7 +393,7 @@ final class Stage {
         showLights(now)
 
         // The rope comes out from behind the menu bar.
-        let out = now.act != .home && r.y > now.bar + 3
+        let out = now.clear
         for layer in [dark, stitches] {
             layer.isHidden = !out && !(now.calm && night > 0)
             guard !layer.isHidden else { continue }
@@ -451,13 +463,14 @@ final class Stage {
     }
 
     private func showBubble(_ now: Heist) {
-        bubble.isHidden = now.bubble.amount == 0
+        // On the pointer's screen only, also when the rabbit is close to another one.
+        bubble.isHidden = now.bubble.amount == 0 || !area.contains(now.pointer)
         guard !bubble.isHidden else { return }
         let words = draw(now.bubble.text, as: now.bubble.quiet ? "quiet" : "bubble") { Stage.bubble(now.bubble.text, quiet: now.bubble.quiet) }
         let right = now.r.x + 48, left = right + words.size.width > area.maxX - 8
         bubble.contents = words.picture
         bubble.frame = CGRect(origin: CGPoint(x: left ? now.r.x - 48 - words.size.width : right,
-                                              y: min(area.maxY - 40, max(now.bar + 6, now.r.y - 4.7))), size: words.size)
+                                              y: min(area.maxY - 40, max(bar + 6, now.r.y - 4.7))), size: words.size)
         bubble.opacity = Float(now.bubble.amount)
     }
 

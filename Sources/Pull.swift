@@ -24,8 +24,6 @@ final class Pull: NSObject, NSDraggingSource {
 
     /// Where and when the icon was pressed, and the last time something came of a press.
     private var start = NSPoint.zero, pressedAt = 0.0, lastAt = -1.0
-    /// Where the menu bar ends on that screen. On the screen, as AppKit counts, from the bottom.
-    private var top: CGFloat = 0
     private var clock: Timer?, screenClock: AnyObject?, drawn = 0.0
 
     init(item: NSStatusItem, menu: NSMenu, icon: MenuBarRabbit, aside: URL, script: @escaping (_ pull: String) -> String?) {
@@ -44,27 +42,41 @@ final class Pull: NSObject, NSDraggingSource {
         let center = NotificationCenter.default
         center.addObserver(forName: NSMenu.didEndTrackingNotification, object: menu, queue: nil) { [weak self] _ in self?.menuClosed() }
         center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: nil) { [weak self] _ in self?.screensChanged() }
-        // In macOS 27 the menu bar belongs to someone else, so a press there is only heard as one in another app. This needs
-        // no permission.
-        if ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)) {
+        // There a press is also heard as one in another app, and sooner. This needs no permission.
+        if Pull.keptByMacOS {
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in self?.pressedElsewhere(event) }
         }
     }
 
+    /// In macOS 27 the menu bar belongs to someone else.
+    private static let keptByMacOS = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0))
+
     // MARK: The icon
 
-    /// The icon's place on the screen.
+    /// The icon's place on the screen. With several screens it's in each of their menu bars, and macOS only tells about the
+    /// one in use. Mostly a press in another one takes that into use, a moment later.
     private var frame: NSRect {
         guard let button = item.button, let window = button.window else { return .zero }
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
-    /// The middle of the rabbit in the menu bar. With several screens it's in each of their menu bars, and the item only
-    /// knows about one. Then the press tells.
+    /// The one that was pressed there. They are all as far from the right.
+    private func frame(near point: NSPoint?) -> NSRect {
+        var frame = frame
+        guard let point, let there = screen(at: point), let here = screen(at: NSPoint(x: frame.midX, y: frame.midY)) else { return frame }
+        let near = { abs(frame.midX - point.x) <= 30 }
+        if here.frame == there.frame, near(), abs(frame.midY - point.y) <= 30 { return frame }
+        frame.origin.x += there.frame.maxX - here.frame.maxX
+        if !near() { frame.origin.x = point.x - frame.width / 2 }
+        let bar = there.bar - NSScreen.place(there.frame).minY
+        frame.origin.y = there.frame.maxY - (bar + frame.height) / 2
+        return frame
+    }
+
+    /// The middle of the rabbit there.
     private func middle(near point: NSPoint?) -> CGPoint {
-        let middle = NSPoint(x: frame.midX, y: frame.midY)
-        guard let point, frame.isEmpty || abs(middle.x - point.x) > 30 || abs(middle.y - point.y) > 30 else { return NSScreen.place(middle) }
-        return NSScreen.place(point)
+        let frame = frame(near: point)
+        return NSScreen.place(NSPoint(x: frame.midX, y: frame.midY))
     }
 
     private func screen(at point: NSPoint) -> NSScreen? {
@@ -79,18 +91,18 @@ final class Pull: NSObject, NSDraggingSource {
     private func pressedElsewhere(_ event: NSEvent) {
         let at = NSEvent.mouseLocation
         guard phase == .idle, frame.insetBy(dx: -2, dy: -4).contains(at), Lookout.menuBar(at: NSScreen.place(at)) else { return }
-        if event.type == .rightMouseDown { openMenu() } else { press(event, feeding: true) }
+        if event.type == .rightMouseDown { openMenu(at) } else { press(event) }
     }
 
-    fileprivate func press(_ event: NSEvent, feeding: Bool = false) {
+    fileprivate func press(_ event: NSEvent) {
         let now = CACurrentMediaTime(), held = NSEvent.pressedMouseButtons & 1 != 0
         // ⌘ is macOS's own way to move the icons.
         guard phase == .idle, !NSEvent.modifierFlags.contains(.command) else { return }
         // The one that closed the menu, or one that macOS hands over long after.
         guard event.timestamp > menuClosedAt, held || now - lastAt > 0.5 else { return }
-        if NSEvent.modifierFlags.contains(.control) { return openMenu() }
+        if NSEvent.modifierFlags.contains(.control) { return openMenu(NSEvent.mouseLocation) }
         phase = .pressed
-        (start, pressedAt, self.feeding) = (NSEvent.mouseLocation, now, feeding)
+        (start, pressedAt, feeding) = (NSEvent.mouseLocation, now, Pull.keptByMacOS)
         lookout = Lookout(aside: aside, script: script)
         item.button?.highlight(true)
         run()
@@ -100,21 +112,41 @@ final class Pull: NSObject, NSDraggingSource {
         phase = .idle
         lookout?.end()
         lookout = nil
-        openMenu()
+        openMenu(start)
     }
 
     private var menuClosedAt = 0.0
-    fileprivate func openMenu() {
+    /// point is where the icon was pressed.
+    fileprivate func openMenu(_ point: NSPoint? = nil) {
         lastAt = CACurrentMediaTime()
         item.button?.highlight(false)
         icon.peek(false)
         hint(nil)
-        // It stays here until the menu is closed. In a timer or on the main queue, that would hold up the others there.
-        RunLoop.main.perform(inModes: [.common]) { [self] in
-            item.menu = menu
-            item.button?.performClick(nil)
-            item.menu = nil
+        whenThere(point) { [self] there in
+            // It stays here until the menu is closed. In a timer or on the main queue, that would hold up the others there.
+            RunLoop.main.perform(inModes: [.common]) { [self] in
+                if there {
+                    item.menu = menu
+                    item.button?.performClick(nil)
+                    item.menu = nil
+                } else if let point, let bar = screen(at: point)?.bar {
+                    // In the same place as the item would have put it.
+                    let corner = NSScreen.place(NSPoint(x: frame(near: point).minX - 4, y: bar + 5))
+                    item.button?.highlight(true)
+                    menu.popUp(positioning: nil, at: corner, in: nil)
+                    item.button?.highlight(false)
+                }
+            }
         }
+    }
+
+    /// The item opens the menu where it is. A press on another screen has yet to bring it there, and now and then macOS takes
+    /// it back at once.
+    private func whenThere(_ point: NSPoint?, tries: Int = 8, _ act: @escaping (Bool) -> Void) {
+        guard let point, screen(at: point)?.frame != screen(at: NSPoint(x: frame.midX, y: frame.midY))?.frame else { return act(true) }
+        guard tries > 0 else { return act(false) }
+        let timer = Timer(timeInterval: 0.01, repeats: false) { [weak self] _ in self?.whenThere(point, tries: tries - 1, act) }
+        RunLoop.main.add(timer, forMode: .common)
     }
     private func menuClosed() { (menuClosedAt, lastAt) = (ProcessInfo.processInfo.systemUptime, CACurrentMediaTime()) }
 
@@ -191,13 +223,14 @@ final class Pull: NSObject, NSDraggingSource {
         case .idle: break
         case .pressed:
             if !held { click() }
-            else if start.y - at.y >= 4 || abs(at.x - start.x) > 14 { comeLoose(at) }
+            // Up is only possible with another screen above.
+            else if start.y - at.y >= 4 || abs(at.x - start.x) > 14 || at.y - start.y > 40 { comeLoose(at) }
             else if now - pressedAt > 0.3, hintUntil == 0 { icon.peek(true); hint("Pull me down") }
         case .loose:
             follow(at, now)
             if !held { letGo(at, taken: false) }
             // Not before it's well out of the menu bar: macOS can open Mission Control for a drag along the top.
-            else if at.y < top - 30 { beginDrag(at) }
+            else if below(NSScreen.place(at)) > 30 { beginDrag(at) }
         case .dragging:
             if held { follow(at, now); releasedAt = nil }
             drag(at, held, now)
@@ -221,13 +254,15 @@ final class Pull: NSObject, NSDraggingSource {
     /// Where the menu bar ends on the icon's screen, counted from the top.
     private var bar: CGFloat = 0
 
+    /// How far below the menu bar that is, on the screen it's on.
+    private func below(_ place: CGPoint) -> CGFloat { place.y - (heist.stages.first { $0.area.contains(place) }?.bar ?? bar) }
+
     private func comeLoose(_ at: NSPoint) {
         guard let screen = screen(at: start), let lookout else { return click() }
         phase = .loose
         (over, telling, pictures, seen, release, verdict, early) = (nil, [], [:], false, nil, nil, nil)
         (unreadable, silent) = ([], [])
         (releasedAt, goingUp, lookedAt, hintUntil) = (nil, false, CACurrentMediaTime(), 0)
-        top = screen.frame.maxY - max(24, screen.frame.maxY - screen.visibleFrame.maxY)
         bar = screen.bar
         item.button?.highlight(false)
         icon.leave()
@@ -252,7 +287,7 @@ final class Pull: NSObject, NSDraggingSource {
     }
 
     private func speak(_ place: CGPoint) {
-        guard place.y > bar + 30 else { return heist.say(nil) }
+        guard below(place) > 30 else { return heist.say(nil) }
         if let thing = over?.thing { return heist.say("Let go to grab the \(thing.kind)") }
         let window = lookout?.window(at: place), page = safari(window)
         heist.light(page)
@@ -347,10 +382,12 @@ final class Pull: NSObject, NSDraggingSource {
         }
         data.setData(Data(), forType: .init("org.mozilla.MozillaWildcard"))
         let thing = NSDraggingItem(pasteboardWriter: data)
+        // By now macOS may have told where the icon is.
+        heist.tie(to: middle(near: start))
         // The rabbit on the rope is what is seen.
         thing.setDraggingFrame(NSRect(x: 20, y: 20, width: 1, height: 1), contents: NSImage(size: NSSize(width: 1, height: 1)))
         phase = .dragging
-        (releasedAt, lastY) = (nil, at.y)
+        (releasedAt, lastY) = (nil, NSScreen.place(at).y)
         view.beginDraggingSession(with: [thing], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = false
     }
     private var source: NSPanel?, releasedAt: Double?, lastY: CGFloat = 0
@@ -385,16 +422,16 @@ final class Pull: NSObject, NSDraggingSource {
         if feeding {
             // Esc goes to the app in front, so it's looked up. And in macOS 27 a drag that comes up to the menu bar opens
             // Mission Control, so it's over before that. The rabbit still hangs there, and can go down again.
-            let soon = at.y + max(0, at.y - lastY) * 14  // In a tenth of a second.
+            let place = NSScreen.place(at), soon = below(place) - max(0, lastY - place.y) * 14  // In a tenth of a second.
             let escape = CGEventSource.keyState(.combinedSessionState, key: 53)
-            if escape || soon > top - 12 {
+            if escape || soon < 12 {
                 (feeding, goingUp) = (false, !escape)
                 let far = NSPoint(x: (NSScreen.screens.map(\.frame.minX).min() ?? 0) - 9000, y: -9000)
                 feed(.leftMouseDragged, far)
                 feed(.leftMouseUp, far)
             } else { feed(held ? .leftMouseDragged : .leftMouseUp, at) }
         }
-        lastY = at.y
+        lastY = NSScreen.place(at).y
         // macOS says when the drag is over. If it doesn't, the rabbit mustn't be left hanging.
         guard !held else { return }
         if releasedAt == nil { releasedAt = now } else if now - releasedAt! > 2 { ended(at, taken: false) }
@@ -441,8 +478,8 @@ final class Pull: NSObject, NSDraggingSource {
         let place = NSScreen.place(at), now = CACurrentMediaTime()
         lastAt = now
         // A click that slipped a little.
-        if frame.contains(at), now - pressedAt < 0.4 { giveUp(); return openMenu() }
-        guard place.y > bar + (over == nil ? 30 : 8) else { return giveUp() }
+        if frame.contains(at), now - pressedAt < 0.4 { giveUp(); return openMenu(at) }
+        guard below(place) > (over == nil ? 30 : 8) else { return giveUp() }
         phase = .letGo
         self.taken = ""
         heist.pointer = place
@@ -561,7 +598,7 @@ private final class Grip: NSView {
     weak var pull: Pull?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { pull?.press(event) }
-    override func rightMouseDown(with event: NSEvent) { pull?.openMenu() }
+    override func rightMouseDown(with event: NSEvent) { pull?.openMenu(NSEvent.mouseLocation) }
     override func mouseEntered(with event: NSEvent) { pull?.hover(true) }
     override func mouseExited(with event: NSEvent) { pull?.hover(false) }
     override func updateTrackingAreas() {
