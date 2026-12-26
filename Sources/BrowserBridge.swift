@@ -321,24 +321,36 @@ enum BrowserBridge {
     }
 
     /// No extension here. The page in front is better than nothing, where the browser can tell.
-    private static func fallback(_ bundleID: String, _ done: (Outcome) -> Void) {
+    private static func fallback(_ bundleID: String, _ done: @escaping (Outcome) -> Void) {
         guard there[bundleID] == nil else { return done(silence(bundleID)) }
         let offered = "offeredSetup." + bundleID
         if browsers[bundleID]?.family != .safari, !UserDefaults.standard.bool(forKey: offered) {
             UserDefaults.standard.set(true, forKey: offered)
             return done(.needsExtension)
         }
-        if let page = pageAddress(of: bundleID) { done(.page(page)) } else { done(.noAnswer) }
+        page(of: bundleID, done: done)
     }
 
-    /// The address of the page in front, read with AppleScript. macOS asks once for permission.
-    /// nil for browsers without AppleScript, like Firefox.
-    static func pageAddress(of bundleID: String) -> String? {
-        guard let expression = browsers[bundleID]?.urlScript else { return nil }
-        var error: NSDictionary?
-        let script = NSAppleScript(source: "tell application id \"\(bundleID)\" to get \(expression)")
-        let value = script?.executeAndReturnError(&error).stringValue
-        return value?.hasPrefix("https://") == true ? value : nil
+    /// The page in front, asked with AppleScript. macOS asks once for permission, and Grabbit goes on meanwhile: a script
+    /// of its own would hold up everything. Calls back on the main queue. No answer without permission, or from a browser
+    /// without AppleScript, like Firefox. Nothing when it's no page on the web, like a new tab.
+    static func page(of bundleID: String, done: @escaping (Outcome) -> Void) {
+        guard let expression = browsers[bundleID]?.urlScript else { return done(.noAnswer) }
+        let ask = Process(), answer = Pipe()
+        ask.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        ask.arguments = ["-e", "tell application id \"\(bundleID)\" to get \(expression)"]
+        ask.standardOutput = answer
+        ask.standardError = FileHandle.nullDevice
+        DispatchQueue.global(qos: .userInitiated).async {
+            var outcome = Outcome.noAnswer
+            if (try? ask.run()) != nil {
+                let text = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                ask.waitUntilExit()
+                let page = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if ask.terminationStatus == 0 { outcome = page.hasPrefix("https://") ? .page(page) : .nothing }
+            }
+            DispatchQueue.main.async { done(outcome) }
+        }
     }
 
     /// The names of the browsers where the extension is connected right now.

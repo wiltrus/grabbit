@@ -33,6 +33,9 @@ final class Lookout {
         case unreadable(CGRect?)
         /// The extension isn't allowed to read any page.
         case noAccess
+        /// Whether the window it was let go in is one the browser tells about, and then this is the page there. A private
+        /// one isn't.
+        case window(known: Bool)
         /// How the thing with this key looks right now.
         case picture(String, CGImage)
     }
@@ -53,8 +56,8 @@ final class Lookout {
     private(set) var windows: [Window] = []
 
     /// The windows on the screen, the front one first. Only whose they are and where, which needs no permission.
-    static func windows() -> [Window] {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    static func windows(_ which: CGWindowListOption = .optionOnScreenOnly) -> [Window] {
+        let list = CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var apps: [pid_t: String] = [getpid(): "-"]
         return list.compactMap { window in
             // Panels lie over the windows. The Dock and the menu bar are over them all, and cover more than they show.
@@ -87,6 +90,21 @@ final class Lookout {
     }
 
     func window(at point: CGPoint) -> Window? { windows.first { $0.frame.contains(point) } }
+
+    /// The window under the pointer when it's this app's, or else the front one of those that are.
+    static func window(of app: String) -> Window? {
+        let all = windows(), at = NSScreen.place(NSEvent.mouseLocation)
+        return all.first { $0.frame.contains(at) }.flatMap { $0.app == app ? $0 : nil } ?? all.first { $0.app == app }
+    }
+
+    /// How many the app has in that very place, also those that are put away, since the browser may count those.
+    static func count(_ window: Window) -> Int { windows(.optionAll).filter { $0.app == window.app && near($0.frame, window.frame) }.count }
+
+    static func numbers(_ frame: CGRect) -> [Double] { [frame.minX, frame.minY, frame.width, frame.height].map(Double.init) }
+
+    static func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4
+    }
 
     // MARK: Asking
 
@@ -132,12 +150,11 @@ final class Lookout {
 
     /// It was let go there before the page had said that it was over something. The answer is news that is final.
     func place(_ at: CGPoint, in window: Window, dots: CGFloat) {
-        let frame = [window.frame.minX, window.frame.minY, window.frame.width, window.frame.height].map(Double.init)
-        let place = [Double(at.x), Double(at.y)]
+        let frame = Lookout.numbers(window.frame), place = [Double(at.x), Double(at.y)], all = Lookout.count(window)
         if window.app == Lookout.aside {
-            questions.append(("await place(\(place), \(frame), \(Double(dots)))", nil))
+            questions.append(("await place(\(place), \(frame), \(Double(dots)), \(all))", nil))
         } else {
-            BrowserBridge.post("askPlace", ["id": id, "at": place, "window": frame, "dots": Double(dots)])
+            BrowserBridge.post("askPlace", ["id": id, "at": place, "window": frame, "dots": Double(dots), "all": all])
         }
     }
 
@@ -334,6 +351,7 @@ final class Lookout {
             let frame = (told["window"] as? [Double]).flatMap { $0.count == 4 && $0[2] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
             return heard(page, error == BrowserBridge.noAccess ? .noAccess : .unreadable(frame))
         }
+        if let known = told["known"] as? Bool { return heard(page, .window(known: known)) }
         if told["here"] != nil { return heard(page, .here) }
         if told["out"] != nil { return heard(page, .out) }
         guard let at = told["at"] as? [Double], at.count == 2, let screen = told["screen"] as? [Double], screen.count == 2,

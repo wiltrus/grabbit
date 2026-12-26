@@ -167,6 +167,9 @@ func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]?
         source = source.replacingOccurrences(of: "/*FILES*/null", with: String(decoding: links, as: UTF8.self))
     }
     if let pull { source = source.replacingOccurrences(of: "/*PULL*/null", with: "\"\(pull)\"") }
+    else if files == nil, let window = Lookout.window(of: Lookout.aside) {
+        source = source.replacingOccurrences(of: "/*WINDOW*/null", with: "[\(Lookout.numbers(window.frame)), \(Lookout.count(window))]")
+    }
     return source.replacingOccurrences(of: "/*SITES*/[]", with: text)
 }
 
@@ -182,6 +185,10 @@ func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String
 
 let asideCLI = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/aside")
 private let asideSilent = "Aside isn't answering. Quit it, open it again, and try once more."
+private func hiddenWindow(aside: Bool) -> String {
+    "Grabbit can't see this window. " + (aside ? "Private windows in Aside are out of its reach."
+        : "If it's private, allow Grabbit there: the browser’s extensions page, Details on Grabbit.")
+}
 
 class Actions: NSObject {
     var capturing = false
@@ -232,6 +239,7 @@ class Actions: NSObject {
                 switch answer {
                 case .lines: show(self.nothing(moment), .failed)
                 case .unreadable: show(Quips.say("unreadable", "Aside doesn't let Grabbit read this page."), .failed)
+                case .hidden: show(Quips.say("unreadable", hiddenWindow(aside: true)), .failed)
                 case .busy: show(Quips.say("timeout", "The page is busy. Give it a moment, and press again."), .failed)
                 case .silent: show(Quips.say("noAnswer", asideSilent), .failed)
                 }
@@ -252,6 +260,8 @@ class Actions: NSObject {
         case lines([String])
         /// A page Aside keeps to itself.
         case unreadable
+        /// A private window.
+        case hidden
         /// Nothing in time. The page keeps the script waiting.
         case busy
         /// Something is wrong between Aside and its command line tool.
@@ -294,6 +304,7 @@ class Actions: NSObject {
                 let lines = String(decoding: try Data(contentsOf: answer), as: UTF8.self)
                     .split(whereSeparator: { $0.isNewline }).map(String.init)
                 if cli.terminationStatus == 0 { result = .lines(lines) }
+                else if lines.contains("GRABBIT-HIDDEN") { result = .hidden }
                 else if lines.contains("GRABBIT-UNREADABLE") { result = .unreadable }
                 else if late { result = .busy }
             } catch {}
@@ -343,8 +354,8 @@ class Actions: NSObject {
             let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."
             fail(Quips.say("unreadable", why), tip: why)
         case .hidden:
-            fail(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
-                + "the browser’s extensions page, Details on Grabbit."), tip: "Grabbit can't see this window. Click me to read why.")
+            fail(Quips.say("unreadable", hiddenWindow(aside: aside)),
+                tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
             show("\(name) needs the Grabbit extension first.", .note("!"))
             Onboarding.shared.setUp(bundleID)
@@ -388,8 +399,7 @@ class Actions: NSObject {
             switch outcome {
             case .page(let page): self.confirm(page, from: browser)
             case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page.")
-            case .hidden: fail("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
-                + "the browser’s extensions page, Details on Grabbit.")
+            case .hidden: fail("unreadable", hiddenWindow(aside: name == "Aside"))
             case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings and click Set Up next to Browser.")
             case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
             }
@@ -403,6 +413,7 @@ class Actions: NSObject {
                 switch answer {
                 case .lines(let lines): received(BrowserBridge.Page(lines: lines).map { .page($0) } ?? .unreadable)
                 case .unreadable: received(.unreadable)
+                case .hidden: received(.hidden)
                 case .busy: received(.busy)
                 case .silent: received(.noAnswer)
                 }

@@ -187,7 +187,12 @@ async function onHostMessage(message) {
     const reply = { type: "result", id: message.id, focused: false, link: "", page: "", error: "" }
     const pulled = Boolean(message.pull)
     try {
-        const win = pulled ? { focused: true } : await ext.windows.getLastFocused()
+        const win = pulled ? { focused: true } : await inUse()
+        if (!win) {
+            reply.error = NOT_IN_FRONT
+            port?.postMessage(reply)
+            return
+        }
         reply.focused = Boolean(win.focused)
         const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await ext.tabs.query({ active: true, windowId: win.id })
         if (tab) {
@@ -333,14 +338,19 @@ async function picture(now, last) {
     } catch {}  // The rabbit then runs off with a blank card.
 }
 
+// The window that was used last. In Firefox that can be a private one, and then there is only an error.
+const inUse = () => ext.windows.getLastFocused().catch(() => null)
+
 // It was let go before the page was listening, or before the browser knew that there was something to take. Then only
 // Grabbit knows the place: on the screen, and in which window. Two windows can have the same place. The one behind is
-// hidden, and the one that was used last is likely to be in front.
-async function putDown({ id, at, window: frame, dots }) {
+// hidden, and the one that was used last is likely to be in front. all is how many the browser has in that place. When
+// that is more than there are here, one of them is private or another profile's, and only a page that shows will do.
+// In Firefox every page shows, also one that is behind, so there it takes a last window that isn't private.
+async function putDown({ id, at, window: frame, dots, all = 0 }) {
     const now = out
     if (!now || now.id !== id) return
     await now.asked
-    const last = await ext.windows.getLastFocused().catch(() => null), there = []
+    const last = await inUse(), there = []
     for (const tabId of now.tabs) {
         const tab = await ext.tabs.get(tabId).catch(() => null), win = tab?.active && await ext.windows.get(tab.windowId).catch(() => null)
         if (win && [win.left, win.top, win.width, win.height].every((n, i) => Math.abs(n - frame[i]) <= 3)) there.push([win.id === last?.id, tabId])
@@ -352,7 +362,14 @@ async function putDown({ id, at, window: frame, dots }) {
         args: [hidden, at, frame, dots],
     }).then(([done]) => done?.result, () => false)
     there.sort(([a], [b]) => b - a)
-    for (const hidden of [false, true]) for (const [, tabId] of there) if (out !== now || await put(tabId, hidden)) return
+    // The page may be busy, and another profile's extension is asked too. So it's told first that the window is one of
+    // these, and which page is there.
+    const tell = (known) => port?.postMessage({ type: "sight", id, known, tab: known ? there[0][1] : 0 })
+    const more = all > there.length
+    if (more && !last) return tell(false)
+    if (there.length) tell(true)
+    for (const hidden of more ? [false] : [false, true]) for (const [, tabId] of there) if (out !== now || await put(tabId, hidden)) return
+    tell(false)
 }
 
 // The rabbit is back in the menu bar.
@@ -375,9 +392,9 @@ function leave(old) {
 async function pictures(id) {
     const reply = { type: "pictures", id, focused: false, page: "", title: "", links: [], error: "" }
     try {
-        const win = await ext.windows.getLastFocused()
-        reply.focused = Boolean(win.focused)
-        const [tab] = await ext.tabs.query({ active: true, windowId: win.id })
+        const win = await inUse()
+        reply.focused = Boolean(win?.focused)
+        const [tab] = win ? await ext.tabs.query({ active: true, windowId: win.id }) : []
         if (!reply.focused || !tab) reply.error = NOT_IN_FRONT
         else {
             reply.page = (tab.url || "").slice(0, 4096)

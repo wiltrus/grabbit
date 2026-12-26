@@ -402,7 +402,7 @@ function browser() {
         permissions: { contains: async () => state.access },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         tabs: { onActivated: events(), onUpdated: events(), query: async () => Object.values(tabs).filter(tab => tab.active), get: async id => tabs[id] },
-        windows: { get: async id => windows[id], getLastFocused: async () => ({ id: state.last, focused: true }) },
+        windows: { get: async id => windows[id], getLastFocused: async () => { if (!state.last) throw new Error("Invalid window"); return { id: state.last, focused: true } } },
         scripting: { executeScript: async ({ target, func, args, world }) => {
             if (state.closed.has(target.tabId)) throw new Error("Cannot access a chrome:// URL")
             ran.push({ tab: target.tabId, all: Boolean(target.allFrames), func: func.name, args: args?.filter(one => !Array.isArray(one) || typeof one[0] === "number") })
@@ -463,24 +463,43 @@ test("a page nobody may read, and an extension without access, say so", async ()
 })
 
 test("of two windows in the same place, only the one in front is asked", async () => {
-    const { sent, ran, state, ask } = browser(), place = { type: "place", id: "a", at: [300, 380], window: [1, 30, 900, 701], dots: 2 }
-    const asked = async () => { ran.length = 0; await ask(place); return ran.map(one => [one.tab, ...one.args]) }
+    const { sent, ran, state, ask } = browser(), place = { type: "place", id: "a", at: [300, 380], window: [1, 30, 900, 701], dots: 2, all: 2 }
+    const asked = async () => { ran.length = sent.length = 0; await ask(place); return ran.map(one => [one.tab, ...one.args]) }
+    const known = () => sent.map(one => { assert.deepEqual([one.type, one.id, Boolean(one.tab)], ["sight", "a", one.known]); return one.known })
     await ask({ type: "pull", id: "a" })
     const where = [[300, 380], [1, 30, 900, 701], 2]
     assert.deepEqual(plain(await asked()), [[21, false, ...where]])  // The one that was used last.
+    assert.equal(sent[0].tab, 21)
+    assert.deepEqual(known(), [true])
     state.last = 1
     assert.deepEqual(plain(await asked()), [[11, false, ...where]])
     state.hidden[11] = true
     assert.deepEqual(plain(await asked()).map(([tab, hidden]) => [tab, hidden]), [[11, false], [21, false]])
     state.hidden[21] = true  // Covered by something else, says the browser. Grabbit saw it.
     assert.deepEqual(plain(await asked()).map(([tab, hidden]) => [tab, hidden]), [[11, false], [21, false], [11, true]])
+    // There are three, and the extension knows two. The third is private, and right in front of them.
+    place.all = 3
+    assert.deepEqual(plain(await asked()).map(([tab, hidden]) => [tab, hidden]), [[11, false], [21, false]])
+    assert.deepEqual(known(), [true, false])
+    state.hidden[21] = false  // Or behind them.
+    assert.deepEqual(plain(await asked()).map(([tab, hidden]) => [tab, hidden]), [[11, false], [21, false]])
+    assert.deepEqual(known(), [true])
+    // Firefox says that all of them show, and nothing about a private one that was used last.
+    const used = state.last
+    state.last = 0
+    assert.deepEqual(await asked(), [])
+    assert.deepEqual(known(), [false])
+    place.all = 2
+    assert.deepEqual(plain(await asked()).map(([tab, hidden]) => [tab, hidden]), [[11, false], [21, false]], "no private one in that place")
+    Object.assign(state, { last: used })
+    // A private one in a place of its own.
     place.window = [400, 30, 900, 700]
     assert.deepEqual(await asked(), [])
-    assert.deepEqual(sent, [])
+    assert.deepEqual(known(), [false])
 })
 
 test("the link is for the page and the place where it was let go", async () => {
-    const { sent, ran, ask } = browser()
+    const { sent, ran, state, ask } = browser()
     await ask({ type: "pull", id: "a" })
     ran.length = 0
     await ask({ type: "grab", id: "g", pull: "a", tab: 11 })
@@ -489,6 +508,13 @@ test("the link is for the page and the place where it was let go", async () => {
     // The shortcut still goes by the pointer.
     await ask({ type: "grab", id: "h" })
     assert.equal(ran.at(-1).args.at(-1), false)
+    // In a private window, where Firefox only gives an error.
+    state.last = ran.length = 0
+    for (const type of ["grab", "moment", "pictures"]) {
+        await ask({ type, id: "p" })
+        assert.deepEqual([sent.at(-1).id, sent.at(-1).error, sent.at(-1).focused], ["p", "not-in-front", false])
+    }
+    assert.equal(ran.length, 0)
 })
 
 test("the player is asked about the thing that was let go on, wherever that is now", async () => {
@@ -521,7 +547,7 @@ async function session(pages) {
     const fs = { writeFile: async (file, what) => { disk[file] = String(what) }, rm: async file => { delete disk[file] } }
     const code = script.replace("/*PULL*/null", '"a"').replace("const pull =", "var pull ="), names = {
         console: { log: text => printed.push(String(text)) }, Buffer, setTimeout, clearTimeout, sleep, encodeURIComponent, Promise, JSON, Date, Math, Object, URL, fs, pwd: "/aside/session", path: { join: (...parts) => parts.join("/") },
-        listBrowserTabs: async () => pages.map((one, n) => ({ targetId: "t" + n, active: true, focusedWindow: n === 0 })),
+        listBrowserTabs: async () => pages.map((one, n) => ({ targetId: "t" + n, active: !one.behind, focusedWindow: one.used ?? n === 0 })),
         attachBrowserTab: async id => { const tab = tabs[id.slice(1)]; if (pages[tab.n].closed) throw new Error("no"); return tab } }
     const context = vm.createContext(names)
     const run = async code => { printed.length = 0; await vm.runInContext(`(async () => {${code}\n})()`, context); return printed.join("\n").split("\n") }
@@ -584,7 +610,50 @@ test("Aside: the place on the screen goes to the page in that window", async () 
     const pages = [page(STORY, BOXES), page(STORY, BOXES)], { run } = await session(pages)
     pages.forEach(({ window }, n) => Object.assign(window, { screenX: n * 500, screenY: 30, outerWidth: 1000, outerHeight: 880 }))
     pages.forEach(({ told }) => told.length = 0)
-    await run("await place([700, 210], [500, 30, 1000, 880], 1)")
+    await run("await place([700, 210], [500, 30, 1000, 880], 1, 1)")
     const heard = (await run("await hear()")).concat(await run("await hear()")).filter(line => line.includes('"free":true')).map(line => JSON.parse(line.slice(14)))
     assert.deepEqual(heard.map(one => [one.tab, one.at, one.thing.box]), [[1, [200, 100], [20, 20, 400, 300]]])
+})
+
+test("Aside: of windows in the same place it's the one in use, and never the page behind a private one", async () => {
+    const pages = [page(STORY, BOXES), page(STORY, BOXES)], { run } = await session(pages), place = [500, 30, 1000, 880]
+    const ask = async (used, all, frame = place) => {
+        pages.forEach((one, n) => { one.used = used === n; one.told.length = 0 })
+        const said = await run(`await place([700, 210], ${JSON.stringify(frame)}, 1, ${all})`)
+        return said.concat(await run("await hear()"), await run("await hear()")).filter(line => /"free":true|known|error/.test(line)).map(line => JSON.parse(line.slice(14))).map(one => one.error ? [one.error, one.window] : one.known ?? one.tab)
+    }
+    // Aside says that all of them show, so that says nothing.
+    pages.forEach(({ window }) => Object.assign(window, { screenX: 500, screenY: 30, outerWidth: 1000, outerHeight: 880 }))
+    assert.deepEqual(await ask(1, 2), [1])
+    assert.deepEqual(await ask(0, 3), [0])
+    assert.deepEqual(await ask(null, 3), [false], "a private one, and Aside isn't in use")
+    assert.deepEqual(await ask(null, 2), [], "either of the two could be in front")
+    pages[1].window.screenX = 0
+    assert.deepEqual(await ask(null, 1), [0], "the only one there")
+    assert.deepEqual(await ask(null, 2), [false])
+    assert.deepEqual(await ask(1, 2), [false], "the one in use is somewhere else")
+    assert.deepEqual(await ask(0, 1, [90, 90, 800, 600]), [false], "a private one that has the place to itself")
+    // A page Aside keeps to itself is in front of the others in the window, and isn't among them.
+    pages[0].behind = true
+    assert.deepEqual(await ask(0, 1, [90, 90, 800, 600]), [["unreadable", [90, 90, 800, 600]]])
+})
+
+test("Aside: the shortcut doesn't take the page behind a private window", async () => {
+    const said = async (front, tabs, { closed, stands = [500, 30, 1000, 880] } = {}) => {
+        const printed = [], one = page(STORY, BOXES), [screenX, screenY, outerWidth, outerHeight] = stands; Object.assign(one.window, { screenX, screenY, outerWidth, outerHeight })
+        const tab = { url: () => "https://example.com/story", frames: () => [null], evaluate: async (act, about) => plain(await one.window.eval(`(${act})`)(about)) }
+        const names = { console: { log: text => printed.push(String(text)) }, setTimeout, Promise, JSON, Date, Math, Object, URL, encodeURIComponent, Error,
+            attachActiveBrowserTab: async () => { if (closed) throw new Error("no"); return tab }, listBrowserTabs: tabs && (async () => tabs) }
+        await vm.runInContext(`(async () => {${script.replace("/*WINDOW*/null", JSON.stringify(front))}\n})()`, vm.createContext(names)).catch(() => null)
+        return printed.map(line => line.split(":")[0]).join()
+    }
+    const here = [[500, 30, 1000, 880], 1], both = [here[0], 2], used = [{ active: true, focusedWindow: true }], none = [{ active: true, focusedWindow: false }]
+    assert.equal(script.split("/*WINDOW*/null").length, 2)
+    for (const [front, tabs, how, expected] of [
+        [here, used, {}, ""], [both, used, {}, ""],
+        [both, none, {}, "GRABBIT-HIDDEN"], [[[90, 90, 800, 600], 1], none, {}, "GRABBIT-HIDDEN"],
+        [here, [], { closed: true }, "GRABBIT-UNREADABLE"], [here, [{ active: false, focusedWindow: true }], { closed: true }, "GRABBIT-UNREADABLE"],
+        [here, none, {}, ""],  // Some small window of Aside's has the keyboard.
+        [here, used, { closed: true }, "GRABBIT-UNREADABLE"], [null, none, {}, ""], [both, null, {}, ""], [both, [{ active: true }], {}, ""],
+    ]) assert.equal(await said(front, tabs, how), expected, JSON.stringify([front, tabs, how]))
 })

@@ -24,8 +24,9 @@
 //   app  → host → extension   "no.wiltrus.grabbit.askPull" {id, browsers}   what is it over? Tell each time that changes.
 //   extension → host → app    "no.wiltrus.grabbit.sight" {id, host, browser, sight}   that, as JSON
 //   extension → host → app    "no.wiltrus.grabbit.loot" {id, host, browser, tab, key, link}   a picture of it
-//   app  → host → extension   "no.wiltrus.grabbit.askPlace" {id, at, window, dots}   it was let go there, before the
-//                                                                        page was listening
+//   app  → host → extension   "no.wiltrus.grabbit.askPlace" {id, at, window, dots, all}   it was let go there, before
+//                                                                        the page was listening. all: how many windows
+//                                                                        the browser has in that place
 //   app  → host → extension   "no.wiltrus.grabbit.endPull" {id}
 //
 // The question about the link is grab, as for the shortcut, with {pull, host, tab}: only the page it was let go on.
@@ -130,7 +131,7 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.askPull"), object: nil, qu
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPlace"), object: nil, queue: .main) { note in
     let info = note.userInfo ?? [:]
     send(["type": "place", "id": info["id"] as? String ?? "", "at": info["at"] as? [Double] ?? [],
-          "window": info["window"] as? [Double] ?? [], "dots": info["dots"] as? Double ?? 2])
+          "window": info["window"] as? [Double] ?? [], "dots": info["dots"] as? Double ?? 2, "all": info["all"] as? Int ?? 0])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.endPull"), object: nil, queue: .main) { note in
     send(["type": "back", "id": note.userInfo?["id"] as? String ?? ""])

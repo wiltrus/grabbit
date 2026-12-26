@@ -268,7 +268,7 @@ final class Pull: NSObject, NSDraggingSource {
         guard let screen = screen(at: start), let lookout else { return click() }
         phase = .loose
         (over, telling, pictures, seen, release, verdict, early) = (nil, [], [:], false, nil, nil, nil)
-        (unreadable, silent) = ([], [])
+        (told, toldAt, unreadable, silent, knows) = (nil, 0, [], [], [:])
         (releasedAt, goingUp, lookedAt, hintUntil) = (nil, false, CACurrentMediaTime(), 0)
         bar = screen.bar
         item.button?.highlight(false)
@@ -359,10 +359,16 @@ final class Pull: NSObject, NSDraggingSource {
             unreadable.append((page.browser, frame))
         case .noAccess:
             silent.insert(page.browser)
+        case .window(let known):
+            // The last answer from each extension is the one that counts.
+            knows = knows.filter { ($0.key.browser, $0.key.host) != (page.browser, page.host) }
+            knows[page] = known
         }
     }
     /// The windows with a page nobody may read, and the browsers that can't be asked.
     private var unreadable: [(browser: String, frame: CGRect?)] = [], silent: Set<String> = []
+    /// Whether the window it was let go in is one of theirs, as each profile's extension says, and then the page there.
+    private var knows: [Lookout.Page: Bool] = [:]
 
     // MARK: The drag
 
@@ -530,25 +536,30 @@ final class Pull: NSObject, NSDraggingSource {
                 lookout.place(it.at, in: window, dots: NSScreen.screens.first { NSScreen.place($0.frame).contains(it.at) }?.backingScaleFactor ?? 2)
             }
             if silent.contains(app), !telling.contains(where: { $0.browser == app }) { return empty { [answered] in answered(app, .noAnswer) } }
-            if unreadable.contains(where: { $0.browser == app && ($0.frame.map { near($0, window.frame) } ?? !telling.contains { $0.browser == app }) }) {
+            if unreadable.contains(where: { $0.browser == app && ($0.frame.map { Lookout.near($0, window.frame) } ?? !telling.contains { $0.browser == app }) }) {
                 return empty { [answered] in answered(app, .unreadable) }
+            }
+            // A private window. There can be one the browser does tell about right behind it, and that isn't what was meant.
+            // taken says nothing here: Chrome says so in a private window too, where nobody took it.
+            let theirs = knows.filter { $0.key.browser == app }, there = theirs.first { $0.value }?.key
+            if long > 0.3, told?.browser != app, !theirs.isEmpty, there == nil {
+                return empty { [answered] in answered(app, .hidden) }
             }
             if needsExtension(app) != nil {
                 // Nothing went wrong, so it doesn't shake its head.
                 verdict = { [answered] in answered(app, .needsExtension) }
                 return giveUp()
             }
-            // The page is busy. The browser can wait for it, and otherwise knows the address, as with the shortcut.
-            let pages = telling.filter { $0.browser == app }
-            if long > 1, let page = told?.browser == app ? told : pages.count == 1 ? pages.first : nil { return askAnyway(page, most: 5) }
+            // The page is busy. The browser can wait for it, and otherwise knows the address, as with the shortcut. With more
+            // windows, the only page that has told anything can be in another one.
+            let alone = lookout.windows.filter { $0.app == app }.count == 1, pages = telling.filter { $0.browser == app }
+            if long > 1, let page = told?.browser == app ? told : there ?? (alone && pages.count == 1 ? pages.first : nil) {
+                return askAnyway(page, most: 5)
+            }
             if long > 5 { empty { [answered] in answered(app, .busy(nil)) } }
         } else if !it.taken || long > 0.3 {
             empty(lost)
         }
-    }
-
-    private func near(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4
     }
 
     /// The page has said what is there.
@@ -597,9 +608,10 @@ final class Pull: NSObject, NSDraggingSource {
         let app = browser()
         lookout?.end()
         lookout = nil
-        // Everything stands still while Safari is asked, so not before the rabbit is home.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [answered] in
-            answered(app, BrowserBridge.pageAddress(of: app).map { .page($0) } ?? .noAnswer)
+        // Asked at once, since there may be another page in a moment. What came of it is told when the rabbit is home.
+        let home = DispatchTime.now() + 1.5
+        BrowserBridge.page(of: app) { [answered] outcome in
+            DispatchQueue.main.asyncAfter(deadline: home) { answered(app, outcome) }
         }
     }
     private var quiet: Any?

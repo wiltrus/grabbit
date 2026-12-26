@@ -1,6 +1,7 @@
 // Run locally by Aside when the hotkey is pressed.
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
 // GRABBIT-UNREADABLE if Aside doesn't let anyone read the page.
+// GRABBIT-HIDDEN if it's in a private window. Aside then gives the page in the window behind.
 // The link is https, or data: for what has no address on the web: a drawing that is part of the page, or a
 // picture that only this page has.
 // For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
@@ -15,9 +16,28 @@
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
 // the script runs. See docs/adding-a-site.md.
 const pull = /*PULL*/null
+// The window under the pointer, or else the one in front: [where it is on the screen, how many Aside has in that place].
+const front = /*WINDOW*/null
 let tab
-// Aside keeps some pages to itself, like its settings. Then Grabbit can say so.
-if (!pull) try { tab = await attachActiveBrowserTab() } catch (e) { console.log("GRABBIT-UNREADABLE"); throw e }
+
+// Is this the page in the window in that place on the screen?
+const isIn = (tab, frame) => tab.evaluate(frame => [screenX, screenY, outerWidth, outerHeight].every((n, i) => Math.abs(n - frame[i]) < 4), frame)
+// Aside says that every page shows, also the one behind another window, and nothing about private windows. But it does
+// say which window someone is in, for as long as Aside itself is in front: of all the tabs there, not just the one that
+// shows. That can be a page it keeps to itself, and then it's the only one left out.
+const inUse = tabs => tabs.filter(one => one.focusedWindow !== false)
+
+if (!pull) {
+    let kept
+    try { tab = await attachActiveBrowserTab() } catch (e) { kept = e }
+    const tabs = await listBrowserTabs().catch(() => [])
+    if (front && tabs.length && !inUse(tabs).length && !(front[1] === 1 && tab && await isIn(tab, front[0]).catch(() => true))) {
+        console.log("GRABBIT-HIDDEN")
+        throw new Error("private")
+    }
+    // Aside keeps some pages to itself, like its settings. Then Grabbit can say so.
+    if (kept) { console.log("GRABBIT-UNREADABLE"); throw kept }
+}
 const pick = asked => {
     const { outside, at, pull } = asked || {}
     const SITES = /*SITES*/[]
@@ -1814,16 +1834,17 @@ if (pull) {
     }
 
     // It was let go before the page was listening, or before the browser knew that there was something to take. Then only
-    // Grabbit knows the place: on the screen, and in which window. Of two in the same place, the one behind is hidden.
-    globalThis.place = async (...where) => {
-        for (const hidden of [false, true]) for (const { tab } of watched) {
-            if (await tab?.evaluate(([hidden, at, frame, dots]) => {
-                const same = [screenX, screenY, outerWidth, outerHeight].every((n, i) => Math.abs(n - frame[i]) < 4)
-                if (!same || (document.hidden && !hidden) || !globalThis.grabbitPlace) return false
-                globalThis.grabbitPlace(at, frame, dots)
-                return true
-            }, [hidden, ...where]).catch(() => false)) return
-        }
+    // Grabbit knows the place: on the screen, and in which window. all is how many Aside has in that place. When that is
+    // more than there are here, one of them is private, and only the one in use will do.
+    globalThis.place = async (at, frame, dots, all) => {
+        const [tabs, ...is] = await Promise.all([listBrowserTabs().catch(() => []), ...watched.map(({ tab }) => tab && isIn(tab, frame).catch(() => false))])
+        const used = inUse(tabs), there = watched.filter((_, n) => is[n])
+        const right = there.find(({ id }) => used.some(one => one.targetId === id)) ?? (all > 1 || there.length > 1 ? null : there[0])
+        // Two that it does know, and either could be in front. Nothing is said, so Grabbit asks for another try.
+        if (!right && there.length > 1 && all <= there.length) return
+        const done = await right?.tab.evaluate(where => Boolean(globalThis.grabbitPlace) && (globalThis.grabbitPlace(...where), true), [at, frame, dots]).catch(() => false)
+        const kept = !there.length && used.length && !used.some(one => one.active)
+        if (!done) console.log("GRABBIT-HEARD:" + JSON.stringify(kept ? { error: "unreadable", window: frame } : { known: false }))
     }
     // The file itself can be the link, and Aside cuts off what is longer than this.
     let text = ""
