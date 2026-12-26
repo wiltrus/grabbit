@@ -387,9 +387,10 @@ test("Any site: the page's own video, before anyone has pressed play", () => {
 test("Any site: a picture that only the browser has goes along itself", () => {
     const at = "https://chat.example/room", from = "#grabbit-from=" + encodeURIComponent(at)
     const JPEG = "data:image/jpeg;base64,/9j/4AAQ"
-    const look = (html, { size = 640, file = "\u00ff\u00d8\u00ff\u00e0", type = "image/jpeg", whole = 4, paint = "data:image/png;base64,iVBO", dots = [1, 2] } = {}) => {
+    const look = (html, { size = 640, file = "\u00ff\u00d8\u00ff\u00e0", type = "image/jpeg", whole = 4, paint = "data:image/png;base64,iVBO", dots = [1, 2], shows = "" } = {}) => {
         const dom = new JSDOM(html, { url: at })
         const { window } = dom, asked = []
+        Object.defineProperty(window.HTMLImageElement.prototype, "currentSrc", { get: () => shows })
         for (const side of ["naturalWidth", "naturalHeight"]) Object.defineProperty(window.HTMLImageElement.prototype, side, { get: () => size })
         window.XMLHttpRequest = class {
             open(method, url, late) { this.url = url; assert.equal(late, false) }
@@ -416,13 +417,19 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     // The blurred one that is there until the real one has loaded, an icon, and one that is too large.
     assert.equal(look(`<img id=x src='${JPEG}'>`, { size: 40 })[0], "")
     assert.equal(look("<div id=x style='background-image: url(data:image/png;base64,iVBO)'></div>")[0], "")
-    assert.deepEqual(look(blob, { whole: 2e8, paint: "" }), ["", ["blob:https://chat.example/1-2"]])
+    assert.deepEqual(look(blob, { whole: 2e8, paint: "" }), [at + from + "&grabbit-heavy=200", ["blob:https://chat.example/1-2"]])
+    // Larger than grabbit-host takes: painted once more too, whichever way the page has it.
+    assert.equal(look(blob, { whole: 2e8 })[0], "data:image/png;base64,iVBO" + from)
+    assert.equal(look("<img id=x>", { shows: "data:image/png;base64," + "A".repeat(6e7) })[0], "data:image/png;base64,iVBO" + from)
     // A video or a sound that is a whole file. A stream isn't one, and gives the page.
     const video = "<video id=x src='blob:https://chat.example/1-2'></video>", sound = video.replaceAll("video", "audio")
     assert.equal(look(video, { type: "video/mp4" })[0], "data:video/mp4;base64,/9j/4A==" + from)
     assert.equal(look(sound, { type: "audio/ogg; codecs=opus" })[0], "data:audio/ogg;base64,/9j/4A==" + from)
     assert.equal(look(video, { file: null })[0].split("&")[0], at + from)
     assert.equal(look(sound, { file: null })[0], "")
+    // One that is too large to hand over. save.py looks for it on the page, and can say why it didn't come.
+    assert.match(look(video, { type: "video/mp4", whole: 1.352e8 })[0], /^https:\/\/chat\.example\/room#grabbit-from=[^&#]+&grabbit-length=0\.00.*&grabbit-heavy=135$/)
+    assert.equal(look(sound, { type: "audio/ogg", whole: 6e7 })[0], at + from + "&grabbit-heavy=60")
     assert.equal(look(blob, { type: "text/html", paint: "" })[0], "")
     // A canvas, when something is painted on it.
     assert.equal(look("<canvas id=x width=640 height=480></canvas>")[0], "data:image/png;base64,iVBO" + from)

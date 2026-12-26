@@ -162,6 +162,7 @@ const pick = outside => {
         const MOST_HANDED = 60e6
         const CANVAS = "canvas:"
         const shownBy = new Map(), handed = new Map()
+        let heavy = 0  // How large one was that is more than that.
         // Its address, until it's clear that this is the one. Small ones only keep the place for the real picture.
         function onlyHere(img) {
             const src = img.currentSrc || img.src || ""
@@ -172,7 +173,8 @@ const pick = outside => {
         function handOver(src) {
             // Reading one is slow, and it can be asked for several times.
             if (!handed.has(src)) {
-                handed.set(src, src.startsWith("data:") ? src : (src !== CANVAS && bytesOf(src)) || painted(...shownBy.get(src) || []))
+                const file = src.startsWith("data:") ? src : src !== CANVAS && bytesOf(src)
+                handed.set(src, file && file.length < MOST_HANDED ? file : painted(...shownBy.get(src) || []))
             }
             const file = handed.get(src)
             return file && file.length < MOST_HANDED ? file + from : ""
@@ -190,7 +192,7 @@ const pick = outside => {
             }
             try {
                 const first = ask("bytes=0-0"), size = +/\/(\d+)$/.exec(first.getResponseHeader("content-range") || "")?.[1]
-                if (size * 4 / 3 > MOST_HANDED) return ""
+                if (size * 4 / 3 > MOST_HANDED) { heavy = size; return "" }
                 const type = (first.getResponseHeader("content-type") || "application/octet-stream").split(";")[0]
                 const text = ask().responseText, parts = []
                 if (!text || !/^(?:(?:image|video|audio)\/|application\/(?:octet-stream|ogg)$)/.test(type)) return ""
@@ -1233,7 +1235,9 @@ const pick = outside => {
             }
         }
         flash(document, !post && taken || pointed, found)
-        return found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
+        const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
+        // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
+        return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
     }
 
     // Outlines what was grabbed for half a second, so it is clear what the shortcut took. A layer

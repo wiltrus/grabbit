@@ -2738,6 +2738,8 @@ def download(post):
 # With "=extension", the browser could show it with Grabbit's extension. With "=busy", it has the extension, but
 # the page didn't answer in time.
 ONLY_PAGE = re.compile(r"#grabbit-page(?:=(extension|busy))?$")
+# And capture.js this, with how many MB it is, for a file only the page has that the browser can't hand over.
+HEAVY = re.compile(r"&grabbit-heavy=(\d+)")
 
 
 def save_link(url):
@@ -2745,6 +2747,10 @@ def save_link(url):
         if "&grabbit-locked" in moment[2]:
             return result(False, "This video is DRM protected, so its picture can't be saved.", reason="drm", page=split_page(url)[1])
         return moment_from_file(url, float(moment[1]), moment[2])
+    if heavy := HEAVY.search(url.partition(FROM_PAGE)[2]):
+        out = save_post(url)
+        return out if out["ok"] else result(False, f"The file is {heavy[1]} MB, and only the page has it. Use the page's own "
+                                            "download button.", reason="toolarge", page=split_page(url)[1])
     page = ONLY_PAGE.search(url)
     if not page:
         return save_post(url)

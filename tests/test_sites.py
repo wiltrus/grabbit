@@ -504,6 +504,17 @@ class Generic(unittest.TestCase):
                 self.assertTrue(save.save_link(page + "#grabbit-page=busy")["ok"])
             self.assertEqual(seen, ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://x.com/NASA/status/1"])
 
+    def test_too_large_for_the_browser(self):
+        """A file only the page has, too large to hand over. The page may have it some other way. If not, that is why."""
+        link = "https://chat.example/#/room#grabbit-from=https%3A%2F%2Fchat.example%2F&grabbit-length=8.00&grabbit-more&grabbit-heavy=135"
+        for ok, reason, expected in ((True, None, None), (False, "unsupported", "toolarge"), (False, "login", "toolarge")):
+            asks = {} if ok else {"ask": ["https://chat.example/#/room"]}
+            with self.subTest(reason), mock.patch.object(save, "save_post", lambda url: {**save.result(ok, "original", reason=reason), **asks}):
+                out = save.save_link(link)
+                self.assertEqual((out["ok"], out["reason"], out.get("ask")), (ok, expected, None))
+                self.assertEqual(out["message"], "original" if ok else "The file is 135 MB, and only the page has it. "
+                                 "Use the page's own download button.")
+
     def test_a_page_with_many_videos(self):
         pages = {"https://www.youtube.com": ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"),
                  "https://tv.nrk.no": ("", "/", "/serie/exit", "/serie/exit/sesong/2", "/serie/dagsrevyen/sesong/202612/", "/kategori/humor")}
