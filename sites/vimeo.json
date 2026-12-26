@@ -24,8 +24,14 @@
       "videoUrl": "https://player.vimeo.com/video/$1?h=$2"
     },
     {
+      "host": "vimeo\\.com",
+      "url": "/(?:album|showcase)/(\\d+)/video/(\\d{6,})/?",
+      "id": "$2",
+      "canonical": "https://vimeo.com/showcase/$1/video/$2"
+    },
+    {
       "host": "vimeo\\.com|player\\.vimeo\\.com",
-      "url": "/(?:video/|channels/[\\w-]+/|groups/[\\w-]+/videos/|album/\\d+/video/|ondemand/[\\w-]+/)?(\\d{6,})/?",
+      "url": "/(?:video/|channels/[\\w-]+/|groups/[\\w-]+/videos/|ondemand/[\\w-]+/)?(\\d{6,})/?",
       "id": "$1",
       "canonical": "https://vimeo.com/$1",
       "videoUrl": "https://player.vimeo.com/video/$1"

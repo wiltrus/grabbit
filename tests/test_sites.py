@@ -498,7 +498,7 @@ class Generic(unittest.TestCase):
                     self.assertIn("many ", save.save_link(link)["message"])
         # Not a page that may hold one post, and never a post.
         for link in ("https://www.youtube.com/clip/Ugkx", "https://www.youtube.com/watch", "https://www.facebook.com/watch/", "https://www.facebook.com/video.php?v=1",
-                     "https://vimeo.com/ondemand/film", "https://vimeo.com/showcase/1/video/123456789", "https://www.tiktok.com/@nasa/live",
+                     "https://vimeo.com/ondemand/film", "https://www.tiktok.com/@nasa/live",
                      "https://www.pinterest.com/pin/x/", "https://cdna.artstation.com/p/assets/a.jpg", "https://tv.nrk.no/direkte/nrk1",
                      *(case["canonical"] for case in CASES if case["key"])):
             with self.subTest(link):
