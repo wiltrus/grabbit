@@ -320,9 +320,15 @@ class Actions: NSObject {
         }
     }
 
-    /// What a browser answered, about what the pointer was on or what the rabbit was let go on.
-    func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, moment: Bool = false) {
+    /// What a browser answered, about what the pointer was on, or (pulled) what the rabbit was let go on.
+    func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, moment: Bool = false, pulled: Bool = false) {
         let aside = bundleID == Lookout.aside, name = aside ? "Aside" : BrowserBridge.browser(bundleID)?.name ?? "the browser"
+        // tip: what the rabbit says when it's back, for those who watched it go.
+        func fail(_ message: String, tip: String) {
+            show(message, .failed)
+            NSSound.beep()
+            if pulled { pull.say(tip) }
+        }
         switch outcome {
         case .link(let link, let grab):
             enqueue(Data(link.utf8), mode: "url", link: link, ask: aside ? askAsideForFile : { BrowserBridge.file($0, grab: grab, done: $1) })
@@ -332,15 +338,13 @@ class Actions: NSObject {
             let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
             enqueue(Data(address.utf8), mode: "url", link: page)
         case .nothing:
-            show(nothing(moment), .failed)
-            NSSound.beep()
+            fail(pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(moment), tip: emptyHanded)
         case .unreadable:
-            show(Quips.say("unreadable", "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."), .failed)
-            NSSound.beep()
+            let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."
+            fail(Quips.say("unreadable", why), tip: why)
         case .hidden:
-            show(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
-                + "the browser’s extensions page, Details on Grabbit."), .failed)
-            NSSound.beep()
+            fail(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
+                + "the browser’s extensions page, Details on Grabbit."), tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
             show("\(name) needs the Grabbit extension first.", .note("!"))
             Onboarding.shared.setUp(bundleID)
@@ -348,16 +352,23 @@ class Actions: NSObject {
             let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
                 ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."
                 : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
-            show(Quips.say("noAnswer", help), .failed)
-            NSSound.beep()
+            fail(Quips.say("noAnswer", help), tip: "\(name) didn't answer. Click me to read why.")
         case .busy(let page?):
             // save.py goes by the address if that is a post, and says that the page is busy if not.
             enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
         case .busy:
-            show(Quips.say("timeout", "The page is busy. Give it a moment, and try again."), .failed)
-            NSSound.beep()
+            let why = "The page is busy. Give it a moment, and try again."
+            fail(Quips.say("timeout", why), tip: why)
         }
     }
+
+    /// It was let go where there is no page.
+    func droppedOutside() {
+        show(emptyHanded + " Drop it on a picture or video in your browser.", .failed)
+        NSSound.beep()
+        pull.say(emptyHanded)
+    }
+    private let emptyHanded = "The rabbit came back empty-handed."
 
     // MARK: All pictures on the page
 
@@ -753,12 +764,9 @@ pull.asking = { browser in
 }
 pull.answered = { browser, outcome in
     actions.capturing = false
-    actions.received(outcome, from: browser)
+    actions.received(outcome, from: browser, pulled: true)
 }
-pull.lost = {
-    show(Quips.say("nothing", "Drop the rabbit on a picture or video in your browser."), .failed)
-    NSSound.beep()
-}
+pull.lost = actions.droppedOutside
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(moment: true) } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.

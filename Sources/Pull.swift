@@ -77,7 +77,8 @@ final class Pull: NSObject, NSDraggingSource {
     }
 
     private func pressedElsewhere(_ event: NSEvent) {
-        guard phase == .idle, frame.insetBy(dx: -2, dy: -4).contains(NSEvent.mouseLocation) else { return }
+        let at = NSEvent.mouseLocation
+        guard phase == .idle, frame.insetBy(dx: -2, dy: -4).contains(at), Lookout.menuBar(at: NSScreen.place(at)) else { return }
         if event.type == .rightMouseDown { openMenu() } else { press(event, feeding: true) }
     }
 
@@ -393,7 +394,9 @@ final class Pull: NSObject, NSDraggingSource {
         if releasedAt == nil { releasedAt = now } else if now - releasedAt! > 2 { ended(at, taken: false) }
     }
 
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+    /// Not a copy, since macOS puts a green plus on the pointer for that, right in the rabbit's face. Firefox answers
+    /// generic for a move.
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { [.move, .generic] }
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
     /// Otherwise it would be let go in there.
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { source?.ignoresMouseEvents = true }
@@ -537,8 +540,8 @@ final class Pull: NSObject, NSDraggingSource {
         verdict?()
     }
 
-    /// A few words by the icon, about how it went.
-    func say(_ text: String) { hint(text, for: 2.4) }
+    /// A few words by the icon, about how it went. Long enough to read them.
+    func say(_ text: String) { hint(text, for: max(2.4, Double(text.count) / 14)) }
 
     /// Before Grabbit quits.
     func stop() {

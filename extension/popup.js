@@ -12,7 +12,8 @@ function render(state) {
     if (state?.connected) {
         status.className = "status ok"
         title.textContent = "Connected to Grabbit"
-        detail.textContent = "Point at a picture or video and press Grabbit's shortcut (⌃⌥S unless you changed it)."
+        detail.textContent = "Point at a picture or video and press Grabbit's shortcut (⌃⌥S unless you changed it), " +
+            "or pull the rabbit down from the menu bar and drop it there."
         retry.hidden = true
         return
     }
@@ -30,7 +31,7 @@ function renderNoAccess() {
     status.className = "status bad"
     title.textContent = "Grabbit can't read pages yet"
     detail.textContent = "Allow it on all sites so it can see the post under your pointer. " +
-        "It reads a page only when you use Grabbit on it."
+        "It reads pages only while you use Grabbit."
     allow.hidden = false
     retry.hidden = true
 }

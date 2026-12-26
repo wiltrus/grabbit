@@ -366,10 +366,13 @@ final class Stage {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.setAccessibilityElement(false)
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        view.layer = root
         view.wantsLayer = true
+        // Inside the view's own layer. AppKit decides which way is up in that one.
+        view.layer?.addSublayer(root)
         panel.contentView = view
         self.panel = panel
+        // The first words take a moment, since the font has to be found. Better now than when the rabbit is on its way.
+        _ = draw("Drop me on a picture or video", as: "bubble") { Stage.bubble("Drop me on a picture or video", quiet: false) }
     }
 
     fileprivate func show(_ now: Heist) {

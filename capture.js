@@ -1352,7 +1352,8 @@ const pick = asked => {
     // is changed in the page. Runs in every frame. One that is inside another page tells that page, which knows where
     // the frame is, and may have a better answer.
     // tell gets { id, at, screen, time, ratio, thing }: where the pointer is in the page and on the screen, when that
-    // was, how many of the screen's dots there are to the page's, and { key, kind, box, round, behind } or null.
+    // was if the browser says so, how many of the screen's dots there are to the page's, and
+    // { key, kind, box, round, behind } or null.
     function follow(SITES, id, tell) {
         if (globalThis.grabbitLeave?.id === id) return
         globalThis.grabbitLeave?.()  // One rabbit at a time.
@@ -1483,7 +1484,9 @@ const pick = asked => {
             clearTimeout(leaving)
             at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
             if (!free) spot(e)
-            where = { screen: [e.screenX, e.screenY], time: Date.now() - Math.max(0, performance.now() - e.timeStamp), ratio: ratio() }
+            // In Firefox everything in a drag has the time it began, so there Grabbit has to do without.
+            const time = view.mozInnerScreenX === undefined ? Date.now() - Math.max(0, performance.now() - e.timeStamp) : undefined
+            where = { screen: [e.screenX, e.screenY], time, ratio: ratio() }
             look(document.elementFromPoint(at.x, at.y) || e.target)
             say(free)
         }
@@ -1494,7 +1497,7 @@ const pick = asked => {
             dragover: e => {
                 e.stopImmediatePropagation()
                 move(e)
-                if (thing) { e.preventDefault(); e.dataTransfer.dropEffect = "copy" }
+                if (thing) { e.preventDefault(); e.dataTransfer.dropEffect = "move" }
             },
             dragleave: e => { e.stopImmediatePropagation(); if (!e.relatedTarget) leave() },
             drop: e => { e.stopImmediatePropagation(); e.preventDefault(); dropped = true; move(e) },
@@ -1502,9 +1505,9 @@ const pick = asked => {
             pointermove: e => spot(e),
             scroll: () => { turns++; if (at && thing) { thing.box = boxOf(thing); say(false) } },
             message: e => {
-                const what = e.data
-                if (what?.grabbit !== id || !e.source || e.source === view) return
+                if (e.data?.grabbit !== id || !e.source || e.source === view) return
                 e.stopImmediatePropagation()
+                const what = JSON.parse(JSON.stringify(e.data))  // Firefox lets nobody change what another page has sent.
                 // From the page this frame is in: the place, when only that knew it.
                 if (what.place) return e.source === view.parent && settle(...what.place, what.screen)
                 if (what.out) return leave()

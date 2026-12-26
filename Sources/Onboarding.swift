@@ -329,8 +329,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func hello() -> NSStackView {
         column("Meet Grabbit",
-               "Point at a picture or video in your browser\nand press \(Onboarding.spoken(Config.shared.shortcut)).\n" +
-               "The rabbit runs off with the original.", big: true)
+               "Point at a picture or video in your browser\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
+               "down from the menu bar and drop it there.\nIt runs off with the original.", big: true)
     }
 
     private func folder() -> NSStackView {
@@ -366,7 +366,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         showLinked()
         watchBrowsers()
         return column("Give the rabbit eyes",
-                      "An extension lets it see what you’re pointing at. It looks only when you press the shortcut.",
+                      "An extension lets it see what you’re pointing at. It looks only when you press the shortcut or pull it down.",
                       [rows])
     }
 
@@ -467,8 +467,6 @@ final class Onboarding: NSObject, NSWindowDelegate {
         keys.setAccessibilityRole(.staticText)
         keys.setAccessibilityLabel(Onboarding.spoken(Config.shared.shortcut))
         showHint()
-        // Without the extension, Grabbit only knows which page is open.
-        let points = !linked.isEmpty || NSWorkspace.shared.urlForApplication(withBundleIdentifier: "at.studio.AsideBrowser") != nil
         let stack = column("Your first heist", points ? "Point at a picture or video in your browser and press"
                                                       : "Open a post or video in your browser and press", [keys, hint])
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
@@ -476,9 +474,14 @@ final class Onboarding: NSObject, NSWindowDelegate {
         return stack
     }
 
+    /// Without the extension, Grabbit only knows which page is open.
+    private var points: Bool {
+        !linked.isEmpty || NSWorkspace.shared.urlForApplication(withBundleIdentifier: "at.studio.AsideBrowser") != nil
+    }
+
     private func showHint() {
-        hint.stringValue = "Or copy a picture or link, click the rabbit in the menu bar at the top of your screen "
-            + "and choose Save from Clipboard."
+        hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."
+            : "Or copy a picture or link, click the rabbit in the menu bar at the top of your screen and choose Save from Clipboard."
         hint.textColor = .secondaryLabelColor
     }
 

@@ -67,6 +67,16 @@ final class Lookout {
         }
     }
 
+    /// In full screen the menu bar is away until the pointer is at the top, and then a window has its place.
+    static func menuBar(at point: CGPoint) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let layers = list.compactMap { window -> Int? in
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary, window[kCGWindowAlpha as String] as? Double ?? 1 > 0 else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)?.contains(point) == true ? window[kCGWindowLayer as String] as? Int : nil
+        }
+        return layers.contains { 24...25 ~= $0 } || !layers.contains { 0..<20 ~= $0 }
+    }
+
     /// The browsers someone could let the rabbit go in: those with a window that isn't covered.
     private var browsers: Set<String> {
         var found: Set<String> = []
@@ -291,7 +301,7 @@ final class Lookout {
               let ratio = told["ratio"] as? Double, ratio > 0 else { return }
         let final = told["dropped"] as? Bool == true || told["free"] as? Bool == true
         guard let thing = told["thing"] as? [String: Any], let key = thing["key"] as? String, let box = thing["box"] as? [Double], box.count == 4,
-              let (corner, size) = corner(page, CGPoint(x: at[0], y: at[1]), CGPoint(x: screen[0], y: screen[1]), ratio, (told["time"] as? Double ?? 0) / 1000)
+              let (corner, size) = corner(page, CGPoint(x: at[0], y: at[1]), CGPoint(x: screen[0], y: screen[1]), ratio, (told["time"] as? Double).map { $0 / 1000 })
         else { return heard(page, .over(nil, final: final)) }
         let place = CGRect(x: corner.x + box[0] * size, y: corner.y + box[1] * size, width: box[2] * size, height: box[3] * size)
         heard(page, .over(Thing(key: key, kind: thing["kind"] as? String ?? "picture", box: place, round: (thing["round"] as? Double ?? 0) * size,
@@ -300,8 +310,11 @@ final class Lookout {
 
     /// Where the page begins on the screen, and how large its dots are there. at is where the pointer was in the page,
     /// and screen is where that was on the screen. Some browsers make that up, and then Grabbit's own pointer has to do.
-    private func corner(_ page: Page, _ at: CGPoint, _ screen: CGPoint, _ ratio: Double, _ time: Double) -> (CGPoint, CGFloat)? {
-        let seen = pointer(at: time), real = seen.map { hypot($0.at.x - screen.x, $0.at.y - screen.y) < 30 } ?? true
+    /// Firefox doesn't say when it was, so there it's enough that the pointer has just been there.
+    private func corner(_ page: Page, _ at: CGPoint, _ screen: CGPoint, _ ratio: Double, _ time: Double?) -> (CGPoint, CGFloat)? {
+        let near = { (point: CGPoint) in hypot(point.x - screen.x, point.y - screen.y) < 30 }
+        let seen = pointer(at: time ?? .infinity)
+        let real = time == nil ? trail.isEmpty || trail.suffix(24).contains { near($0.at) } : seen.map { near($0.at) } ?? true
         let point = real ? screen : seen?.at ?? screen
         let dots = NSScreen.screens.first { NSScreen.place($0.frame).contains(point) }?.backingScaleFactor ?? 2
         let size = CGFloat(ratio) / dots, old = corners[page]
@@ -350,6 +363,8 @@ final class Lookout {
 /// and answers the same way. That is much faster than starting it again each time.
 final class AsideLine {
     private let process = Process(), questions = Pipe(), answers = Pipe()
+    /// The script is longer than a pipe holds, so writing it waits until the tool has started. The rabbit doesn't.
+    private let writing = DispatchQueue(label: "grabbit-aside", qos: .userInteractive)
     private var text = Data(), waiting: [Int: ([String: Any]?) -> Void] = [:], count = 0
     private(set) var open = true
 
@@ -390,7 +405,7 @@ final class AsideLine {
     private func write(_ message: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
         data.append(10)
-        try? questions.fileHandleForWriting.write(contentsOf: data)
+        writing.async { [questions, data] in try? questions.fileHandleForWriting.write(contentsOf: data) }
     }
 
     private func hear(_ new: Data) {
@@ -410,7 +425,7 @@ final class AsideLine {
         guard open else { return }
         open = false
         answers.fileHandleForReading.readabilityHandler = nil
-        try? questions.fileHandleForWriting.close()  // Then it quits by itself.
+        writing.async { [questions] in try? questions.fileHandleForWriting.close() }  // Then it quits by itself.
         let left = waiting.sorted { $0.key < $1.key }.map(\.value), process = process
         waiting = [:]
         for done in left { done(nil) }
