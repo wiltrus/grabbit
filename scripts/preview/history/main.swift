@@ -5,7 +5,7 @@
 //
 //   preview <output folder> <sample folder> [video file]
 //
-// Writes welcome-*.png, menubar-*.png, history-*.png and settings-*.png in light and dark, and
+// Writes welcome-*.png, news-*.png, menubar-*.png, history-*.png and settings-*.png in light and dark, and
 // menus.txt. Never shows a window.
 import AppKit
 
@@ -232,13 +232,14 @@ settings.connections = { $0([:]) }
 settings.build()
 settings.refresh()
 settings.checkTools()
+settings.newsButton.isHidden = false  // The previews have no version, and so nothing new.
 wait(1)
 snap(settings.window!, "settings")
 func button(_ title: String, in view: NSView?) -> NSButton? {
     (view as? NSButton).flatMap { $0.title == title ? $0 : nil } ?? view?.subviews.lazy.compactMap { button(title, in: $0) }.first
 }
 func shows(_ text: String, in view: NSView?) -> Bool {
-    (view as? NSTextField)?.stringValue == text || view?.subviews.contains { shows(text, in: $0) } == true
+    (view as? NSTextField)?.stringValue.hasPrefix(text) == true || view?.subviews.contains { shows(text, in: $0) } == true
 }
 settings.notificationsBlocked = { $0(true) }
 settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
@@ -325,6 +326,38 @@ welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .grab], "three steps when Safari is the only browser")
 welcome.window?.close()
 wait(0.2)
+
+// What is new after an update. The version on the shelf doesn't matter here, only that the newest thing looks right.
+do {
+    let made = ["1.0", "0.9.2", "0.9", "0.8.10", "0.8.2"].map { News(version: $0, title: $0, text: "", film: "", still: 0) }
+    func told(_ old: String?, _ now: String) -> [String] { News.since(old, now: now, of: made).map(\.version) }
+    check(told("0.8.2", "0.8.10") == ["0.8.10"], "an update tells what came with it")
+    check(told("0.8.2", "0.9.2") == ["0.9.2", "0.9", "0.8.10"], "an update past several versions tells about all of them")
+    check(told("0.8", "1.0") == ["1.0", "0.9.2", "0.9"], "never more than the three newest")
+    check(told("0.9.2", "0.9.3").isEmpty && !NewsWindow.shared.show([]), "an update with only small fixes has no window")
+    check(told(nil, "0.9") == ["0.9", "0.8.10", "0.8.2"], "Settings shows the newest that this version has")
+    for one in News.all {
+        check(FileManager.default.fileExists(atPath: "assets/news/\(one.film).mp4"), "there is a film for “\(one.title)”")
+    }
+    let shelf = NewsWindow.shared
+    (shelf.films, shelf.still) = (URL(fileURLWithPath: "assets/news"), true)
+    shelf.prepare([News.all[0]])
+    snap(shelf.window!, "news")
+    press(53, "\u{1b}", in: shelf.window!)
+    wait(0.2)
+    check(shelf.window == nil, "Escape closes the news")
+    shelf.prepare([News.all[0], made[1], made[2]])
+    shelf.goNext()
+    shelf.goBack()
+    check(shelf.index == 0, "Back goes to the one before")
+    snap(shelf.window!, "news-several")
+    shelf.goNext()
+    shelf.goNext()
+    check(shelf.index == 2 && shelf.window != nil, "Next goes through all of them")
+    shelf.goNext()
+    wait(0.2)
+    check(shelf.window == nil, "the last button closes it")
+}
 
 // The menu-bar icon: every state on light, dark and coloured menu bars, then each frame of the
 // movement. Four times as large as on screen, with the real size (@2x) at the end of each row.

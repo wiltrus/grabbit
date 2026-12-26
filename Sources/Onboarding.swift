@@ -14,6 +14,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
         var isDefault = false
     }
 
+    /// Nobody has been through it on this Mac.
+    static var isNeeded: Bool { !Config.shared.setupDone || Config.shared.folder == nil }
+
     /// Called when the user finishes or closes the window.
     var onFinish: () -> Void = {}
     /// Browsers on this Mac that need the extension.
@@ -681,7 +684,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 }
 
 /// Where you are: a dot for each step, a longer one for this step.
-private final class StepDots: NSView {
+final class StepDots: NSView {
     private let count: Int
     var current = 0 {
         didSet {

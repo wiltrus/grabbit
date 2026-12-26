@@ -22,6 +22,7 @@ scripts/clean-mac-check.sh                   # bundled tools with an empty home;
 scripts/check-engine.sh                      # the app's side of progress and Cancel, settings and history
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)
+scripts/news.sh                              # the films in the window after an update (needs ffmpeg)
 ```
 
 ## Layout
@@ -37,5 +38,7 @@ scripts/readme-images.sh                     # the README's demo and pictures (n
 | `scripts/` | Build, release and notarization |
 
 ## Releases
+
+After an update, a small window shows what is new, once: a short film, a title and one sentence for each new thing, at most three. Add it to the top of the list in `Sources/News.swift`, with the version it comes in, and draw the film in `scripts/news/<name>/main.swift`. An update with nothing on the list only gets a notification, so leave fixes out. `scripts/release.sh` stops if the list has something for a later version.
 
 `scripts/release.sh` builds one DMG per processor type into `build/`. With an Apple Developer ID it also signs and notarizes them (see `scripts/notarize.sh`). The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.

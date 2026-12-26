@@ -62,6 +62,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }()
     private let toolsNote = SettingsWindow.note()
     let appUpdateButton = NSButton(title: "Check for Updates", target: nil, action: nil)
+    let newsButton = NSButton(title: "What’s New", target: nil, action: nil)
     private let updateButton = NSButton(title: "Update", target: nil, action: nil)
     private var recording = false
     private var monitor: Any?
@@ -116,6 +117,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         updateButton.setAccessibilityLabel("Update download tools")
         let version = SettingsWindow.note()
         version.stringValue = "Version " + UpdateFiles.current
+        newsButton.target = self
+        newsButton.action = #selector(showNews)
+        newsButton.isHidden = News.since(nil).isEmpty
 
         let groups = NSStackView(.vertical, spacing: 12, alignment: .leading, [
             group([
@@ -136,7 +140,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 row("Start Grabbit when I log in", nil, [loginSwitch]),
             ]),
             group([
-                row("Grabbit", version, [appUpdateButton]),
+                row("Grabbit", version, [newsButton, appUpdateButton]),
                 row("Download tools", toolsNote, [updateButton]),
             ]),
         ])
@@ -411,6 +415,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         alert.informativeText = "Open Grabbit from Applications, then check System Settings → General → Login Items."
         alert.runModal()
     }
+
+    @objc private func showNews() { NewsWindow.shared.show(News.since(nil), asked: true) }
 
     @objc private func updateTools() {
         updateButton.isEnabled = false

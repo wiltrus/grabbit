@@ -5,6 +5,14 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 version=$(<VERSION)
+# What the window after the update shows. Something meant for a later version would never be seen.
+for new in $(sed -n 's/.*News(version: "\([0-9.]*\)".*/\1/p' Sources/News.swift); do
+    if [[ $(printf '%s\n' $new $version | sort -V | tail -1) != $version ]]; then
+        echo "Sources/News.swift has something new in $new, but this is $version."; exit 1
+    fi
+    [[ $new == $version ]] && news=1
+done
+echo "▸ Grabbit $version $([[ -n ${news:-} ]] && echo "shows what is new after the update" || echo "has nothing in Sources/News.swift, so the update only gets a notification")"
 for arch in arm64 x86_64; do
     scripts/build-app.sh --arch $arch --dmg
 done

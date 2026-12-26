@@ -789,7 +789,7 @@ Onboarding.shared.startAtLogin = {
     guard SMAppService.mainApp.status != .enabled else { return }
     do { try SMAppService.mainApp.register() } catch { SettingsWindow.showLoginHelp() }
 }
-if !Config.shared.setupDone || Config.shared.folder == nil {
+if Onboarding.isNeeded {
     DispatchQueue.main.async { Onboarding.shared.show() }
 } else {
     Notifier.shared.setup()

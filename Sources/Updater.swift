@@ -170,7 +170,9 @@ final class Updater: NSObject {
         let current = UpdateFiles.current
         if let last = defaults.string(forKey: "lastRunVersion"),
            current.compare(last, options: .numeric) == .orderedDescending {
-            Notifier.shared.updated(current)
+            // Something new to try gets a window, the rest a line. The welcome window comes first for those who haven't finished it.
+            let shown = !Onboarding.isNeeded && NewsWindow.shared.show(News.since(last))
+            if !shown { Notifier.shared.updated(current) }
         }
         defaults.set(current, forKey: "lastRunVersion")
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
