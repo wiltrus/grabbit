@@ -103,5 +103,15 @@
   {"url": "https://www.pinterest.com/pin/172896073190938748/sent/?invite_code=1", "key": "Pinterest_172896073190938748", "canonical": "https://www.pinterest.com/pin/172896073190938748/"},
   {"url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0GcpWT&id=61585523332277&rdid=E4X", "key": "FB_pfbid0GcpWT", "canonical": "https://www.facebook.com/61585523332277/posts/pfbid0GcpWT"},
   {"url": "https://m.facebook.com/story.php?id=61575682628799&story_fbid=122103872900856087", "key": "FB_122103872900856087", "canonical": "https://www.facebook.com/61575682628799/posts/122103872900856087"},
-  {"url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0GcpWT", "key": null}
+  {"url": "https://www.facebook.com/permalink.php?story_fbid=pfbid0GcpWT", "key": null},
+  {"url": "https://tv.nrk.no/program/MDDP12000117/avspiller", "key": "NRK_MDDP12000117", "canonical": "https://tv.nrk.no/program/MDDP12000117"},
+  {"url": "https://tv.nrk.no/serie/dagsrevyen/sesong/202612/episode/NNFA19122526/avspiller", "key": "NRK_NNFA19122526", "canonical": "https://tv.nrk.no/program/NNFA19122526"},
+  {"url": "https://tv.nrk.no/serie/dagsrevyen/202612/NNFA19122526", "key": "NRK_NNFA19122526", "canonical": "https://tv.nrk.no/program/NNFA19122526"},
+  {"url": "https://tv.nrk.no/serie/dagsrevyen/NNFA19122526/25-12-2026", "key": "NRK_NNFA19122526", "canonical": "https://tv.nrk.no/program/NNFA19122526"},
+  {"url": "https://tv.nrk.no/serie/exit/sesong/1/episode/3/avspiller", "key": "NRK_exit_1_3", "canonical": "https://tv.nrk.no/serie/exit/sesong/1/episode/3"},
+  {"url": "https://tv.nrk.no/serie/exit", "key": null},
+  {"url": "https://tv.nrk.no/serie/exit/sesong/1", "key": null},
+  {"url": "https://tv.nrk.no/direkte/nrk1", "key": null},
+  {"url": "https://www.nrk.no/video/humor/fra/siesta", "key": null},
+  {"url": "https://www.nrk.no/norge/en-sak-1.17000000", "key": null}
 ]

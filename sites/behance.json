@@ -1,6 +1,7 @@
 {
   "name": "Behance",
   "key": "Behance",
+  "many": [{ "host": "behance\\.net", "url": "/(?:[\\w-]+/?)?|/(?:search|galleries)/.*" }],
   "rules": [
     {
       "host": "behance\\.net",

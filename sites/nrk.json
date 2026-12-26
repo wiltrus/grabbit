@@ -1,0 +1,27 @@
+{
+  "name": "NRK",
+  "key": "NRK",
+  "download": {
+    "methods": ["video"],
+    "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
+  },
+  "many": [{ "host": "tv\\.nrk\\.no", "url": "/?|/serie/[^/]+(?:/sesong/[^/]+)?/?|/kategori(?:er)?(?:/.*)?" }],
+  "rules": [
+    {
+      "host": "tv\\.nrk\\.no",
+      "url": "/(?:program|serie/[^/]+(?:/sesong)?(?:/[^/]+)?(?:/episode)?)/([A-Za-z]{4}\\d{8})(?:/[^/]*){0,2}",
+      "id": "$1",
+      "canonical": "https://tv.nrk.no/program/$1"
+    },
+    {
+      "host": "tv\\.nrk\\.no",
+      "url": "/serie/([^/]+)/sesong/(\\d+)/episode/(\\d+)(?:/[^/]*){0,2}",
+      "id": "$1_$2_$3",
+      "canonical": "https://tv.nrk.no/serie/$1/sesong/$2/episode/$3"
+    }
+  ],
+  "capture": {
+    "cards": ["li", "article"],
+    "links": ["a[href*='/program/']", "a[href*='/episode/']"]
+  }
+}

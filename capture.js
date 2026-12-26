@@ -90,6 +90,7 @@ const pick = outside => {
         // video plays there, so Grabbit doesn't save junk.
         const MEDIA_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg|mp4|mov|webm|m4v|mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        const MOVING = /\.(?:mp4|mov|webm|m4v|mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         const page = location.href.split("#")[0]
         const FROM = "#grabbit-from="
@@ -423,9 +424,9 @@ const pick = outside => {
         // loaded or names goes along, with the length of this video, so save.py can tell which one it is.
         // Some players never say the length, and that of an advertisement is no help. Then it is 0.
         // Nothing for a video the browser holds the key to (DRM).
-        function streams(video) {
+        function streams(video, length = 0) {
             const view = document.defaultView
-            const seconds = isFinite(video?.duration) && video.duration > 0 ? video.duration : 0
+            const seconds = isFinite(video?.duration) && video.duration > 0 ? video.duration : length
             if (!view || video?.mediaKeys) return ""
             const lists = new Set()
             const add = href => {
@@ -562,6 +563,30 @@ const pick = outside => {
             }
             return ""
         }
+        // The video the page is about, when nobody has pressed play and its still is what is under the pointer. Many pages
+        // tell search engines where the file is. The others only say that there is one, and then save.py looks at the
+        // page. The still goes along, in case there is no video to get.
+        function ownVideo(element, still) {
+            const anchor = element.closest("a[href]")
+            if (anchor && withPage(anchor.href) !== withPage(page)) return ""
+            const videos = described(/VideoObject/)
+            if (!videos.length) return ""
+            const name = link => String(link || "").split(/[?#]/)[0].split("/").filter(part => part.length > 7).pop()
+            const shows = v => !!name(still) && [v.thumbnailUrl, v.thumbnail, v.image].flat().some(x => name(x?.contentUrl || x?.url || x) === name(still))
+            const own = videos.length === 1 ? videos[0] : videos.find(shows)
+            // A player fits on the screen. An article about a video doesn't, and the pictures in it are only pictures.
+            const size = e => e.getBoundingClientRect(), most = (document.defaultView?.innerHeight || 0) * 1.1
+            const player = e => !(size(e).height > most) && /player|playback|play-?button|video/i.test([e.tagName, e.id, e.getAttribute("class"), e.getAttribute("aria-label")].join(" "))
+            const small = still && size(taken || element).width
+            if (!own || !(shows(own) || !(small && small < 200) && around(element, 8).some(player))) return ""
+            const picture = still ? "&grabbit-image=" + encodeURIComponent(still.split("#")[0]) : ""
+            const file = withPage(own.contentUrl)
+            if (file && /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(file).pathname)) return file + picture
+            const time = /^P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(own.duration) || []
+            const seconds = (+time[1] || 0) * 3600 + (+time[2] || 0) * 60 + (+time[3] || 0)
+            return leadsTo(own.embedUrl, SITES) ? leadsTo(own.embedUrl, SITES) + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
+        }
+
         // YouTube's own still of a video, on another site.
         const STILL = /^https:\/\/(?:i\d?\.ytimg\.com|img\.youtube\.com)\/vi(?:_webp)?\/([\w-]{11})\//
 
@@ -669,14 +694,22 @@ const pick = outside => {
             return [...found.values()]
         }
 
-        // What the page tells search engines: the page of each sound on it, its file and its name.
+        // The page of each sound the page tells search engines about, its file and its name.
         function knownSounds() {
             const found = new Map()
+            for (const { url, contentUrl, name } of described(/Audio|Music/)) {
+                if (!SOUND_LINK.test(contentUrl)) continue
+                try { found.set(new URL(url || page, page).pathname, { link: contentUrl, name: String(name || "").slice(0, 80) }) } catch (e) { /* No address. */ }
+            }
+            return found
+        }
+
+        // What the page tells search engines about, of one kind.
+        function described(kind) {
+            const found = []
             const read = data => {
                 if (!data || typeof data !== "object") return
-                if (/Audio|Music/.test(data["@type"]) && SOUND_LINK.test(data.contentUrl)) {
-                    try { found.set(new URL(data.url || page, page).pathname, { link: data.contentUrl, name: String(data.name || "").slice(0, 80) }) } catch (e) { /* No address. */ }
-                }
+                if (kind.test(data["@type"])) found.push(data)
                 Object.values(data).forEach(read)
             }
             for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
@@ -902,6 +935,9 @@ const pick = outside => {
             const found = atPointer(element, pageAllowed)
             const sound = pageAllowed && found && isWave(element, found) && soundAt(element)
             if (sound) return sound
+            // Only instead of a picture, or nothing.
+            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && MOVING.test(new URL(found).pathname)) && ownVideo(element, found)
+            if (own) return own
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
         }

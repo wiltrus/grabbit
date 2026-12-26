@@ -159,13 +159,18 @@ def parse(url):
     return None
 
 
+def listed(url, field):
+    """The site whose file has this link under a field, or None."""
+    u = urlsplit(url)
+    host = HOST_PREFIX.sub("", (u.hostname or "").lower())
+    return next((site for site in SITES for link in site.get(field, [])
+                 if re.fullmatch(link["host"], host) and re.fullmatch(link["url"], u.path)), None)
+
+
 def is_short(url):
     """True for a link that only leads to the post, like the ones the phone apps copy. A site file
     lists them under "short"."""
-    u = urlsplit(url)
-    host = HOST_PREFIX.sub("", (u.hostname or "").lower())
-    return any(re.fullmatch(link["host"], host) and re.fullmatch(link["url"], u.path)
-               for site in SITES for link in site.get("short", []))
+    return listed(url, "short") is not None
 
 
 def long_link(url):
@@ -1066,6 +1071,8 @@ FAILURES = [
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
      "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
+    ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy",
+     "The site doesn't show this in the country you are in."),
     ("private", r"private|members only|only available to|not available in your",
      "This post is private or not available to you."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
@@ -1086,8 +1093,11 @@ FAILURES = [
 ]
 
 
+# What a site itself answered, as yt-dlp passes it on: "ERROR: [NRK] ABCD12345678: NRK said: Kommer om 10 dager".
+SAID = re.compile(r"^ERROR: .*?([\w.&-]+) said: ([^\n]{3,})", re.M)
+
 # Failures that a second try won't fix.
-PERMANENT = ("drm", "login", "private", "missing")
+PERMANENT = ("drm", "login", "private", "missing", "geo")
 
 # Failures where the browser may still get the file: the login is there, and some servers (ASOS) never answer
 # anything but a browser.
@@ -1103,6 +1113,9 @@ def explain(errors, missing_tools):
     for reason, pattern, message in FAILURES:
         if re.search(pattern, text, re.I):
             return reason, message
+    if said := SAID.search(text):
+        words = textwrap.shorten(re.sub(r"<[^>]*>", " ", said[2]).strip(". "), 140, placeholder="…")
+        return "failed", f"{said[1]} says: {words}" + ("" if words.endswith(("…", "!", "?")) else ".")
     return "failed", "Could not download this post."
 
 
@@ -2198,7 +2211,7 @@ def build_commands(post, tmp, config):
             elif maybe := maybe[:3]:
                 (Path(tmp) / "s").mkdir(exist_ok=True)
                 commands.append((versions_command(maybe + links[-2:], post.get("referer"), Path(tmp) / "s"), "s"))
-            if post.get("shown"):  # If the link led to a page and not to a file.
+            if post.get("shown") and post.get("kind") != "video":  # If the link led to a page and not to a file.
                 links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
             for link in links:
                 commands.append((file_command(link, post.get("referer"), target), "f"))
@@ -2535,9 +2548,6 @@ def download(post):
 # With "=extension", the browser could show it with Grabbit's extension.
 ONLY_PAGE = re.compile(r"#grabbit-page(=extension)?$")
 # YouTube pages with many videos. yt-dlp would take one of them, and not the one that was meant.
-YOUTUBE_LIST = re.compile(r"/?|/(?:@|channel/|c/|user/|feed/|results|playlist|hashtag/).*")
-
-
 def save_link(url):
     page = ONLY_PAGE.search(url)
     if not page:
@@ -2589,10 +2599,10 @@ def save_post(url):
         if not post and is_local(urlsplit(split_page(url)[0]).hostname):
             return result(False, "Grabbit only saves from the web, not from this Mac or your local network.",
                           reason="local")
-        link = urlsplit(url)
-        if not post and HOST_PREFIX.sub("", link.hostname or "") == "youtube.com" and YOUTUBE_LIST.fullmatch(link.path):
-            return result(False, "This page has many videos. Open the one you want first.", reason="unsupported",
-                          page=url, site="YouTube")
+        if not post and (site := listed(url, "many")):
+            what = "videos" if site.get("download", {}).get("methods") == ["video"] else "posts"
+            return result(False, f"This page has many {what}. Open the one you want first.", reason="unsupported",
+                          page=url, site=site["name"])
         post = post or generic_post(url)
     except ValueError:
         return result(False, "That is not a valid link.", reason="invalid")
@@ -2601,15 +2611,14 @@ def save_post(url):
                       reason="unsupported")
     try:
         page = post["media"].split("#")[0] if post["site"].get("key") == "Web" and post["methods"] == ["video"] else ""
-        named = None  # Not asked yet.
         # yt-dlp doesn't know TV 2, and waits for a server VGTV no longer has.
-        if page and asks_player(page):
-            named = named_post(page)
-            if named:
-                return download_alone(named)
-        out = download_alone(post)
-        if page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
-            other = named_post(page) if named is None else None
+        first = page and asks_player(page)
+        named = named_post(page) if first else None
+        out = download_alone(named or post)
+        if named:
+            other = None
+        elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
+            other = None if first else named_post(page)
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
                 and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing")):
             # An address the site left behind and no longer serves. Its player has another one.
@@ -2619,9 +2628,16 @@ def save_post(url):
         if other:
             second = download_alone(other)
             if second["ok"] or second["reason"] in ("live", "drm", "login"):
-                return second
-        if not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
+                out, named = second, other
+        if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
+        # The still of a video that waited for someone to press play. Better than nothing.
+        if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"]:
+            still = download_alone(generic(post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="")))
+            if still["ok"]:
+                if still["files"] and not still["message"].startswith("Already in"):
+                    still.update(message=f"{out['message']} Saved its picture instead.", reason="still")
+                return still
         return out
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):

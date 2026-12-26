@@ -2,6 +2,7 @@
   "name": "Dribbble",
   "key": "Dribbble",
   "download": { "methods": ["page"], "page": "dribbble" },
+  "many": [{ "host": "dribbble\\.com", "url": "/(?:[\\w-]+/?)?|/shots/[a-z][\\w-]*/?|/(?:search|tags)/.*" }],
   "rules": [
     {
       "host": "dribbble\\.com",

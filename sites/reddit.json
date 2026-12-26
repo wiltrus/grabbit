@@ -3,6 +3,7 @@
   "key": "Reddit",
   "download": { "methods": ["video", "page", "gallery"], "page": "reddit" },
   "short": [{ "host": "reddit\\.com", "url": "/(?:r|u|user)/[\\w-]+/s/\\w+/?" }],
+  "many": [{ "host": "reddit\\.com", "url": "/?|/(?:r|u|user)/[\\w-]+/?(?:(?:hot|new|top|rising|best|comments|submitted)/?)?" }],
   "rules": [
     {
       "host": "i\\.redd\\.it",

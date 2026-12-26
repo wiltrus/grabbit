@@ -3,6 +3,7 @@
   "key": "LinkedIn",
   "download": { "methods": ["page", "video"], "page": "linkedin" },
   "short": [{ "host": "lnkd\\.in", "url": "/.+" }],
+  "many": [{ "host": "(?:[a-z]{2}\\.)?linkedin\\.com", "url": "/(?:feed/?)?|/(?:in|company|school|showcase)/[^/]+/?(?:(?:posts|recent-activity)/.*)?" }],
   "rules": [
     {
       "host": "(?:[a-z]{2}\\.)?linkedin\\.com",

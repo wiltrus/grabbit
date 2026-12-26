@@ -931,6 +931,37 @@ class PageAgain(unittest.TestCase):
         self.assertIsNone(ask("https://work.example.com/film" + page + "&grabbit-length=9.00&grabbit-more"))
         self.assertIsNone(ask("https://www.instagram.com/p/ABC123/", "login"))
 
+    def test_a_still_when_its_video_cannot_be_had(self):
+        page, film = "https://example.com/film", "https://example.com/film.mp4"
+        still = "https://cdn.example.com/stills/one.jpg"
+        def grab(link, works, reason="unsupported", player=False):
+            asked = []
+            def download(post):
+                asked.append(post["media"])
+                ok = post["media"] in works
+                return save.result(ok, works[post["media"]] if ok else "No video here.", [Path("x")] if ok else [], None if ok else reason)
+            link += "#grabbit-from=https%3A%2F%2Fexample.com%2Ffilm" + ("&grabbit-length=9.00" if link == page else "") + \
+                "&grabbit-image=https%3A%2F%2Fcdn.example.com%2Fstills%2Fone.jpg"
+            with mock.patch.object(save, "download_alone", download), mock.patch.object(save, "named_post", return_value=player), \
+                    mock.patch.object(save, "is_local", return_value=False):
+                out = save.save_post(link)
+            return asked, out["ok"], out["message"], out["reason"], out.get("ask")
+
+        saved = {page: "Saved the video.", still: "Saved the picture."}
+        self.assertEqual(grab(page, saved), ([page], True, "Saved the video.", None, None))
+        self.assertEqual(grab(page, {}), ([page, still], False, "No video here.", "unsupported", None))
+        for reason in ("unsupported", "drm", "live", "login", "timeout"):
+            self.assertEqual(grab(page, {still: "Saved the picture."}, reason),
+                             ([page, still], True, "No video here. Saved its picture instead.", "still", None))
+        self.assertEqual(grab(page, {still: "Already in Downloads."}), ([page, still], True, "Already in Downloads.", None, None))
+        # The page's player has the video, or says why it can't be had.
+        player = {"media": "https://player.example.net/1"}
+        self.assertEqual(grab(page, {player["media"]: "Saved the video."}, player=player)[:3], ([page, player["media"]], True, "Saved the video."))
+        # A file that is gone: the page first, and then what the browser can get.
+        self.assertEqual(grab(film, {page: "Saved the video."}, "missing"), ([film, page], True, "Saved the video.", None, None))
+        self.assertEqual(grab(film, {}, "missing"), ([film, page], False, "No video here.", "missing", [film, still]))
+        self.assertEqual(grab(film, {still: "Saved the picture."}, "drm")[1:4], (True, "No video here. Saved its picture instead.", "still"))
+
     def check_page(self, answers, **patches):
         """A site that asks for a browser check, and what its page answers each time."""
         post, calls = save.parse("https://dribbble.com/shots/123"), []

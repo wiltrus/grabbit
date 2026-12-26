@@ -41,6 +41,7 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `download.videoArgs` | Extra yt-dlp arguments, for example a `--referer`. |
 | `download.compatibleArgs` | Extra yt-dlp arguments used when Settings has "Compatible" quality. |
 | `short` | Short links and share links that lead to a post, such as `pin.it/…`: a list of `{ "host": …, "url": … }`, matched like the rules below. Grabbit asks where they lead first, and then uses the rules. |
+| `many` | Pages with many posts, such as a profile or a playlist: a list like `short`. When someone pastes one, Grabbit asks them to open the post they want instead of taking the first one. |
 
 ### `rules`
 The first rule that matches wins. A link matches when `host` and `url` both match completely. The host has `www.`, `m.`, `mobile.`, `old.` and `new.` removed first. Only `https` links count.

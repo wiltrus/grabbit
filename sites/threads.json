@@ -2,6 +2,7 @@
   "name": "Threads",
   "key": "Threads",
   "download": { "methods": ["page"], "page": "threads" },
+  "many": [{ "host": "threads\\.(?:com|net)", "url": "/?|/@[\\w.]+/?|/(?:search|for_you|following)/?" }],
   "rules": [
     {
       "host": "threads\\.(?:com|net)",

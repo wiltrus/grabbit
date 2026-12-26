@@ -2,6 +2,7 @@
   "name": "X (Twitter)",
   "key": "X",
   "download": { "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"] },
+  "many": [{ "host": "x\\.com|twitter\\.com", "url": "/(?:\\w+/?)?|/\\w+/(?:media|with_replies|likes)/?|/i/lists/.+" }],
   "rules": [
     {
       "host": "platform\\.twitter\\.com|platform\\.x\\.com",

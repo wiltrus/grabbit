@@ -6,6 +6,7 @@
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
   "short": [{ "host": "facebook\\.com", "url": "/share/.+" }, { "host": "fb\\.watch", "url": "/.+" }],
+  "many": [{ "host": "facebook\\.com", "url": "/(?:profile\\.php|(?!(?:watch|photo|story|permalink|videos?|reel|share|sharer|login|plugins|dialog)\\b)[\\w.-]+/?)?|/[\\w.-]+/(?:photos|videos|reels|posts)/?|/groups/[\\w.-]+/?" }],
   "rules": [
     {
       "host": "facebook\\.com",

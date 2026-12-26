@@ -57,6 +57,8 @@ class Sites(unittest.TestCase):
                     self.assertIn(method, ("gallery", "video", "direct", "page"))
                 if "page" in methods:
                     self.assertIn(download.get("page"), save.PAGES)
+                for link in site.get("short", []) + site.get("many", []):
+                    self.assertTrue(re.compile(link["host"]) and re.compile(link["url"]))
                 capture = site.get("capture", {})
                 for link in capture.get("links", []):
                     self.assertTrue(isinstance(link, str) or "sel" in link)
@@ -90,12 +92,27 @@ class Sites(unittest.TestCase):
             "curl: (56) Failure writing output to destination, passed 8192 returned 0": "full",
             "ERROR: unable to write data: [Errno 28] No space left on device": "full",
             "Found only sound": "sound",
+            "ERROR: [youtube] x: Video unavailable. The uploader has not made this video available in your country": "geo",
+            "ERROR: [x] 1: This video is not available from your location due to geo restriction": "geo",
+            "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
+            "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
             "something else": "failed",
         }
         for text, reason in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(save.explain([text], [])[0], reason)
         self.assertEqual(save.explain([], ["yt-dlp"])[0], "tool")
+
+    def test_what_the_site_says_is_passed_on(self):
+        def says(text):
+            return save.explain([text], [])
+        self.assertEqual(says("ERROR: [NRK] ABCD12345678: NRK said: Kommer om 10 dager"), ("failed", "NRK says: Kommer om 10 dager."))
+        self.assertEqual(says("WARNING: x\nERROR: [Coub] 1: Coub said: <b>Not</b>  ready.\nmore"), ("failed", "Coub says: Not ready."))
+        self.assertEqual(says("ERROR: [x] 1: Site said: " + "very long " * 50)[1], "Site says: " + "very long " * 13 + "very long…")
+        # A reason Grabbit knows comes first, with what to do about it.
+        self.assertEqual(says("ERROR: [vk] 1: vk said: You have to log in")[0], "login")
+        self.assertEqual(says("ERROR: nobody said: anything at all")[1], "nobody says: anything at all.")
+        self.assertEqual(says("she said: hello")[1], "Could not download this post.")
 
     def test_the_name_of_the_save_folder_is_no_reason(self):
         with mock.patch.object(save, "ROOT", Path("/Users/a/Private/log in")):
@@ -462,13 +479,30 @@ class Generic(unittest.TestCase):
                 self.assertEqual("extension" in out["message"], link.endswith("=extension"))
         self.assertFalse(any("grabbit" in url for url in seen))
 
-    def test_a_youtube_page_with_many_videos(self):
+    def test_a_page_with_many_videos(self):
+        pages = {"https://www.youtube.com": ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"),
+                 "https://tv.nrk.no": ("", "/", "/serie/exit", "/serie/exit/sesong/2", "/serie/dagsrevyen/sesong/202612/", "/kategori/humor")}
+        posts = ("https://www.instagram.com/nasa/?hl=en", "https://www.instagram.com/explore/tags/art/", "https://x.com/home", "https://x.com/NASA/media",
+                 "https://www.tiktok.com/@nasa", "https://www.tiktok.com/", "https://vimeo.com/nasa", "https://vimeo.com/channels/staffpicks",
+                 "https://www.behance.net/adobe", "https://www.pinterest.com/nasa/space/", "https://no.pinterest.com/search/pins/?q=x",
+                 "https://www.facebook.com/NASA", "https://www.facebook.com/profile.php?id=1", "https://www.reddit.com/r/EarthPorn/top/",
+                 "https://old.reddit.com/user/nasa", "https://bsky.app/profile/nytimes.com", "https://www.threads.com/@nasa",
+                 "https://dribbble.com/shots/popular", "https://www.artstation.com/someone", "https://www.linkedin.com/company/nasa/posts/?feedView=all")
         with mock.patch.object(save, "download", side_effect=AssertionError("must not download")):
-            for path in ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"):
-                with self.subTest(path):
-                    self.assertIn("many videos", save.save_link("https://www.youtube.com" + path)["message"])
-        for path in ("/clip/Ugkx", "/watch"):
-            self.assertIsNone(save.YOUTUBE_LIST.fullmatch(path))
+            for site, paths in pages.items():
+                for path in paths:
+                    with self.subTest(site + path):
+                        self.assertIn("many videos", save.save_link(site + path)["message"])
+            for link in posts:
+                with self.subTest(link):
+                    self.assertIn("many ", save.save_link(link)["message"])
+        # Not a page that may hold one post, and never a post.
+        for link in ("https://www.youtube.com/clip/Ugkx", "https://www.youtube.com/watch", "https://www.facebook.com/watch/", "https://www.facebook.com/video.php?v=1",
+                     "https://vimeo.com/ondemand/film", "https://vimeo.com/showcase/1/video/123456789", "https://www.tiktok.com/@nasa/live",
+                     "https://www.pinterest.com/pin/x/", "https://cdna.artstation.com/p/assets/a.jpg", "https://tv.nrk.no/direkte/nrk1",
+                     *(case["canonical"] for case in CASES if case["key"])):
+            with self.subTest(link):
+                self.assertIsNone(save.listed(link, "many"))
 
     def test_copied_media_link_is_accepted(self):
         import tempfile

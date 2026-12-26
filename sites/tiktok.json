@@ -6,6 +6,7 @@
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
   "short": [{ "host": "v[mt]\\.tiktok\\.com", "url": "/.+" }, { "host": "tiktok\\.com", "url": "/t/.+" }],
+  "many": [{ "host": "tiktok\\.com", "url": "/(?:foryou|following|explore|friends)?/?|/@[\\w.-]+/?|/(?:tag|music|discover|channel)/.+" }],
   "rules": [
     {
       "host": "tiktok\\.com",

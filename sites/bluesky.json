@@ -9,6 +9,7 @@
       "vcodec:h264,res:1080,acodec:m4a"
     ]
   },
+  "many": [{ "host": "bsky\\.app", "url": "/?|/profile/[^/]+/?|/(?:search|feeds|notifications)/?" }],
   "rules": [
     {
       "host": "bsky\\.app",

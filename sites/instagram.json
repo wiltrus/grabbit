@@ -2,6 +2,7 @@
   "name": "Instagram",
   "key": "IG",
   "short": [{ "host": "instagram\\.com", "url": "/share/.+" }],
+  "many": [{ "host": "instagram\\.com", "url": "/(?:[\\w.]+/?)?|/[\\w.]+/(?:reels|tagged)/?|/explore/.*" }],
   "rules": [
     {
       "host": "instagram\\.com",

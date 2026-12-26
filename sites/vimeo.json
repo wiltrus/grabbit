@@ -6,6 +6,7 @@
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"],
     "videoArgs": ["--referer", "https://vimeo.com/"]
   },
+  "many": [{ "host": "vimeo\\.com", "url": "/(?:[A-Za-z]\\w*(?:/videos)?/?)?|/(?:channels|groups|album|showcase|categories)/[\\w-]+(?:/videos)?/?" }],
   "rules": [
     {
       "host": "player\\.vimeo\\.com",

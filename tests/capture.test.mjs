@@ -344,6 +344,38 @@ test("Any site: a video that waits for someone to press play", () => {
     assert.match(run("https://www.google.com/search?udm=2", tile, "#x"), /^https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/maxresdefault\.jpg#/)
 })
 
+test("Any site: the page's own video, before anyone has pressed play", () => {
+    const about = (...videos) => `<script type="application/ld+json">${JSON.stringify({ "@graph": videos.map(v => ({ "@type": "VideoObject", ...v })) })}</script>`
+    const still = "https://example.com/stills/opening-shot.jpg", image = "&grabbit-image=" + encodeURIComponent(still)
+    const player = `<div class="player"><img id=x src="${still}?w=900"></div>`, picture = still + "?w=900" + FROM
+    const shown = "&grabbit-image=" + encodeURIComponent(still + "?w=900")
+    // The page names the file.
+    assert.equal(run(PAGE, about({ contentUrl: "/films/one.mp4?a=1" }) + player, "#x"), "https://example.com/films/one.mp4?a=1" + FROM + shown)
+    // It only says that there is a video. Its length helps to tell which one it is.
+    const page = PAGE + FROM + "&grabbit-length=3725.50"
+    assert.equal(run(PAGE, about({ duration: "PT1H2M5.5S", contentUrl: "/watch/1" }) + player, "#x"), page + shown)
+    const list = "https://cdn.example.com/a/master.m3u8"
+    assert.equal(run(PAGE, about({ duration: "PT1H2M5.5S", contentUrl: list }) + player, "#x"), page + "&grabbit-stream=" + encodeURIComponent(list) + shown)
+    // The video is a post on a site of its own.
+    assert.equal(run(PAGE, about({ embedUrl: "https://player.vimeo.com/video/123456789" }) + player, "#x"), "https://vimeo.com/123456789" + FROM)
+    // Several: the one whose still is under the pointer, or none.
+    const two = about({ contentUrl: "/films/one.mp4", thumbnailUrl: ["/other-film.jpg"] }, { contentUrl: "/films/two.mp4", thumbnailUrl: { url: still } })
+    assert.equal(run(PAGE, two + `<img id=x src="${still}">`, "#x"), "https://example.com/films/two.mp4" + FROM + image)
+    assert.equal(run(PAGE, two + `<div class=player><img id=x src="/stills/third-film.jpg"></div>`, "#x"), "https://example.com/stills/third-film.jpg" + FROM)
+    // Only a picture: another place in the page, in a link to something else, or a page that names no video.
+    const one = about({ contentUrl: "/films/one.mp4", thumbnailUrl: "/stills/first-frame.jpg" })
+    assert.equal(run(PAGE, one + `<article><img id=x src="${still}?w=900"></article>`, "#x"), picture)
+    assert.equal(run(PAGE, one + `<a href="/story/2">${player}</a>`, "#x"), picture)
+    assert.equal(run(PAGE, `<script type="application/ld+json">{"@type": "Article", "image": "${still}"}</script>` + player, "#x"), picture)
+    // A player fits on the screen. An article with the word in its name doesn't, and a face next to a video is small.
+    const tall = placed(one + `<div class="video-article" id=box><img id=x src="${still}?w=900"></div>`, { box: [0, 0, 900, 4000], x: [0, 900, 900, 500] })
+    assert.equal(tall.at("x"), picture)
+    const face = placed(one + `<div class="video-info" id=box><img id=x src="${still}?w=900"></div>`, { box: [0, 0, 900, 120], x: [0, 0, 90, 90] })
+    assert.equal(face.at("x"), picture)
+    // A video that plays is the one that was pointed at, whatever the page says.
+    assert.equal(run(PAGE, one + `<div class=player><video id=x src="/playing.mp4"></video></div>`, "#x"), "https://example.com/playing.mp4" + FROM)
+})
+
 test("Any site: a picture that only the browser has goes along itself", () => {
     const at = "https://chat.example/room", from = "#grabbit-from=" + encodeURIComponent(at)
     const JPEG = "data:image/jpeg;base64,/9j/4AAQ"
@@ -470,6 +502,16 @@ test("LinkedIn: a feed card names its post only in an id", () => {
     const old = `<div data-urn="urn:li:activity:7539091194685865985"><span id=x>t</span></div>`
     assert.equal(run("https://www.linkedin.com/feed/", old, "#x"),
         "https://www.linkedin.com/feed/update/urn:li:activity:7539091194685865985/")
+})
+
+test("NRK: the open programme wins, a card gives its own, and an article is like any other page", () => {
+    const programme = "https://tv.nrk.no/program/MDDP12000117"
+    const card = "<ul><li><a href='/serie/dagsrevyen/sesong/202612/episode/NNFA19122526'><img id=x src='/still.jpg'></a></li></ul>"
+    assert.equal(run("https://tv.nrk.no/", card, "#x"), "https://tv.nrk.no/program/NNFA19122526")
+    assert.equal(run(programme, "<div id=x></div>", "#x"), programme)
+    assert.equal(run(programme, card, "#x"), "https://tv.nrk.no/program/NNFA19122526")
+    const article = "https://www.nrk.no/norge/en-sak-1.17000000"
+    assert.equal(run(article, "<img id=x src='https://gfx.nrk.no/abc'>", "#x"), "https://gfx.nrk.no/abc#grabbit-from=" + encodeURIComponent(article))
 })
 
 test("Threads: the timestamp of the post under the pointer", () => {
