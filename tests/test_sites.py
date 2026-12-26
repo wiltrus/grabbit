@@ -994,7 +994,7 @@ class MoreSites(unittest.TestCase):
             # Magazines and recipes.
             "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm-1920-80.jpg.webp": "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg",
             "https://cdn.mos.cms.futurecdn.net/v2/t:0,l:0,cw:9,ch:5,q:80,w:9/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg": "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg",
-            "https://images.matprat.no/5ljq2n8za8-square__w=450/julestemning.webp": "https://images.matprat.no/5ljq2n8za8-square__w=2560/julestemning.jpg",
+            "https://images.matprat.no/5ljq2n8za8-square__w=450/julestemning.webp": "https://images.matprat.no/5ljq2n8za8-square__w=1920/julestemning.jpg",
             "https://images.criterion.com/spotlight_images/4245-aa50/I7ltCM01_w700.png": "https://images.criterion.com/spotlight_images/4245-aa50/I7ltCM01_original.png",
             "https://cdn.getyourguide.com/image/format=auto%2Cwidth=240%2Cdpr=2/location_img/60096d567dae3.jpeg":
                 "https://cdn.getyourguide.com/location_img/60096d567dae3.jpeg",

@@ -567,7 +567,7 @@ SIZED_BY_PATH = [
     (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),
     (r"cdn\.mos\.cms\.futurecdn\.net", r"^(?:/v2/[^/]+)?(/\w{18,26}?)(?:-\d+-\d+)?(\.\w+)(?:\.webp)?$", r"\1\2"),  # TechRadar, PC Gamer …
     (r"images\.auctionet\.com", r"^/thumbs/[a-z]+_(?:\dx_)?", "/uploads/"),
-    (r"images\.matprat\.no", r"__w=\d+/([^/]+)\.\w+$", r"__w=2560/\1.jpg"),
+    (r"images\.matprat\.no", r"__w=\d+/([^/]+)\.\w+$", r"__w=1920/\1.jpg"),  # Makes them when asked. A larger one takes 10 s.
     (r"images\.criterion\.com", r"_\w+(\.\w+)$", r"_original\1"),
     (r"cdn\.getyourguide\.com", r"^/image/[^/]+/", "/"),
     (r"static01\.nyt\.com", r"^(/images/.+)-\w+(\.\w+)$", r"\1-superJumbo\2"),
