@@ -1,6 +1,8 @@
 """File names, duplicates, progress and the result fields the app keeps in its history.
 Run with: python3 -m unittest discover -s tests"""
 import ast
+import contextlib
+import http.server
 import importlib.util
 import json
 import math
@@ -9,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.parse
@@ -165,6 +168,43 @@ class Progress(unittest.TestCase):
         self.assertEqual(save.progress_values("GRABBIT-PROGRESS NA\nGRABBIT-PROGRESS 7"), [7.0])
         self.assertEqual(save.progress_values("GRABBIT-PROGRESS 140"), [100.0])
         self.assertEqual(save.progress_values("nothing here"), [])
+
+    def test_how_much_of_a_plain_file_has_come(self):
+        """From a real server, that first sends curl on to another address, and then takes its time."""
+        class Slow(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/film":
+                    self.send_response(302)
+                    self.send_header("Location", "/there")
+                    self.send_header("Content-Length", "5")
+                    self.end_headers()
+                    self.wfile.write(b"moved")
+                    return
+                self.send_response(200)
+                if self.path == "/there":
+                    self.send_header("Content-Length", "400000")
+                self.end_headers()
+                for _ in range(8):
+                    self.wfile.write(b"x" * 50000)
+                    self.wfile.flush()
+                    time.sleep(.22)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for path, says in (("film", True), ("unknown", False)):
+            told = []
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "tell", lambda kind, value: told.append(float(value))):
+                file = Path(tmp) / "f"
+                code, _, err = save.run_download(["/usr/bin/curl", "-q", "-fsSL", "-o", str(file), f"http://127.0.0.1:{server.server_port}/{path}"],
+                                                 tmp, time.monotonic() + 10)
+                self.assertEqual((code, err, file.stat().st_size), (0, "", 400000))
+            self.assertEqual((bool(told), told), (says, sorted(told)))
+            self.assertTrue(not says or 25 < told[0] < told[-1] <= 100, told)
 
     def test_run_download_passes_progress_on(self):
         script = ("mkdir -p v; for p in 0.0 12.5 12.9 50.0 NA 100.0; do "
@@ -1276,11 +1316,18 @@ class ToolUpdate(unittest.TestCase):
         self.assertFalse((self.support / "last-update").exists())
 
 
-def drawing(width, height, seed=1, part=(0, 0, 1, 1), turned=False):
+def png(width, height, rows):
+    chunk = lambda kind, data: len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\0\0\0\0")
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def drawing(width, height, seed=1, part=(0, 0, 1, 1), turned=False, faint=False):
     """A PNG of a made-up scene, or of a part of it: left, top, right and bottom from 0 to 1."""
     def shade(x, y):
         spots = (((x - .5 - .3 * math.sin(seed * k * 7)) ** 2 + (y - .5 - .3 * math.cos(seed * k * 5)) ** 2) ** .5 for k in range(1, 5))
-        return int(127 + 120 * math.sin(seed + 3 * x) * math.cos(2 * seed * y)) // 2 + (90 if min(spots) < .16 else 0)
+        light = int(127 + 120 * math.sin(seed + 3 * x) * math.cos(2 * seed * y)) // 2 + (90 if min(spots) < .16 else 0)
+        return 215 + light // 9 if faint else light
 
     left, top, right, bottom = part
     rows = b""
@@ -1290,9 +1337,7 @@ def drawing(width, height, seed=1, part=(0, 0, 1, 1), turned=False):
             across, down = left + (x + 4) / width * (right - left), top + (y + 4) / height * (bottom - top)
             line += bytes([shade(down, 1 - across) if turned else shade(across, down)]) * min(8, width - x)
         rows += (b"\0" + line) * min(8, height - y)
-    chunk = lambda kind, data: len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\0\0\0\0")
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return png(width, height, rows)
 
 
 class LargestVersion(unittest.TestCase):
@@ -1335,6 +1380,19 @@ class LargestVersion(unittest.TestCase):
         self.assertEqual(self.largest(whole, drawing(200, 200, seed=3)), 1)
         self.assertEqual(self.largest(drawing(640, 960, turned=True), drawing(240, 160)), 0)
 
+    def test_a_grey_sign_is_not_the_picture(self):
+        """HAY sends a large one, that says there is no picture, to who asks for a size it doesn't have."""
+        self.assertEqual(self.largest(drawing(960, 640, faint=True), drawing(240, 160)), 1)
+        self.assertEqual(self.largest(drawing(960, 640, faint=True), drawing(480, 320), drawing(240, 160)), 1)
+        self.assertEqual(self.largest(drawing(960, 640, faint=True), drawing(240, 160, faint=True)), 0)
+
+    def test_thin_lines_count(self):
+        """Most of a white picture with a thin frame falls between the few points that are compared."""
+        def frame(side):
+            ink = lambda at: any(edge <= at < edge + side // 120 for edge in (side // 20, side * 19 // 20))
+            return png(side, side, b"".join(b"\0" + bytes(0 if ink(x) or ink(y) else 255 for x in range(side)) for y in range(side)))
+        self.assertEqual(self.largest(frame(960), frame(240)), 0)
+
     def test_what_moves_is_not_swapped_for_a_still(self):
         frame = b"\x21\xf9\x04\0\0\0\0\0\x2c"
         moving = self.folder / "moving"
@@ -1351,14 +1409,18 @@ class LargestVersion(unittest.TestCase):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>'
         self.assertEqual(self.largest(svg, drawing(240, 160)), 0)
 
-    def grab(self, files, stalls=(), silent=False, page=""):
-        """Saves self.PAGE from a web with these files."""
-        self.asked = []
+    def grab(self, files, stalls=(), silent=False, page="", refuses=()):
+        """Saves self.PAGE from a web with these files. refuses: "--http1.1", "--http2" or both."""
+        self.asked, self.how = [], []
 
         def run(cmd, tmp, deadline):
             links = [a for before, a in zip([""] + cmd, cmd) if a.startswith("https://") and before != "-e"]
             targets = [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-o"]
             self.asked.append(links)
+            self.how += [a for a in cmd if a.startswith("--http")]
+            if self.how[-1] in refuses:
+                number = {"--http1.1": 22, "--http2": 56}[self.how[-1]]
+                return number, deadline, f"curl: ({number}) The requested URL returned error: 403\n" * len(links)
             for link, target in zip(links, targets):
                 if link in files:
                     target.write_bytes(files[link])
@@ -1379,6 +1441,21 @@ class LargestVersion(unittest.TestCase):
         with mock.patch.object(self, "PAGE", "https://example.com/a.svg"):  # Nothing to guess at.
             out = self.grab({}, silent=True, page=page)
         self.assertEqual((out["ok"], out["reason"], self.asked), (False, "timeout", [["https://example.com/a.svg"]]))
+
+    def test_a_server_that_refuses_is_asked_over_http2(self):
+        files, page = {self.WHOLE: drawing(960, 640), self.PAGE: drawing(240, 160)}, "#grabbit-from=https%3A%2F%2Fexample.com%2Fshop"
+        # No use. The browser is next, and it isn't asked once more for each thing Grabbit tries.
+        out = self.grab(files, page=page, refuses=("--http1.1", "--http2"))
+        self.assertEqual((out["ok"], out["reason"], out["ask"]), (False, "refused", [self.PAGE]))
+        self.assertEqual((self.how.count("--http2"), self.how[:2]), (1, ["--http1.1", "--http2"]))
+        # Gone, or a server that doesn't answer at all. The same whichever way it is asked.
+        for silent in (False, True):
+            self.assertFalse(self.grab({}, silent=silent, page=page)["ok"])
+            self.assertNotIn("--http2", self.how)
+        out = self.grab(files, page=page, refuses=("--http1.1",))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual((self.how, self.asked), (["--http1.1", "--http2"], [[self.WHOLE, self.PAGE]] * 2))
+        self.assertEqual(Path(out["files"][0]).read_bytes(), drawing(960, 640))
 
     def test_a_grab_tries_the_guesses_together_with_the_page_s_own(self):
         out = self.grab({self.WHOLE: drawing(960, 640), self.PAGE: drawing(240, 160)})
@@ -1546,6 +1623,82 @@ class Wikimedia(unittest.TestCase):
             save.fetch_pictures({"0": wiki, "1": other, "2": wiki}, None, tmp, 0, 3)
             save.fetch_pictures({"0": wiki}, None, tmp, 0, 1)
         self.assertEqual(ran, [(True, False, True, [other]), (False, True, False, [wiki, wiki]), (False, True, False, [wiki])])
+
+
+class AsBrowser(unittest.TestCase):
+    PAGE = "https://www.example.com/a/story"
+
+    def said(self, referer, *links):
+        cmd = save.as_browser(referer, *links)
+        said = {line.split(": ")[0].removeprefix("Sec-Fetch-"): line.split(": ")[1] for line in cmd if line.startswith("Sec-")}
+        return said.get("Site"), said.get("Dest"), cmd[cmd.index("-e") + 1] if "-e" in cmd else None, "-A" in cmd
+
+    def test_what_curl_says(self):
+        for link, expected in (("https://www.example.com/a.jpg", ("same-origin", "image", self.PAGE, True)),
+                               ("https://img.example.com/a.mp4", ("same-site", "video", "https://www.example.com/", True)),
+                               ("https://cdn.example.net/a.mp3", ("cross-site", "audio", "https://www.example.com/", True)),
+                               ("https://upload.wikimedia.org/a.jpg", (None, None, "https://www.example.com/", False))):
+            self.assertEqual(self.said(self.PAGE, link), expected, link)
+        self.assertEqual(self.said(None, "https://cdn.example.net/a.jpg"), (None, None, None, True))  # Only a link, copied.
+        self.assertEqual(self.said(self.PAGE, "https://www.example.com/a.jpg", "https://cdn.example.net/a.jpg")[0], "cross-site")
+
+    def test_over_http2(self):
+        asos, other = "https://images.asos-media.com/products/a.jpg", "https://notasos.com/a.jpg"
+        for links, expected in (((asos,), "--http2"), ((other,), "--http1.1"), ((asos, other), "--http1.1"), ((), "--http1.1")):
+            self.assertEqual([a for a in save.as_browser(None, *links) if a.startswith("--http")], [expected], links)
+            self.assertIn("=https", save.as_browser(None, *links))
+        # Every one of them, in the words of curl 8.7.
+        cmd, no, slow = ["curl", "-o", "0", "a", "-o", "1", "b"], "curl: (22) The requested URL returned error: 403\n", (
+            "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 8 seconds\n")
+        for said, expected in ((no * 2, True), (no + slow, True), (no, False), (no + no.replace("403", "404"), False), ("", False),
+                               ("curl: (52) Empty reply from server\ncurl: (56) Recv failure: Connection reset by peer\n", True),
+                               (no.replace("22", "56") * 2, True), ("curl: (6) Could not resolve host: a\n" * 2, False)):
+            self.assertEqual(save.turned_away(cmd, said), expected, said)
+
+    def test_a_whole_page_over_http2(self):
+        """Only the servers that gave nothing are asked again. ASOS by itself, since it takes a while to say nothing."""
+        asos, no, yes = "https://images.asos-media.com/a.jpg", "https://no.example.com/a.jpg", "https://yes.example.com/a.jpg"
+        ran = []
+
+        @contextlib.contextmanager
+        def downloader(cmd, tmp, out, errors):
+            links = re.findall(r'^url = "(.+)"$', (Path(tmp) / "links").read_text(), re.M)
+            how, = [a for a in cmd if a.startswith("--http")]
+            ran.append((how, links))
+            for link, name in zip(links, re.findall(r'^output = "(.+)"$', (Path(tmp) / "links").read_text(), re.M)):
+                refused = link == no and (how == "--http1.1" or "never" in ran[0])
+                out.write(f"{22 if refused else 0} {name}\n".encode())
+                errors.write(b"curl: (22) The requested URL returned error: 403\n" if refused else b"")
+            out.flush()
+            yield mock.Mock(poll=lambda: 0)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", downloader), mock.patch.object(save, "tell"):
+            came, _ = save.fetch_pictures({"0": yes, "1": no, "2": asos}, self.PAGE, tmp, 0, 3)
+            self.assertEqual(sorted(came), ["0", "1", "2"])
+            self.assertEqual(ran, [("--http1.1", [yes, no]), ("--http2", [no]), ("--http2", [asos])])
+            ran[:] = ["never"]
+            came, said = save.fetch_pictures({"0": yes, "1": no}, self.PAGE, tmp, 0, 2)
+        self.assertEqual((came, ran[1:]), (["0"], [("--http1.1", [yes, no]), ("--http2", [no])]))
+        self.assertEqual(save.explain([said], [])[0], "refused")
+
+    def test_a_picture_that_does_not_say_so(self):
+        """The server isn't asked first. And a web page is not the picture, so nothing is taken from it: the browser is next."""
+        link, extra = "https://cdn.example.net/i/8f3a", "#grabbit-from=https%3A%2F%2Fwww.example.com%2Fa%2Fstory"
+        with mock.patch.object(save, "content_type", side_effect=AssertionError), mock.patch.object(save, "is_local", return_value=False):
+            post = save.generic_post(link + extra + "&grabbit-picture")
+        self.assertEqual((post["kind"], post["methods"], post["media"]), ("image", ["file"], link))
+        login = "<html><meta property='og:image' content='https://cdn.example.net/logo.png'></html>"
+        script = f"mkdir -p f; echo \"{login}\" > f/download"
+        for more, asked in (("&grabbit-picture", 0), ("", 1)):
+            post, ran = save.generic(link + extra + more, "image/jpeg"), []
+            real = save.run_download
+            def run(cmd, tmp, deadline):
+                ran.append(cmd)
+                return real(["/bin/sh", "-c", script], tmp, deadline) if len(ran) == 1 else (22, deadline, "curl: (22) 404")
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "run_download", run), \
+                    mock.patch.object(save, "build_commands", return_value=([(["curl", link], "f")], [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                self.assertFalse(save.download(post)["ok"])
+            self.assertEqual(any("logo.png" in " ".join(cmd) for cmd in ran), bool(asked))
 
 
 class InternetArchive(unittest.TestCase):

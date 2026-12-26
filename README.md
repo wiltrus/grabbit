@@ -27,11 +27,21 @@ A free menu-bar app for macOS 13 and later.</p>
 
 Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
 
-On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest.
+On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Programmes on NRK TV are saved whole.
 
-Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime.
+Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the AVI and OGV files on Wikipedia and the Internet Archive.
 
-HEIC, TIFF and SVG work too, and so does sound: a sound file, or a page with a song and no video. Grab loads at once: they queue up by themselves, and the rabbit shows how far they are together.
+HEIC, TIFF and SVG work as well. Grab loads at once: they queue up by themselves, and the rabbit shows how far they are together.
+
+### Sounds
+
+Point at a sound effect in a list, or at its player. The sound is saved with its name, as WAV when the site has one. A page with a song and no video works too.
+
+### The picture a video shows
+
+Press **⌃⌥⇧S** (your shortcut with one more key), or choose rabbit → **Save Video Frame**. You get the picture the video shows right then, without the player's buttons, and the file name has the time. Pause first to get exactly the one you want.
+
+It is as large as the video plays, so pick a higher quality in the player for a sharper one. It works on live broadcasts, but not on DRM-protected video. It needs Aside or the browser extension.
 
 ### All pictures on a page
 
@@ -65,13 +75,13 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension only talks to Grabbit on your Mac. It reads a page when you press the shortcut or choose **Save All Pictures on Page…**, never otherwise.
+The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, or choose **Save Video Frame** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
 
 ## Settings
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S.
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** has the same one with one more key.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
@@ -79,10 +89,12 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 ## Limits
 
-- Some websites turn every downloader away. Copy the picture in your browser and choose **Save from Clipboard** instead.
+- Some websites turn every downloader away. Your browser usually gets the picture anyway. If not, copy it there and choose **Save from Clipboard**.
+- Pictures and videos for sale, as on Getty Images and Shutterstock, are saved as you see them, with the watermark.
 - Live streams can be saved when the broadcast is over.
 - Reddit pictures need **Use login**.
-- DRM-protected video, pictures drawn on a canvas and some streamed video can't be saved.
+- DRM-protected video and some streamed video can't be saved.
+- Close a cookie box first. Grabbit can't see what is behind it.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.

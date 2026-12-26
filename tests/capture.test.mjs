@@ -168,7 +168,7 @@ test("Known sites keep their own rules, and fall back to the picture under the p
     assert.equal(run("https://x.com/home", tweet, "#x"), "https://x.com/user/status/111")
     const banner = `<img id=x src="https://pbs.twimg.com/profile_banners/1/1500x500">`
     assert.equal(run("https://x.com/user", banner, "#x"),
-        "https://pbs.twimg.com/profile_banners/1/1500x500#grabbit-from=" + encodeURIComponent("https://x.com/user"))
+        "https://pbs.twimg.com/profile_banners/1/1500x500#grabbit-from=" + encodeURIComponent("https://x.com/user") + "&grabbit-picture")
     // A streamed video on a known site's non-post page gives nothing, not that page.
     assert.equal(run("https://www.youtube.com/", `<video id=x src="blob:https://www.youtube.com/1"></video>`, "#x"), "")
 })
@@ -519,7 +519,7 @@ test("NRK: the open programme wins, a card gives its own, and an article is like
     assert.equal(run(programme, "<div id=x></div>", "#x"), programme)
     assert.equal(run(programme, card, "#x"), "https://tv.nrk.no/program/NNFA19122526")
     const article = "https://www.nrk.no/norge/en-sak-1.17000000"
-    assert.equal(run(article, "<img id=x src='https://gfx.nrk.no/abc'>", "#x"), "https://gfx.nrk.no/abc#grabbit-from=" + encodeURIComponent(article))
+    assert.equal(run(article, "<img id=x src='https://gfx.nrk.no/abc'>", "#x"), "https://gfx.nrk.no/abc#grabbit-from=" + encodeURIComponent(article) + "&grabbit-picture")
 })
 
 test("Threads: the timestamp of the post under the pointer", () => {
@@ -843,6 +843,17 @@ test("Wikipedia: the widest copy that isn't blown up", () => {
     for (const [wide, link] of [[400, thumb + "330px-Fjord_330px-1.jpg"], [0, thumb + "330px-Fjord_330px-1.jpg"], [7193, thumb + "3840px-Fjord_330px-1.jpg"],
         [7193, "https://upload.wikimedia.org/wikipedia/commons/4/46/Fjord.jpg"], [7193, "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/G.svg/120px-G.svg.png"]])
         assert.equal(picture(wide, link), link)
+})
+
+test("A picture is a picture, also when its link doesn't say so", () => {
+    const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
+    const say = link => run(page, `<img id=x width=300 src="${link}">`, "#x")
+    for (const link of ["https://cdn.example.com/i/8f3a", "https://cdn.example.com/show.php?id=3", "https://cdn.example.com/a.jpg/w300"])
+        assert.equal(say(link), link + from + "&grabbit-picture")
+    for (const link of ["https://cdn.example.com/a.jpg", "https://cdn.example.com/a.PNG?w=300"]) assert.equal(say(link), link + from)
+    assert.equal(run(page, `<div id=x style="background-image: url(https://cdn.example.com/i/8f3a)"></div>`, "#x"), "https://cdn.example.com/i/8f3a" + from + "&grabbit-picture")
+    // A link to another page says nothing about what it holds.
+    assert.equal(run(page, `<a href="https://other.example/b"><img id=x width=300 src="https://cdn.example.com/i/8f3a"></a>`, "#x"), "https://cdn.example.com/i/8f3a" + from + "&grabbit-picture")
 })
 
 test("Wikipedia: a film or a sound leads to the page about it", () => {

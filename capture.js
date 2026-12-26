@@ -116,6 +116,11 @@ const pick = outside => {
             return u.href + from
         }
 
+        // A picture's link often doesn't say that it is one, and some servers don't answer when save.py has to ask.
+        function asPicture(link) {
+            return /^https:/.test(link) && !isFile(link, PICTURE_FILE, FILM_FILE, SOUND_FILE) ? link + "&grabbit-picture" : link
+        }
+
         function mediaLink(href) {
             const found = withPage(href)
             if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
@@ -462,7 +467,7 @@ const pick = outside => {
             const data = best ? "" : svgData(img.currentSrc || img.src) || onlyHere(img)
             const least = data || /\.svg(?:[?#]|$)/i.test(best?.url || "") ? DRAWING : 64
             if ((!best && !data) || ((best?.width || 0) < 64 && tooSmall(img, least))) return ""
-            return data || withPage(best.url)
+            return data || asPicture(withPage(best.url))
         }
 
         // A file the video plays, or else the page, where yt-dlp may find it. Streams play from blob:
@@ -724,7 +729,7 @@ const pick = outside => {
             const set = [...image.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*([\d.]+)(?:dppx|x)/g)].sort((a, b) => b[3] - a[3])
             const link = set[0]?.[2] || m[2]
             // Icons and patterns are often written into the style sheet too, but they are short.
-            const found = withPage(link) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
+            const found = asPicture(withPage(link)) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
             if (!found || !isPlay(element, found)) return found
             arrow = arrow || found
             return ""

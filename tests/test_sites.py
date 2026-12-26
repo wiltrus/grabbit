@@ -894,7 +894,8 @@ class MoreSites(unittest.TestCase):
         base = "https://www.nasa.gov/wp-content/uploads/2026/12/hrk01034"
         self.assertEqual(save.larger(base + ".jpg?resize=2000,1334"), [base + ".jpg"])
         self.assertEqual(save.larger(base + "-1024x683.jpg"), [base + ".jpg"])
-        self.assertEqual(save.larger(base + "-1024x683.webp?ssl=1"), [base + ".webp"])
+        # With a size after it as well, the name can be the picture's own.
+        self.assertEqual(save.larger(base + "-1024x683.webp?ssl=1"), [base + ".webp", base + "-1024x683.webp"])
         self.assertEqual(save.larger(base + ".jpg"), [])
         self.assertEqual(save.larger("https://example.com/images/photo-1024x683.jpg"), [])
 
@@ -977,6 +978,26 @@ class MoreSites(unittest.TestCase):
             "https://images.are.na/" + base64.b64encode(b'{"bucket":"arena_images","key":"4847/original_75.jpeg","edits":{"resize":{}}}').decode():
                 "https://d2w9rnfcy7mm78.cloudfront.net/4847/original_75.jpeg",
             "https://cdn.pixabay.com/photo/2026/12/06/13/54/a-166_640.jpg": "https://cdn.pixabay.com/photo/2026/12/06/13/54/a-166_1280.jpg",
+            # Shops.
+            "https://images.matas.dk/trs/s730//Assets_v3/700001-800000/760785/a_x2.jpg": "https://images.matas.dk/Assets_v3/700001-800000/760785/a_x2.jpg",
+            "https://productimages.biltema.com/v1/Image/article/medium/37676/2": "https://productimages.biltema.com/v1/Image/article/xlarge/37676/2",
+            "https://www.apotek1.no/wcsstore/ApoProductMaster/media/7a0b6f50-8080-45de-8b9a-2ffce402b860/1200/1000":
+                "https://www.apotek1.no/wcsstore/ApoProductMaster/media/7a0b6f50-8080-45de-8b9a-2ffce402b860",
+            "https://www.japanphoto.no/hclstore/JapanPhotoStore/imageserver/500/500/scale/p/a.webp":
+                "https://www.japanphoto.no/hclstore/JapanPhotoStore/imageserver/1200/1200/scale/p/a.webp",
+            "https://images.cdn.europe-west1.gcp.commercetools.com/b0c1af64-23c6-499f-8892-0976d37c1c31/default-DnR9Xeqh-large.jpg":
+                "https://images.cdn.europe-west1.gcp.commercetools.com/b0c1af64-23c6-499f-8892-0976d37c1c31/default-DnR9Xeqh.jpg",
+            "https://next-media.elkjop.com/image/dv_web_D18/1082793/a-tv.jpg?w=1200&q=75": "https://next-media.elkjop.com/image/dv_web_D18/1082793/a-tv.jpg?w=3840&q=75",
+            "https://assets.ellosgroup.com/i/ellos/b?$eg$&n=ell_7016300-02_Ff_M0110161&mw=748&fmt=webp": "https://assets.ellosgroup.com/i/ellos/ell_7016300-02_Ff_M0110161",
+            "https://images.auctionet.com/thumbs/medium_item_5467091_677e.jpg": "https://images.auctionet.com/uploads/item_5467091_677e.jpg",
+            "https://images.auctionet.com/thumbs/large_1x_theme_0b856.png": "https://images.auctionet.com/uploads/theme_0b856.png",
+            # Magazines and recipes.
+            "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm-1920-80.jpg.webp": "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg",
+            "https://cdn.mos.cms.futurecdn.net/v2/t:0,l:0,cw:9,ch:5,q:80,w:9/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg": "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg",
+            "https://images.matprat.no/5ljq2n8za8-square__w=450/julestemning.webp": "https://images.matprat.no/5ljq2n8za8-square__w=2560/julestemning.jpg",
+            "https://images.criterion.com/spotlight_images/4245-aa50/I7ltCM01_w700.png": "https://images.criterion.com/spotlight_images/4245-aa50/I7ltCM01_original.png",
+            "https://cdn.getyourguide.com/image/format=auto%2Cwidth=240%2Cdpr=2/location_img/60096d567dae3.jpeg":
+                "https://cdn.getyourguide.com/location_img/60096d567dae3.jpeg",
             "https://yt3.ggpht.com/abc-D_e=s88-c-k-c0x00ffffff-no-rj": "https://yt3.ggpht.com/abc-D_e=s0",
             "https://lh3.googleusercontent.com/ci/AC-_w=w1184-c-h720-fcrop64=1,13450000f7a6ffff-rw-v1":
                 "https://lh3.googleusercontent.com/ci/AC-_w=s0",
@@ -995,6 +1016,14 @@ class MoreSites(unittest.TestCase):
             "https://i1.sndcdn.com/artworks-gN-Fr7-t500x500.jpg": [
                 "https://i1.sndcdn.com/artworks-gN-Fr7-original.jpg", "https://i1.sndcdn.com/artworks-gN-Fr7-original.png",
                 "https://i1.sndcdn.com/artworks-gN-Fr7-t1080x1080.jpg"],
+            "https://i.ebayimg.com/thumbs/images/g/wlcAAeSwFTRrH~RI/s-l500.webp": [
+                "https://i.ebayimg.com/images/g/wlcAAeSwFTRrH~RI/s-l2400.webp", "https://i.ebayimg.com/images/g/wlcAAeSwFTRrH~RI/s-l1600.webp"],
+            "https://r2.gear4music.com/media/141/1412461/215/preview.jpg": [
+                "https://r2.gear4music.com/media/141/1412461/1200/preview.jpg", "https://r2.gear4music.com/media/141/1412461/600/preview.jpg"],
+            "https://thumbs.static-thomann.de/thumb/padthumb600x600/pics/bdb/_47/478597/14923760_800.jpg": [
+                "https://bdbo1.thomann.de/thumb/orig/pics/bdbo/14923760.jpg", "https://bdbo1.thomann.de/thumb/bdb3000/pics/bdbo/14923760.jpg"],
+            "https://media.crystallize.com/pltn/24/9/22/281/@1366/359_5441d1fe.avif": [
+                "https://media.crystallize.com/pltn/24/9/22/281/359_5441d1fe.jpg", "https://media.crystallize.com/pltn/24/9/22/281/359_5441d1fe.png"],
             "https://th.wallhaven.cc/small/k8/k8rgd6.jpg": ["https://w.wallhaven.cc/full/k8/wallhaven-k8rgd6.jpg",
                                                             "https://w.wallhaven.cc/full/k8/wallhaven-k8rgd6.png"],
             "https://ichef.bbci.co.uk/news/1536/cpsprodpb/52b2/live/a.jpg.webp": [
@@ -1018,12 +1047,18 @@ class MoreSites(unittest.TestCase):
         for link, best in several.items():
             with self.subTest(link=link):
                 self.assertEqual(save.larger(link), best)
+        # Only what is larger than this one.
+        self.assertEqual(save.larger("https://assets.mixkit.co/videos/28294/28294-1080.mp4"), ["https://assets.mixkit.co/videos/28294/28294-2160.mp4"])
+        self.assertEqual(save.larger("https://i.ebayimg.com/images/g/a/s-l1600.jpg"), ["https://i.ebayimg.com/images/g/a/s-l2400.jpg"])
         # Already the largest, a video, and a host whose query is signed.
         for link in ("https://i.imgur.com/abc.jpg", "https://res.cloudinary.com/x/video/upload/w_300/v17/a.mp4",
                      "https://cdn.sanity.io/images/jlrwvnbf/production/7696b39908e27dd7f0c864491bd7a5f434422fd3-3000x2000.jpg",
                      "https://images.are.na/not-json", "https://images.are.na/" + base64.b64encode(b'{"key":"../a"}').decode(),
                      "https://akamai.vgc.no/v2/images/a?w=2160&s=abc", "https://static.example.com/uploads/a.jpg?v=2",
-                     "https://pbs.twimg.com/profile_images/1/a_400x400.jpg", "https://assets.mixkit.co/videos/28294/28294-2160.mp4/a"):
+                     "https://pbs.twimg.com/profile_images/1/a_400x400.jpg", "https://assets.mixkit.co/videos/28294/28294-2160.mp4/a",
+                     "https://i.ebayimg.com/images/g/a/s-l2400.jpg", "https://cdn.mos.cms.futurecdn.net/8Yu6SMTxPjuhn3ZfnB7Nxm.jpg",
+                     "https://assets.ellosgroup.com/i/ellos/2551_Block_Mob", "https://images.auctionet.com/uploads/item_5467091_677e.jpg",
+                     "https://media.crystallize.com/pltn/26/11/14/2e103269/a.jpg", "https://cdn.getyourguide.com/location_img/60096d567dae3.jpeg"):
             with self.subTest(link=link):
                 self.assertEqual(save.larger(link), [])
 
@@ -1099,8 +1134,16 @@ class MoreSites(unittest.TestCase):
                 f"https://example.org/iiif/2/ab/full/{size}/0/default.jpg" for size in ("max", "full", "!3000,3000")],
             "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_1/full/0,200/0/native.jpg": [
                 f"https://www.nb.no/services/image/resolver/URN:NBN:no-nb_1/full/{size}/0/native.jpg" for size in ("max", "full", "!3000,3000")],
-            "https://a.scene7.com/is/image/x/y?$preset$&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=jpeg&qlt=95"],
-            "https://a.scene7.com/is/image/x/y?$preset$&fmt=png-alpha&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=png-alpha"],
+            "https://a.scene7.com/is/image/x/y?$preset$&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=jpeg&qlt=95",
+                                                                 "https://a.scene7.com/is/image/x/y?fmt=jpeg&qlt=95"],
+            "https://a.scene7.com/is/image/x/y?$preset$&fmt=png-alpha&wid=400": ["https://a.scene7.com/is/image/x/y?scl=1&fmt=png-alpha",
+                                                                               "https://a.scene7.com/is/image/x/y?fmt=png-alpha"],
+            "https://shop.imgix.net/a.jpg?w=640&fit=crop": ["https://shop.imgix.net/a.jpg", "https://shop.imgix.net/a.jpg?w=8000&fit=max&q=95"],
+            "https://shop.imgix.net/a.jpg?w=640&s=0ab1c2d3e4f5": [],
+            "https://example.com/a.jpg?x-oss-process=image/resize,w_400": ["https://example.com/a.jpg"],
+            "https://example.com/a.jpg?imageMogr2/thumbnail/500x": ["https://example.com/a.jpg"],
+            "https://example.com/a.jpg?imageView2/2/w/500/q/70/format/avif": ["https://example.com/a.jpg"],
+            "https://example.com/s3/files/styles/wide/s3/2026/a.jpg.webp?itok=x": ["https://example.com/s3/files/2026/a.jpg?itok=x"],
             "https://i1.adis.ws/i/canon/a?w=940&fmt=webp": ["https://i1.adis.ws/i/canon/a?w=8000&upscale=false"],
             # Those who sell pictures show a sample.
             "https://plus.unsplash.com/premium_photo-1?w=2000&q=60": [],

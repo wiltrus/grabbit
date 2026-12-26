@@ -215,8 +215,9 @@ USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
 # curl follows redirects to FTP and other protocols by default. Links from pages may only go to the web.
 # Some sites (VisitNorway, Pixabay, ArtStation) turn curl away over HTTP/2, and answer it over HTTP/1.1. Of 173
-# hosts, none did the opposite.
+# hosts, none did the opposite. Of 500 others three did, so what is turned away gets another try over HTTP/2.
 WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
+HTTP2_ONLY = re.compile(r"(?:.+\.)?asos(?:-media)?\.com")  # Doesn't say no, but never answers.
 # Wikipedia and its kin do the opposite: they turn away a program that calls itself a browser, and one that asks for
 # more than about ten pictures in ten seconds. https://wikitech.wikimedia.org/wiki/Robot_policy
 WIKIMEDIA = re.compile(r"(?:.+\.)?(?:wikimedia|wikipedia|wiktionary|wikivoyage|wikibooks|wikisource|wikinews|wikiquote|wikidata"
@@ -374,7 +375,8 @@ def generic(url, content_type=None):
     host = (page and urlsplit(page).hostname) or u.hostname
     # A server that makes smaller copies has the picture's own name in its link, and can call its answer anything.
     named = made_from(link)
-    kind = media_kind(u.path, content_type) or (media_kind(urlsplit(named).path, None) if named else None)
+    shows = "picture" in url.partition(FROM_PAGE)[2].split(EXTRA)[1:]  # capture.js took it from a picture on the page.
+    kind = media_kind(u.path, content_type) or (media_kind(urlsplit(named).path, None) if named else None) or (shows and "image") or None
     about = kind in ("video", "audio") and WIKI_PAGE.search(u.path)
     page_about = link
     if about:  # The page about a film only shows a still of it. Every wiki has this link to the file itself.
@@ -401,6 +403,7 @@ def generic(url, content_type=None):
         "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown,
+        "shows": shows,
         "referer": page,
         "streams": streams,
         "length": length,
@@ -421,11 +424,46 @@ def agent(*links):
     return [] if links and all(map(on_wikimedia, links)) else ["-A", USER_AGENT]
 
 
+def as_browser(referer, *links):
+    """How curl asks for pictures and films: like a browser with a page that shows them. A few servers (Wellcome
+    Collection) turn away a request without the rest of what a browser says. referer is the page, or None."""
+    who, web = agent(*links), WEB_ONLY
+    if who:
+        who = who + ["--compressed", "-H", "Accept-Language: en-US,en;q=0.9"]
+    if links and all(map(wants_http2, links)):
+        web = over_http2(web)
+    if not referer:
+        return who + web
+    if who:
+        hosts, sites = {urlsplit(x).netloc for x in (referer, *links)}, {site_domain(x) for x in (referer, *links)}
+        kind = media_kind(urlsplit(links[0]).path) if links else None
+        who += ["-H", "Sec-Fetch-Dest: " + (kind or "image"), "-H", "Sec-Fetch-Mode: no-cors", "-H", "Sec-Fetch-Site: "
+                + ("same-origin" if len(hosts) == 1 else "same-site" if len(sites) == 1 else "cross-site")]
+    return who + ["-e", referrer(referer, *links)] + web
+
+
+def wants_http2(link):
+    return bool(HTTP2_ONLY.fullmatch(urlsplit(link).hostname or ""))
+
+
+def over_http2(cmd):
+    return ["--http2" if part == "--http1.1" else part for part in cmd]
+
+
+# What curl says when a server refuses, or takes the question and never answers.
+NO_ANSWER = re.compile(r"curl: \((?:(?:22|56)\) The requested URL returned error: 403|28\) Operation too slow|52\)|56\) Recv failure)")
+
+
+def turned_away(cmd, err):
+    """Whether curl got that for everything it asked for."""
+    return len(NO_ANSWER.findall(err)) == cmd.count("-o") > 0
+
+
 def content_type(url, referer=None):
     """What the server says a link is, like "image/jpeg", or "". Asks for the headers, then
     for the first byte, since some servers don't answer the first question."""
-    base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10"] + agent(url) + WEB_ONLY
-            + (["-e", referrer(referer, url)] if referer else []) + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
+    base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10"] + as_browser(referer, url)
+            + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
     kind = ""
     for ask in (["-I"], ["-r", "0-0"]):
         try:
@@ -451,7 +489,8 @@ SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "
                   "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
                   "dynamic-media-cdn.tripadvisor.com"}
 # … and those that send a small one then.
-LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200"}  # DigitaltMuseum.
+LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200",  # DigitaltMuseum.
+                    "next-media.elkjop.com": "w=3840&q=75"}
 # Hosts that write the size into the path instead: host, what to look for, and what gives the original
 # or the largest size, best first. One that starts with "//" is on another host, and one that ends with "?" keeps the query.
 SIZED_BY_PATH = [
@@ -468,6 +507,7 @@ SIZED_BY_PATH = [
      r"^(/photos/[0-9a-f]+)/[^/]+/[^/]+/", r"\1/master/pass/"),  # Condé Nast.
     (r"f4\.bcbits\.com", r"^(/img/\w+)_\d+(?:\.\w+)?$", r"\1_0"),  # Bandcamp.
     (r"i\.etsystatic\.com", r"/il_\w+x\w+\.", "/il_fullxfull."),
+    (r"i\.ebayimg\.com", r"^(?:/thumbs)?(/.+/s-l)\d+(\.\w+)$", r"\g<1>2400\2", r"\g<1>1600\2"),
     (r"static\.wixstatic\.com", r"^(/media/[^/]+)/v1/.+$", r"\1"),
     (r"i\.scdn\.co", r"^/image/ab67616d0000[0-9a-f]{4}(?=[0-9a-f]{24}$)", "/image/ab67616d000082c1", "/image/ab67616d0000b273"),  # Spotify.
     (r"[\w-]+\.mzstatic\.com", r"^(/image/thumb/.+)/[^/]+$", r"\1/9999x9999bb-100.jpg"),  # Apple Music, App Store and Podcasts.
@@ -497,6 +537,15 @@ SIZED_BY_PATH = [
     (r"(?:www\.)?moviestillsdb\.com", r"^/i/\w+/(\w+)/(.+)-sm(\.\w+)$", r"/i/500x/\1/\2-lg\3"),
     (r"\d\.bp\.blogspot\.com|blogger\.googleusercontent\.com", r"/[swh]\d+[^/]*/(?=[^/]+$)", "/s0/"),
     (r"webimg\.blob\.core\.windows\.net", r"^(/\w+/prodimages)/cardthumb/", r"\1/big/"),  # Kremmerhuset.
+    (r"images\.matas\.dk", r"^/trs/\w+/+", "/"),  # Also Kicks.
+    (r"productimages\.biltema\.com", r"^(/v1/\w+/article)/\w+/", r"\1/xlarge/"),
+    (r"r\d\.gear4music\.com", r"^(/media/\d+/\d+)/\d+/", r"\1/1200/", r"\1/600/"),
+    (r"(?:thumbs\.static-thomann|bdbo\d\.thomann)\.de", r"^/thumb/+\w+/pics/bdbo?/(?:_\w+/)?(?:\d+/)?(\d+)(?:_\d+)?\.\w+$",
+     r"//bdbo1.thomann.de/thumb/orig/pics/bdbo/\1.jpg", r"//bdbo1.thomann.de/thumb/bdb3000/pics/bdbo/\1.jpg"),
+    (r"www\.apotek1\.no", r"^(/wcsstore/\w+/media/[0-9a-f-]{36})/\d+/\d+$", r"\1"),
+    (r"www\.japanphoto\.no", r"/imageserver/\d+/\d+/scale/", "/imageserver/1200/1200/scale/"),  # Blown up when larger.
+    (r"images\.cdn\.[\w-]+\.\w+\.commercetools\.com", r"-(?:thumb|small|medium|large|zoom)(\.\w+)$", r"\1"),
+    (r"media\.crystallize\.com", r"^(/.+)/@\d+(/.+)\.\w+$", r"\1\2.jpg", r"\1\2.png"),
     (r"preview\.redd\.it", r"^/(?:.+-v0-)?(\w+\.\w+)$", r"//i.redd.it/\1"),
     (r"files\.slack\.com", r"^/files-tmb/(T\w+-F\w+)-\w+/(.+)_\d+(\.\w+)$", r"/files-pri/\1/\2\3"),
     (r"th\.wallhaven\.cc", r"^/\w+/(\w\w)/(\w+)\.\w+$", r"//w.wallhaven.cc/full/\1/wallhaven-\2.jpg", r"//w.wallhaven.cc/full/\1/wallhaven-\2.png"),
@@ -516,6 +565,11 @@ SIZED_BY_PATH = [
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
     (r"media\.tate\.org\.uk", r"^(/art/images/work/.+)_\d+(\.jpg)$", r"\1_10\2"),
     (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),
+    (r"cdn\.mos\.cms\.futurecdn\.net", r"^(?:/v2/[^/]+)?(/\w{18,26}?)(?:-\d+-\d+)?(\.\w+)(?:\.webp)?$", r"\1\2"),  # TechRadar, PC Gamer …
+    (r"images\.auctionet\.com", r"^/thumbs/[a-z]+_(?:\dx_)?", "/uploads/"),
+    (r"images\.matprat\.no", r"__w=\d+/([^/]+)\.\w+$", r"__w=2560/\1.jpg"),
+    (r"images\.criterion\.com", r"_\w+(\.\w+)$", r"_original\1"),
+    (r"cdn\.getyourguide\.com", r"^/image/[^/]+/", "/"),
     (r"static01\.nyt\.com", r"^(/images/.+)-\w+(\.\w+)$", r"\1-superJumbo\2"),
 ]
 
@@ -525,7 +579,8 @@ RESIZING = frozenset("""w h width height wid hei sw sh sm sfrm imwidth imheight 
     maxsidesize resizemode resize size fit crop cropw croph rect fp-x fp-y fp-z ar aspect aspect_ratio q quality qlt auto
     format fm fmt output dpr mode rmode ranchor rxy cc x y heightx heighty heightw heighth bg bgcolor background trim pad
     sharp sharpen strip optimize compression anchor upscale enlarge scale downsize gravity cbr progressive scl preset
-    tight usefocuspointforresize borderwidth mw mh iar tr twic resizeid profile s""".split())
+    tight usefocuspointforresize borderwidth mw mh iar tr twic resizeid profile s x-oss-process x-image-process
+    x-tos-process x-bce-process""".split())
 # A signed link only works as it is.
 SIGNATURES = frozenset("s sig sign signature token hash hmac hm ik-s policy expires x-amz-signature x-goog-signature".split())
 PICTURE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:$|[?#])", re.I)
@@ -537,7 +592,7 @@ SOLD = re.compile(r"plus\.unsplash\.com|static\.vecteezy\.com|img\.freepik\.com|
 SMALLER_COPIES = [
     (r"(/image/upload/)(?:[a-z]{1,3}_[^/]+/)+", r"\1"),  # Cloudinary, on a site's own address, which can also leave this out:
     (r"^(?!.*/upload/)(.*?)/(?:(?:(?:w|h|c|q|f|g|ar|dpr|d|e|x|y|bo|t|fl|l|co|b|r|a|o)_[^/,]+(?:,|(?=/)))+/)+", r"\1/"),
-    (r"/styles/[^/]+/public/(.+?\.\w{3,4})(?:\.webp)?$", r"/\1"),  # Drupal.
+    (r"/styles/[^/]+/(?:public|s3)/(.+?\.\w{3,4})(?:\.webp)?$", r"/\1"),  # Drupal.
     (r"(/catalog/\w+)/cache/(?:\d+/)?[0-9a-f]{32}/", r"\1/"),  # Magento.
     (r"/_[^/]*_(?:crop|fit|stretch|letterbox)_[^/]*/", "/"),  # Craft.
     (r"(/content/images)/size/w\d+(?:h\d+)?(?:/format/\w+)?/", r"\1/"),  # Ghost.
@@ -609,6 +664,8 @@ def larger(link):
     if host == "pbs.twimg.com" and (m := re.fullmatch(r"(/media/[\w-]+)(?:\.(\w+)(?::\w+)?)?", u.path)):
         kind = m[2] or parse_qs(u.query).get("format", ["jpg"])[0]
         return [f"https://{host}{m[1]}?format={kind}&name=orig"]
+    if host == "assets.ellosgroup.com" and (name := parse_qs(u.query).get("n")):  # Put on top of an empty picture.
+        return [f"https://{host}{u.path.rpartition('/')[0]}/{quote(name[0])}"]
     if host == "media.discordapp.net":  # The stamps say how long the link works, whatever the size.
         return [f"https://cdn.discordapp.com{u.path}?" + "&".join(p for p in u.query.split("&") if p[:3] in ("ex=", "is=", "hm="))]
     if u.path.endswith("/_next/image"):
@@ -623,14 +680,18 @@ def larger(link):
             found = []
             for x in best:
                 path = re.sub(size, x.rstrip("?"), u.path, count=1)
-                if path != u.path:
-                    found.append(("https:" if path.startswith("//") else f"https://{host}") + path + (
-                        "?" + u.query if x.endswith("?") and u.query else ""))
+                if path == u.path:  # It is this one, and the rest are smaller.
+                    break
+                found.append(("https:" if path.startswith("//") else f"https://{host}") + path + (
+                    "?" + u.query if x.endswith("?") and u.query else ""))
             return found
     if "/uploads/" in u.path and host != "cdn.dribbble.com":
         path = re.sub(r"-\d+x\d+(\.\w+)$", r"\1", u.path)
-        if path != u.path or (u.query and "/wp-content/" in u.path):
-            return [f"https://{u.netloc}{path}"]
+        found = [path] if path != u.path else []
+        if u.query and "/wp-content/" in u.path:  # Some pictures are only named like a smaller copy.
+            found.append(u.path)
+        if found:
+            return [f"https://{u.netloc}{x}" for x in found]
     if host == "cdn.dribbble.com" and u.path.startswith(("/userupload/", "/users/")):
         path = re.sub(r"_(?:teaser|1x|still_2x)(\.\w+)$", r"\1", u.path)
         if u.query or path != u.path:
@@ -687,7 +748,7 @@ def perhaps_larger(link, depth=0):
         name, _, value = unquote(part).lower().partition("=")
         # One letter can also stand for something else than a size or a signature. How long it is tells.
         signed = signed or (name in SIGNATURES and (len(name) > 1 or len(value) > 6))
-        if not (name in RESIZING and (len(name) > 1 or len(value) <= 6)) and not re.fullmatch(r"\$[^$]+\$", name):
+        if not (name in RESIZING and (len(name) > 1 or len(value) <= 6)) and not re.fullmatch(r"\$[^$]+\$|image(?:mogr|view)2/.*", name):
             kept.append(part)
     changed, kept = len(kept) < len(parts), "&".join(kept)
     for path in dict.fromkeys([re.sub(size, best, u.path) for size, best in SMALLER_COPIES] + [u.path]):
@@ -700,9 +761,12 @@ def perhaps_larger(link, depth=0):
         return [IIIF.sub(rf"/full/{size}/0/\1.jpg", link) for size in ("max", "full", "!3000,3000")]
     if "/is/image/" in u.path:  # Adobe Scene7. Without a size it sends a small one.
         clear = re.search(r"(?:^|&)(fmt=\w+-alpha)(?:&|$)", u.query)  # See-through.
-        return [f"https://{u.netloc}{u.path}?scl=1&" + (clear[1] if clear else "fmt=jpeg&qlt=95")]
+        kind = clear[1] if clear else "fmt=jpeg&qlt=95"
+        return [f"https://{u.netloc}{u.path}?scl=1&{kind}", f"https://{u.netloc}{u.path}?{kind}"]  # Some turn the first away.
     if re.fullmatch(r"cdn\.media\.amplience\.net|i\d\.adis\.ws", u.netloc):
         return [f"https://{u.netloc}{u.path}?w=8000&upscale=false"]
+    if u.netloc.endswith(".imgix.net") and not signed:  # Some send a small one without a size. This never blows it up.
+        found.append(f"https://{u.netloc}{u.path}?w=8000&fit=max&q=95")
     return found
 
 
@@ -1288,14 +1352,32 @@ def download_sizes(tmp):
             yield stat.st_ino, stat.st_size
 
 
+def arrived(answer, file):
+    """How much of a file curl has fetched, in percent. Only the server's answer says how large it is, and not all do."""
+    try:
+        last = re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]  # The ones before it sent curl on.
+        size = re.search(r"^content-length: *(\d+)", last, re.I | re.M)
+        if not size or not re.match(r"HTTP/\S+ 2", last) or re.search(r"^content-encoding:", last, re.I | re.M):
+            return None
+        return min(100.0, 100 * file.stat().st_size / int(size[1]))
+    except (OSError, ZeroDivisionError):
+        return None
+
+
 def run_download(cmd, tmp, deadline):
     """Runs one downloader. Returns (exit code, new deadline, error output).
     The deadline moves forward whenever a file grows, so slow but steady downloads finish, and while yt-dlp works
     on files that have arrived. A long video on a slow drive takes minutes to put together, and doesn't grow
     while ffmpeg moves its index to the front.
-    Progress the downloader prints on stdout is passed on to the app (see tell())."""
+    Progress the downloader prints on stdout is passed on to the app (see tell()). curl prints none that a program
+    can use, so what has arrived is compared with what the server said."""
     if time.monotonic() >= deadline:
         raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS)
+    file, began = None, time.monotonic()
+    if cmd[:2] == ["/usr/bin/curl", "-q"] and cmd.count("-o") == 1:
+        answer, file = Path(tmp) / "answer", Path(cmd[cmd.index("-o") + 1])
+        answer.unlink(missing_ok=True)
+        cmd = cmd[:2] + ["-D", str(answer)] + cmd[2:]
     sizes = dict(download_sizes(tmp))  # A previous attempt's files aren't progress.
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
         read, partial, shown, working = 0, b"", None, False
@@ -1318,8 +1400,10 @@ def run_download(cmd, tmp, deadline):
             text = b"\n".join(lines).decode(errors="replace")
             for state in re.findall(WORKING + r" (\w+)", text):
                 working = state != "finished"
-            for value in progress_values(text):
-                if int(value) != shown:
+            # Most files are there within a second.
+            known = [arrived(answer, file)] if file and time.monotonic() - began > 1 else progress_values(text)
+            for value in known:
+                if value is not None and int(value) != shown:
                     shown = int(value)
                     tell(PROGRESS, f"{value:.1f}")
 
@@ -1525,8 +1609,8 @@ def site_cookies(path, urls, browser):
 
 def file_command(link, referer, target):
     # The browser can fetch what is on a page in it, so then there is no use in waiting long for an answer.
-    page = ["--connect-timeout", "8", "--speed-limit", "1", "--speed-time", "10", "-e", referrer(referer, link)] if referer else []
-    return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G"] + agent(link) + WEB_ONLY + page + ["-o", str(target), link]
+    limits = ["--connect-timeout", "8", "--speed-limit", "1", "--speed-time", "10"] if referer else []
+    return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G"] + limits + as_browser(referer, link) + ["-o", str(target), link]
 
 
 # ---------------------------------------------------------------- the largest version
@@ -1535,8 +1619,7 @@ def versions_command(links, referer, folder):
     """Fetches versions of one picture at once, as 0, 1, 2 … in a folder. A server that doesn't answer is given up
     long before run_download() gives up on all of them."""
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--remove-on-error", "--connect-timeout", "6",
-            "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M"] + agent(*links) + WEB_ONLY
-           + (["-e", referrer(referer, *links)] if referer else []))
+            "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M"] + as_browser(referer, *links))
     for i, link in enumerate(links):
         cmd += ["-o", str(Path(folder) / str(i)), link]
     return cmd
@@ -1598,7 +1681,9 @@ FINE, COARSE = 48, 12
 def alike(large, small, wide, high):
     """Whether small shows the same as large, or as a part of it: sites cut pictures to fit. large is FINE × FINE
     shades and small COARSE × COARSE. The part has the shape of small when it is wide × high of large, or that
-    times something. Of 1500 pairs of different pictures from 160 sites, none were taken for the same."""
+    times something. The same picture is also about as light and has about the same contrast, unlike the grey sign
+    some shops send for one they don't have. Of 4000 pairs of different pictures from 200 sites, 7 were taken for
+    the same, and all of 311 that were the same."""
     sums = [0.0] * (FINE + 1) ** 2  # Of everything above and to the left, for quick averages.
     for y in range(FINE):
         line = 0.0
@@ -1631,16 +1716,20 @@ def alike(large, small, wide, high):
                         return True
                     continue
                 same = sum((a - own) * (b - mean) for a, b in zip(part, small)) / (spread * varies) ** .5
-                if same >= .88 or (same >= .5 and apart <= 10):
+                if (same >= .88 or (same >= .5 and apart <= 10)) and apart <= 35 and .35 <= varies / spread <= 2.9:
                     return True
     return False
 
 
 def shows_the_same(guess, shown, sizes):
     (width, height), (w, h) = sizes[guess], sizes[shown]
-    large, small = shades(guess, FINE), shades(shown, COARSE)
+    large, small = shades(guess, FINE), shades(shown, FINE)
     if not large or not small:
         return False
+    # Averages. sips skips thin lines when it makes a picture this small itself.
+    step = FINE // COARSE
+    small = [sum(sum(small[row + x:row + x + step]) for row in range(y * FINE, (y + step) * FINE, FINE)) / step ** 2
+             for y in range(0, FINE, step) for x in range(0, FINE, step)]
     # Phones and cameras note which way is up instead of turning the picture. Copies are often turned.
     turned = [large[(FINE - 1 - x) * FINE + y] for y in range(FINE) for x in range(FINE)]
     for picture, shape in ((large, width / height), (turned, height / width), (turned[::-1], height / width), (large[::-1], width / height)):
@@ -1680,8 +1769,7 @@ def beginnings_command(links, referer, folder):
     """Fetches the start of several video files at once, as 0, 1, 2 … in a folder. Some servers send the whole file
     when asked for a part, so head stops them."""
     curl = shlex.join(["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--connect-timeout", "6", "--max-time", "10",
-                       "-r", f"0-{BEGINNING - 1}"] + agent(*links) + WEB_ONLY
-                      + (["-e", referrer(referer, *links)] if referer else []))
+                       "-r", f"0-{BEGINNING - 1}"] + as_browser(referer, *links))
     parts = [f"{curl} {shlex.quote(link)} | /usr/bin/head -c {BEGINNING} > {shlex.quote(str(Path(folder) / str(i)))} &"
              for i, link in enumerate(links)]
     return ["/bin/sh", "-c", "\n".join(parts + ["wait"])]
@@ -2464,12 +2552,20 @@ def download(post):
                 errors.append("Found no pictures or videos")
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
+        http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             # Whatever answered before this, this one gets its own time to start.
             deadline = max(deadline, time.monotonic() + (START_SECONDS if sub in ("g", "v", "p") else IDLE_SECONDS))
             try:
+                if http2 and sub in ("s", "f"):
+                    cmd = over_http2(cmd)
                 for attempt in range(3):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
+                    if sub in ("s", "f") and http2 is None and turned_away(cmd, err):
+                        again = run_download(over_http2(cmd), tmp, time.monotonic() + IDLE_SECONDS)
+                        http2 = any(p.stat().st_size for p in (Path(tmp) / sub).glob("*"))
+                        if http2:
+                            code, deadline, err = again
                     # A link to one picture can only give that picture.
                     if sub == "g" and facebook and "fbid=" not in cmd[-1] and another_post(tmp, number):
                         # Also happens now and then with a login. The next answer is usually right.
@@ -2525,7 +2621,7 @@ def download(post):
             if sub == "f":
                 found = Path(tmp) / sub / "download"
                 # Only the requested page can identify the picture. A guessed URL may lead to a site's error page.
-                picture = (cmd[-1] == post.get("media") and found.exists()
+                picture = (cmd[-1] == post.get("media") and not post.get("shows") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
                 kind = mime_type(found) if found.exists() else ""
                 if kind and kind not in EXTENSIONS and not kind.startswith("text/"):
@@ -2782,26 +2878,27 @@ def page_links(entries):
     return found
 
 
-def fetch_pictures(links, referer, tmp, before, total):
+def fetch_pictures(links, referer, tmp, before, total, again=False):
     """Downloads {name: link} into tmp, some at a time. Returns the names that came, and what went wrong.
-    curl gives up on one that stalls by itself, so the others go on. before is how many are done already."""
-    wiki = {name: link for name, link in links.items() if on_wikimedia(link)}
-    if wiki and len(wiki) < len(links):
-        came, errors = fetch_pictures({n: x for n, x in links.items() if n not in wiki}, referer, tmp, before, total)
-        more, others = fetch_pictures(wiki, referer, tmp, before + len(links) - len(wiki), total)
-        return came + more, errors + others
+    curl gives up on one that stalls by itself, so the others go on. before is how many are done already. again:
+    these are from servers that gave nothing the usual way."""
+    for apart in (on_wikimedia, wants_http2):  # Those are asked in their own way.
+        some = {name: link for name, link in links.items() if apart(link)}
+        if some and len(some) < len(links):
+            came, errors = fetch_pictures({n: x for n, x in links.items() if n not in some}, referer, tmp, before, total)
+            more, others = fetch_pictures(some, referer, tmp, before + len(links) - len(some), total)
+            return came + more, errors + others
     quoted = lambda text: '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     setup = Path(tmp) / "links"
     setup.write_text("".join(f"url = {quoted(link)}\noutput = {quoted(Path(tmp) / name)}\n" for name, link in links.items()))
     # Six from one server is what browsers do. A picture search has them on hundreds. One that has enough to do says
     # so, and when to come back.
     most = max(6, min(16, len({urlsplit(link).hostname for link in links.values()})))
-    pace = (["--rate", "1/s", "--retry", "3", "--retry-max-time", "45"] if wiki
+    pace = (["--rate", "1/s", "--retry", "3", "--retry-max-time", "45"] if all(map(on_wikimedia, links.values()))
             else ["--parallel", "--parallel-max", str(most), "--retry", "1", "--retry-max-time", "14"])
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff"] + pace + ["--connect-timeout", "15",
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G"]
-           + agent(*links.values()) + WEB_ONLY
-           + (["-e", referrer(referer, *links.values())] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
+           + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
         shown = None
         while True:
@@ -2815,8 +2912,13 @@ def fetch_pictures(links, referer, tmp, before, total):
                 break
             time.sleep(0.2)
         errors.seek(0)
-        came = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")]
-        return came, errors.read()[-4000:].decode(errors="replace")
+        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], errors.read()[-4000:].decode(errors="replace")
+    gave = {urlsplit(links[name]).hostname for name in came}
+    missed = {name: link for name, link in links.items() if urlsplit(link).hostname not in gave}
+    if missed and not again and NO_ANSWER.search(said):
+        more, said = fetch_pictures(missed, referer, tmp, before + len(links) - len(missed), total, True)
+        came += more
+    return came, said
 
 
 def larger_pictures(pictures, referer, tmp):
