@@ -901,6 +901,16 @@ test("The whole page: a picture search gives the pictures it found", () => {
     assert.deepEqual(wholePage("https://www.bing.com/images/search?q=x", BING).links, ["https://b.example/two.jpg"])
 })
 
+test("The whole page: the size left open in the address of a picture that isn't shown yet", () => {
+    const shop = img => wholePage("https://shop.example/", img).links
+    const lazy = "<img class=lazyload data-src='//shop.example/cdn/shop/files/chair_{width}x.jpg?v=1' data-widths='[180, 370, 1512, 900]' width=300>"
+    assert.deepEqual(shop(lazy), ["https://shop.example/cdn/shop/files/chair_1512x.jpg?v=1"])
+    assert.deepEqual(shop("<img data-src='/a_{width}x{height}.jpg' width=300>"), ["https://shop.example/a_2048x.jpg"])
+    assert.deepEqual(shop("<img data-lazy-src='/a.jpg?w=%7Bwidth%7D&amp;v={version}' width=300>"), ["https://shop.example/a.jpg?w=2048&v={version}"])
+    // Pointed at before it's there.
+    assert.equal(run("https://shop.example/", lazy, "img").split("#")[0], "https://shop.example/cdn/shop/files/chair_1512x.jpg?v=1")
+})
+
 test("The whole page: a small background and one in a shadow root", () => {
     const { window } = new JSDOM("<div id=host></div><div id=small style='background-image:url(/dot.png)'></div>", { url: "https://example.com/" })
     window.document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<img src='/inside.jpg' width='300'>"

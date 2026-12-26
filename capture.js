@@ -452,13 +452,20 @@ const pick = outside => {
             return all.filter(e => e.getAttribute("media") === all[0].getAttribute("media"))
         }
 
+        // A shop can leave the size open in the address of a picture it has yet to show: chair_{width}x.jpg. The page
+        // says which there are, or a large one will do. save.py looks for the original anyway.
+        function filled(img, url) {
+            const widths = (img.getAttribute("data-widths") || "").match(/\d+/g) || [2048]
+            return (url || "").replace(/\{(?:width|w|size)\}|%7B(?:width|w|size)%7D/gi, Math.max(...widths)).replace(/\{(?:height|h)\}|%7B(?:height|h)%7D/gi, "")
+        }
+
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
-            const plain = [shown[0], img.getAttribute("data-src"), img.getAttribute("data-original"), shown[1]]
+            const plain = [shown[0], filled(img, img.getAttribute("data-src")), filled(img, img.getAttribute("data-original")), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
             let best = null
             for (const c of [...sets, ...plain]) {
@@ -1166,7 +1173,7 @@ const pick = outside => {
             const later = img => {
                 if (img.naturalWidth >= 64) return ""
                 const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
-                return name ? withPage(img.getAttribute(name)) : ""
+                return name ? withPage(filled(img, img.getAttribute(name))) : ""
             }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
