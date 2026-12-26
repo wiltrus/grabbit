@@ -590,6 +590,13 @@ const pick = outside => {
             return found
         }
 
+        // A picture of a sound: how loud it is from start to end, or which tones it has. Or its wave, on top of a picture.
+        function isWave(element, file) {
+            const named = /^https:/.test(file) ? new URL(file).pathname.split("/").pop() : ""
+            return [named, ...[...around(element, 6), ...around(taken, 2)].map(e => e.getAttribute("class"))]
+                .some(text => /wave(?![a-z])|waveform|spectr(?:al|ogram|um)|_spec_/i.test(text || ""))
+        }
+
         // The arrow on a video or its still, when it is a picture of its own. It isn't what was pointed at, so it
         // only counts if nothing is behind it.
         let arrow = ""
@@ -617,6 +624,71 @@ const pick = outside => {
             if (!found || !isPlay(element, found)) return found
             arrow = arrow || found
             return ""
+        }
+
+        // The only sound in a small box around the pointer, like a sound effect with its name, its wave and a button.
+        // Its file is in the player, in the player's own attributes, behind the download button, or in what the page
+        // tells search engines. The name goes along, since such files are often only called 1489.mp3.
+        const SOUND_LINK = /^(?:https?:)?\/[^\s"'<>{}]+\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)(?:\?[^\s"'<>]*)?$/i
+        function soundAt(element) {
+            const known = knownSounds()
+            let found = null
+            for (const e of around(element, 12)) {
+                if (!e.getBoundingClientRect || e.getBoundingClientRect().height > 360) break
+                const sounds = soundsIn(e, known)
+                if (sounds.length > 1) break
+                if (!sounds.length) continue
+                found = { box: e, link: sounds[0].link, name: sounds[0].name || nameIn(e) }
+                if (found.name) break
+            }
+            // The page about one sound, pointed at in its player.
+            const own = !found && known.get(location.pathname)
+            const player = own && around(element, 6).find(e => /wave|player|audio/i.test(e.getAttribute("class") || ""))
+            if (player) found = { box: player, ...own }
+            const path = found && new URL(found.link).pathname
+            const about = found && !found.name && [...document.querySelectorAll("meta[content]")].some(e => e.content.endsWith(path))
+            const name = found && (found.name || (about ? document.querySelector("meta[property='og:audio:title'], meta[property='og:title']")?.content : ""))
+            return found ? take(found.box, found.link + from + (name ? "&grabbit-name=" + encodeURIComponent(name) : "")) : ""
+        }
+
+        // The same sound can be there in several formats. Not every program opens ogg.
+        function soundsIn(box, known) {
+            const found = new Map(), rank = link => /\.(?:wav|aiff?|flac)$/i.test(link) ? 2 : /\.(?:ogg|opus)$/i.test(link) ? 0 : 1
+            const add = (href, name) => {
+                const link = withPage(href).split("#")[0]
+                if (!link) return
+                const path = new URL(link).pathname, same = path.replace(/(?:[-_](?:lq|hq|preview))?\.\w+$/, "")
+                if (!found.has(same) || rank(path) > found.get(same).rank) found.set(same, { link, name, rank: rank(path) })
+            }
+            for (const e of [box, ...box.querySelectorAll("*")].slice(0, 3000)) {
+                if (/^(?:AUDIO|SOURCE|A)$/.test(e.tagName) && SOUND_FILE.test((e.src || e.href || "").split("?")[0])) add(e.src || e.href)
+                for (const { value } of e.attributes) if (value.length < 1000 && SOUND_LINK.test(value)) add(value)
+                const sound = e.tagName === "A" && known.get(e.pathname)
+                if (sound) add(sound.link, sound.name)
+            }
+            return [...found.values()]
+        }
+
+        // What the page tells search engines: the page of each sound on it, its file and its name.
+        function knownSounds() {
+            const found = new Map()
+            const read = data => {
+                if (!data || typeof data !== "object") return
+                if (/Audio|Music/.test(data["@type"]) && SOUND_LINK.test(data.contentUrl)) {
+                    try { found.set(new URL(data.url || page, page).pathname, { link: data.contentUrl, name: String(data.name || "").slice(0, 80) }) } catch (e) { /* No address. */ }
+                }
+                Object.values(data).forEach(read)
+            }
+            for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+                try { read(JSON.parse(script.textContent)) } catch (e) { /* Not JSON after all. */ }
+            }
+            return found
+        }
+
+        function nameIn(box) {
+            const titles = box.querySelectorAll("h1, h2, h3, h4, h5, [class*=title i], [class*=name i], [class*=description i], a[href], p")
+            const texts = [...titles].map(e => (e.getAttribute("title") || e.textContent).replace(/\s+/g, " ").trim())
+            return (texts.find(text => text.length > 2 && text.length < 200 && !/^(?:play|download|last ned|spill av|share|del|free|\d[\d:.,]*)\b/i.test(text)) || "").slice(0, 80)
         }
 
         // The element and a few of its parents, below <body>.
@@ -828,6 +900,8 @@ const pick = outside => {
             const elsewhere = SEARCH && searched(element) || pageAllowed && waiting(element)
             if (elsewhere) return elsewhere
             const found = atPointer(element, pageAllowed)
+            const sound = pageAllowed && found && isWave(element, found) && soundAt(element)
+            if (sound) return sound
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
         }
@@ -868,7 +942,7 @@ const pick = outside => {
             // the site's own buttons.
             const drawn = pageAllowed && element.closest("svg")
             if (drawn && !tooSmall(drawn) && !element.closest("button, [role=button]") && !isSign(element, drawn, pageAllowed)) {
-                const own = drawing(element)
+                const own = soundAt(element) || drawing(element)
                 if (own) return own
             }
             // 4. A background picture on the element or a parent.
@@ -893,6 +967,8 @@ const pick = outside => {
                 if (frames.length === 1) return frames[0]
                 if (frames.length > 1) break
             }
+            const near = pageAllowed ? soundAt(element) : ""
+            if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
             const card = ofCard(element), all = card && covers(element.closest("a[href]")), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.

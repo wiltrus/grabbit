@@ -571,6 +571,40 @@ test("Any site: drawings as files and in the link itself, and sound", () => {
     assert.equal(run(page, `<a id=x href="/a.heic">Original</a>`, "#x"), "https://example.com/a.heic" + from)
 })
 
+test("Any site: the sound of the small box around the pointer, and what it is called", () => {
+    const name = text => "&grabbit-name=" + encodeURIComponent(text)
+    const page = placed(`<div id=list>
+        <div id=one><div id=player data-preview="https://cdn.example.net/1489-lq.ogg" data-mp3="https://cdn.example.net/1489-lq.mp3">
+            <img id=wave src="/shown/1489_wave_M.png"><svg id=svg><path id=line d="M0 0h9"/></svg><button id=play>Play</button></div><h2 id=title>Air whoosh</h2><p id=tag>Free</p></div>
+        <div id=two><a id=other href="/sfx/2">Jet</a><audio src="/2.mp3"></audio><a id=file href="/2.wav">Download</a></div>
+        <div id=three><img id=cover src="/cover.jpg"><span id=artist title="Someone"></span><a id=song href="/song/3">Third</a></div></div>
+        <script type="application/ld+json">{"@graph": [{"@type": "ListItem", "item": {"@type": "AudioObject", "name": "The third", "url": "/song/3", "contentUrl": "https://cdn.example.net/3.mp3"}}]}</script>`,
+        { list: [0, 0, 900, 900], one: [0, 0, 900, 200], player: [0, 0, 900, 100], wave: [0, 0, 600, 90], svg: [600, 0, 200, 90], play: [820, 20, 50, 50],
+          title: [0, 110, 400, 30], tag: [0, 150, 90, 20], two: [0, 200, 900, 60], other: [0, 200, 90, 20], file: [800, 200, 90, 20],
+          three: [0, 300, 900, 200], cover: [0, 300, 190, 190], artist: [200, 300, 90, 20], song: [200, 330, 90, 20] })
+    for (const id of ["wave", "line", "play", "title", "tag"]) {
+        assert.equal(page.at(id), "https://cdn.example.net/1489-lq.mp3" + FROM + name("Air whoosh"), id)
+    }
+    // The file that hasn't been squeezed, whichever the page plays.
+    assert.equal(page.at("other"), "https://example.com/2.wav" + FROM + name("Jet"))
+    // Only named for search engines. A cover is a picture like any other.
+    for (const id of ["song", "artist"]) assert.equal(page.at(id), "https://cdn.example.net/3.mp3" + FROM + name("The third"), id)
+    assert.equal(page.at("cover"), "https://example.com/cover.jpg" + FROM)
+    // Between them there is no telling which.
+    assert.equal(page.at("list"), "")
+})
+
+test("Any site: the page about one sound, pointed at in its player", () => {
+    const html = `<div class=waveformBox><canvas id=wave></canvas></div><article><p id=text>About it</p></article>
+        <script type="application/ld+json">{"@type": "AudioObject", "name": "Whoosh", "contentUrl": "https://cdn.example.net/a.mp3"}</script>`
+    assert.equal(run(PAGE, html, "#wave"), "https://cdn.example.net/a.mp3" + FROM + "&grabbit-name=Whoosh")
+    assert.equal(run(PAGE, html, "#text"), "")
+    // Its name can be in the tags for previews.
+    const tags = `<meta property="og:title" content="Rain"><meta property="og:audio" content="https://cdn.example.net/b.mp3">
+        <div class=player data-mp3="https://cdn.example.net/b.mp3"><canvas id=wave></canvas></div>`
+    assert.equal(run(PAGE, tags, "#wave"), "https://cdn.example.net/b.mp3" + FROM + "&grabbit-name=Rain")
+})
+
 test("Bluesky and Mastodon: the post under the pointer in a feed", () => {
     const bsky = `<div data-testid="feedItem-by-a.com"><div id=x></div><a href="/profile/a.com/post/3n5ekvkhdz42s">2h</a></div>`
     assert.equal(run("https://bsky.app/", bsky, "#x"), "https://bsky.app/profile/a.com/post/3n5ekvkhdz42s")

@@ -912,6 +912,10 @@ class MoreSites(unittest.TestCase):
             "https://media.discordapp.net/attachments/1/2/a.png?ex=6b&is=6a&hm=0f&=&format=webp&width=550&height=310":
                 "https://cdn.discordapp.com/attachments/1/2/a.png?ex=6b&is=6a&hm=0f",
             "https://i.imgur.com/AbC12_lq.mp4": "https://i.imgur.com/AbC12.mp4",
+            # Sound effects.
+            "https://assets.mixkit.co/active_storage/sfx/1489/1489-preview.mp3": "https://assets.mixkit.co/active_storage/sfx/1489/1489.wav",
+            "https://sound-effects-media.bbcrewind.co.uk/mp3/NHU10217728.mp3": "https://sound-effects-media.bbcrewind.co.uk/wav/NHU10217728.wav",
+            "https://cdn.freesound.org/previews/167/167563_634166-lq.ogg": "https://cdn.freesound.org/previews/167/167563_634166-hq.mp3",
             "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg":
                 "https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
             "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg": "https://media.tate.org.uk/art/images/work/N/N01/N01981_10.jpg",
@@ -1063,6 +1067,22 @@ class MoreSites(unittest.TestCase):
             self.assertEqual(save.perhaps_larger("https://example.com/cdn-cgi/image/width=640/https://i.imgur.com/abc_d.webp?w=9"),
                              ["https://i.imgur.com/abc.jpg", "https://i.imgur.com/abc_d.webp",
                               "https://example.com/cdn-cgi/image/quality=95/https://i.imgur.com/abc_d.webp"])
+
+    def test_a_sound_gets_a_name(self):
+        page = "#grabbit-from=https%3A%2F%2Fexample.com%2Fwhoosh"
+        cases = {
+            "https://example.com/sfx/1489-preview.mp3" + page + "&grabbit-name=Air%20woosh": "Web_Air_woosh_",
+            "https://example.com/sfx/1489.mp3" + page + "&grabbit-name=Jet_Whoosh.WAV": "Web_Jet_Whoosh_",
+            "https://example.com/sfx/1.mp3" + page + "&grabbit-name=Vind%2C%20i%20havna%20%E2%80%93%20b%C3%B8lger%20" + "og%20regn%20" * 9:
+                "Web_Vind_i_havna_bolger_og_regn_og_regn_og_regn_og_regn_og_regn_",
+            "https://example.com/2026/Large-hand-bell_ringing.mp3" + page: "Web_Large_hand_bell_ringing_",
+            "https://example.com/sfx/audio_b3087a581e.mp3" + page: "Web_",
+            "https://example.com/sfx/1.mp3" + page + "&grabbit-name=..%2F..%2Fetc": "Web_etc_",
+            "https://example.com/a-nice-photo.jpg" + page + "&grabbit-name=Air": "Web_",  # Only sounds.
+        }
+        for link, start in cases.items():
+            with self.subTest(link=link):
+                self.assertRegex(save.generic(link)["key"], "^" + start + "[0-9a-f]{16}$")
 
     def test_guesses_for_a_video(self):
         cases = {

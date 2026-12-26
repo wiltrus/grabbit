@@ -33,6 +33,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import traceback
 import unicodedata
@@ -284,6 +285,17 @@ def other_files(url):
     return [x for x in links if urlsplit(x).hostname not in local]
 
 
+def sound_name(url, link):
+    """What to call a sound, for its file name. capture.js adds what the page calls it as &grabbit-name=<text>. If it
+    doesn't say, the file's own name will do, when there are words in it."""
+    shown = next((unquote(part[5:]) for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:] if part.startswith("name=")), "")
+    shown, own = (re.sub(r"\W+", " ", re.sub(r"\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$", "", x, flags=re.I)).strip()
+                  for x in (shown, unquote(urlsplit(link).path).rsplit("/", 1)[-1].replace("_", " ")))
+    if not shown and not re.search(r"[a-z]{3,} [a-z]{3,}", own, re.I):
+        return None
+    return account_tag(textwrap.shorten(shown or own, 60, placeholder=""), 60)
+
+
 def shown_streams(url):
     """The playlists a page had loaded when its video was grabbed, and how long that video is.
     capture.js adds them as &grabbit-length=<seconds>&grabbit-stream=<link>&grabbit-stream=<link>…
@@ -351,7 +363,7 @@ def generic(url, content_type=None):
             "sound": True, "page": "mastodon",
             "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS,
             "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
-        "key": "Web_" + hashlib.sha256(bare.encode()).hexdigest()[:16],
+        "key": "_".join(filter(None, ("Web", kind == "audio" and sound_name(url, link), hashlib.sha256(bare.encode()).hexdigest()[:16]))),
         # Saved as where the file came from.
         "source": f"https://{u.netloc}{u.path}" if toot else page or link,
         "media": link,
@@ -451,6 +463,9 @@ SIZED_BY_PATH = [
     (r"cdn\.pixabay\.com", r"^(/photo/.+)_\d+(\.\w+)$", r"\1_1280\2"),
     (r"cdn\.pixabay\.com", r"^(/video/.+)_(?:tiny|small|medium)\.mp4$", r"\1_large.mp4", r"\1_medium.mp4", r"\1_small.mp4"),
     (r"assets\.mixkit\.co", r"^(/videos/(\d+)/\2)-\d+\.mp4$", r"\1-2160.mp4", r"\1-1080.mp4", r"\1-720.mp4"),
+    (r"assets\.mixkit\.co", r"^(/active_storage/sfx/(\d+)/\2)-preview\.mp3$", r"\1.wav"),
+    (r"sound-effects-media\.bbcrewind\.co\.uk", r"^/mp3/(\w+)\.mp3$", r"/wav/\1.wav"),
+    (r"cdn\.freesound\.org", r"^(/previews/.+)-lq\.(?:mp3|ogg)$", r"\1-hq.mp3"),  # The original needs an account.
     (r"cdn\.coverr\.co", r"^(/videos/[^/]+)/\d+p\.mp4$", r"\1/2160p.mp4", r"\1/1080p.mp4", r"\1/720p.mp4"),
     (r"videos\.pexels\.com", r"^/video-files/(\d+)/.+$", r"//www.pexels.com/download/video/\1/",
      r"//www.pexels.com/download/video/\1/?h=1080&w=1920", r"//www.pexels.com/download/video/\1/?h=1920&w=1080"),
@@ -930,7 +945,7 @@ NAMINGS = {
 }
 
 
-def account_tag(account):
+def account_tag(account, most=40):
     """An account as a short, plain part of a file name: natgeo, Rick_Astley. None if nothing is left."""
     if not account:
         return None
@@ -940,7 +955,7 @@ def account_tag(account):
         text = text.replace(a, b)
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     text = re.sub(r"[^A-Za-z0-9.-]+", "_", text).strip("._-")
-    return text[:40].strip("._-") or None
+    return text[:most].strip("._-") or None
 
 
 def file_stem(key, number, account=None, naming="date", date=None):
