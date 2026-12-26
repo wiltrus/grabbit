@@ -55,7 +55,7 @@ final class Heist {
     fileprivate var night = 0.0, calm = false
     fileprivate var lights: [Light] = [], loot: Loot?, hole: Hole?
     fileprivate var bubble = Words(), hint = Words()
-    private var time = 0.0, start = Pose(), beat = 0, held = 0.0
+    private var time = 0.0, start = Pose(), beat = 0, patience = 0.0
     private var taken: Target?, picture: CGImage?
 
     private var home: CGPoint {
@@ -96,11 +96,11 @@ final class Heist {
     func wait() { go(.waiting) }
     /// There was nothing there.
     func comeBackEmpty() { say(nil); light(nil); go(.empty) }
-    /// Takes it. The picture may come a moment later.
-    func steal(_ target: Target, picture: CGImage?) {
+    /// Takes it. The picture may come a moment later, and that is how long it is waited for.
+    func steal(_ target: Target, picture: CGImage?, patience: Double = 0.35) {
         say(nil)
         light(target)
-        (taken, self.picture, held, beat) = (target, picture, 0, 0)
+        (taken, self.picture, self.patience, beat) = (target, picture, patience, 0)
         go(.stealing)
     }
     func give(_ picture: CGImage) {
@@ -185,8 +185,8 @@ final class Heist {
     /// It pops, flies into the rabbit's hands, and off they go. Without a picture of it, it's a blank card.
     private func steal(_ seconds: Double) {
         guard let taken else { return land() }
-        if picture == nil, loot == nil, held < 0.35 {  // The browser is a moment away with it.
-            held += seconds
+        if picture == nil, loot == nil, patience > 0 {  // The browser is a moment away with it.
+            patience -= seconds
             time = 0
             return
         }

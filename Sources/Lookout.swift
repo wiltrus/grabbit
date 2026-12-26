@@ -1,0 +1,421 @@
+import AppKit
+
+/// What the rabbit is over while it's out of the menu bar, as the browsers tell it: Aside over a line that is open only
+/// then, and the others through Grabbit's extension. The page itself finds out, see follow() in capture.js.
+///
+/// Places count from the top left corner of the main screen and down, as in the browsers.
+final class Lookout {
+    static let aside = "at.studio.AsideBrowser"
+
+    /// A page that tells: the grabbit-host that hears it, and the number the tab has there.
+    struct Page: Hashable { let browser: String, host: Int, tab: Int }
+
+    struct Thing {
+        /// The same as long as it's the same thing.
+        let key: String
+        /// picture, video, sound or post.
+        let kind: String
+        /// On the screen.
+        let box: CGRect, round: CGFloat
+        /// The page's own colour there.
+        let behind: CGColor?
+    }
+
+    enum News {
+        /// The page is listening.
+        case here
+        /// What the rabbit is over, or nil when that's nothing to take. Final when it was let go there, or when this
+        /// answers place().
+        case over(Thing?, final: Bool)
+        /// The rabbit has left the page.
+        case out
+        /// Nobody may read this page, in the window there if the browser said which.
+        case unreadable(CGRect?)
+        /// The extension isn't allowed to read any page.
+        case noAccess
+        /// How the thing with this key looks right now.
+        case picture(String, CGImage)
+    }
+
+    /// Everything that is told, on the main queue.
+    var heard: (Page, News) -> Void = { _, _ in }
+
+    private let id = UUID().uuidString
+    private var asked: Set<String> = []
+    /// Where the pointer has been lately.
+    private var trail: [(time: Double, at: CGPoint)] = []
+    /// Where each page begins on the screen, and how large its dots are.
+    private var corners: [Page: (at: CGPoint, size: CGFloat, count: CGFloat)] = [:]
+
+    // MARK: The windows
+
+    struct Window { let app: String, frame: CGRect }
+    private(set) var windows: [Window] = []
+
+    /// The windows on the screen, the front one first. Only whose they are and where, which needs no permission.
+    static func windows() -> [Window] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var apps: [pid_t: String] = [getpid(): "-"]
+        return list.compactMap { window in
+            // Panels lie over the windows. The Dock and the menu bar are over them all, and cover more than they show.
+            guard let layer = window[kCGWindowLayer as String] as? Int, 0..<20 ~= layer, window[kCGWindowAlpha as String] as? Double ?? 1 > 0,
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t, let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds), frame.width > 40, frame.height > 40 else { return nil }
+            let app = apps[pid] ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+            apps[pid] = app
+            return app == "-" ? nil : Window(app: app, frame: frame)
+        }
+    }
+
+    /// The browsers someone could let the rabbit go in: those with a window that isn't covered.
+    private var browsers: Set<String> {
+        var found: Set<String> = []
+        for (n, window) in windows.enumerated() where window.app == Lookout.aside || BrowserBridge.browser(window.app) != nil {
+            if !windows[..<n].contains(where: { $0.frame.contains(window.frame) }) { found.insert(window.app) }
+        }
+        return found
+    }
+
+    func window(at point: CGPoint) -> Window? { windows.first { $0.frame.contains(point) } }
+
+    // MARK: Asking
+
+    /// The icon has been pressed. Finds the windows and opens the line to Aside, since that takes a moment. Nothing is
+    /// asked, and nothing shows, before begin().
+    init(aside tool: URL, script: @escaping (_ pull: String) -> String?) {
+        self.tool = tool
+        self.script = script
+        windows = Lookout.windows()
+        if browsers.contains(Lookout.aside) { openAside() }
+    }
+
+    /// The rabbit is out.
+    func begin() { ask(browsers) }
+
+    /// Now and then while it's out: a window may have come up, or another tab.
+    func look() {
+        windows = Lookout.windows()
+        ask(browsers)
+        if let point = trail.last, window(at: point.at)?.app == Lookout.aside, point.time - asideHeard > 0.4 { lookAgain = true }
+    }
+
+    private func ask(_ browsers: Set<String>) {
+        let new = browsers.subtracting(asked)
+        guard !new.isEmpty else { return }
+        asked.formUnion(new)
+        if new.contains(Lookout.aside) { followAside() }
+        let others = new.filter { $0 != Lookout.aside && BrowserBridge.browser($0)?.family != .safari }
+        if !others.isEmpty { follow(others) }
+    }
+
+    /// The rabbit's place, as often as possible. The pages say where they saw it and when, and that is compared.
+    func pointer(_ at: CGPoint) {
+        trail.append((Date().timeIntervalSince1970, at))
+        if trail.count > 240 { trail.removeFirst(120) }
+    }
+
+    /// It was let go there before the page had said that it was over something. The answer is news that is final.
+    func place(_ at: CGPoint, in window: Window, dots: CGFloat) {
+        let frame = [window.frame.minX, window.frame.minY, window.frame.width, window.frame.height].map(Double.init)
+        let place = [Double(at.x), Double(at.y)]
+        if window.app == Lookout.aside {
+            questions.append(("await place(\(place), \(frame), \(Double(dots)))", nil))
+        } else {
+            BrowserBridge.post("askPlace", ["id": id, "at": place, "window": frame, "dots": Double(dots)])
+        }
+    }
+
+    /// The link for what it was let go on.
+    func take(_ page: Page, done: @escaping (BrowserBridge.Outcome) -> Void) {
+        guard page.browser == Lookout.aside else { return BrowserBridge.take(page, pull: id, done: done) }
+        var answered = false
+        let answer = { (outcome: BrowserBridge.Outcome) in
+            guard !answered else { return }
+            answered = true
+            done(outcome)
+        }
+        guard line != nil else { return answer(.noAnswer) }
+        questions.append(("await grab(\(page.tab))", { [weak self] lines in
+            guard let lines else { return answer(.noAnswer) }
+            guard let (_, link, length) = self?.long("LINK", in: lines) else { return answer(.busy(nil)) }
+            // Everything but the first part takes its time when it's the file itself.
+            self?.rest(of: link, length) { answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? .link($0, grab: "") : .nothing) }
+        }))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in if self?.fetching != true { answer(.busy(nil)) } }
+    }
+
+    /// It's back, and what it took has been answered.
+    func end() {
+        heard = { _, _ in }
+        for token in tokens { BrowserBridge.center.removeObserver(token) }
+        tokens = []
+        if asked.contains(where: { $0 != Lookout.aside }) { BrowserBridge.post("endPull", ["id": id]) }
+        guard let line else { return }
+        self.line = nil
+        // The page lets go of it by itself too, when this never comes that far.
+        if asked.contains(Lookout.aside) { line.ask("await leave()") { _ in line.close() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (asked.contains(Lookout.aside) ? 1 : 0)) { line.close() }
+    }
+
+    // MARK: The other browsers
+
+    private var tokens: [NSObjectProtocol] = []
+
+    private func follow(_ browsers: Set<String>) {
+        if tokens.isEmpty {
+            tokens = [
+                BrowserBridge.listen("sight") { [weak self] info in
+                    guard let self, info["id"] as? String == self.id, let text = info["sight"] as? String,
+                          let told = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
+                    self.hear(told, Page(browser: info["browser"] as? String ?? "", host: info["host"] as? Int ?? 0, tab: told["tab"] as? Int ?? 0))
+                },
+                BrowserBridge.listen("loot") { [weak self] info in
+                    guard let self, info["id"] as? String == self.id, let link = BrowserBridge.link(in: info) else { return }
+                    self.show(link, info["key"] as? String ?? "",
+                              Page(browser: info["browser"] as? String ?? "", host: info["host"] as? Int ?? 0, tab: info["tab"] as? Int ?? 0))
+                },
+            ]
+        }
+        BrowserBridge.whoIsThere()
+        BrowserBridge.post("askPull", ["id": id, "browsers": Array(browsers)])
+    }
+
+    // MARK: Aside
+
+    private let tool: URL, script: (String) -> String?
+    private var line: AsideLine?
+    /// The script for the pages there, once it's ready, and whether it's wanted.
+    private var code: String?, wanted = false
+    /// What to ask next. While there's nothing else, it's what the rabbit is over.
+    private var questions: [(code: String, done: (([String]?) -> Void)?)] = []
+    private var lookAgain = false, fetching = false, asideHeard = 0.0
+
+    private func openAside() {
+        line = AsideLine(tool)
+        DispatchQueue.global(qos: .userInteractive).async { [weak self, script, id] in
+            let code = script(id)
+            DispatchQueue.main.async {
+                self?.code = code ?? ""
+                if self?.wanted == true { self?.followAside() }
+            }
+        }
+    }
+
+    private func followAside() {
+        wanted = true
+        guard line != nil || code != nil else { return openAside() }
+        guard let code else { return }
+        wanted = false
+        asideHeard = Date().timeIntervalSince1970
+        let failed = { [weak self] in
+            guard let self else { return }
+            self.line?.close()
+            self.line = nil
+            for question in self.questions { question.done?(nil) }
+            self.questions = []
+            self.heard(Page(browser: Lookout.aside, host: 0, tab: -1), .noAccess)
+        }
+        guard let line, !code.isEmpty else { return failed() }
+        line.ask(code) { [weak self] lines in
+            guard let lines, lines.contains("GRABBIT-WATCHING") else { return failed() }
+            self?.hear(lines)
+            self?.next()
+        }
+    }
+
+    private func next() {
+        guard let line else { return }
+        let question = questions.isEmpty ? (code: lookAgain ? "await look()" : "await hear()", done: nil) : questions.removeFirst()
+        if question.code == "await look()" { (lookAgain, asideHeard) = (false, Date().timeIntervalSince1970) }
+        line.ask(question.code) { [weak self] lines in
+            guard let self else { return }
+            if let lines { self.hear(lines) }
+            question.done?(lines)
+            guard line.open else {
+                for question in self.questions { question.done?(nil) }
+                self.questions = []
+                return
+            }
+            self.next()
+        }
+    }
+
+    /// What the script printed: a line for each thing it saw, and perhaps a picture.
+    private func hear(_ lines: [String]) {
+        let start = "GRABBIT-HEARD:"
+        for line in lines where line.hasPrefix(start) {
+            guard let told = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(start.count).utf8)) as? [String: Any] else { continue }
+            asideHeard = Date().timeIntervalSince1970
+            hear(told, Page(browser: Lookout.aside, host: 0, tab: told["tab"] as? Int ?? 0))
+        }
+        guard let (about, first, length) = long("LOOT", in: lines) else { return }
+        rest(of: first, length) { [weak self] data in
+            self?.show("data:image/jpeg;base64," + data, about["key"] as? String ?? "",
+                       Page(browser: Lookout.aside, host: 0, tab: about["tab"] as? Int ?? 0))
+        }
+    }
+
+    /// Aside cuts off an answer that is long. Then the first part comes on the line after its name and its length.
+    private func long(_ name: String, in lines: [String]) -> (about: [String: Any], first: String, length: Int)? {
+        let start = "GRABBIT-\(name):"
+        guard let n = lines.firstIndex(where: { $0.hasPrefix(start) }),
+              let about = try? JSONSerialization.jsonObject(with: Data(lines[n].dropFirst(start.count).utf8)) as? [String: Any],
+              let length = about["length"] as? Int else { return nil }
+        return (about, length > 0 && n + 1 < lines.count ? lines[n + 1] : "", length)
+    }
+
+    /// Before anything else is asked, since the next picture takes its place.
+    private func rest(of text: String, _ length: Int, done: @escaping (String) -> Void) {
+        guard text.count < length, !text.isEmpty else {
+            fetching = false
+            return done(text)
+        }
+        fetching = true
+        questions.insert(("piece(\(text.count))", { [weak self] lines in
+            // Aside can have something to say itself, between brackets.
+            guard let self, let more = lines?.first(where: { !$0.hasPrefix("[") }), !more.isEmpty else { return done("") }
+            self.rest(of: text + more, length, done: done)
+        }), at: 0)
+    }
+
+    // MARK: What they told
+
+    private func hear(_ told: [String: Any], _ page: Page) {
+        if let error = told["error"] as? String {
+            let frame = (told["window"] as? [Double]).flatMap { $0.count == 4 && $0[2] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+            return heard(page, error == BrowserBridge.noAccess ? .noAccess : .unreadable(frame))
+        }
+        if told["here"] != nil { return heard(page, .here) }
+        if told["out"] != nil { return heard(page, .out) }
+        guard let at = told["at"] as? [Double], at.count == 2, let screen = told["screen"] as? [Double], screen.count == 2,
+              let ratio = told["ratio"] as? Double, ratio > 0 else { return }
+        let final = told["dropped"] as? Bool == true || told["free"] as? Bool == true
+        guard let thing = told["thing"] as? [String: Any], let key = thing["key"] as? String, let box = thing["box"] as? [Double], box.count == 4,
+              let (corner, size) = corner(page, CGPoint(x: at[0], y: at[1]), CGPoint(x: screen[0], y: screen[1]), ratio, (told["time"] as? Double ?? 0) / 1000)
+        else { return heard(page, .over(nil, final: final)) }
+        let place = CGRect(x: corner.x + box[0] * size, y: corner.y + box[1] * size, width: box[2] * size, height: box[3] * size)
+        heard(page, .over(Thing(key: key, kind: thing["kind"] as? String ?? "picture", box: place, round: (thing["round"] as? Double ?? 0) * size,
+                                behind: Lookout.colour(thing["behind"] as? String ?? "")), final: final))
+    }
+
+    /// Where the page begins on the screen, and how large its dots are there. at is where the pointer was in the page,
+    /// and screen is where that was on the screen. Some browsers make that up, and then Grabbit's own pointer has to do.
+    private func corner(_ page: Page, _ at: CGPoint, _ screen: CGPoint, _ ratio: Double, _ time: Double) -> (CGPoint, CGFloat)? {
+        let seen = pointer(at: time), real = seen.map { hypot($0.at.x - screen.x, $0.at.y - screen.y) < 30 } ?? true
+        let point = real ? screen : seen?.at ?? screen
+        let dots = NSScreen.screens.first { NSScreen.place($0.frame).contains(point) }?.backingScaleFactor ?? 2
+        let size = CGFloat(ratio) / dots, old = corners[page]
+        let new = CGPoint(x: point.x - at.x * size, y: point.y - at.y * size)
+        // The pointer has moved on before its own time is known well enough.
+        if !real, let old, old.size == size, seen?.speed ?? 0 > 200 { return (old.at, size) }
+        // Places are whole numbers, so a page that is zoomed seems to shake.
+        if let old, old.size == size, hypot(old.at.x - new.x, old.at.y - new.y) < 3 {
+            let count = min(old.count + 1, 30), at = CGPoint(x: old.at.x + (new.x - old.at.x) / count, y: old.at.y + (new.y - old.at.y) / count)
+            corners[page] = (at, size, count)
+            return (CGPoint(x: at.x.rounded(), y: at.y.rounded()), size)
+        }
+        corners[page] = (new, size, 1)
+        return (CGPoint(x: new.x.rounded(), y: new.y.rounded()), size)
+    }
+
+    /// Where the pointer was at that time, and how fast it went.
+    private func pointer(at time: Double) -> (at: CGPoint, speed: CGFloat)? {
+        guard let after = trail.firstIndex(where: { $0.time >= time }) ?? (trail.isEmpty ? nil : trail.count - 1) else { return nil }
+        let b = trail[after], a = trail[max(0, after - 1)], long = b.time - a.time
+        guard long > 0 else { return (b.at, 0) }
+        let k = CGFloat(min(1, max(0, (time - a.time) / long)))
+        return (CGPoint(x: a.at.x + (b.at.x - a.at.x) * k, y: a.at.y + (b.at.y - a.at.y) * k), hypot(b.at.x - a.at.x, b.at.y - a.at.y) / long)
+    }
+
+    /// A colour as the browsers write it: rgb(255, 255, 255) or rgba(0, 0, 0, 0.8).
+    static func colour(_ text: String) -> CGColor? {
+        guard text.hasPrefix("rgb") else { return nil }
+        let parts = text.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
+        guard parts.count >= 3 else { return nil }
+        return CGColor(srgbRed: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
+    }
+
+    /// Unpacks the picture away from the main thread, which has a rabbit to move.
+    private func show(_ link: String, _ key: String, _ page: Page) {
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            guard let comma = link.firstIndex(of: ","), let data = Data(base64Encoded: String(link[link.index(after: comma)...])),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let picture = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return }
+            DispatchQueue.main.async { self?.heard(page, .picture(key, picture)) }
+        }
+    }
+}
+
+/// A line to Aside that stays open. Its command line tool then takes one question after another, each on a line of its own,
+/// and answers the same way. That is much faster than starting it again each time.
+final class AsideLine {
+    private let process = Process(), questions = Pipe(), answers = Pipe()
+    private var text = Data(), waiting: [Int: ([String: Any]?) -> Void] = [:], count = 0
+    private(set) var open = true
+
+    init?(_ tool: URL) {
+        guard FileManager.default.isExecutableFile(atPath: tool.path) else { return nil }
+        process.executableURL = tool
+        process.arguments = ["mcp", "--host", "local"]
+        process.standardInput = questions
+        process.standardOutput = answers
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        // It keeps itself until it's closed, or the tool has quit.
+        answers.fileHandleForReading.readabilityHandler = { handle in
+            let new = handle.availableData
+            if new.isEmpty { handle.readabilityHandler = nil }
+            DispatchQueue.main.async { self.hear(new) }
+        }
+        send("initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "grabbit", "version": "1"]]) { _ in }
+        write(["jsonrpc": "2.0", "method": "notifications/initialized"])
+    }
+
+    /// Runs this in Aside. Calls back on the main queue with the lines it printed, or nil if it didn't work.
+    func ask(_ code: String, done: @escaping ([String]?) -> Void) {
+        send("tools/call", ["name": "repl", "arguments": ["code": code, "agent": "other", "title": "Grabbit"]]) { answer in
+            guard let result = answer?["result"] as? [String: Any], result["isError"] as? Bool != true else { return done(nil) }
+            let text = (result["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+            done(text.joined(separator: "\n").split(whereSeparator: \.isNewline).map(String.init))
+        }
+    }
+
+    private func send(_ method: String, _ about: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+        guard open else { return done(nil) }
+        count += 1
+        waiting[count] = done
+        write(["jsonrpc": "2.0", "id": count, "method": method, "params": about])
+    }
+
+    private func write(_ message: [String: Any]) {
+        guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        data.append(10)
+        try? questions.fileHandleForWriting.write(contentsOf: data)
+    }
+
+    private func hear(_ new: Data) {
+        guard open else { return }
+        if new.isEmpty { return close() }
+        text.append(new)
+        while let end = text.firstIndex(of: 10) {
+            let line = text[text.startIndex..<end]
+            text = Data(text[text.index(after: end)...])
+            guard let answer = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let id = answer["id"] as? Int else { continue }
+            waiting.removeValue(forKey: id)?(answer)
+            guard open else { return }
+        }
+    }
+
+    func close() {
+        guard open else { return }
+        open = false
+        answers.fileHandleForReading.readabilityHandler = nil
+        try? questions.fileHandleForWriting.close()  // Then it quits by itself.
+        let left = waiting.sorted { $0.key < $1.key }.map(\.value), process = process
+        waiting = [:]
+        for done in left { done(nil) }
+        for (wait, end) in [(0.5, SIGTERM), (1.5, SIGKILL)] {
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) { if process.isRunning { kill(process.processIdentifier, end) } }
+        }
+    }
+}

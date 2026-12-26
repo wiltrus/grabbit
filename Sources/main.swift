@@ -42,8 +42,7 @@ if Runtime.bundled && (readOnly || location.pathComponents.contains("AppTransloc
 }
 
 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-let menu = NSMenu()
-item.menu = menu
+let menu = NSMenu()  // Opened by Pull.swift, since the rabbit can also be pulled out.
 let resources = Bundle.main.resourcePath!
 var revision = 0
 var updateProgress: String?
@@ -150,7 +149,8 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
 /// wholePage: the pictures on the whole page instead of what is under the pointer.
 /// moment: the picture the video under the pointer shows right now.
 /// files: fetch the first of these that is a file, instead of looking at the page.
-func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil) -> URL? {
+/// pull: a name for the rabbit that is out of the menu bar. Then it stays, and tells what that is over.
+func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil, pull: String? = nil) -> String? {
     var sites: [String: Any] = [:]
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
@@ -161,16 +161,22 @@ func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String
     guard var source = try? String(contentsOfFile: resources + "/capture.js", encoding: .utf8),
           let json = try? JSONSerialization.data(withJSONObject: sites.keys.sorted().map { sites[$0]! }),
           let text = String(data: json, encoding: .utf8) else { return nil }
-    let file = Config.supportFolder.appendingPathComponent(
-        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : moment ? "capture-moment.js" : "capture-run.js")
     if wholePage { source = source.replacingOccurrences(of: "/*WHOLE PAGE*/false", with: "true") }
     if moment { source = source.replacingOccurrences(of: "/*MOMENT*/false", with: "true") }
     if let files, let links = try? JSONSerialization.data(withJSONObject: files) {
         source = source.replacingOccurrences(of: "/*FILES*/null", with: String(decoding: links, as: UTF8.self))
     }
+    if let pull { source = source.replacingOccurrences(of: "/*PULL*/null", with: "\"\(pull)\"") }
+    return source.replacingOccurrences(of: "/*SITES*/[]", with: text)
+}
+
+/// The same, as a file for Aside's command line tool.
+func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil) -> URL? {
+    let file = Config.supportFolder.appendingPathComponent(
+        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : moment ? "capture-moment.js" : "capture-run.js")
     try? FileManager.default.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
-    do { try source.replacingOccurrences(of: "/*SITES*/[]", with: text).write(to: file, atomically: true, encoding: .utf8) }
-    catch { return nil }
+    guard let text = captureText(wholePage: wholePage, moment: moment, files: files),
+          (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
     return file
 }
 
@@ -232,11 +238,13 @@ class Actions: NSObject {
                 NSSound.beep()
                 return
             }
-            self.enqueue(Data(link.utf8), mode: "url", link: link) { links, done in
-                guard let script = captureScript(files: links) else { return done(nil) }
-                self.askAside(script, for: 30) { done($0.link) }
-            }
+            self.enqueue(Data(link.utf8), mode: "url", link: link, ask: self.askAsideForFile)
         }
+    }
+
+    private func askAsideForFile(_ links: [String], done: @escaping (String?) -> Void) {
+        guard let script = captureScript(files: links) else { return done(nil) }
+        askAside(script, for: 30) { done($0.link) }
     }
 
     /// What Aside answered: the lines capture.js printed, or why there are none.
@@ -308,40 +316,46 @@ class Actions: NSObject {
         show("Looking in \(name)…", .busy(nil))
         BrowserBridge.grab(from: bundleID, moment: moment) { outcome in
             self.capturing = false
-            switch outcome {
-            case .link(let link, let grab):
-                self.enqueue(Data(link.utf8), mode: "url", link: link) { BrowserBridge.file($0, grab: grab, done: $1) }
-            case .page(let page):
-                // save.py knows this ending, and explains it when there was nothing to save on the page.
-                let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
-                let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
-                self.enqueue(Data(address.utf8), mode: "url", link: page)
-            case .nothing:
-                show(self.nothing(moment), .failed)
-                NSSound.beep()
-            case .unreadable:
-                show(Quips.say("unreadable", "\(name) doesn't let extensions read this page."), .failed)
-                NSSound.beep()
-            case .hidden:
-                show(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
-                    + "the browser’s extensions page, Details on Grabbit."), .failed)
-                NSSound.beep()
-            case .needsExtension:
-                show("\(name) needs the Grabbit extension first.", .note("!"))
-                Onboarding.shared.setUp(bundleID)
-            case .noAnswer:
-                let help = BrowserBridge.browser(bundleID)?.family == .safari
-                    ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."
-                    : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
-                show(Quips.say("noAnswer", help), .failed)
-                NSSound.beep()
-            case .busy(let page?):
-                // save.py goes by the address if that is a post, and says that the page is busy if not.
-                self.enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
-            case .busy:
-                show(Quips.say("timeout", "The page is busy. Give it a moment, and press again."), .failed)
-                NSSound.beep()
-            }
+            self.received(outcome, from: bundleID, moment: moment)
+        }
+    }
+
+    /// What a browser answered, about what the pointer was on or what the rabbit was let go on.
+    func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, moment: Bool = false) {
+        let aside = bundleID == Lookout.aside, name = aside ? "Aside" : BrowserBridge.browser(bundleID)?.name ?? "the browser"
+        switch outcome {
+        case .link(let link, let grab):
+            enqueue(Data(link.utf8), mode: "url", link: link, ask: aside ? askAsideForFile : { BrowserBridge.file($0, grab: grab, done: $1) })
+        case .page(let page):
+            // save.py knows this ending, and explains it when there was nothing to save on the page.
+            let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
+            let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
+            enqueue(Data(address.utf8), mode: "url", link: page)
+        case .nothing:
+            show(nothing(moment), .failed)
+            NSSound.beep()
+        case .unreadable:
+            show(Quips.say("unreadable", "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."), .failed)
+            NSSound.beep()
+        case .hidden:
+            show(Quips.say("unreadable", "Grabbit can't see this window. If it's private, allow Grabbit there: "
+                + "the browser’s extensions page, Details on Grabbit."), .failed)
+            NSSound.beep()
+        case .needsExtension:
+            show("\(name) needs the Grabbit extension first.", .note("!"))
+            Onboarding.shared.setUp(bundleID)
+        case .noAnswer:
+            let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
+                ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."
+                : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
+            show(Quips.say("noAnswer", help), .failed)
+            NSSound.beep()
+        case .busy(let page?):
+            // save.py goes by the address if that is a post, and says that the page is busy if not.
+            enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
+        case .busy:
+            show(Quips.say("timeout", "The page is busy. Give it a moment, and try again."), .failed)
+            NSSound.beep()
         }
     }
 
@@ -637,12 +651,12 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ opened: NSMenu) {
-        if opened === item.menu { seen = revision }
+        if opened === statusLine.menu { seen = revision }
     }
 
     /// The failure has been read.
     func menuDidClose(_ closed: NSMenu) {
-        if closed === item.menu, unread { clearStatus() }
+        if closed === statusLine.menu, unread { clearStatus() }
     }
 }
 let submenus = SubmenuFiller()
@@ -731,11 +745,26 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
         show(Notifier.reloadAdvice(old), .note("!"), keep: true)
     }
 }
+// The rabbit out of the menu bar, for those who find a shortcut too much.
+let pull = Pull(item: item, menu: menu, icon: rabbit, aside: asideCLI) { captureText(pull: $0) }
+pull.asking = { browser in
+    actions.capturing = true
+    show("Looking in \(browser == Lookout.aside ? "Aside" : BrowserBridge.browser(browser)?.name ?? "the browser")…", .busy(nil))
+}
+pull.answered = { browser, outcome in
+    actions.capturing = false
+    actions.received(outcome, from: browser)
+}
+pull.lost = {
+    show(Quips.say("nothing", "Drop the rabbit on a picture or video in your browser."), .failed)
+    NSSound.beep()
+}
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(moment: true) } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
     actions.jobs.forEach { $0.cancel() }
+    pull.stop()
 }
 let registered = Hotkey.grab.register(Config.shared.shortcut)
 registerMoment()

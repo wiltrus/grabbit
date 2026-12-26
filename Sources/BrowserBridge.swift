@@ -12,7 +12,7 @@ enum BrowserBridge {
     /// Firefox's id for the extension, GECKO_ID in scripts/build-extension.py.
     static let firefoxExtensionID = "grabbit@wiltrus.no"
     /// What the extension answers when the browser hasn't given it access to websites.
-    private static let noAccess = "no-host-permission"
+    static let noAccess = "no-host-permission"
     /// What it answers when the pointer isn't on any window it can see.
     private static let notInFront = "not-in-front"
     /// What it answers when the page didn't answer it in time.
@@ -101,6 +101,8 @@ enum BrowserBridge {
         let browser: String
         /// The page's address is no help when what a video shows was asked for.
         let moment: Bool
+        /// The one grabbit-host that knows the page where the rabbit was let go. nil for the browser in front.
+        var host: Int?
         let done: (Outcome) -> Void
         /// An answer from a window without the keyboard. Used if no better one comes.
         var spare: Outcome?
@@ -109,7 +111,7 @@ enum BrowserBridge {
     /// The browsers whose helper has answered the last ping, and the version of the extension there.
     private static var there: [String: String] = [:]
     private static var observing = false
-    private static let center = DistributedNotificationCenter.default()
+    static let center = DistributedNotificationCenter.default()
 
     private static func observe() {
         guard !observing else { return }
@@ -124,7 +126,8 @@ enum BrowserBridge {
             let from = info["browser"] as? String ?? ""
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
             let focused = info["focused"] as? Bool ?? false
-            if !from.isEmpty ? from != front : !focused { return }
+            if let host = asked.host { guard info["host"] as? Int == host else { return } }
+            else if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
             let outcome: Outcome
             if let link = link(in: info) { outcome = .link(link, grab: id) }
@@ -149,7 +152,7 @@ enum BrowserBridge {
     }
 
     /// The link in an answer. A long one is written down in a file, see Host/main.swift.
-    private static func link(in info: [AnyHashable: Any]) -> String? {
+    static func link(in info: [AnyHashable: Any]) -> String? {
         var link = info["link"] as? String
         if let path = info["file"] as? String {
             let file = URL(fileURLWithPath: path).standardizedFileURL
@@ -166,7 +169,7 @@ enum BrowserBridge {
     private static func answer(_ id: String, _ outcome: Outcome) {
         guard let asked = waiting.removeValue(forKey: id) else { return }
         guard case .noAnswer = outcome else { return asked.done(outcome) }
-        if asked.moment { asked.done(silence(asked.browser)) } else { fallback(asked.browser, asked.done) }
+        if asked.moment || asked.host != nil { asked.done(silence(asked.browser)) } else { fallback(asked.browser, asked.done) }
     }
 
     /// Why nothing came. The helper answers a ping at once, however long the page takes. An extension from
@@ -176,10 +179,32 @@ enum BrowserBridge {
     /// Asks who is there. Without the extension there is nothing to wait for. With it, a busy page takes a moment,
     /// and so does a picture from a 4K video, or a film that only the page has.
     private static func wait(for bundleID: String, atMost seconds: Double, then stop: @escaping () -> Void) {
-        there = [:]
-        center.postNotificationName(.init("no.wiltrus.grabbit.ping"), object: nil, userInfo: nil, deliverImmediately: true)
+        whoIsThere()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if there[bundleID] == nil { stop() } }
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: stop)
+    }
+
+    /// See connected().
+    static func whoIsThere() {
+        observe()
+        there = [:]
+        pinged = CACurrentMediaTime()
+        post("ping")
+    }
+    private static var pinged = 0.0
+
+    /// Whether this browser has the extension that belongs to this version of Grabbit. nil in the moment after asking.
+    static func connected(_ bundleID: String) -> Bool? {
+        if let version = there[bundleID] { return version == UpdateFiles.current }
+        return CACurrentMediaTime() - pinged < 0.5 ? nil : false
+    }
+
+    static func post(_ name: String, _ info: [String: Any]? = nil) {
+        center.postNotificationName(.init("no.wiltrus.grabbit." + name), object: nil, userInfo: info, deliverImmediately: true)
+    }
+
+    static func listen(_ name: String, _ heard: @escaping ([AnyHashable: Any]) -> Void) -> NSObjectProtocol {
+        center.addObserver(forName: .init("no.wiltrus.grabbit." + name), object: nil, queue: .main) { heard($0.userInfo ?? [:]) }
     }
 
     /// Asks the browser in front for the post under the pointer. Calls back on the main queue.
@@ -191,6 +216,15 @@ enum BrowserBridge {
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
                                     userInfo: ["id": id], deliverImmediately: true)
         wait(for: bundleID, atMost: 6) { answer(id, waiting[id]?.spare ?? .noAnswer) }
+    }
+
+    /// Asks for what the rabbit was let go on, in that page. See Lookout.
+    static func take(_ page: Lookout.Page, pull: String, done: @escaping (Outcome) -> Void) {
+        observe()
+        let id = UUID().uuidString
+        waiting[id] = Question(browser: page.browser, moment: false, host: page.host, done: done)
+        post("grab", ["id": id, "pull": pull, "host": page.host, "tab": page.tab])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { answer(id, .noAnswer) }
     }
 
     /// A site can keep a file for those who are logged in, and turn Grabbit away. Asks the browser that found it

@@ -21,9 +21,9 @@
 //
 // While the rabbit is out of the menu bar, see Sources/Lookout.swift:
 //
-//   app  → host → extension   "no.wiltrus.grabbit.askPull" {id}          what is it over? Tell each time that changes.
+//   app  → host → extension   "no.wiltrus.grabbit.askPull" {id, browsers}   what is it over? Tell each time that changes.
 //   extension → host → app    "no.wiltrus.grabbit.sight" {id, host, browser, sight}   that, as JSON
-//   extension → host → app    "no.wiltrus.grabbit.loot" {id, host, browser, key, link}   a picture of it
+//   extension → host → app    "no.wiltrus.grabbit.loot" {id, host, browser, tab, key, link}   a picture of it
 //   app  → host → extension   "no.wiltrus.grabbit.askPlace" {id, at, window, dots}   it was let go there, before the
 //                                                                        page was listening
 //   app  → host → extension   "no.wiltrus.grabbit.endPull" {id}
@@ -112,6 +112,8 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue
     send(question)
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPull"), object: nil, queue: .main) { note in
+    // The browsers with a window on the screen. The pages in the others are left alone.
+    if let those = note.userInfo?["browsers"] as? [String], !browser.isEmpty, !those.contains(browser) { return }
     send(["type": "pull", "id": note.userInfo?["id"] as? String ?? ""])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPlace"), object: nil, queue: .main) { note in

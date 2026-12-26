@@ -3,6 +3,7 @@ import AppKit
 /// The rabbit in the menu bar. What Grabbit is doing shows on a small badge in the icon's own
 /// corner, so the icon never changes width and nothing next to it moves. When something is saved,
 /// the rabbit ducks and pops up with a check mark. A timer runs only then and while the wheel turns.
+/// It can also be pulled out, see Pull.swift. Then only a shadow of it is left here until it's back.
 final class MenuBarRabbit {
     enum Mark: Equatable {
         case none
@@ -14,6 +15,12 @@ final class MenuBarRabbit {
         case note(String)
     }
 
+    /// How the rabbit itself stands: moved to the right and up, turned to the left, its size and how clear it is.
+    struct Pose: Equatable {
+        var x: CGFloat = 0, y: CGFloat = 0, angle: CGFloat = 0, size: CGFloat = 1, clear: CGFloat = 1
+        static let shadow = Pose(clear: 0.16), peeking = Pose(y: -4, angle: 7)
+    }
+
     static let size = NSSize(width: 23, height: 22)
     static let duration: TimeInterval = 0.28
 
@@ -21,6 +28,11 @@ final class MenuBarRabbit {
     private let rabbit: NSImage
     private(set) var mark = Mark.none
     private var timer: Timer?
+    /// How far the movement for the mark has come.
+    private var progress = 1.0
+    private var pose = Pose(), moving: Timer?
+    /// It has been pulled out. Marks wait until it's back.
+    private(set) var away = false
     /// How much of the wheel is filled. It starts on its own, before the first percentage is known,
     /// and never goes back during a download.
     private(set) var wheel = 0.0
@@ -35,6 +47,8 @@ final class MenuBarRabbit {
     func show(_ mark: Mark) {
         guard mark != self.mark else { return }
         self.mark = mark
+        guard !away else { return }
+        progress = 1
         timer?.invalidate()
         timer = nil
         if case .busy(let share) = mark { turn(to: share); return }
@@ -44,12 +58,73 @@ final class MenuBarRabbit {
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] timer in
             let progress = (CACurrentMediaTime() - start) / MenuBarRabbit.duration
             if progress >= 1 { timer.invalidate() }
-            self?.draw(min(progress, 1))
+            self?.progress = min(progress, 1)
+            self?.draw()
         }
         // Also while the menu is open.
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        draw(0)
+        progress = 0
+        draw()
+    }
+
+    // MARK: Out and home
+
+    /// Looks down at the pointer, as if it could be pulled.
+    func peek(_ on: Bool) {
+        guard !away, !Motion.reduced || !on else { return }
+        let from = pose, to = on ? Pose.peeking : Pose()
+        guard from != to else { return }
+        move(0.18) { k in
+            let e = 1 - pow(1 - k, 3)
+            return Pose(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, angle: from.angle + (to.angle - from.angle) * e,
+                        size: from.size + (to.size - from.size) * e)
+        }
+    }
+
+    func leave() {
+        away = true
+        for timer in [timer, moving] { timer?.invalidate() }
+        (progress, pose) = (1, .shadow)
+        draw()
+    }
+
+    /// hop: with something in its hands. The mark that came while it was away shows once it stands still.
+    func comeHome(hop: Bool) {
+        guard away else { return }
+        away = false
+        let mark = mark
+        if case .busy = mark {} else { self.mark = .none }
+        let settle = { [weak self] in
+            guard let self, !self.away, self.mark == .none else { return }
+            self.show(mark)
+        }
+        guard hop, !Motion.reduced else {
+            pose = Pose()
+            draw()
+            return settle()
+        }
+        if case .busy(let share) = mark { turn(to: share) }
+        func pop(_ k: CGFloat) -> CGFloat { 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2) }
+        move(0.42, then: settle) { k in
+            let up = k < 0.55, e = pop(up ? k / 0.55 : (k - 0.55) / 0.45)
+            return up ? Pose(y: -12 + 16 * e, size: 0.7 + 0.42 * e) : Pose(y: 4 - 4 * e, size: 1.12 - 0.12 * e)
+        }
+    }
+
+    private func move(_ seconds: Double, then done: @escaping () -> Void = {}, _ pose: @escaping (CGFloat) -> Pose) {
+        moving?.invalidate()
+        let start = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] timer in
+            let k = min(1, (CACurrentMediaTime() - start) / seconds)
+            self?.pose = pose(CGFloat(k))
+            self?.draw()
+            if k == 1 { timer.invalidate(); done() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        moving = timer
+        self.pose = pose(0)
+        draw()
     }
 
     /// Fills the wheel smoothly to the share that is done, or slowly to a quarter when it isn't known.
@@ -71,14 +146,14 @@ final class MenuBarRabbit {
         self.timer = timer
     }
 
-    private func draw(_ progress: Double = 1) {
-        var shown = mark
-        if case .busy = mark { shown = .busy(wheel) }
-        button?.image = MenuBarRabbit.image(rabbit, shown, progress: progress)
+    private func draw() {
+        var shown = away ? .none : mark
+        if case .busy = shown { shown = .busy(wheel) }
+        button?.image = MenuBarRabbit.image(rabbit, shown, progress: progress, pose: pose)
     }
 
     /// One frame. progress runs from 0 to 1 through the movement.
-    static func image(_ rabbit: NSImage, _ mark: Mark, progress: Double = 1) -> NSImage {
+    static func image(_ rabbit: NSImage, _ mark: Mark, progress: Double = 1, pose: Pose = Pose()) -> NSImage {
         let image = NSImage(size: size, flipped: false) { bounds in
             var offset = NSPoint.zero
             var badge: CGFloat = 1
@@ -99,7 +174,14 @@ final class MenuBarRabbit {
             }
             let width = 20 * rabbit.size.width / max(rabbit.size.height, 1)
             NSBezierPath(rect: bounds).addClip()
-            rabbit.draw(in: NSRect(x: (bounds.width - width) / 2 + offset.x, y: 1 + offset.y, width: width, height: 20))
+            NSGraphicsContext.saveGraphicsState()
+            let stand = NSAffineTransform()
+            stand.translateX(by: bounds.midX + offset.x + pose.x, yBy: 11 + offset.y + pose.y)
+            stand.rotate(byDegrees: pose.angle)
+            stand.scale(by: pose.size)
+            stand.concat()
+            rabbit.draw(in: NSRect(x: -width / 2, y: -10, width: width, height: 20), from: .zero, operation: .sourceOver, fraction: pose.clear)
+            NSGraphicsContext.restoreGraphicsState()
             if badge > 0 { draw(mark, scale: badge) }
             return true
         }

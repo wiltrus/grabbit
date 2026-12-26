@@ -65,6 +65,7 @@ if [[ -f assets/appicon-1024.png ]]; then
 fi
 [[ -f assets/menubar.png ]] && cp assets/menubar.png "$RES/MenuBarIcon.png"
 [[ -f assets/menubar@2x.png ]] && cp assets/menubar@2x.png "$RES/MenuBarIcon@2x.png"
+[[ -f assets/rabbit.png ]] && cp assets/rabbit.png "$RES/Rabbit.png"  # On the rope.
 
 /usr/bin/python3 -I - "$APP" "$VERSION" "$TOOLS" <<'PY'
 import plistlib, sys
