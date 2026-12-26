@@ -142,7 +142,7 @@ final class Lookout {
     }
 
     /// The link for what it was let go on.
-    func take(_ page: Page, done: @escaping (BrowserBridge.Outcome) -> Void) {
+    func take(_ page: Page, most: Double = 10, done: @escaping (BrowserBridge.Outcome) -> Void) {
         guard page.browser == Lookout.aside else { return BrowserBridge.take(page, pull: id, done: done) }
         var answered = false
         let answer = { (outcome: BrowserBridge.Outcome) in
@@ -157,7 +157,7 @@ final class Lookout {
             // Everything but the first part takes its time when it's the file itself.
             self?.rest(of: link, length) { answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? .link($0, grab: "") : .nothing) }
         }))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in if self?.fetching != true { answer(.busy(nil)) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + most) { [weak self] in if self?.fetching != true { answer(.busy(nil)) } }
     }
 
     /// It's back, and what it took has been answered.

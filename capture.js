@@ -1471,9 +1471,10 @@ const pick = asked => {
             return Object.assign(one, { key: same ? thing.key : mark + ++number, round: Math.min(round, box[2] / 2, box[3] / 2), behind })
         }
 
-        function look(on) {
+        // last: it was let go here. Then it's what the shortcut takes, whether it was lit or not.
+        function look(on, last) {
             const now = performance.now()
-            if (on === element && !on?.shadowRoot && now - lookedAt < 400) {
+            if (on === element && !on?.shadowRoot && now - lookedAt < 400 && (thing || !last)) {
                 if (thing) thing.box = boxOf(thing)
                 return
             }
@@ -1483,7 +1484,7 @@ const pick = asked => {
             try { found = on && resolve(SITES, location, document, on, { at, live: true }) } catch (e) {}
             try { thing = found?.link ? describe(found) : null } catch (e) { thing = null }
             // Found under what the pointer is on.
-            if (thing?.e && found.on !== on && barOver(thing.e, on)) thing = null
+            if (!last && thing?.e && found.on !== on && barOver(thing.e, on)) thing = null
         }
 
         // from: what the page in a frame here has found. turns counts how often something was scrolled, so a picture
@@ -1522,7 +1523,7 @@ const pick = asked => {
             // In Firefox everything in a drag has the time it began, so there Grabbit has to do without.
             const time = view.mozInnerScreenX === undefined ? Date.now() - Math.max(0, performance.now() - e.timeStamp) : undefined
             where = { screen: [e.screenX, e.screenY], time, ratio: ratio() }
-            look(document.elementFromPoint(at.x, at.y) || e.target)
+            look(document.elementFromPoint(at.x, at.y) || e.target, free || dropped)
             say(free)
         }
 

@@ -89,12 +89,19 @@ final class Pull: NSObject, NSDraggingSource {
     }
 
     private func pressedElsewhere(_ event: NSEvent) {
+        moveOn(event)
         let at = NSEvent.mouseLocation
         guard phase == .idle, frame.insetBy(dx: -2, dy: -4).contains(at), Lookout.menuBar(at: NSScreen.place(at)) else { return }
         if event.type == .rightMouseDown { openMenu(at) } else { press(event) }
     }
 
+    /// Whoever presses something else isn't waiting for a page that is busy any more.
+    private func moveOn(_ event: NSEvent) {
+        if phase == .letGo, let release, event.timestamp > release.since { giveUp() }
+    }
+
     fileprivate func press(_ event: NSEvent) {
+        moveOn(event)
         let now = CACurrentMediaTime(), held = NSEvent.pressedMouseButtons & 1 != 0
         // ⌘ is macOS's own way to move the icons.
         guard phase == .idle, !NSEvent.modifierFlags.contains(.command) else { return }
@@ -335,11 +342,13 @@ final class Pull: NSObject, NSDraggingSource {
         case .picture(let key, let picture):
             pictures[key] = picture
             if taken == key { heist.give(picture) }
-        case .out: if over?.page == page, phase != .letGo { put(nil) }
+        case .out:
+            if told == page { told = nil }
+            if over?.page == page, phase != .letGo { put(nil) }
         case .over(let thing, let final):
             telling.insert(page)
             if phase == .letGo {
-                if final { decide(page, thing) }
+                if final { release?.last == true ? early = (page, thing) : decide(page, thing) }
             } else if phase != .idle {
                 (told, toldAt) = (page, CACurrentMediaTime())
                 if final { early = (page, thing) }
@@ -466,7 +475,7 @@ final class Pull: NSObject, NSDraggingSource {
     // MARK: Let go
 
     /// Where, over which window and when. taken: the page has it, and tells where that was. If not, it has been asked.
-    private var release: (at: CGPoint, window: Lookout.Window?, since: Double, taken: Bool, asked: Bool)?
+    private var release: (at: CGPoint, window: Lookout.Window?, since: Double, taken: Bool, asked: Bool, last: Bool)?
     /// What to say when it's back without anything.
     private var verdict: (() -> Void)?
     /// The page can say what it got before macOS has said that the drag is over.
@@ -491,7 +500,12 @@ final class Pull: NSObject, NSDraggingSource {
         if let told, now - toldAt < 0.3, told.browser != window?.app {
             window = lookout?.windows.first { $0.app == told.browser && $0.frame.contains(place) } ?? window
         }
-        release = (place, window, now, taken, false)
+        release = (place, window, now, taken, false, false)
+        quiet = quiet ?? NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .magnify, .swipe]) { [weak self] event in
+            if event.type == .leftMouseDown || event.type == .rightMouseDown { self?.moveOn(event) }
+            // The empty place is only where it was until someone moves the page.
+            self?.heist.forget()
+        }
         if let early { decide(early.page, early.thing) } else { settle(now) }
     }
 
@@ -507,6 +521,7 @@ final class Pull: NSObject, NSDraggingSource {
     /// Waits for the page to say what is there, and gives up when it can't.
     private func settle(_ now: Double) {
         guard let it = release, let lookout else { return giveUp() }
+        if it.last { return }
         let long = now - it.since, app = it.window?.app ?? ""
         if let page = safari(it.window) { return steal(page, nil) { app } }
         if app == Lookout.aside || BrowserBridge.browser(app)?.family == .chromium || BrowserBridge.browser(app)?.family == .firefox, let window = it.window {
@@ -523,7 +538,10 @@ final class Pull: NSObject, NSDraggingSource {
                 verdict = { [answered] in answered(app, .needsExtension) }
                 return giveUp()
             }
-            if long > 2.5 { empty { [answered] in answered(app, .busy(nil)) } }
+            // The page is busy. The browser can wait for it, and otherwise knows the address, as with the shortcut.
+            let pages = telling.filter { $0.browser == app }
+            if long > 1, let page = told?.browser == app ? told : pages.count == 1 ? pages.first : nil { return askAnyway(page, most: 5) }
+            if long > 5 { empty { [answered] in answered(app, .busy(nil)) } }
         } else if !it.taken || long > 0.3 {
             empty(lost)
         }
@@ -535,12 +553,36 @@ final class Pull: NSObject, NSDraggingSource {
 
     /// The page has said what is there.
     private func decide(_ page: Lookout.Page, _ thing: Lookout.Thing?) {
-        guard let it = release, it.taken || page.browser == it.window?.app else { return }
-        guard let thing, let lookout else { return empty { [answered] in answered(page.browser, .nothing) } }
+        guard let it = release, let lookout, it.taken || page.browser == it.window?.app else { return }
+        guard let thing else { return askAnyway(page) }
         steal(target(thing), pictures[thing.key]) { page.browser }
         lookout.take(page) { [answered] outcome in
             lookout.end()
             answered(page.browser, outcome)
+        }
+    }
+
+    /// What lights up is only a guess. The link is what counts, so that is asked for all the same: what the shortcut takes
+    /// in a place, the rabbit takes too.
+    private func askAnyway(_ page: Lookout.Page, most: Double = 10) {
+        guard let at = release?.at, let lookout else { return giveUp() }
+        release?.last = true
+        early = nil
+        lookout.take(page, most: most) { [weak self, weak lookout] outcome in
+            guard let self, let lookout, self.lookout === lookout, phase == .letGo else { return }
+            switch outcome {
+            case .link:
+                // By now the page may have said what it is. If not, it's a card from where the pointer was.
+                let thing = early?.thing ?? over?.thing
+                let card = Heist.Target(key: "anyway", box: CGRect(x: at.x - 60, y: at.y - 40, width: 120, height: 80), round: 6)
+                steal(thing.map(target) ?? card, thing.flatMap { self.pictures[$0.key] }) { page.browser }
+                lookout.end()
+                answered(page.browser, outcome)
+            case .busy(.some):
+                verdict = { [answered] in answered(page.browser, outcome) }
+                giveUp()
+            default: empty { [answered] in answered(page.browser, outcome) }
+            }
         }
     }
 
@@ -551,10 +593,6 @@ final class Pull: NSObject, NSDraggingSource {
         heist.steal(target, picture: picture, patience: target.key == "safari" ? 0 : 0.35)
         UserDefaults.standard.set(UserDefaults.standard.integer(forKey: Pull.times) + 1, forKey: Pull.times)
         asking(browser())
-        // The empty place is only where it was until someone moves the page.
-        quiet = quiet ?? NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .magnify, .swipe]) { [weak self] _ in
-            self?.heist.forget()
-        }
         guard target.key == "safari" else { return }
         let app = browser()
         lookout?.end()
