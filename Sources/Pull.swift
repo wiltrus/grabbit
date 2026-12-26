@@ -283,6 +283,11 @@ final class Pull: NSObject, NSDraggingSource {
         heist.light(now.map { target($0.1) })
     }
 
+    /// A page is full of small signs, and the rabbit goes over many of them on its way. They light up when it stops there.
+    private func passing(_ thing: Lookout.Thing) -> Bool {
+        min(thing.box.width, thing.box.height) < 48 && lookout?.speed ?? 0 > 200
+    }
+
     private func target(_ thing: Lookout.Thing) -> Heist.Target {
         let symbols = ["video": "play.fill", "sound": "waveform", "post": "text.below.photo"]
         return Heist.Target(key: thing.key, box: thing.box, round: thing.round, behind: thing.behind, note: "IOU 1 \(thing.kind)",
@@ -303,6 +308,7 @@ final class Pull: NSObject, NSDraggingSource {
             } else if phase != .idle {
                 (told, toldAt) = (page, CACurrentMediaTime())
                 if final { early = (page, thing) }
+                let thing = thing.flatMap { passing($0) ? nil : $0 }
                 if thing != nil || over?.page == page { put(thing.map { (page, $0) }) }
             }
         case .unreadable(let frame):

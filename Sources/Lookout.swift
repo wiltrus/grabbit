@@ -124,6 +124,12 @@ final class Lookout {
         if trail.count > 240 { trail.removeFirst(120) }
     }
 
+    /// How fast it goes right now, in points a second.
+    var speed: CGFloat {
+        guard let now = trail.last, let before = trail.last(where: { now.time - $0.time > 0.04 }) else { return 0 }
+        return hypot(now.at.x - before.at.x, now.at.y - before.at.y) / (now.time - before.time)
+    }
+
     /// It was let go there before the page had said that it was over something. The answer is news that is final.
     func place(_ at: CGPoint, in window: Window, dots: CGFloat) {
         let frame = [window.frame.minX, window.frame.minY, window.frame.width, window.frame.height].map(Double.init)
