@@ -741,8 +741,28 @@ class PageAgain(unittest.TestCase):
                                 ("g", f"[artstation][error] ChallengeError: Cloudflare challenge (403 Forbidden) {page}", True),
                                 ("g", "[bluesky][error] HttpError: '403 Forbidden' for 'https://example.com/a'", False),
                                 ("v", "Unable to download webpage: HTTP Error 401: Unauthorized", True),
+                                ("v", "Unable to download webpage: HTTPSConnectionPool(host='x'): Read timed out. (read timeout=12.0)", True),
+                                ("v", "Unable to download webpage: [Errno 8] nodename nor servname provided", False),
+                                ("v", "Unable to download webpage: HTTP Error 404: Not Found", False),
+                                ("g", "ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection', None))", True),
+                                ("p", "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 12 seconds", True),
+                                ("p", "curl: (28) Connection timed out after 8002 milliseconds", True),
+                                ("f", "curl: (28) Connection timed out after 8002 milliseconds", False),
                                 ("p", "An unexpected error occurred", False)):
             self.assertEqual(save.flaky(sub, err), again, err)
+
+    def test_there_is_time_to_ask_twice(self):
+        """For the ones that read a page first. A file that says nothing is left to the browser sooner."""
+        given = {}
+        def run(cmd, tmp, deadline):
+            given[cmd[0]] = round(deadline - time.monotonic())
+            return 1, deadline, "no"
+        for sub in "gvpf":
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "run_download", run), \
+                    mock.patch.object(save, "build_commands", return_value=([([sub], sub)], [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                save.download(save.parse("https://vimeo.com/1231885912"))
+        self.assertEqual(given, {"g": save.START_SECONDS, "v": save.START_SECONDS, "p": save.START_SECONDS, "f": save.IDLE_SECONDS})
+        self.assertGreater(save.START_SECONDS, 2 * save.ANSWER_SECONDS)
 
     def test_the_video_downloader_runs_again_after_a_401_from_the_page(self):
         script = "echo x >> runs; [ $(wc -l < runs) = 2 ] && mkdir v && echo a > v/1.mp4 && exit 0; " \

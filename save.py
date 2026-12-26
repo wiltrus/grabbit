@@ -61,6 +61,9 @@ MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
 SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
 IDLE_SECONDS = 15
+# A downloader that has a page to read first. A connection now and then goes silent, and then there is time for one more.
+ANSWER_SECONDS = 12
+START_SECONDS = 28
 # The app stops an update after 600 s (main.swift), so update() gives up before that.
 UPDATE_SECONDS = 540
 # YouTube has to fetch the player and run its scripts before writing the first byte.
@@ -1153,7 +1156,7 @@ FAILURES = [
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
-    ("network", r"timed out|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
+    ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
                 r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
@@ -2219,7 +2222,8 @@ def page_main(args):
     for attempt in range(3):
         if attempt:
             time.sleep(1)
-        run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "30", "-A", PAGE_AGENT]
+        run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1",
+                              "--speed-time", str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT]
                              + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
                              + ["-o", str(page), "-w", "%{http_code}", address], capture_output=True, text=True)
         code = run.stdout.strip()
@@ -2306,7 +2310,7 @@ def build_commands(post, tmp, config):
             if base is None:
                 missing.append("gallery-dl")
                 continue
-            commands.append((base + ["--config-ignore", "-R", "1", "--http-timeout", "15"] + login()
+            commands.append((base + ["--config-ignore", "-R", "1", "--http-timeout", str(ANSWER_SECONDS)] + login()
                              + ["-D", tmp + "/g", post["source"]], "g"))
         elif method == "page":
             reader = download.get("page")
@@ -2334,7 +2338,7 @@ def build_commands(post, tmp, config):
             for link in links:
                 if link.startswith("/"):  # What join_parts() wrote.
                     args, link = args + ["-f", "picture+sound"], "--load-info-json=" + link
-                commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", "15",
+                commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", str(ANSWER_SECONDS),
                                   "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
                                   "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [link], "v"))
     return commands, missing
@@ -2416,9 +2420,11 @@ def pass_check(config, source, again):
 def flaky(sub, err):
     """Failures that often go away on the next try. Facebook answers now and then with a page
     gallery-dl can't read, and crashes on. Vimeo's player page answers 401 for about a third of
-    the requests, also for public videos. ArtStation turns one away now and then."""
-    often = {"g": r"An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
-             "v": r"Unable to download webpage: HTTP Error 401"}
+    the requests, also for public videos. ArtStation turns one away now and then. And a connection that
+    went silent says nothing about the next one."""
+    silent = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
+    often = {"g": silent + r"|An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
+             "v": silent + r"|Unable to download webpage: HTTP Error 401", "p": silent}
     return sub in often and re.search(often[sub], err) is not None
 
 
@@ -2460,7 +2466,7 @@ def download(post):
         wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
         for at, (cmd, sub) in enumerate(commands):
             # Whatever answered before this, this one gets its own time to start.
-            deadline = max(deadline, time.monotonic() + IDLE_SECONDS)
+            deadline = max(deadline, time.monotonic() + (START_SECONDS if sub in ("g", "v", "p") else IDLE_SECONDS))
             try:
                 for attempt in range(3):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
