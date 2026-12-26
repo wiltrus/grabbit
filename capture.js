@@ -1701,10 +1701,7 @@ let link = ""
 if (pull) {
     // The rabbit is out. This runs in a session that stays open until it's back. Grabbit then asks what it is over, with
     // hear(), and for the link with grab(). A number says which page. See Sources/Lookout.swift.
-    const watched = [], MOST = 32000  // Aside cuts off what is longer.
-    let text = ""
-    const say = (name, more, long) => { text = long; console.log(`GRABBIT-${name}:${JSON.stringify({ ...more, length: long.length })}\n${long.slice(0, MOST)}`) }
-    globalThis.piece = from => console.log(text.slice(from, from + MOST))
+    const watched = [], photos = []
     const everywhere = (one, act, about) => Promise.race([Promise.all(one.frames().slice(1, 40).map(f => f.evaluate(act, about).catch(() => null))), sleep(200)])
     const listen = async one => { await one.evaluate(pick, { pull }); await everywhere(one, pick, { pull }) }
 
@@ -1712,23 +1709,37 @@ if (pull) {
     globalThis.look = async () => {
         const now = (await listBrowserTabs()).filter(one => one.active).sort((a, b) => b.focusedWindow - a.focusedWindow).slice(0, 6)
         await Promise.all(now.filter(one => !watched.some(old => old.id === one.targetId)).map(async one => {
-            const page = { id: one.targetId, last: 0, tab: null, seen: null, name: "", since: 0, shown: "", at: 0 }
+            const page = { id: one.targetId, last: 0, tab: null, seen: null, name: "", since: 0, shown: "", photo: "", taken: 0, turns: 0 }
             watched.push(page)
             try { await listen(page.tab = await attachBrowserTab(one.targetId)) } catch (e) {
                 page.tab = null
                 console.log("GRABBIT-HEARD:" + JSON.stringify({ error: "unreadable", tab: watched.indexOf(page) }))
             }
         }))
+        // The one in front, while the rabbit is on its way there.
+        const front = watched.find(page => page.tab && page.id === now[0]?.targetId)
+        if (front && !front.taken) await photograph(front, 400)
         console.log("GRABBIT-WATCHING")
     }
 
-    // What is new, or null when nothing is for a moment. And a picture of what it stays over.
+    // A picture of all that shows on the page, in Aside's own folder for this session until the rabbit is back. Grabbit
+    // cuts what it takes out of that. Asked for just a part, Aside moves the page for a moment, and that shows.
+    const photograph = async (page, most) => {
+        Object.assign(page, { photo: "", taken: Date.now(), turns: page.seen?.turns || 0 })
+        const picture = await Promise.race([page.tab.screenshot({ type: "jpeg" }).catch(() => null), sleep(most)])
+        if (!picture) return
+        const file = path.join(pwd, `grabbit-${photos.length + 1}.jpg`)
+        photos.push(file)
+        await fs.writeFile(file, picture).then(() => { page.photo = file }, () => null)
+    }
+
+    // What is new, or nothing when that's how it is for a moment. And where to find a picture of what it stays over.
     globalThis.hear = async () => {
         const pages = watched.filter(page => page.tab), waits = pages.some(page => page.name !== page.shown)
         const [page, news] = await Promise.race([sleep(400).then(() => []), ...pages.map(page =>
             page.tab.evaluate(([last, most]) => globalThis.grabbitHeard ? globalThis.grabbitHeard(last, most) : "gone", [page.last, waits ? 40 : 150])
                 .catch(() => sleep(150).then(() => null)).then(news => [page, news]))])
-        if (news === "gone") { page.last = 0; await listen(page.tab).catch(() => sleep(100)); return }  // It was loaded again.
+        if (news === "gone") { page.last = page.taken = 0; await listen(page.tab).catch(() => sleep(100)); return }  // It was loaded again.
         if (news) {
             const { grabbit, number, ...sight } = news, thing = news.thing
             const name = thing ? [thing.key, news.turns, ...thing.box.map(Math.round)].join() : ""
@@ -1737,14 +1748,14 @@ if (pull) {
             console.log("GRABBIT-HEARD:" + JSON.stringify({ ...sight, tab: watched.indexOf(page) }))
         }
         for (const page of pages) {
-            const { seen, name, since, shown } = page, thing = seen?.thing
+            const { seen, name, since, shown } = page, thing = seen?.thing, age = Date.now() - page.taken
             if (!thing) { page.shown = name; continue }
-            if (name === shown && !(thing.kind === "video" && Date.now() - page.at > 1200)) continue
+            const moving = thing.kind === "video"
+            if (name === shown && !(moving && age > 1200)) continue
             if (Date.now() - since < 60 && !seen.dropped && !seen.free) continue
-            Object.assign(page, { shown: name, at: Date.now() })
-            const [x, y, width, height] = thing.box, quality = width * height > 500000 ? 55 : 75
-            const picture = await page.tab.screenshot({ type: "jpeg", quality, clip: { x, y, width, height } }).catch(() => null)
-            if (picture) return say("LOOT", { tab: watched.indexOf(page), key: thing.key }, Buffer.from(picture).toString("base64"))
+            if (!page.photo || page.turns !== seen.turns || age > (moving ? 1200 : 5000)) await photograph(page, 900)
+            page.shown = name
+            if (page.photo) console.log("GRABBIT-LOOT:" + JSON.stringify({ tab: watched.indexOf(page), key: thing.key, file: page.photo, box: thing.box.map(n => n * seen.ratio) }))
         }
     }
 
@@ -1760,12 +1771,19 @@ if (pull) {
             }, [hidden, ...where]).catch(() => false)) return
         }
     }
-    globalThis.grab = async n => say("LINK", {}, await find(watched[n].tab, true) || "")
-    globalThis.leave = () => Promise.all(watched.map(async ({ tab }) => {
+    // The file itself can be the link, and Aside cuts off what is longer than this.
+    let text = ""
+    const MOST = 32000
+    globalThis.piece = from => console.log(text.slice(from, from + MOST))
+    globalThis.grab = async n => {
+        text = await find(watched[n].tab, true) || ""
+        console.log("GRABBIT-LINK:" + JSON.stringify({ length: text.length }) + "\n" + text.slice(0, MOST))
+    }
+    globalThis.leave = () => Promise.all([...photos.map(file => fs.rm(file, { force: true }).catch(() => null)), ...watched.map(async ({ tab }) => {
         const bye = id => { globalThis.grabbitLeave?.(id); delete globalThis.grabbitHeard }
         await tab?.evaluate(bye, pull).catch(() => null)
         if (tab) await everywhere(tab, bye, pull)
-    }))
+    })])
     await look()
 } else if (videoFrame) {
     // The page may be busy. The frames only get a moment, so that starts when it answers.

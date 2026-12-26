@@ -409,37 +409,55 @@ test("the link is for the page and the place where it was let go", async () => {
 
 // Aside's own session: tabs that run what they are given in a page, and what is printed.
 async function session(pages) {
-    const printed = [], tabs = pages.map(({ window }, n) => ({ n, url: () => "https://example.com/story", frames: () => [null],
-        evaluate: async (act, about) => plain(await window.eval(`(${act})`)(about)), screenshot: async ({ clip }) => Buffer.from("picture " + clip.width + "x" + clip.height) }))
+    const printed = [], disk = {}, shots = [], tabs = pages.map(({ window }, n) => ({ n, url: () => "https://example.com/story", frames: () => [null],
+        evaluate: async (act, about) => plain(await window.eval(`(${act})`)(about)), screenshot: async about => { shots.push([n, about]); return pages[n].stuck ? sleep(9e3) : Buffer.from("tab " + n) } }))
+    const fs = { writeFile: async (file, what) => { disk[file] = String(what) }, rm: async file => { delete disk[file] } }
     const code = script.replace("/*PULL*/null", '"a"').replace("const pull =", "var pull ="), names = {
-        console: { log: text => printed.push(String(text)) }, Buffer, setTimeout, clearTimeout, sleep, encodeURIComponent, Promise, JSON, Date, Math, Object, URL,
+        console: { log: text => printed.push(String(text)) }, Buffer, setTimeout, clearTimeout, sleep, encodeURIComponent, Promise, JSON, Date, Math, Object, URL, fs, pwd: "/aside/session", path: { join: (...parts) => parts.join("/") },
         listBrowserTabs: async () => pages.map((one, n) => ({ targetId: "t" + n, active: true, focusedWindow: n === 0 })),
         attachBrowserTab: async id => { const tab = tabs[id.slice(1)]; if (pages[tab.n].closed) throw new Error("no"); return tab } }
     const context = vm.createContext(names)
     const run = async code => { printed.length = 0; await vm.runInContext(`(async () => {${code}\n})()`, context); return printed.join("\n").split("\n") }
-    return { first: await run(code), run }
+    return { first: await run(code), run, disk, shots }
 }
 
-test("Aside: a line for what is new, then a picture of it, and the link", async () => {
-    const one = page(STORY, BOXES), two = { window: null, closed: true }, { first, run } = await session([one, two])
+test("Aside: a line for what is new, then where there's a picture of it, and the link", async () => {
+    const one = page(STORY, BOXES), two = { window: null, closed: true }, { first, run, disk, shots } = await session([one, two])
     assert.deepEqual(first.sort(), ['GRABBIT-HEARD:{"error":"unreadable","tab":1}', "GRABBIT-WATCHING"])
+    // All of the page, before the rabbit gets there. Never a part of it, since Aside then moves the page.
+    assert.deepEqual([plain(shots), disk], [[[0, { type: "jpeg" }]], { "/aside/session/grabbit-1.jpg": "tab 0" }])
     assert.deepEqual((await run("await hear()")).map(line => line.slice(0, 40)), ['GRABBIT-HEARD:{"here":true,"ratio":1,"ta'])
     one.drag("dragover", 200, 100)
     const heard = JSON.parse((await run("await hear()"))[0].replace("GRABBIT-HEARD:", ""))
     assert.deepEqual([heard.tab, heard.thing.box, heard.grabbit], [0, [20, 20, 400, 300], undefined])
     // When it has stayed there for a moment.
     await sleep(70)
-    const [loot, picture] = await run("await hear()"), about = JSON.parse(loot.replace("GRABBIT-LOOT:", ""))
-    assert.deepEqual([about.key, about.length, Buffer.from(picture, "base64").toString()], [heard.thing.key, picture.length, "picture 400x300"])
-    assert.deepEqual(await run("piece(8)"), [picture.slice(8)])
+    assert.deepEqual(await run("await hear()"), ["GRABBIT-LOOT:" + JSON.stringify({ tab: 0, key: heard.thing.key, file: "/aside/session/grabbit-1.jpg", box: [20, 20, 400, 300] })])
     assert.deepEqual(await run("await hear()"), [""])  // The same thing once.
     one.drag("drop", 200, 100)
     assert.match((await run("await hear()"))[0], /"dropped":true/)
-    const [link, address] = await run("await grab(0)")
-    assert.match(link, /^GRABBIT-LINK:\{"length":\d+\}$/)
+    const [link, address] = await run("await grab(0)"), { length } = JSON.parse(link.replace("GRABBIT-LINK:", ""))
     assert.match(address, /^https:\/\/cdn\.example\.com\/one\.jpg#grabbit-from=/)
+    assert.equal(length, address.length)
+    assert.deepEqual(await run("piece(8)"), [address.slice(8)])
     await run("await leave()")
     assert.deepEqual(["grabbitLeave", "grabbitHeard", "grabbitPlace"].filter(name => name in one.window), [])
+    assert.deepEqual(disk, {})
+})
+
+test("Aside: a new picture of the page when it has moved on, and none when there is no answer", async () => {
+    const one = page(STORY, BOXES), { run, disk, shots } = await session([one])
+    const over = async (x, y) => { one.drag("dragover", x, y); await run("await hear()"); await sleep(70); return (await run("await hear()")).concat(await run("await hear()")).filter(line => /LOOT/.test(line)).map(line => JSON.parse(line.slice(13)).file.slice(-5, -4)).join() }
+    await run("await hear()")
+    assert.equal(await over(200, 100), "1")
+    assert.equal(await over(600, 100), "1")  // Another thing in the same picture.
+    one.window.dispatchEvent(new one.window.Event("scroll"))
+    assert.equal(await over(200, 100), "2")
+    assert.equal(shots.length, 2)
+    one.stuck = true
+    one.window.dispatchEvent(new one.window.Event("scroll"))
+    assert.equal(await over(600, 100), "")
+    assert.equal(Object.keys(disk).length, 2)
 })
 
 test("Aside: the place on the screen goes to the page in that window", async () => {

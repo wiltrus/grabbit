@@ -153,7 +153,7 @@ final class Lookout {
         guard line != nil else { return answer(.noAnswer) }
         questions.append(("await grab(\(page.tab))", { [weak self] lines in
             guard let lines else { return answer(.noAnswer) }
-            guard let (_, link, length) = self?.long("LINK", in: lines) else { return answer(.busy(nil)) }
+            guard let (link, length) = self?.link(in: lines) else { return answer(.busy(nil)) }
             // Everything but the first part takes its time when it's the file itself.
             self?.rest(of: link, length) { answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? .link($0, grab: "") : .nothing) }
         }))
@@ -256,31 +256,49 @@ final class Lookout {
         }
     }
 
-    /// What the script printed: a line for each thing it saw, and perhaps a picture.
+    /// What the script printed: a line for each thing it saw, and one for where to find a picture of it.
     private func hear(_ lines: [String]) {
-        let start = "GRABBIT-HEARD:"
-        for line in lines where line.hasPrefix(start) {
-            guard let told = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(start.count).utf8)) as? [String: Any] else { continue }
+        for line in lines {
+            guard let start = ["GRABBIT-HEARD:", "GRABBIT-LOOT:"].first(where: line.hasPrefix),
+                  let told = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(start.count).utf8)) as? [String: Any] else { continue }
+            let page = Page(browser: Lookout.aside, host: 0, tab: told["tab"] as? Int ?? 0)
             asideHeard = Date().timeIntervalSince1970
-            hear(told, Page(browser: Lookout.aside, host: 0, tab: told["tab"] as? Int ?? 0))
-        }
-        guard let (about, first, length) = long("LOOT", in: lines) else { return }
-        rest(of: first, length) { [weak self] data in
-            self?.show("data:image/jpeg;base64," + data, about["key"] as? String ?? "",
-                       Page(browser: Lookout.aside, host: 0, tab: about["tab"] as? Int ?? 0))
+            if start == "GRABBIT-LOOT:" { cut(told, page) } else { hear(told, page) }
         }
     }
 
-    /// Aside cuts off an answer that is long. Then the first part comes on the line after its name and its length.
-    private func long(_ name: String, in lines: [String]) -> (about: [String: Any], first: String, length: Int)? {
-        let start = "GRABBIT-\(name):"
+    /// The last picture Aside took of a page, and where it is worked on: away from the main thread, which has a rabbit to
+    /// move.
+    private var photo: (file: String, picture: CGImage)?
+    private let darkroom = DispatchQueue(label: "grabbit-photo", qos: .userInteractive)
+
+    /// Cuts what the rabbit is over out of that.
+    private func cut(_ told: [String: Any], _ page: Page) {
+        guard let file = told["file"] as? String, let key = told["key"] as? String, let box = told["box"] as? [Double], box.count == 4 else { return }
+        darkroom.async { [weak self] in
+            guard let self else { return }
+            if photo?.file != file { photo = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap(Lookout.picture).map { (file, $0) } }
+            guard let piece = photo?.picture.cropping(to: CGRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { return }
+            // On its own, so it doesn't keep the whole page. It's on its way to a small rabbit, so it needs no more than this.
+            let less = min(1, 1600 / CGFloat(max(piece.width, piece.height))), size = CGSize(width: ceil(CGFloat(piece.width) * less), height: ceil(CGFloat(piece.height) * less))
+            guard let paper = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                        space: piece.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+            paper.draw(piece, in: CGRect(origin: .zero, size: size))
+            guard let picture = paper.makeImage() else { return }
+            DispatchQueue.main.async { self.heard(page, .picture(key, picture)) }
+        }
+    }
+
+    /// Aside cuts off an answer that is long. Then the first part comes on the line after its length.
+    private func link(in lines: [String]) -> (first: String, length: Int)? {
+        let start = "GRABBIT-LINK:"
         guard let n = lines.firstIndex(where: { $0.hasPrefix(start) }),
               let about = try? JSONSerialization.jsonObject(with: Data(lines[n].dropFirst(start.count).utf8)) as? [String: Any],
               let length = about["length"] as? Int else { return nil }
-        return (about, length > 0 && n + 1 < lines.count ? lines[n + 1] : "", length)
+        return (length > 0 && n + 1 < lines.count ? lines[n + 1] : "", length)
     }
 
-    /// Before anything else is asked, since the next picture takes its place.
     private func rest(of text: String, _ length: Int, done: @escaping (String) -> Void) {
         guard text.count < length, !text.isEmpty else {
             fetching = false
@@ -354,12 +372,14 @@ final class Lookout {
         return CGColor(srgbRed: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
     }
 
-    /// Unpacks the picture away from the main thread, which has a rabbit to move.
+    private static func picture(_ data: Data) -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) }
+    }
+
     private func show(_ link: String, _ key: String, _ page: Page) {
-        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+        darkroom.async { [weak self] in
             guard let comma = link.firstIndex(of: ","), let data = Data(base64Encoded: String(link[link.index(after: comma)...])),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let picture = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return }
+                  let picture = Lookout.picture(data) else { return }
             DispatchQueue.main.async { self?.heard(page, .picture(key, picture)) }
         }
     }
