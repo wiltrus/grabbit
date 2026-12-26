@@ -25,6 +25,7 @@ import math
 import os
 import plistlib
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -274,6 +275,15 @@ def shown_picture(url):
     return picture if host and not is_local(host) else None
 
 
+def other_files(url):
+    """The other files the video under the pointer can be played from, in other sizes and formats. capture.js adds
+    them as &grabbit-file=<link>."""
+    links = [unquote(part[5:]) for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:] if part.startswith("file=")][:6]
+    links = [x for x in links if re.fullmatch(r"https://\S+", x)]
+    local = {host for host in {urlsplit(x).hostname for x in links} if is_local(host)}
+    return [x for x in links if urlsplit(x).hostname not in local]
+
+
 def shown_streams(url):
     """The playlists a page had loaded when its video was grabbed, and how long that video is.
     capture.js adds them as &grabbit-length=<seconds>&grabbit-stream=<link>&grabbit-stream=<link>…
@@ -345,8 +355,10 @@ def generic(url, content_type=None):
         # Saved as where the file came from.
         "source": f"https://{u.netloc}{u.path}" if toot else page or link,
         "media": link,
+        "kind": kind,
         "larger": larger(link),
-        "perhaps": perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg") else [],
+        "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
+                    else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown_picture(url),
         "referer": page,
         "streams": streams,
@@ -384,11 +396,12 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 # without it. Only hosts that were tried: others need the query, or send a smaller picture without it.
 SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
-                  "images.ctfassets.net", "framerusercontent.com"}
+                  "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
+                  "dynamic-media-cdn.tripadvisor.com"}
 # … and those that send a small one then.
 LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200"}  # DigitaltMuseum.
 # Hosts that write the size into the path instead: host, what to look for, and what gives the original
-# or the largest size, best first. One that starts with "//" is on another host.
+# or the largest size, best first. One that starts with "//" is on another host, and one that ends with "?" keeps the query.
 SIZED_BY_PATH = [
     (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com|i\.gr-assets\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb and Goodreads.
     (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
@@ -423,11 +436,26 @@ SIZED_BY_PATH = [
     (r"image\.civitai\.com", r"^(/[^/]+/[0-9a-f-]{36})/[^/]*=[^/]*/", r"\1/original=true/"),
     (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/"),  # ArchDaily.
     (r"d13mryl9xv19vu\.cloudfront\.net", r"_sm(?=(?:_motion)?\.\w+$)", "_md"),  # Frameset.
-    (r"dm\.savee-cdn\.com", r"^/asset-image/w\d+/", "/asset-image/original/"),
+    (r"dm\.savee-cdn\.com", r"^/asset-image/w\d+/([0-9a-f]+)\.\w+$", r"/asset-image/original/\1.jpg", r"/asset-image/original/\1.avif"),
+    (r"dm\.savee-cdn\.com", r"^/asset-video/w\d+/", "/asset-video/original/"),
+    (r"images\.lensculture\.com", r"^/(?:image|dynamic)/([0-9a-f-]{36})/.+$", r"/dynamic/\1/fit=scale-down,width=9999"),
+    (r"media\.ntslive\.co\.uk", r"^/(?:crop|resize)/\d+x\d+/", "/resize/3000x3000/"),
+    (r"cdn\d\.suno\.ai", r"^/image_(?=[0-9a-f-]{36}\.)", "/image_large_"),
+    (r"cf\.bstatic\.com", r"^(/xdata/images/\w+)/(?:max|square)?\d+(?:x\d+)?/(.+)$", r"\1/max1280x900/\2?"),  # Booking.
+    (r"(?:www\.)?moviestillsdb\.com", r"^/i/\w+/(\w+)/(.+)-sm(\.\w+)$", r"/i/500x/\1/\2-lg\3"),
+    (r"\d\.bp\.blogspot\.com|blogger\.googleusercontent\.com", r"/[swh]\d+[^/]*/(?=[^/]+$)", "/s0/"),
+    (r"webimg\.blob\.core\.windows\.net", r"^(/\w+/prodimages)/cardthumb/", r"\1/big/"),  # Kremmerhuset.
+    (r"preview\.redd\.it", r"^/(?:.+-v0-)?(\w+\.\w+)$", r"//i.redd.it/\1"),
+    (r"files\.slack\.com", r"^/files-tmb/(T\w+-F\w+)-\w+/(.+)_\d+(\.\w+)$", r"/files-pri/\1/\2\3"),
     (r"th\.wallhaven\.cc", r"^/\w+/(\w\w)/(\w+)\.\w+$", r"//w.wallhaven.cc/full/\1/wallhaven-\2.jpg", r"//w.wallhaven.cc/full/\1/wallhaven-\2.png"),
     (r"cdn\.pixabay\.com", r"^(/photo/.+)_\d+(\.\w+)$", r"\1_1280\2"),
-    (r"cdn\.pixabay\.com", r"^(/video/.+)_(?:tiny|small|medium)\.mp4$", r"\1_large.mp4", r"\1_medium.mp4"),
-    (r"assets\.mixkit\.co", r"^(/videos/(\d+)/\2)-\d+\.mp4$", r"\1-2160.mp4", r"\1-1080.mp4"),
+    (r"cdn\.pixabay\.com", r"^(/video/.+)_(?:tiny|small|medium)\.mp4$", r"\1_large.mp4", r"\1_medium.mp4", r"\1_small.mp4"),
+    (r"assets\.mixkit\.co", r"^(/videos/(\d+)/\2)-\d+\.mp4$", r"\1-2160.mp4", r"\1-1080.mp4", r"\1-720.mp4"),
+    (r"cdn\.coverr\.co", r"^(/videos/[^/]+)/\d+p\.mp4$", r"\1/2160p.mp4", r"\1/1080p.mp4", r"\1/720p.mp4"),
+    (r"videos\.pexels\.com", r"^/video-files/(\d+)/.+$", r"//www.pexels.com/download/video/\1/",
+     r"//www.pexels.com/download/video/\1/?h=1080&w=1920", r"//www.pexels.com/download/video/\1/?h=1920&w=1080"),
+    (r"i\.imgur\.com", r"^(/\w+)_lq\.mp4$", r"\1.mp4"),
+    (r"video\.wixstatic\.com", r"^(/video/[^/]+)/\d+p/", r"\1/1080p/", r"\1/720p/"),
     (r"\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"=[\w-]+(?:=[\w,-]+)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
@@ -442,7 +470,7 @@ RESIZING = frozenset("""w h width height wid hei sw sh sm sfrm imwidth imheight 
     maxsidesize resizemode resize size fit crop cropw croph rect fp-x fp-y fp-z ar aspect aspect_ratio q quality qlt auto
     format fm fmt output dpr mode rmode ranchor rxy cc x y heightx heighty heightw heighth bg bgcolor background trim pad
     sharp sharpen strip optimize compression anchor upscale enlarge scale downsize gravity cbr progressive scl preset
-    tight usefocuspointforresize borderwidth mw mh iar""".split())
+    tight usefocuspointforresize borderwidth mw mh iar tr twic resizeid profile s""".split())
 # A signed link only works as it is.
 SIGNATURES = frozenset("s sig sign signature token hash hmac hm ik-s policy expires x-amz-signature x-goog-signature".split())
 PICTURE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:$|[?#])", re.I)
@@ -452,7 +480,8 @@ SOLD = re.compile(r"plus\.unsplash\.com|static\.vecteezy\.com|img\.freepik\.com|
                   r"\.(?:com|io)|art(?:grid|list-content-images)\.imgix\.net")
 # How the programs many sites are made with name a smaller copy, and what gives the original.
 SMALLER_COPIES = [
-    (r"(/image/upload/)(?:(?:[a-z]{1,3}_[^/]+)/)+", r"\1"),  # Cloudinary, on a site's own address.
+    (r"(/image/upload/)(?:[a-z]{1,3}_[^/]+/)+", r"\1"),  # Cloudinary, on a site's own address, which can also leave this out:
+    (r"^(?!.*/upload/)(.*?)/(?:(?:(?:w|h|c|q|f|g|ar|dpr|d|e|x|y|bo|t|fl|l|co|b|r|a|o)_[^/,]+(?:,|(?=/)))+/)+", r"\1/"),
     (r"/styles/[^/]+/public/(.+?\.\w{3,4})(?:\.webp)?$", r"/\1"),  # Drupal.
     (r"(/catalog/\w+)/cache/(?:\d+/)?[0-9a-f]{32}/", r"\1/"),  # Magento.
     (r"/_[^/]*_(?:crop|fit|stretch|letterbox)_[^/]*/", "/"),  # Craft.
@@ -460,6 +489,13 @@ SMALLER_COPIES = [
     (r"-p-\d{3,4}(\.\w+)$", r"\1"),  # Webflow.
     (r"^(/.+?\.(?:jpe?g|png|gif|webp|avif|tiff?))/.+$", r"\1"),  # Storyblok, Adobe, Optimizely.
     (r"-scaled(\.\w+)$", r"\1"),  # WordPress, of a picture wider than 2560.
+    (r"/image/cache/(.+)-\d+x\d+(\.\w+)$", r"/image/\1\2"),  # OpenCart.
+    (r"(?<!\.fill)(?<!\.max)(?<!\.min)[-_]\d{2,4}x(?:\d{2,4})?(?:-crop)?(\.\w+)$", r"\1"),  # Kirby, Payload, and WordPress with several sites.
+    (r"/(?:thumbnail|x?small|medium|x?large)_([^/]+_[0-9a-f]{10}\.\w+)$", r"/\1"),  # Strapi.
+    (r"^(/[0-9a-f-]{36}/)-/.+$", r"\1"),  # Uploadcare.
+    (r"/tr:[^/]+/", "/"),  # ImageKit.
+    (r"/(?:(?:resize|output|quality|crop|cache|compress|auto_image)[=:][^/]+/)+", "/"),  # Filestack, Hygraph.
+    (r"/(\d+)-[a-z]+_default(?:_\w+)?/([^/]+)$", r"/\1/\2"),  # PrestaShop.
     (r"(/images/thumbs/\d+_.*?)_\d+(\.\w+)$", r"\1\2"),  # nopCommerce.
     (r"/resized/w?\d+(?:x\d+)?/", "/"),
     (r"(/_/image/[^/]+)/[a-z]+-[\d-]+/", r"\1/full/"),  # Enonic, which many in Norway use.
@@ -515,6 +551,11 @@ def larger(link):
             return [f"https://{u.netloc}{path}"]
     if host in LARGEST_BY_QUERY:
         return [f"https://{host}{u.path}?{LARGEST_BY_QUERY[host]}"]
+    if host == "pbs.twimg.com" and (m := re.fullmatch(r"(/media/[\w-]+)(?:\.(\w+)(?::\w+)?)?", u.path)):
+        kind = m[2] or parse_qs(u.query).get("format", ["jpg"])[0]
+        return [f"https://{host}{m[1]}?format={kind}&name=orig"]
+    if host == "media.discordapp.net":  # The stamps say how long the link works, whatever the size.
+        return [f"https://cdn.discordapp.com{u.path}?" + "&".join(p for p in u.query.split("&") if p[:3] in ("ex=", "is=", "hm="))]
     if u.path.endswith("/_next/image"):
         # Next.js sites resize every picture through this address, with the original in ?url=.
         source = parse_qs(u.query).get("url", [""])[0]
@@ -524,8 +565,13 @@ def larger(link):
             return larger(original.geturl()) + [original.geturl()]
     for pattern, size, *best in SIZED_BY_PATH:
         if re.fullmatch(pattern, host) and re.search(size, u.path):
-            paths = [re.sub(size, x, u.path, count=1) for x in best]
-            return [("https:" if path.startswith("//") else f"https://{host}") + path for path in paths if path != u.path]
+            found = []
+            for x in best:
+                path = re.sub(size, x.rstrip("?"), u.path, count=1)
+                if path != u.path:
+                    found.append(("https:" if path.startswith("//") else f"https://{host}") + path + (
+                        "?" + u.query if x.endswith("?") and u.query else ""))
+            return found
     if "/uploads/" in u.path and host != "cdn.dribbble.com":
         path = re.sub(r"-\d+x\d+(\.\w+)$", r"\1", u.path)
         if path != u.path or (u.query and "/wp-content/" in u.path):
@@ -554,6 +600,8 @@ def made_from(link):
             found = re.sub(r"^(https?:)/+", r"\1//", m[1] if re.match(r"https?:/", m[1], re.I) else unquote(m[1]), flags=re.I)
         elif m := re.search(r"/(?:cdn-cgi/image|_ipx)/[^/]+(/.+)$", u.path):
             found = m[1]
+        elif m := re.match(r"images-ext-\d\.discordapp\.net/external/[^/]+/(%3F[^/]*/)?https?/(.+)$", u.netloc + u.path, re.I):
+            found = "https://" + unquote(m[2] + (m[1] or "").rstrip("/"))
         elif m := re.search(r"/(aHR0c[\w/+=-]+)(?:\.\w{3,4})?$", u.path):  # imgproxy, as Brave's picture search uses.
             try:
                 found = base64.b64decode(m[1].replace("/", "") + "===", altchars=b"-_").decode()
@@ -579,12 +627,16 @@ def perhaps_larger(link, depth=0):
         if m := re.match(r"(.*/cdn-cgi/image/)[^/]+(/.+)$", u.path):  # The original itself is often closed.
             found.append(f"https://{u.netloc}{m[1]}quality=95{m[2]}")
         return list(dict.fromkeys(found))
-    found, parts = [], [p for p in u.query.split("&") if p]
-    names = [unquote(p.partition("=")[0]).lower() for p in parts]
-    signed = any(n in SIGNATURES for n in names)
-    kept = "&".join(p for p, n in zip(parts, names) if n not in RESIZING)
+    found, parts, kept, signed = [], [p for p in u.query.split("&") if p], [], False
+    for part in parts:
+        name, _, value = unquote(part).lower().partition("=")
+        # One letter can also stand for something else than a size or a signature. How long it is tells.
+        signed = signed or (name in SIGNATURES and (len(name) > 1 or len(value) > 6))
+        if not (name in RESIZING and (len(name) > 1 or len(value) <= 6)) and not re.fullmatch(r"\$[^$]+\$", name):
+            kept.append(part)
+    changed, kept = len(kept) < len(parts), "&".join(kept)
     for path in dict.fromkeys([re.sub(size, best, u.path) for size, best in SMALLER_COPIES] + [u.path]):
-        if path != u.path or (kept != "&".join(parts) and not signed):
+        if path != u.path or (changed and not signed):
             found.append(f"https://{u.netloc}{path}" + (f"?{kept}" if kept and not signed else ""))
     # Labrador, which many Norwegian papers use, sends a stamp when it isn't told how wide.
     if m := re.search(r"(?:^|&)(imageId=\d+)(?:&|$)", u.query):
@@ -597,6 +649,16 @@ def perhaps_larger(link, depth=0):
     if re.fullmatch(r"cdn\.media\.amplience\.net|i\d\.adis\.ws", u.netloc):
         return [f"https://{u.netloc}{u.path}?w=8000&upscale=false"]
     return found
+
+
+def perhaps_larger_video(link):
+    """Links that may hold a larger version of the same video, for best_video() to look at."""
+    u = urlsplit(link)
+    if SOLD.fullmatch((u.hostname or "").lower()) or larger(link):
+        return []
+    paths = [re.sub(r"(/video/upload/)(?:(?:[a-z]{1,3}_[^/]+)/)+", r"\1", u.path),  # Cloudinary.
+             re.sub(r"(?<!\d)(?:240|270|360|480|540|576|720)(p?)(?=[^/\d]*\.\w+$)", r"1080\1", u.path)]  # …_720p.mp4
+    return [f"https://{u.netloc}{path}" + (f"?{u.query}" if u.query else "") for path in dict.fromkeys(paths) if path != u.path]
 
 
 # A page's own picture, for links that lead to a page about a picture rather than to the file,
@@ -965,6 +1027,7 @@ def expected_files(tmp, sub):
 
 
 UNREACHABLE = "Could not reach the site. Check your connection, and that no firewall is blocking Grabbit."
+SILENT = "Nothing is coming through. Check your connection. If you use a firewall such as LuLu, allow Grabbit in it."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
@@ -1011,8 +1074,10 @@ FAILURES = [
 # Failures that a second try won't fix.
 PERMANENT = ("drm", "login", "private", "missing")
 
-# Failures where the browser may still get the file, since that is where the login is.
-ASK_BROWSER = ("login", "cookies", "private", "refused", "missing", "ratelimit", "check", "filetype", "unsupported", "failed")
+# Failures where the browser may still get the file: the login is there, and some servers (ASOS) never answer
+# anything but a browser.
+ASK_BROWSER = ("login", "cookies", "private", "refused", "missing", "ratelimit", "check", "filetype", "unsupported",
+               "failed", "timeout", "network")
 
 
 def explain(errors, missing_tools):
@@ -1178,6 +1243,10 @@ def run_download(cmd, tmp, deadline):
                 pass
 
 
+# What QuickTime and Premiere can't open.
+CONVERTED = {"vp8", "vp9", "av1"}
+
+
 def codec_from_ffmpeg(text):
     """The codec of the first video stream, from what `ffmpeg -i` prints."""
     m = re.search(r"Stream #\S+.*?: Video: (\w+)", text)
@@ -1198,7 +1267,7 @@ def needs_conversion(path):
     if path.suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
         return False
     try:
-        return video_codec(path) in {"vp8", "vp9", "av1"}
+        return video_codec(path) in CONVERTED
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
@@ -1344,8 +1413,9 @@ def site_cookies(path, urls, browser):
 
 
 def file_command(link, referer, target):
-    return (["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G", "-A", USER_AGENT]
-            + WEB_ONLY + (["-e", referrer(referer, link)] if referer else []) + ["-o", str(target), link])
+    # The browser can fetch what is on a page in it, so then there is no use in waiting long for an answer.
+    page = ["--connect-timeout", "8", "--speed-limit", "1", "--speed-time", "10", "-e", referrer(referer, link)] if referer else []
+    return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY + page + ["-o", str(target), link]
 
 
 # ---------------------------------------------------------------- the largest version
@@ -1489,6 +1559,57 @@ def largest(files):
                 moves(guess) or not moves(shown)) and shows_the_same(guess, shown, sizes):
             best = guess
     return best
+
+
+# Enough of a video file to hold its index, when that comes first, as it does in nearly all files on the web.
+BEGINNING = 1_000_000
+
+
+def beginnings_command(links, referer, folder):
+    """Fetches the start of several video files at once, as 0, 1, 2 … in a folder. Some servers send the whole file
+    when asked for a part, so head stops them."""
+    curl = shlex.join(["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--connect-timeout", "6", "--max-time", "10",
+                       "-r", f"0-{BEGINNING - 1}", "-A", USER_AGENT] + WEB_ONLY
+                      + (["-e", referrer(referer, *links)] if referer else []))
+    parts = [f"{curl} {shlex.quote(link)} | /usr/bin/head -c {BEGINNING} > {shlex.quote(str(Path(folder) / str(i)))} &"
+             for i, link in enumerate(links)]
+    return ["/bin/sh", "-c", "\n".join(parts + ["wait"])]
+
+
+def about_video(path):
+    """(codec, width, height, seconds) of a video file, or of the start of one. None if that doesn't say."""
+    text = probe(path)
+    size = re.search(r"Stream #\S+.*?: Video: (\w+).*?[, ](\d{2,5})x(\d{2,5})", text)
+    length = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", text)
+    seconds = sum(float(n) * by for n, by in zip(length.groups(), (3600, 60, 1))) if length else 0
+    return (size[1], int(size[2]), int(size[3]), seconds) if size else None
+
+
+def best_video(links, sure, folder, compatible):
+    """Which of these versions of one video to fetch, from how each of them starts: the largest, or with "Compatible"
+    the largest up to 1080p, and of those about as large, one that doesn't have to be converted. The first ones are
+    sure to be the same video, and can be all of it when the page plays a sample. The last is the one the page plays.
+    The rest have to be as long as that. All have its shape."""
+    found = {}
+    for i, link in enumerate(links):
+        file = Path(folder) / str(i)
+        if file.is_file() and file.stat().st_size and (about := about_video(file)):
+            found[link] = about
+    shown = found.get(links[-1])
+    if not shown:  # Its index comes last. What is sure to be the same is at least as good.
+        return next((x for x in links[:sure] if x in found), links[-1])
+    shape, seconds = shown[1] / shown[2], shown[3]
+    same = [x for i, x in enumerate(links) if x in found and abs(found[x][1] / found[x][2] / shape - 1) < .03
+            and (i < sure or x == links[-1] or abs(found[x][3] - seconds) <= max(.5, seconds * .02))]
+    area = {x: found[x][1] * found[x][2] for x in same}
+    if compatible:
+        fits = [x for x in same if min(found[x][1:3]) <= 1088]
+        same = fits or [min(same, key=area.get)]
+    most = max(map(area.get, same))
+    same = [x for x in same if area[x] >= most * .9]
+    longest = max(found[x][3] for x in same)
+    same = [x for x in links[:sure] + [links[-1]] + links[sure:] if x in same and found[x][3] >= longest - 1]
+    return min(same, key=lambda x: compatible and found[x][0] in CONVERTED)
 
 
 # ---------------------------------------------------------------- streams
@@ -2051,7 +2172,15 @@ def build_commands(post, tmp, config):
             target = Path(tmp) / "f" / "download"
             target.parent.mkdir(exist_ok=True)
             links = post.get("larger", []) + [post["media"]]
-            if maybe := [x for x in post.get("perhaps", []) if x not in links][:3]:
+            maybe = [x for x in post.get("perhaps", []) if x not in links]
+            if post.get("kind") == "video":
+                # The start of each version tells which is best. download() puts that one in front of the one the page plays.
+                if (maybe or len(links) > 1) and tool("ffmpeg"):
+                    (Path(tmp) / "m").mkdir(exist_ok=True)
+                    post["versions"] = links[:-1] + maybe[:7] + links[-1:]
+                    commands.append((beginnings_command(post["versions"], post.get("referer"), Path(tmp) / "m"), "m"))
+                    links = links[-1:]
+            elif maybe := maybe[:3]:
                 (Path(tmp) / "s").mkdir(exist_ok=True)
                 commands.append((versions_command(maybe + links[-2:], post.get("referer"), Path(tmp) / "s"), "s"))
             if post.get("shown"):  # If the link led to a page and not to a file.
@@ -2219,7 +2348,7 @@ def download(post):
                 errors.append("Found no pictures or videos")
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
-        for cmd, sub in commands:
+        for at, (cmd, sub) in enumerate(commands):
             # Whatever answered before this, this one gets its own time to start.
             deadline = max(deadline, time.monotonic() + IDLE_SECONDS)
             try:
@@ -2245,13 +2374,24 @@ def download(post):
                         deadline = time.monotonic() + IDLE_SECONDS
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob("*"))):
                         break
+                if sub == "f" and code == 28 and post.get("referer"):  # It took too long.
+                    raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=err.encode())
                 if sub == "s":
                     # Several versions of one picture. Those that are only guesses say nothing about what went wrong.
                     best = largest([Path(tmp) / "s" / str(i) for i in range(cmd.count("-o"))])
                     if not best:
+                        if err.count("curl: (28)") == cmd.count("-o"):  # Nor will the server answer the next question.
+                            return result(False, SILENT, reason="timeout", **about)
                         continue
                     best.rename(Path(tmp) / "f" / "download")
                     code, err, sub = 0, "", "f"
+                if sub == "m":
+                    best = best_video(post["versions"], len(post.get("larger", [])), Path(tmp) / "m",
+                                      config.get("quality", "compatible") == "compatible")
+                    shutil.rmtree(Path(tmp) / "m", ignore_errors=True)
+                    if best != post["media"]:
+                        commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
+                    continue
                 errors.append(err)
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
@@ -2260,11 +2400,10 @@ def download(post):
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
-                if sub == "s":
+                if sub in "ms":
                     continue
                 errors.append((e.stderr or b"").decode(errors="replace"))
-                return result(False, "Nothing is coming through. Check your connection. If you use a firewall such as LuLu, allow Grabbit in it.",
-                              reason="timeout", **about)
+                return result(False, SILENT, reason="timeout", **about)
             except OSError:
                 continue
             if sub == "f":

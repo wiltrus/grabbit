@@ -396,16 +396,26 @@ const pick = outside => {
         // loading may be a preview in front of a picture, so it only counts as a last resort.
         function fromVideo(video, pageAllowed, last) {
             if (isAd(video.currentSrc || video.src)) return behindAd(video, pageAllowed)
-            const src = video.currentSrc || video.src || video.querySelector("source[src]")?.src
-                || video.getAttribute("data-src")
+            const sources = [...video.querySelectorAll("source")].map(e => e.src || e.getAttribute("data-src"))
+            const src = video.currentSrc || video.src || sources.find(Boolean) || video.getAttribute("data-src")
             const file = withPage(src)
-            if (file || !pageAllowed || !(last || src || video.srcObject)) return file
+            if (file) return file + others(file, [video.getAttribute("data-src"), ...sources])
+            if (!pageAllowed || !(last || src || video.srcObject)) return file
             const link = withPage(video.closest("a[href]")?.href)
             if (link) return link.split("#")[0]
             const found = streams(video)
             // A whole file, as chats have them, and not a stream.
             const whole = !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
             return whole || location.href + found
+        }
+
+        // The other files a video can be played from: another format, or another size for another screen. The browser
+        // takes the first that will do. save.py takes the best.
+        function others(file, links) {
+            const found = new Set(links.map(link => withPage(link).split("#")[0]))
+            found.delete(file.split("#")[0])
+            return [...found].filter(link => link && !/\.(?:m3u8|mpd)$/i.test(new URL(link).pathname)).slice(0, 6)
+                .map(link => "&grabbit-file=" + encodeURIComponent(link)).join("")
         }
 
         // A video in pieces plays from blob:, and says nothing about where it came from. The page had to
@@ -580,13 +590,33 @@ const pick = outside => {
             return found
         }
 
+        // The arrow on a video or its still, when it is a picture of its own. It isn't what was pointed at, so it
+        // only counts if nothing is behind it.
+        let arrow = ""
+        const PLAY = /(?:^|[^a-z]|big|icon|btn|button|video)play(?:$|[^a-z]|btn|button|icon|arrow|circle)|^(?:spill av|se video)/i
+        function isPlay(element, file) {
+            const box = element.getBoundingClientRect ? element.getBoundingClientRect() : {}
+            if (!(Math.max(box.width, box.height) <= 240)) return false
+            const named = /^https:/.test(file) ? new URL(file).pathname.split("/").pop().replace(/\.\w+$/, "") : ""
+            const words = [element, ...around(element, 3).slice(1)].filter((e, i) => !i || /^(?:A|BUTTON)$/.test(e.tagName))
+                .flatMap(e => [e.getAttribute("aria-label"), e.getAttribute("title"), e.getAttribute("alt"), e.getAttribute("class")])
+            return [named, ...words].some(text => PLAY.test(text || ""))
+        }
+
         function backgroundOf(element) {
             const view = document.defaultView
             const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
-            const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(style?.backgroundImage || "")
+            const image = style?.backgroundImage || ""
+            const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(image)
             if (!m || tooSmall(element)) return ""
+            // image-set() holds the same picture for screens with more and more dots.
+            const set = [...image.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*([\d.]+)(?:dppx|x)/g)].sort((a, b) => b[3] - a[3])
+            const link = set[0]?.[2] || m[2]
             // Icons and patterns are often written into the style sheet too, but they are short.
-            return withPage(m[2]) || svgData(m[2]) || (ONLY_HERE.test(m[2]) && (m[2].startsWith("blob:") || m[2].length > 20000) ? m[2] : "")
+            const found = withPage(link) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
+            if (!found || !isPlay(element, found)) return found
+            arrow = arrow || found
+            return ""
         }
 
         // The element and a few of its parents, below <body>.
@@ -633,7 +663,7 @@ const pick = outside => {
         // The picture or video that fills most of the layer's box. Unlike underneath(), it also finds
         // pictures that don't react to the pointer (pointer-events: none). The one showing wins when
         // several lie on top of each other, like the slides of a carousel.
-        function covered(element) {
+        function covered(element, skip) {
             if (!element.getBoundingClientRect) return null
             const box = covers(element)
             if (!box.width || !box.height) return null
@@ -643,7 +673,7 @@ const pick = outside => {
                     const r = e.getBoundingClientRect()
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    if (width <= 0 || height <= 0 || width * height < most || !isShowing(e)) continue
+                    if (e === skip || width <= 0 || height <= 0 || width * height < most || !isShowing(e)) continue
                     best = e
                     most = width * height
                 }
@@ -682,7 +712,7 @@ const pick = outside => {
 
         // A background picture under a layer that isn't in it, or on a box further out: a large picture with
         // its title in several boxes on top. Never the wallpaper of the whole page, or a pattern.
-        function backdrop(element) {
+        function backdrop(element, most = Infinity) {
             const view = document.defaultView
             if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
             const box = element.getBoundingClientRect()
@@ -692,7 +722,7 @@ const pick = outside => {
                 if (e === document.body || e === document.documentElement) continue
                 const r = e.getBoundingClientRect(), style = view.getComputedStyle(e)
                 if (!/url\(/.test(style.backgroundImage) || style.position === "fixed" || r.height > view.innerHeight * 1.1) continue
-                if (r.width * r.height * 2 < box.width * box.height || !isShowing(e)) continue
+                if (r.width * r.height * 2 < box.width * box.height || r.width * r.height > most || !isShowing(e)) continue
                 const repeats = style.backgroundRepeat || "repeat", size = style.backgroundSize || "auto"
                 if (!/no-repeat/.test(repeats) && !/cover|contain|100%/.test(size)) continue
                 const found = take(e, backgroundOf(e))
@@ -819,7 +849,8 @@ const pick = outside => {
             const picture = img ? bestImage(img) : ""
             const behind = picture && playingBehind(img, pageAllowed)
             if (behind) return behind
-            if (picture) return picture
+            arrow = picture && isPlay(img, picture) ? picture : ""
+            if (picture && !arrow) return picture
             const object = element.closest("object, embed")
             const file = object ? mediaLink(object.getAttribute("data") || object.getAttribute("src")) : ""
             if (file) return file
@@ -841,7 +872,7 @@ const pick = outside => {
                 if (own) return own
             }
             // 4. A background picture on the element or a parent.
-            const below = [...underneath(element), covered(element)].filter(Boolean)
+            const below = [...underneath(element), covered(element, arrow && img)].filter(e => e && !(arrow && e === img))
             for (const e of around(element, 4)) {
                 const found = backgroundOf(e)
                 // Something shown until the real picture has loaded in front of it doesn't count.
@@ -863,8 +894,11 @@ const pick = outside => {
                 if (frames.length > 1) break
             }
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element)
-            const found = (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "")
+            const card = ofCard(element), all = card && covers(element.closest("a[href]")), own = card?.getBoundingClientRect()
+            // A name or a logo on top of a large background isn't what that link is about.
+            const most = card ? all.width * all.height * 1.3 : 0
+            const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             if (!layers.length) return found

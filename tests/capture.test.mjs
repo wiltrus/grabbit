@@ -150,6 +150,18 @@ test("Any site: a video file, or the page when the video streams", () => {
     assert.equal(run(PAGE, player, "#x"), STREAMS)
 })
 
+test("Any site: the other files of a video go along, so the best can be chosen", () => {
+    const file = (...names) => names.map(name => "&grabbit-file=" + encodeURIComponent("https://example.com/" + name)).join("")
+    const html = `<video id=x data-src="/v-big.mp4"><source src="/v.webm"><source src="/v.mp4"><source data-src="/v.mp4"><source src="/v.m3u8">
+        <source src="http://example.com/old.mp4"></video>`
+    assert.equal(run(PAGE, html, "#x"), "https://example.com/v.webm" + FROM + file("v-big.mp4", "v.mp4"))
+    // One that only has its address in a data attribute until it is needed.
+    assert.equal(run(PAGE, `<video id=x><source data-src="/later.mp4"></video>`, "#x"), "https://example.com/later.mp4" + FROM)
+    // Never more than a few.
+    const many = `<video id=x src="/0.mp4">${[...Array(12).keys()].map(n => `<source src="/${n}.mp4">`).join("")}</video>`
+    assert.equal(run(PAGE, many, "#x").split("&grabbit-file=").length, 7)
+})
+
 test("Known sites keep their own rules, and fall back to the picture under the pointer", () => {
     const tweet = `<article data-testid="tweet"><img id=x src="https://pbs.twimg.com/media/a.jpg">
         <a href="/user/status/111"><time>1h</time></a></article>`
@@ -270,6 +282,26 @@ test("Any site: a background picture under a layer next to it, or further out", 
     assert.equal(page.at("text"), "")
     // Never a pattern, the background of a long page or one that stays put behind everything.
     for (const id of ["onpaper", "onlong", "onwall"]) assert.equal(page.at(id), "", id)
+})
+
+test("Any site: a name on top of a large background isn't the picture of the card", () => {
+    // Both have an empty link over all of it. The other has its picture in front of a pattern.
+    const page = placed(`<div><div id=banner style="background: url(/drone.jpg) center / cover no-repeat"></div><img id=name src="/name.svg"><a id=drone href="/drone"></a></div>
+            <div><div id=mark style="background: url(/mark.png) no-repeat"></div><img id=photo src="/camera.jpg"><a id=camera href="/camera"></a></div>`,
+        { banner: [0, 0, 1200, 600], name: [400, 50, 400, 100], drone: [0, 0, 1200, 600],
+          mark: [0, 700, 600, 500], photo: [0, 700, 600, 400], camera: [0, 700, 600, 500] })
+    const { document } = page.dom.window, id = name => document.getElementById(name)
+    document.elementsFromPoint = (x, y) => y < 600 ? [id("drone"), id("banner")] : [id("camera"), id("mark")]
+    assert.equal(page.at("drone"), "https://example.com/drone.jpg" + FROM)
+    assert.equal(page.at("camera"), "https://example.com/camera.jpg" + FROM)
+})
+
+test("Any site: a background with one picture for each kind of screen", () => {
+    const dom = new JSDOM(`<div id=x></div>`, { url: PAGE })
+    const { document, location } = dom.window, plain = dom.window.getComputedStyle.bind(dom.window)
+    dom.window.getComputedStyle = (e, pseudo) => e.id !== "x" ? plain(e, pseudo)
+        : { backgroundImage: 'image-set(url("https://example.com/a.jpg") 1dppx, url("https://example.com/a@3x.jpg") 3dppx, url("https://example.com/a@2x.jpg") 2dppx)' }
+    assert.equal(resolve(sites, location, document, document.getElementById("x")), "https://example.com/a@3x.jpg" + FROM)
 })
 
 test("Any site: a <source> for phones is left alone", () => {
@@ -624,6 +656,33 @@ test("Any site: a playing video wins over its still and over the arrow on its bu
     assert.equal(page.at("arrow"), "https://example.com/film.mp4" + FROM)
     assert.equal(page.at("logo"), "https://example.com/logo.png" + FROM)
     assert.equal(playing(html, boxes(0)).at("still"), "https://example.com/still.jpg" + FROM)  // Not started.
+})
+
+test("Any site: an arrow that is a picture itself isn't what was pointed at", () => {
+    const arrows = [
+        `<img id=x src="/images/bigplay.png">`,
+        `<img id=x src="/1.png" alt="Spill av">`,
+        `<button aria-label="Play video"><img id=x src="/2.png"></button>`,
+        `<a href="/film" class="btn-play"><img id=x src="/3.png"></a>`,
+        `<div id=x style="background: url(/icons/play-button.svg) no-repeat"></div>`,
+    ]
+    for (const arrow of arrows) {
+        // On top of the still, on top of the video, and on top of a background.
+        const boxes = { x: [260, 160, 80, 80], under: [0, 0, 600, 400] }
+        const still = placed(`<div><img id=under src="/still.jpg">${arrow}</div>`, boxes)
+        assert.equal(still.at("x"), "https://example.com/still.jpg" + FROM, arrow)
+        const film = placed(`<div><video id=under src="/film.mp4"></video>${arrow}</div>`, boxes)
+        assert.equal(film.at("x"), "https://example.com/film.mp4" + FROM, arrow)
+        const behind = placed(`<div id=under style="background: url(/hero.jpg) center / cover">${arrow}</div>`, boxes)
+        assert.equal(behind.at("x"), "https://example.com/hero.jpg" + FROM, arrow)
+        // Alone it is a picture like any other.
+        assert.match(placed(`<div>${arrow}</div>`, { x: [260, 160, 80, 80] }).at("x"), /^https:\/\/example\.com\/.*#grabbit-from=/, arrow)
+    }
+    // A picture of a play, and a large one.
+    for (const [name, box] of [["displays", [0, 0, 200, 200]], ["play", [0, 0, 600, 400]]]) {
+        const page = placed(`<div><img id=under src="/still.jpg"><img id=x src="/${name}.jpg"></div>`, { x: box, under: [0, 0, 600, 400] })
+        assert.equal(page.at("x"), `https://example.com/${name}.jpg` + FROM)
+    }
 })
 
 test("Any site: the play button of a player built from web components", () => {

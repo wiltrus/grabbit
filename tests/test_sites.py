@@ -889,7 +889,29 @@ class MoreSites(unittest.TestCase):
             "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/newsletter/a.jpg?1798":
                 "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/original/a.jpg",
             "https://d13mryl9xv19vu.cloudfront.net/e8d0_sm_motion.webp": "https://d13mryl9xv19vu.cloudfront.net/e8d0_md_motion.webp",
-            "https://dm.savee-cdn.com/asset-image/w420/6b2b.avif": "https://dm.savee-cdn.com/asset-image/original/6b2b.avif",
+            "https://dm.savee-cdn.com/asset-video/w420/6b2b.mp4": "https://dm.savee-cdn.com/asset-video/original/6b2b.mp4",
+            "https://i-p.rmcdn.net/5f2b/1/image-a.png?w=827&e=webp&nll=true": "https://i-p.rmcdn.net/5f2b/1/image-a.png",
+            "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/2f/a.jpg?w=300&h=300&s=1":
+                "https://dynamic-media-cdn.tripadvisor.com/media/photo-o/2f/a.jpg",
+            "https://images.lensculture.com/image/13175e0b-8796-45c7-b6f7-a21d8602af79/quality=75,height=636":
+                "https://images.lensculture.com/dynamic/13175e0b-8796-45c7-b6f7-a21d8602af79/fit=scale-down,width=9999",
+            "https://media.ntslive.co.uk/crop/770x770/a-1_1766620800.jpeg": "https://media.ntslive.co.uk/resize/3000x3000/a-1_1766620800.jpeg",
+            "https://cdn2.suno.ai/image_13175e0b-8796-45c7-b6f7-a21d8602af79.jpeg":
+                "https://cdn2.suno.ai/image_large_13175e0b-8796-45c7-b6f7-a21d8602af79.jpeg",
+            "https://cf.bstatic.com/xdata/images/hotel/square240/7.webp?k=8f2a&o=": "https://cf.bstatic.com/xdata/images/hotel/max1280x900/7.webp?k=8f2a&o=",
+            "https://www.moviestillsdb.com/i/160x/abc1/the-film-sm.jpg": "https://www.moviestillsdb.com/i/500x/abc1/the-film-lg.jpg",
+            "https://1.bp.blogspot.com/-a/Xb/AAA/w640-h480/a.jpg": "https://1.bp.blogspot.com/-a/Xb/AAA/s0/a.jpg",
+            "https://blogger.googleusercontent.com/img/b/R29/AVvXsE/s320-rw/a.png": "https://blogger.googleusercontent.com/img/b/R29/AVvXsE/s0/a.png",
+            "https://webimg.blob.core.windows.net/kremmerhuset/prodimages/cardthumb/1.jpg":
+                "https://webimg.blob.core.windows.net/kremmerhuset/prodimages/big/1.jpg",
+            "https://preview.redd.it/a-title-with-words-v0-k3x9abcd.jpeg?width=640&auto=webp&s=0f": "https://i.redd.it/k3x9abcd.jpeg",
+            "https://preview.redd.it/k3x9abcd.png?width=640&s=0f": "https://i.redd.it/k3x9abcd.png",
+            "https://files.slack.com/files-tmb/T01-F02-0f3a/a_picture_720.png": "https://files.slack.com/files-pri/T01-F02/a_picture.png",
+            "https://pbs.twimg.com/media/Gabc-1_x?format=png&name=small": "https://pbs.twimg.com/media/Gabc-1_x?format=png&name=orig",
+            "https://pbs.twimg.com/media/Gabc-1_x.jpg:large": "https://pbs.twimg.com/media/Gabc-1_x?format=jpg&name=orig",
+            "https://media.discordapp.net/attachments/1/2/a.png?ex=6b&is=6a&hm=0f&=&format=webp&width=550&height=310":
+                "https://cdn.discordapp.com/attachments/1/2/a.png?ex=6b&is=6a&hm=0f",
+            "https://i.imgur.com/AbC12_lq.mp4": "https://i.imgur.com/AbC12.mp4",
             "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg":
                 "https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
             "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg": "https://media.tate.org.uk/art/images/work/N/N01/N01981_10.jpg",
@@ -928,10 +950,18 @@ class MoreSites(unittest.TestCase):
             "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3_384_N.webp?method=shortest": [
                 "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3.png",
                 "https://cdn.midjourney.com/a272c087-30c3-406d-aad0-e1f9e4f08c29/0_3.jpeg"],
-            "https://assets.mixkit.co/videos/28294/28294-360.mp4": ["https://assets.mixkit.co/videos/28294/28294-2160.mp4",
-                                                                   "https://assets.mixkit.co/videos/28294/28294-1080.mp4"],
-            "https://cdn.pixabay.com/video/2026/12/20/397223_tiny.mp4": ["https://cdn.pixabay.com/video/2026/12/20/397223_large.mp4",
-                                                                        "https://cdn.pixabay.com/video/2026/12/20/397223_medium.mp4"],
+            "https://dm.savee-cdn.com/asset-image/w420/6b2b.avif": ["https://dm.savee-cdn.com/asset-image/original/6b2b.jpg",
+                                                                    "https://dm.savee-cdn.com/asset-image/original/6b2b.avif"],
+            "https://assets.mixkit.co/videos/28294/28294-360.mp4": [
+                f"https://assets.mixkit.co/videos/28294/28294-{size}.mp4" for size in (2160, 1080, 720)],
+            "https://cdn.pixabay.com/video/2026/12/20/397223_tiny.mp4": [
+                f"https://cdn.pixabay.com/video/2026/12/20/397223_{size}.mp4" for size in ("large", "medium", "small")],
+            "https://cdn.coverr.co/videos/a-street-4051/360p.mp4": [
+                f"https://cdn.coverr.co/videos/a-street-4051/{size}p.mp4" for size in (2160, 1080, 720)],
+            "https://videos.pexels.com/video-files/7565438/7565438-sd_360_640_25fps.mp4": [
+                "https://www.pexels.com/download/video/7565438/" + size for size in ("", "?h=1080&w=1920", "?h=1920&w=1080")],
+            "https://video.wixstatic.com/video/11062b_0f/480p/mp4/file.mp4": [
+                f"https://video.wixstatic.com/video/11062b_0f/{size}p/mp4/file.mp4" for size in (1080, 720)],
         }
         for link, best in several.items():
             with self.subTest(link=link):
@@ -940,7 +970,8 @@ class MoreSites(unittest.TestCase):
         for link in ("https://i.imgur.com/abc.jpg", "https://res.cloudinary.com/x/video/upload/w_300/v17/a.mp4",
                      "https://cdn.sanity.io/images/jlrwvnbf/production/7696b39908e27dd7f0c864491bd7a5f434422fd3-3000x2000.jpg",
                      "https://images.are.na/not-json", "https://images.are.na/" + base64.b64encode(b'{"key":"../a"}').decode(),
-                     "https://akamai.vgc.no/v2/images/a?w=2160&s=abc", "https://static.example.com/uploads/a.jpg?v=2"):
+                     "https://akamai.vgc.no/v2/images/a?w=2160&s=abc", "https://static.example.com/uploads/a.jpg?v=2",
+                     "https://pbs.twimg.com/profile_images/1/a_400x400.jpg", "https://assets.mixkit.co/videos/28294/28294-2160.mp4/a"):
             with self.subTest(link=link):
                 self.assertEqual(save.larger(link), [])
 
@@ -954,6 +985,8 @@ class MoreSites(unittest.TestCase):
             "https://example.com/thumb.php?src=http://example.org/a.jpg&w=90": "https://example.org/a.jpg",
             "https://imgs.search.brave.com/zsKg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9leGFt/cGxlLm9yZy9hLmpw/Zz93PTk": "https://example.org/a.jpg?w=9",
             "https://example.com/insecure/fit/300/aHR0cDovL2V4YW1wbGUub3JnL2EuanBn.webp": "https://example.org/a.jpg",
+            "https://images-ext-1.discordapp.net/external/0fXy_-/%3Fw%3D9/https/example.org/a.jpg?width=400": "https://example.org/a.jpg?w=9",
+            "https://images-ext-1.discordapp.net/external/0fXy_-/https/router.local/a.jpg": None,
             "https://example.com/aHR0cNotReally/a": None,
             "https://example.com/show?u=user&image=big": None,  # Names no picture.
             "https://example.com/a.jpg?w=640": None,
@@ -974,9 +1007,28 @@ class MoreSites(unittest.TestCase):
     def test_guesses_for_any_site(self):
         cases = {
             "https://example.com/a.jpg?w=640&q=75&v=3": ["https://example.com/a.jpg?v=3"],
-            "https://example.com/a.jpg?width=640&s=0ab1": [],  # Signed.
+            "https://example.com/a.jpg?width=640&s=0ab1c2d3e4f5": [],  # Signed.
+            "https://example.com/a.jpg?width=640&s=1200&h=0ab1c2d3e4f5": ["https://example.com/a.jpg?h=0ab1c2d3e4f5"],
+            "https://example.com/a.jpg?$large$&v=3": ["https://example.com/a.jpg?v=3"],
+            "https://example.com/a.jpg?twic=v1/resize=400": ["https://example.com/a.jpg"],
+            "https://example.com/a.jpg?tr=w-400&updatedAt=1": ["https://example.com/a.jpg?updatedAt=1"],
             "https://example.com/a.jpg": [],
             "https://example.com/image/upload/c_fill,w_400/q_auto/v1/a.jpg": ["https://example.com/image/upload/v1/a.jpg"],
+            "https://example.com/image/upload/f_auto,q_auto:best/if_w_gt_1920,w_1920/a_b.jpg": ["https://example.com/image/upload/a_b.jpg"],
+            "https://res.cloudinary.com/x/image/upload/x_3,w_70,c_crop,g_xy_center/c_pad,d_missing.jpg,w_38/Auto%2Fa.jpg": [
+                "https://res.cloudinary.com/x/image/upload/Auto%2Fa.jpg"],
+            "https://img.example.com/images/c_crop,w_650,h_464/q_auto/f_auto/site/2026/a_1.jpg": ["https://img.example.com/images/site/2026/a_1.jpg"],
+            "https://example.com/image/cache/catalog/demo/a_1-500x500.jpg": ["https://example.com/image/catalog/demo/a_1.jpg",
+                                                                            "https://example.com/image/cache/catalog/demo/a_1.jpg"],
+            "https://example.com/media/pages/work/0f3a-17/a-1200x.jpg": ["https://example.com/media/pages/work/0f3a-17/a.jpg"],
+            "https://example.com/media/a-800x600-crop.jpg": ["https://example.com/media/a.jpg"],
+            "https://example.com/files/a_1920x1080.png": ["https://example.com/files/a.png"],
+            "https://cms.example.com/medium_a_photo_0f3a5c7e9b.jpg": ["https://cms.example.com/a_photo_0f3a5c7e9b.jpg"],
+            "https://ucarecdn.example.com/13175e0b-8796-45c7-b6f7-a21d8602af79/-/preview/600x600/-/quality/smart/a.jpg": [
+                "https://ucarecdn.example.com/13175e0b-8796-45c7-b6f7-a21d8602af79/"],
+            "https://ik.example.com/site/tr:w-400,h-300/a.jpg": ["https://ik.example.com/site/a.jpg"],
+            "https://eu.example.com/AbC/resize=fit:crop,height:400,width:600/output=format:webp/0Xy": ["https://eu.example.com/AbC/0Xy"],
+            "https://shop.example.com/1234-home_default/a-shoe.jpg": ["https://shop.example.com/1234/a-shoe.jpg"],
             "https://example.com/sites/default/files/styles/wide/public/2026/a.jpg.webp?itok=x": [
                 "https://example.com/sites/default/files/2026/a.jpg?itok=x"],
             "https://example.com/media/catalog/product/cache/0123456789abcdef0123456789abcdef/a/b/a.jpg": [
@@ -1011,6 +1063,20 @@ class MoreSites(unittest.TestCase):
             self.assertEqual(save.perhaps_larger("https://example.com/cdn-cgi/image/width=640/https://i.imgur.com/abc_d.webp?w=9"),
                              ["https://i.imgur.com/abc.jpg", "https://i.imgur.com/abc_d.webp",
                               "https://example.com/cdn-cgi/image/quality=95/https://i.imgur.com/abc_d.webp"])
+
+    def test_guesses_for_a_video(self):
+        cases = {
+            "https://example.com/media/a_720p.mp4": ["https://example.com/media/a_1080p.mp4"],
+            "https://example.com/media/540/a-360.mp4?v=2": ["https://example.com/media/540/a-1080.mp4?v=2"],
+            "https://res.cloudinary.com/x/video/upload/w_300,q_auto/f_auto/v17/a.mp4": ["https://res.cloudinary.com/x/video/upload/v17/a.mp4"],
+            "https://example.com/media/a-1720.mp4": [],
+            "https://example.com/media/a_1080p.mp4": [],
+            "https://assets.mixkit.co/videos/28294/28294-360.mp4": [],  # What is known isn't guessed at.
+            "https://static.vecteezy.com/system/a_720p.mp4": [],  # Sold.
+        }
+        for link, guesses in cases.items():
+            with self.subTest(link=link):
+                self.assertEqual(save.perhaps_larger_video(link), guesses)
 
     def test_larger_nextjs(self):
         def link(source):

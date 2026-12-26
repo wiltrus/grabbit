@@ -4,6 +4,7 @@ import ast
 import importlib.util
 import json
 import math
+import re
 import signal
 import subprocess
 import sys
@@ -919,9 +920,11 @@ class PageAgain(unittest.TestCase):
                          ["https://work.example.com/wp-content/uploads/a.jpg", "https://work.example.com/wp-content/uploads/a-300x200.jpg"])
         self.assertEqual(ask("https://work.example.com/file.png" + page + "&grabbit-image=https%3A%2F%2Ffiles.example.net%2Fsmall.png"),
                          ["https://work.example.com/file.png", "https://files.example.net/small.png"])
-        # Not when it came, when nothing answers, or for what isn't one file: a page, a player, a post.
+        # Some servers never answer anything but a browser.
+        self.assertEqual(ask("https://files.example.net/a.png" + page, "timeout"), ["https://files.example.net/a.png"])
+        # Not when it came, when the disk is full, or for what isn't one file: a page, a player, a post.
         self.assertIsNone(ask("https://files.example.net/a.png" + page, None, ok=True))
-        self.assertIsNone(ask("https://files.example.net/a.png" + page, "timeout"))
+        self.assertIsNone(ask("https://files.example.net/a.png" + page, "full"))
         self.assertIsNone(ask("https://files.example.net/a.png"))
         self.assertIsNone(ask("https://work.example.com/board" + page))
         self.assertIsNone(ask("https://player.example.net/1" + page + "&grabbit-frame"))
@@ -1218,12 +1221,12 @@ class LargestVersion(unittest.TestCase):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>'
         self.assertEqual(self.largest(svg, drawing(240, 160)), 0)
 
-    def grab(self, files, stalls=()):
+    def grab(self, files, stalls=(), silent=False, page=""):
         """Saves self.PAGE from a web with these files."""
         self.asked = []
 
         def run(cmd, tmp, deadline):
-            links = [a for a in cmd if a.startswith("https://")]
+            links = [a for before, a in zip([""] + cmd, cmd) if a.startswith("https://") and before != "-e"]
             targets = [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-o"]
             self.asked.append(links)
             for link, target in zip(links, targets):
@@ -1231,11 +1234,21 @@ class LargestVersion(unittest.TestCase):
                     target.write_bytes(files[link])
             if len(links) in stalls:
                 raise subprocess.TimeoutExpired(cmd, 15)
+            if silent:
+                return 28, deadline, "curl: (28) Connection timed out\n" * len(links)
             return (0 if all(link in files for link in links) else 56), deadline, "curl: (56) error: 404"
 
         with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", dict), \
                 mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", return_value=False):
-            return save.save_post(self.PAGE)
+            return save.save_post(self.PAGE + page)
+
+    def test_a_server_that_never_answers_is_asked_once(self):
+        page = "#grabbit-from=https%3A%2F%2Fexample.com%2Fshop"
+        out = self.grab({}, silent=True, page=page)
+        self.assertEqual((out["ok"], out["reason"], self.asked), (False, "timeout", [[self.WHOLE, self.PAGE]]))
+        with mock.patch.object(self, "PAGE", "https://example.com/a.svg"):  # Nothing to guess at.
+            out = self.grab({}, silent=True, page=page)
+        self.assertEqual((out["ok"], out["reason"], self.asked), (False, "timeout", [["https://example.com/a.svg"]]))
 
     def test_a_grab_tries_the_guesses_together_with_the_page_s_own(self):
         out = self.grab({self.WHOLE: drawing(960, 640), self.PAGE: drawing(240, 160)})
@@ -1260,6 +1273,100 @@ class LargestVersion(unittest.TestCase):
         out = self.grab({})
         self.assertFalse(out["ok"])
         self.assertEqual(self.asked, [[self.WHOLE, self.PAGE], [self.PAGE]])
+
+
+class BestVideo(unittest.TestCase):
+    """The step that reads the start of each version of a video, and picks the one to fetch."""
+
+    MP4 = "\0\0\0\x18ftypmp42"
+
+    def says(self, path):
+        """What ffmpeg says about a file that holds "h264 1920x1080 30.0"."""
+        codec, size, seconds = path.read_text().removeprefix(self.MP4).split()
+        return (f"  Duration: 00:00:{seconds}, start: 0.000000, bitrate: 900 kb/s\n  Stream #0:0[0x1](und): Video: {codec} (High) "
+                f"(avc1 / 0x31637661), yuv420p(tv, bt709, progressive), {size} [SAR 1:1 DAR 16:9], 890 kb/s, 25 fps, 25 tbr")
+
+    def best(self, *versions, sure=0, compatible=True):
+        """Which of these it picks: 0 for the first. The last is the one the page plays."""
+        links = [f"https://example.com/{i}.mp4" for i in range(len(versions))]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "probe", self.says):
+            for i, about in enumerate(versions):
+                if about is not None:
+                    (Path(tmp) / str(i)).write_text(about)
+            return links.index(save.best_video(links, sure, Path(tmp), compatible))
+
+    def test_the_largest_that_fits_the_setting(self):
+        versions = "h264 3840x2160 30.0", "h264 1920x1080 30.0", "h264 1280x720 30.0", "h264 640x360 30.0"
+        self.assertEqual(self.best(*versions, sure=3), 1)
+        self.assertEqual(self.best(*versions, sure=3, compatible=False), 0)
+        self.assertEqual(self.best("h264 2160x3840 30.0", "h264 1080x1920 30.0", "h264 360x640 30.0", sure=2), 1)
+        # All are larger than 1080p: the smallest of them.
+        self.assertEqual(self.best("h264 3840x2160 30.0", "h264 2560x1440 30.0", sure=1), 1)
+
+    def test_one_that_needs_no_conversion(self):
+        self.assertEqual(self.best("vp9 1920x1080 30.0", "h264 1920x1080 30.0", "h264 640x360 30.0", sure=2), 1)
+        self.assertEqual(self.best("h264 1920x1080 30.0", "vp9 1920x1080 30.0"), 0)
+        self.assertEqual(self.best("h264 1920x1080 30.0", "vp9 1920x1080 30.0", compatible=False), 1)
+        self.assertEqual(self.best("h264 640x360 30.0", "vp9 1920x1080 30.0"), 1)  # But not at any price.
+
+    def test_a_guess_has_to_be_the_same_video(self):
+        self.assertEqual(self.best("h264 1920x1080 30.2", "h264 640x360 30.0"), 0)
+        self.assertEqual(self.best("h264 1920x1080 45.0", "h264 640x360 30.0"), 1)
+        self.assertEqual(self.best("h264 1080x1920 30.0", "h264 640x360 30.0", sure=1), 1)
+        # A page can play a sample of what is known to be the whole.
+        self.assertEqual(self.best("h264 1920x1080 45.0", "h264 640x360 06.0", sure=1), 0)
+
+    def test_what_did_not_come_or_does_not_say(self):
+        self.assertEqual(self.best(None, "h264 1280x720 30.0", "h264 640x360 30.0", sure=2), 1)
+        self.assertEqual(self.best(None, "h264 1280x720 30.0", None, sure=2), 1)
+        self.assertEqual(self.best("h264 1280x720 30.0", None), 1)  # Only a guess, with nothing to compare it with.
+        self.assertEqual(self.best(None, None, sure=1), 1)
+
+    def grab(self, link, versions, config=None):
+        """Saves a link from a web with these videos."""
+        self.asked = []
+
+        def run(cmd, tmp, deadline):
+            if cmd[0] == "/bin/sh":  # The start of each.
+                links = re.findall(r"(https://\S+?)'? \| /usr/bin/head -c 1000000 > ", cmd[2])
+                targets = [Path(tmp) / "m" / str(i) for i in range(len(links))]
+            else:
+                links, targets = cmd[-1:], [Path(cmd[cmd.index("-o") + 1])]
+            self.asked.append(links)
+            for one, target in zip(links, targets):
+                if one in versions:
+                    target.write_text(self.MP4 + versions[one])
+            return (0 if links[-1] in versions else 56), deadline, "" if links[-1] in versions else "curl: (56) error: 404"
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), \
+                mock.patch.object(save, "load_config", lambda: config or {}), mock.patch.object(save, "run_download", run), \
+                mock.patch.object(save, "is_local", lambda host: host == "router.local"), mock.patch.object(save, "probe", self.says), \
+                mock.patch.object(save, "tool", lambda name: "/bin/" + name):
+            out = save.save_post(link)
+            return out, [Path(f).read_text().removeprefix(self.MP4) for f in out["files"]]
+
+    def test_a_grab_fetches_only_the_best(self):
+        large, small = "https://example.com/film_1080p.mp4", "https://example.com/film_720p.mp4"
+        versions = {large: "h264 1920x1080 30.0", small: "h264 1280x720 30.0"}
+        out, files = self.grab(small, versions)
+        self.assertEqual((out["ok"], files, self.asked), (True, [versions[large]], [[large, small], [large]]), out)
+        # The guess was wrong, and the one the page plays is all there is.
+        out, files = self.grab(small, {small: versions[small]})
+        self.assertEqual((out["ok"], files, self.asked), (True, [versions[small]], [[large, small], [small]]), out)
+        # Nothing to choose between.
+        out, files = self.grab(large, versions)
+        self.assertEqual((files, self.asked), ([versions[large]], [[large]]))
+
+    def test_the_other_files_of_a_player(self):
+        shown, film, big = (f"https://example.com/{name}" for name in ("a.webm", "a.mp4", "a-big.mp4"))
+        extra = "".join("&grabbit-file=" + urllib.parse.quote(x, safe="") for x in (film, "http://example.com/b.mp4", "https://router.local/c.mp4", big))
+        link = shown + "#grabbit-from=https%3A%2F%2Fexample.com%2F" + extra
+        with mock.patch.object(save, "is_local", lambda host: host == "router.local"):
+            self.assertEqual(save.other_files(link), [film, big])
+            self.assertEqual(save.other_files(shown), [])
+        versions = {shown: "vp9 1920x1080 30.0", film: "h264 1920x1080 30.0", big: "h264 3840x2160 30.0"}
+        self.assertEqual(self.grab(link, versions)[1], [versions[film]])
+        self.assertEqual(self.grab(link, versions, {"quality": "best"})[1], [versions[big]])
 
 
 class WholePage(unittest.TestCase):
