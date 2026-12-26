@@ -52,8 +52,12 @@ paths = [str(HERE / "bin")]
 if not BUNDLED:
     paths = [str(SUPPORT / "bin"), *paths, str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
 os.environ["PATH"] = ":".join([*paths, "/usr/bin", "/bin"])
+# The kinds of film from before mp4, by what `file --mime-type` calls them. QuickTime and Premiere can't open them,
+# so they are saved as an mp4.
+OLD_FILMS = {"video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/x-ms-asf": ".wmv", "video/mpeg": ".mpg",
+             "video/x-flv": ".flv", "video/3gpp": ".3gp", "application/vnd.rn-realmedia": ".rm"}
 MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg",
-         ".mp4", ".webm", ".mov", ".mkv", ".m4v"}
+         ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
 SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
 IDLE_SECONDS = 15
@@ -196,7 +200,7 @@ def long_link(url):
 # ---------------------------------------------------------------- any other site
 
 GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
-GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v"}
+GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
@@ -210,6 +214,11 @@ USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1
 # Some sites (VisitNorway, Pixabay, ArtStation) turn curl away over HTTP/2, and answer it over HTTP/1.1. Of 173
 # hosts, none did the opposite.
 WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
+# Wikipedia and its kin do the opposite: they turn away a program that calls itself a browser, and one that asks for
+# more than about ten pictures in ten seconds. https://wikitech.wikimedia.org/wiki/Robot_policy
+WIKIMEDIA = re.compile(r"(?:.+\.)?(?:wikimedia|wikipedia|wiktionary|wikivoyage|wikibooks|wikisource|wikinews|wikiquote|wikidata"
+                       r"|mediawiki)\.org")
+WIKI_PAGE = re.compile(r"/wiki/[^/:]+:([^/]+)$")  # The page about a picture, only named like a file.
 # What `file --mime-type` says, and the extension to save it with.
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
               "image/avif": ".avif", "video/mp4": ".mp4", "video/quicktime": ".mov",
@@ -217,7 +226,7 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
-              "audio/ogg": ".ogg"}
+              "audio/ogg": ".ogg", **OLD_FILMS}
 
 
 def split_page(url):
@@ -352,15 +361,23 @@ def generic(url, content_type=None):
     A picture or video file is downloaded as it is. Anything else is a page, for yt-dlp to try.
     content_type is what the server says the link is, for links whose name doesn't tell."""
     link, page = split_page(url)
-    link = file_behind(link)
+    link, shown = file_behind(link), shown_picture(url)
+    bare = link.split("#")[0]
+    if shown and on_wikimedia(shown) and WIKI_PAGE.search(link):
+        link = shown  # What the page about it says is no news, and it names a smaller copy.
     u = urlsplit(link)
     if u.scheme != "https" or not u.hostname:
         return None
-    bare = link.split("#")[0]
     host = (page and urlsplit(page).hostname) or u.hostname
     # A server that makes smaller copies has the picture's own name in its link, and can call its answer anything.
     named = made_from(link)
     kind = media_kind(u.path, content_type) or (media_kind(urlsplit(named).path, None) if named else None)
+    about = kind in ("video", "audio") and WIKI_PAGE.search(u.path)
+    page_about = link
+    if about:  # The page about a film only shows a still of it. Every wiki has this link to the file itself.
+        link = f"https://{u.netloc}/wiki/Special:FilePath/{about[1]}"
+        if on_wikimedia(link):
+            page_about = f"https://commons.wikimedia.org/wiki/File:{about[1]}"
     toot = not kind and MASTODON_POST.fullmatch(u.path)
     streams, length = ([], 0) if kind or toot else shown_streams(url)
     if streams:  # A page can have several videos. The length tells them apart.
@@ -368,8 +385,10 @@ def generic(url, content_type=None):
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
-            "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS + NEWER_ARGS,
-            "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]}},
+            "videoArgs": (["--referer", referrer(page, link)] if page else []) + ["--playlist-items", "1"] + PLACE_ARGS
+                         + ["-f", FILMS if on_wikimedia(link) else NEWER_FILMS],
+            # Wikimedia has no mp4, and the original can be larger than the copies it has of an old film.
+            "compatibleArgs": ["-S", "res:1080,vext" if on_wikimedia(link) else "vcodec:h264,res:1080,acodec:m4a"]}},
         "key": "_".join(filter(None, ("Web", kind == "audio" and sound_name(url, link), hashlib.sha256(bare.encode()).hexdigest()[:16]))),
         # Saved as where the file came from.
         "source": f"https://{u.netloc}{u.path}" if toot else page or link,
@@ -378,20 +397,31 @@ def generic(url, content_type=None):
         "larger": larger(link),
         "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
-        "shown": shown_picture(url),
+        "shown": shown,
         "referer": page,
         "streams": streams,
         "length": length,
-        "video_url": link,
-        "methods": {"image": ["file"], "video": ["file", "video"], "audio": ["file", "video"]}.get(
+        "video_url": page_about,
+        # Of a film on Wikimedia, yt-dlp can also get a copy of the size that is wanted.
+        "methods": ["video", "file"] if about and kind == "video" and on_wikimedia(link) else {
+            "image": ["file"], "video": ["file", "video"], "audio": ["file", "video"]}.get(
             kind, ["page", "video"] if toot else ["stream", "video"] if streams else ["video"]),
     }
+
+
+def on_wikimedia(link):
+    return bool(WIKIMEDIA.fullmatch(urlsplit(link).hostname or ""))
+
+
+def agent(*links):
+    """Who curl says it is to these servers. Its own name when nothing else is given."""
+    return [] if links and all(map(on_wikimedia, links)) else ["-A", USER_AGENT]
 
 
 def content_type(url, referer=None):
     """What the server says a link is, like "image/jpeg", or "". Asks for the headers, then
     for the first byte, since some servers don't answer the first question."""
-    base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10", "-A", USER_AGENT] + WEB_ONLY
+    base = (["/usr/bin/curl", "-q", "-sL", "--max-time", "10"] + agent(url) + WEB_ONLY
             + (["-e", referrer(referer, url)] if referer else []) + ["-o", "/dev/null", "-w", "%{http_code} %{content_type}"])
     kind = ""
     for ask in (["-I"], ["-r", "0-0"]):
@@ -683,6 +713,38 @@ def perhaps_larger_video(link):
     return [f"https://{u.netloc}{path}" + (f"?{u.query}" if u.query else "") for path in dict.fromkeys(paths) if path != u.path]
 
 
+ARCHIVED = re.compile(r"https://(?:www\.)?archive\.org/(?:serve|download)/([^/?#]+)/([^?#]+)")
+
+
+def archived(link, compatible):
+    """The best file the Internet Archive has of the film or sound its player plays, or None. The player gets a film as
+    320 x 240, and a sound as an mp3. Its list tells which file each one was made from."""
+    found = ARCHIVED.match(link)
+    kind = found and media_kind(found[2])
+    if kind not in ("video", "audio"):
+        return None
+    try:
+        files = {f["name"]: f for f in json.loads(read_page(f"https://archive.org/metadata/{found[1]}/files"))["result"]}
+        own = files[unquote(found[2])]
+        first = own.get("original", own["name"])
+        family = [f for f in files.values() if first in (f["name"], f.get("original")) and media_kind(f["name"]) == kind
+                  and 0 < int(f.get("size") or 0) < 2e9]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+    def worth(f):
+        extension = os.path.splitext(f["name"])[1].lower()
+        if kind == "audio":
+            return ({".wav": 3, ".aif": 3, ".aiff": 3, ".flac": 2}.get(extension, 0), f is own)
+        # A film from before mp4 has to be converted, so only when it is much larger.
+        wide, high = int(f.get("width") or 0), int(f.get("height") or 0)
+        area = wide * high * (.6 if extension == ".mpeg" or extension in OLD_FILMS.values() else 1)
+        return (not (compatible and min(wide, high) > 1088), round(area / 20_000), f.get("source") == "original", f is own)
+
+    best = max(family, key=worth, default=own)
+    return None if best is own else f"https://archive.org/download/{found[1]}/{quote(best['name'])}"
+
+
 # A page's own picture, for links that lead to a page about a picture rather than to the file,
 # like Wikimedia's File: pages. Most sites name it for link previews.
 PAGE_PICTURE = re.compile(
@@ -838,9 +900,11 @@ def result(ok, message, files=(), reason=None, page=None, site=None, account=Non
 # "NA NA" when the page has only that one.
 PLACE_FILE = "place.txt"
 PLACE_ARGS = ["--print-to-file", "video:%(playlist_index)s %(playlist_count)s", PLACE_FILE]
-# The kinds of video from before mp4. The Internet Archive and a few others offer them next to a newer one.
-NEWER = r"[ext!~='^(?:avi|ogv|flv|f4v|wmv|asf|mpe?g|m2v|vob|3gp|rm|rmvb|divx)$']"
-NEWER_ARGS = ["-f", f"bv*{NEWER}+ba/b{NEWER}/bv*+ba/b"]
+# yt-dlp takes the list of a film's parts for the film itself on Wikimedia Commons.
+FILMS = "bv*[ext!~='^(?:mpd|m3u8)$']+ba/b[ext!~='^(?:mpd|m3u8)$']"
+# The Internet Archive and a few others offer a film from before mp4 next to a newer one.
+NEWER = "[ext!~='^(?:mpd|m3u8|avi|ogv|flv|f4v|wmv|asf|mpe?g|m2v|vob|3gp|rm|rmvb|divx)$']"
+NEWER_FILMS = f"bv*{NEWER}+ba/b{NEWER}/{FILMS}"
 
 
 def place_on_page(tmp):
@@ -1297,6 +1361,8 @@ def video_codec(path):
 
 
 def needs_conversion(path):
+    if path.suffix.lower() in OLD_FILMS.values():
+        return True
     if path.suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
         return False
     try:
@@ -1305,10 +1371,16 @@ def needs_conversion(path):
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
 
+# Sounds that QuickTime or Premiere can't open, and what is made of them. Nothing is lost from FLAC to WAV.
+OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
+
+
 def compatible_sound(path, target):
-    """QuickTime and Premiere can't open Ogg and Opus."""
-    subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c:a", "aac",
-                    "-b:a", "256k", "-movflags", "+faststart", str(target)], check=True)
+    if Path(target).suffix == ".wav":
+        codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|24 bit)\b", probe(path)) else "pcm_s16le"]
+    else:
+        codec = ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
+    subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", *codec, str(target)], check=True)
 
 
 def compatible_copy(path, target):
@@ -1316,9 +1388,12 @@ def compatible_copy(path, target):
     # CRF 14 and use 8-bit 4:2:0 and AAC for QuickTime and Premiere.
     audio = re.findall(r"Stream #.*?: Audio: (\w+)", probe(path))
     audio_args = ["-c:a", "copy"] if all(c == "aac" for c in audio) else ["-c:a", "aac", "-b:a", "320k"]
+    # An old film often has a picture or two that can't be read. The rest is fine.
+    strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     subprocess.run([
-        "ffmpeg", "-nostdin", "-n", "-v", "error", "-xerror", "-noautorotate", "-i", str(path),
+        "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", "-i", str(path),
         "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p",
+        "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
         "-preset", "fast", "-threads", "6", "-fps_mode", "passthrough",
         "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)
     ], check=True)
@@ -1448,7 +1523,7 @@ def site_cookies(path, urls, browser):
 def file_command(link, referer, target):
     # The browser can fetch what is on a page in it, so then there is no use in waiting long for an answer.
     page = ["--connect-timeout", "8", "--speed-limit", "1", "--speed-time", "10", "-e", referrer(referer, link)] if referer else []
-    return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY + page + ["-o", str(target), link]
+    return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G"] + agent(link) + WEB_ONLY + page + ["-o", str(target), link]
 
 
 # ---------------------------------------------------------------- the largest version
@@ -1457,7 +1532,7 @@ def versions_command(links, referer, folder):
     """Fetches versions of one picture at once, as 0, 1, 2 … in a folder. A server that doesn't answer is given up
     long before run_download() gives up on all of them."""
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--remove-on-error", "--connect-timeout", "6",
-            "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M", "-A", USER_AGENT] + WEB_ONLY
+            "--speed-limit", "1", "--speed-time", "8", "--max-filesize", "500M"] + agent(*links) + WEB_ONLY
            + (["-e", referrer(referer, *links)] if referer else []))
     for i, link in enumerate(links):
         cmd += ["-o", str(Path(folder) / str(i)), link]
@@ -1602,7 +1677,7 @@ def beginnings_command(links, referer, folder):
     """Fetches the start of several video files at once, as 0, 1, 2 … in a folder. Some servers send the whole file
     when asked for a part, so head stops them."""
     curl = shlex.join(["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--connect-timeout", "6", "--max-time", "10",
-                       "-r", f"0-{BEGINNING - 1}", "-A", USER_AGENT] + WEB_ONLY
+                       "-r", f"0-{BEGINNING - 1}"] + agent(*links) + WEB_ONLY
                       + (["-e", referrer(referer, *links)] if referer else []))
     parts = [f"{curl} {shlex.quote(link)} | /usr/bin/head -c {BEGINNING} > {shlex.quote(str(Path(folder) / str(i)))} &"
              for i, link in enumerate(links)]
@@ -1669,8 +1744,8 @@ def fetch_all(links, referer):
     links = [x for x in links if urlsplit(x).scheme == "https" and not is_local(urlsplit(x).hostname)]
     found = {}
     with tempfile.TemporaryDirectory() as folder:
-        cmd = ["/usr/bin/curl", "-q", "-sL", "-Z", "--compressed", "--max-time", "12", "--max-filesize", "20M",
-               "-A", USER_AGENT] + WEB_ONLY + (["-e", referrer(referer, *links)] if referer else [])
+        cmd = ["/usr/bin/curl", "-q", "-sL", "-Z", "--compressed", "--max-time", "12", "--max-filesize", "20M"
+               ] + agent(*links) + WEB_ONLY + (["-e", referrer(referer, *links)] if referer else [])
         for i, link in enumerate(links):
             cmd += ["-g", "-o", f"{folder}/{i}", link]
         if links:
@@ -1785,8 +1860,8 @@ def named_in_page(text, url):
 
 def read_page(url, extra=()):
     try:
-        return subprocess.run(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M",
-                               "-A", USER_AGENT] + WEB_ONLY + PAGE_HEADERS + [*extra, url],
+        return subprocess.run(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M"
+                               ] + agent(url) + WEB_ONLY + PAGE_HEADERS + [*extra, url],
                               capture_output=True, timeout=15).stdout.decode(errors="replace")
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -2206,7 +2281,9 @@ def build_commands(post, tmp, config):
             target.parent.mkdir(exist_ok=True)
             links = post.get("larger", []) + [post["media"]]
             maybe = [x for x in post.get("perhaps", []) if x not in links]
-            if post.get("kind") == "video":
+            if best := archived(post["media"], config.get("quality", "compatible") == "compatible"):
+                links.insert(0, best)
+            elif post.get("kind") == "video":
                 # The start of each version tells which is best. download() puts that one in front of the one the page plays.
                 if (maybe or len(links) > 1) and tool("ffmpeg"):
                     (Path(tmp) / "m").mkdir(exist_ok=True)
@@ -2474,8 +2551,8 @@ def download(post):
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
                 # A link that doesn't say what it holds, from a server that wouldn't tell, can also be a picture.
-                files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others
-                         if p.suffix == ".unknown_video" and mime_type(p).startswith("image/") and mime_type(p) in EXTENSIONS]
+                files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others if mime_type(p) in OLD_FILMS
+                         or p.suffix == ".unknown_video" and mime_type(p).startswith("image/") and mime_type(p) in EXTENSIONS]
             if sub == "v" and not code and not files:
                 sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
                 errors.append("Unsupported URL" if not others else "Found only sound" if sound
@@ -2498,8 +2575,8 @@ def download(post):
                 ready, original = [], False
                 for i, p in enumerate(files, 1):
                     downloaded = prints[p]
-                    sound = p.suffix.lower() in {".ogg", ".opus"}
-                    converted = Path(tmp) / f"converted-{i}{'.m4a' if sound else '.mp4'}"
+                    sound = OTHER_SOUNDS.get(p.suffix.lower())
+                    converted = Path(tmp) / f"converted-{i}{sound or '.mp4'}"
                     if config.get("quality", "compatible") == "compatible" and (sound or needs_conversion(p)):
                         tell(STAGE, "convert")
                         try:
@@ -2669,10 +2746,11 @@ PICTURE_LEAST = 64
 
 def page_versions(link):
     """larger() for many pictures at once. Wikimedia turns everyone away for ten minutes after a handful of
-    originals in a row, which would stop the shortcut too. Its widest copies have no such limit."""
+    originals in a row, which would stop the shortcut too. Its copies have no such limit, and capture.js asks for
+    the widest one that isn't blown up."""
     u = urlsplit(link)
     if u.hostname in ("upload.wikimedia.org", "thumb.wikimedia.org") and "/thumb/" in u.path and ".svg/" not in u.path:
-        return [f"https://{u.hostname}" + re.sub(r"/\d+px-(?=[^/]+$)", f"/{width}px-", u.path) for width in (3840, 1920, 1280)]
+        return []
     return larger(link) + [file_behind(link)]
 
 
@@ -2683,8 +2761,8 @@ def page_links(entries):
     for entry in entries[:PAGE_PICTURES]:
         links = []
         tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link)]
-        if len(tries) == 2 and re.search(r"/wiki/[^/:]+:[^/]+$", tries[0]):
-            tries = tries[1:]  # Wikipedia's page about the picture, only named like a file.
+        if len(tries) == 2 and WIKI_PAGE.search(tries[0]):
+            tries = tries[1:]
         for link in tries:
             for candidate in [*page_versions(link), link]:
                 host = urlsplit(candidate).hostname
@@ -2701,13 +2779,22 @@ def page_links(entries):
 def fetch_pictures(links, referer, tmp, before, total):
     """Downloads {name: link} into tmp, some at a time. Returns the names that came, and what went wrong.
     curl gives up on one that stalls by itself, so the others go on. before is how many are done already."""
+    wiki = {name: link for name, link in links.items() if on_wikimedia(link)}
+    if wiki and len(wiki) < len(links):
+        came, errors = fetch_pictures({n: x for n, x in links.items() if n not in wiki}, referer, tmp, before, total)
+        more, others = fetch_pictures(wiki, referer, tmp, before + len(links) - len(wiki), total)
+        return came + more, errors + others
     quoted = lambda text: '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     setup = Path(tmp) / "links"
     setup.write_text("".join(f"url = {quoted(link)}\noutput = {quoted(Path(tmp) / name)}\n" for name, link in links.items()))
-    # Six from one server is what browsers do. A picture search has them on hundreds.
+    # Six from one server is what browsers do. A picture search has them on hundreds. One that has enough to do says
+    # so, and when to come back.
     most = max(6, min(16, len({urlsplit(link).hostname for link in links.values()})))
-    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff", "--parallel", "--parallel-max", str(most), "--connect-timeout", "15",
-            "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G", "-A", USER_AGENT] + WEB_ONLY
+    pace = (["--rate", "1/s", "--retry", "3", "--retry-max-time", "45"] if wiki
+            else ["--parallel", "--parallel-max", str(most), "--retry", "1", "--retry-max-time", "14"])
+    cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff"] + pace + ["--connect-timeout", "15",
+            "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G"]
+           + agent(*links.values()) + WEB_ONLY
            + (["-e", referrer(referer, *links.values())] if referer else []) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
         shown = None

@@ -1479,6 +1479,102 @@ class BestVideo(unittest.TestCase):
         self.assertEqual(self.grab(link, versions, {"quality": "best"})[1], [versions[big]])
 
 
+class Wikimedia(unittest.TestCase):
+    def test_a_picture_in_an_article(self):
+        """The original, or else the widest copy. Not what the page about it shows, and one key for every size of it."""
+        base, page = "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/46/Fjord.jpg/", "https://en.wikipedia.org/wiki/File:Fjord.jpg"
+        ask = lambda copy, link=page: save.generic(link + "#grabbit-from=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FFjord&grabbit-image="
+                                                   + urllib.parse.quote(base + copy, safe=""))
+        post = ask("3840px-Fjord.jpg")
+        self.assertEqual((post["larger"], post["media"], post["methods"], post["source"]),
+                         (["https://upload.wikimedia.org/wikipedia/commons/4/46/Fjord.jpg"], base + "3840px-Fjord.jpg", ["file"], "https://en.wikipedia.org/wiki/Fjord"))
+        self.assertEqual({ask("330px-Fjord.jpg")["key"], save.generic(page)["key"]}, {post["key"]})
+        # Not a page like that, or not Wikimedia's.
+        self.assertEqual(ask("330px-Fjord.jpg", "https://example.com/fjord.jpg")["media"], "https://example.com/fjord.jpg")
+        self.assertEqual(save.generic("https://wiki.example.com/wiki/File:A.jpg#grabbit-from=x&grabbit-image=https%3A%2F%2Fwiki.example.com%2Fa.jpg")["media"],
+                         "https://wiki.example.com/wiki/File:A.jpg")
+
+    def test_a_page_about_a_film_or_a_sound(self):
+        """The film itself, not the still its page shows. The original of an old one is often the largest."""
+        ask = lambda link: [save.generic(link)[x] for x in ("methods", "media", "video_url")]
+        for host, names in (("commons.wikimedia.org", "File"), ("no.wikipedia.org", "Fil")):
+            self.assertEqual(ask(f"https://{host}/wiki/{names}:Venus,_1.ogv"),
+                             [["video", "file"], f"https://{host}/wiki/Special:FilePath/Venus,_1.ogv", "https://commons.wikimedia.org/wiki/File:Venus,_1.ogv"])
+            self.assertEqual(ask(f"https://{host}/wiki/{names}:Bell.ogg")[:2], [["file", "video"], f"https://{host}/wiki/Special:FilePath/Bell.ogg"])
+        self.assertEqual(ask("https://space.fandom.com/wiki/File:Venus.webm"),
+                         [["file", "video"], "https://space.fandom.com/wiki/Special:FilePath/Venus.webm", "https://space.fandom.com/wiki/File:Venus.webm"])
+        for file in ("https://commons.wikimedia.org/wiki/File:Fjord.jpg", "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg"):
+            self.assertEqual(ask(file)[1:], [file, file])
+        self.assertIn("_Church_Bells_in_Oslo_", save.generic("https://no.wikipedia.org/wiki/Fil:Church_Bells_in_Oslo.ogg")["key"])
+        film = save.generic("https://no.wikipedia.org/wiki/Fil:Venus.ogv")["site"]["download"]
+        self.assertEqual(film["compatibleArgs"], ["-S", "res:1080,vext"])
+        self.assertEqual(film["videoArgs"][-2:], ["-f", save.FILMS])
+        self.assertNotIn("ogv", save.FILMS)
+
+    def test_it_is_told_who_asks_and_gets_one_at_a_time(self):
+        wiki, other = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/1920px-A.jpg", "https://example.com/a.jpg"
+        named = lambda cmd: save.USER_AGENT in " ".join(cmd)
+        for link, browser in ((wiki, False), ("https://no.wikipedia.org/wiki/Oslo", False), (other, True), ("https://wikimedia.org.example.com/a.jpg", True)):
+            self.assertEqual(named(save.file_command(link, None, "x")), browser, link)
+            self.assertEqual(named(save.versions_command([link, link], None, "x")), browser, link)
+        self.assertTrue(named(save.versions_command([wiki, other], None, "x")))
+        ran = []
+        def run(cmd, tmp, out, errors):
+            ran.append(("--parallel" in cmd, "--rate" in cmd, named(cmd), re.findall(r'url = "(.+)"', (Path(tmp) / "links").read_text())))
+            return save.nullcontext(mock.Mock(poll=lambda: 0))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", run):
+            save.fetch_pictures({"0": wiki, "1": other, "2": wiki}, None, tmp, 0, 3)
+            save.fetch_pictures({"0": wiki}, None, tmp, 0, 1)
+        self.assertEqual(ran, [(True, False, True, [other]), (False, True, False, [wiki, wiki]), (False, True, False, [wiki])])
+
+
+class InternetArchive(unittest.TestCase):
+    """Its player gets a small copy. Its list says what it is a copy of."""
+
+    def best(self, link, files, compatible=True):
+        listed = [{"name": n, "original": o, "source": "derivative" if o else "original", "width": str(w), "height": str(h), "size": str(int(mb * 1e6))}
+                  for n, o, w, h, mb in files]
+        listed = [{k: v for k, v in f.items() if v} for f in listed]
+        with mock.patch.object(save, "read_page", return_value=json.dumps({"result": listed})) as read:
+            out = save.archived("https://archive.org/serve/Item/" + link, compatible)
+        if read.called:
+            self.assertEqual(read.call_args.args, ("https://archive.org/metadata/Item/files",))
+        return out and out.removeprefix("https://archive.org/download/Item/")
+
+    def test_a_film(self):
+        """From before mp4 only when it is much larger, and up to 1080p unless you want the best."""
+        film = [("A b.mpeg", None, 640, 480, 306), ("A b_512kb.mp4", "A b.mpeg", 320, 240, 45), ("A b.ogv", "A b.mpeg", 400, 304, 46), ("other.mp4", None, 1920, 1080, 90)]
+        self.assertEqual(self.best("A%20b_512kb.mp4", film + [("A b.mp4", "A b.mpeg", 640, 480, 68)]), "A%20b.mp4")
+        self.assertEqual(self.best("A%20b_512kb.mp4", film), "A%20b.mpeg")
+        large = [("N.mov", None, 3840, 2160, 900), ("N.ia.mp4", "N.mov", 960, 540, 9), ("N_1080.mp4", "N.mov", 1920, 1080, 40)]
+        self.assertEqual(self.best("N.ia.mp4", large), "N_1080.mp4")
+        self.assertEqual(self.best("N.ia.mp4", large, compatible=False), "N.mov")
+        # As large as curl takes, and nothing better than what plays.
+        self.assertIsNone(self.best("N.ia.mp4", [("N.mov", None, 1920, 1080, 11_000), ("N.ia.mp4", "N.mov", 960, 540, 9)]))
+        self.assertIsNone(self.best("N.mp4", [("N.mp4", None, 1280, 720, 9), ("N.ia.mp4", "N.mp4", 1280, 720, 9)]))
+
+    def test_a_sound(self):
+        for original, expected in (("Bell.wav", "Bell.wav"), ("Bell.aiff", "Bell.aiff"), ("Bell.shn", "Bell.flac"), ("Bell.mp3", None)):
+            files = [(original, None, 0, 0, 9), ("Bell.ogg", original, 0, 0, 1)]
+            files += [("Bell.mp3", original, 0, 0, 1)] * (original != "Bell.mp3") + [("Bell.flac", original, 0, 0, 5)] * (original == "Bell.shn")
+            self.assertEqual(self.best("Bell.mp3", files), expected, original)
+
+    def test_other_links_and_other_answers(self):
+        for link in ("https://archive.org/details/Item", "https://archive.org/download/Item/a.jpg", "https://example.com/download/Item/a.mp4"):
+            with mock.patch.object(save, "read_page", side_effect=AssertionError):
+                self.assertIsNone(save.archived(link, True))
+        for answer in ("", "[]", "{}", '{"error": "no"}', '{"result": []}', '{"result": [{"size": 3}]}', '{"result": [{"name": "a.mp4", "size": "x"}]}'):
+            with mock.patch.object(save, "read_page", return_value=answer):
+                self.assertIsNone(save.archived("https://archive.org/download/Item/a.mp4", True), answer)
+
+    def test_the_best_is_fetched_first(self):
+        post = save.generic("https://archive.org/serve/Item/A_512kb.mp4#grabbit-from=https%3A%2F%2Farchive.org%2Fdetails%2FItem")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "archived", return_value="https://archive.org/download/Item/A.mp4"):
+            commands, _ = save.build_commands(post, tmp, {})
+        self.assertEqual([(cmd[-1], sub) for cmd, sub in commands][:2],
+                         [("https://archive.org/download/Item/A.mp4", "f"), ("https://archive.org/serve/Item/A_512kb.mp4", "f")])
+
+
 class WholePage(unittest.TestCase):
     """Save All Pictures on Page, with a stand-in for curl's part."""
 
@@ -1546,11 +1642,11 @@ class WholePage(unittest.TestCase):
         self.assertIsNone(out["reason"])
         self.assertEqual(self.asked, [links])
 
-    def test_wikimedia_gives_its_widest_copies(self):
+    def test_wikimedia_gives_its_copies(self):
         base = "https://upload.wikimedia.org/wikipedia/commons"
-        self.assertEqual(save.page_links(["https://en.wikipedia.org/wiki/File:A.jpg#" + base + "/thumb/a/ab/A.jpg/500px-A.jpg?utm=1",
+        self.assertEqual(save.page_links(["https://en.wikipedia.org/wiki/File:A.jpg#" + base + "/thumb/a/ab/A.jpg/1920px-A.jpg?utm=1",
                                           base + "/thumb/a/ac/B.svg/500px-B.svg.png", "https://example.com/a[1].jpg"]),
-                         [[base + f"/thumb/a/ab/A.jpg/{w}px-A.jpg" for w in (3840, 1920, 1280)] + [base + "/thumb/a/ab/A.jpg/500px-A.jpg?utm=1"],
+                         [[base + "/thumb/a/ab/A.jpg/1920px-A.jpg?utm=1"],
                           [base + "/a/ac/B.svg", base + "/thumb/a/ac/B.svg/500px-B.svg.png"], ["https://example.com/a[1].jpg"]])
 
     def test_a_guess_is_tried_on_three_before_all(self):

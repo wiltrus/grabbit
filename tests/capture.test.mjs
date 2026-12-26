@@ -831,6 +831,27 @@ const about = (murl, purl) => JSON.stringify({ murl, purl }).replace(/"/g, "&quo
 const BING = `<div class=imgpt><a class=iusc m="${about("http://b.example/two.jpg", "https://b.example/")}"><img id=two src="https://th.bing.com/th/id/1"></a><p id=text>Two</p></div>
     <a class=iusc m="broken"><img id=broken src="https://th.bing.com/th/id/2"></a>`
 
+test("Wikipedia: the widest copy that isn't blown up", () => {
+    const thumb = "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/46/Fjord_330px-1.jpg/", page = "https://en.wikipedia.org/wiki/Fjord"
+    const picture = (wide, link = thumb + "330px-Fjord_330px-1.jpg?utm_source=x", more = "") => run(page,
+        `<a href="/wiki/File:Fjord_330px-1.jpg"><img id=x width=330 src="${link}" ${more} ${wide ? `data-file-width=${wide}` : ""}></a>`, "#x")
+        .match(/^https:\/\/en\.wikipedia\.org\/wiki\/File:.+&grabbit-image=(.+)$/).slice(1).map(decodeURIComponent)[0]
+    assert.equal(picture(7193), thumb + "3840px-Fjord_330px-1.jpg")
+    assert.equal(picture(3839), thumb + "1920px-Fjord_330px-1.jpg")
+    assert.equal(picture(1000, undefined, `srcset="${thumb}500px-Fjord_330px-1.jpg?utm_source=x 2x"`), thumb + "960px-Fjord_330px-1.jpg")
+    // As small as this, or it doesn't say. The original itself is as wide as it gets, and a drawing isn't made of dots.
+    for (const [wide, link] of [[400, thumb + "330px-Fjord_330px-1.jpg"], [0, thumb + "330px-Fjord_330px-1.jpg"], [7193, thumb + "3840px-Fjord_330px-1.jpg"],
+        [7193, "https://upload.wikimedia.org/wikipedia/commons/4/46/Fjord.jpg"], [7193, "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/G.svg/120px-G.svg.png"]])
+        assert.equal(picture(wide, link), link)
+})
+
+test("Wikipedia: a film or a sound leads to the page about it", () => {
+    const page = "https://en.wikipedia.org/wiki/Theora"
+    for (const file of ["Bird.ogv", "Bird.webm", "Bird.avi", "Bird.mpeg", "Bell.ogg"])
+        assert.equal(run(page, `<span><video poster="https://upload.wikimedia.org/a.jpg"></video><a href="/wiki/File:${file}"><span id=x></span></a></span>`, "#x"),
+            `https://en.wikipedia.org/wiki/File:${file}#grabbit-from=${encodeURIComponent(page)}`, file)
+})
+
 test("Picture searches: where the picture is, not the small copy", () => {
     const google = "https://www.google.com/search?q=x&udm=2", bing = "https://www.bing.com/images/search?q=x"
     const one = "https://a.example/one.jpg?w=9#grabbit-from=https%3A%2F%2Fa.example%2Fpost"

@@ -90,9 +90,10 @@ const pick = outside => {
 
         // Any other site: the picture or video under the pointer. Never just the page, unless a
         // video plays there, so Grabbit doesn't save junk.
-        const MEDIA_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg|mp4|mov|webm|m4v|mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        const PICTURE_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)$/i
+        const FILM_FILE = /\.(?:mp4|mov|webm|m4v|ogv|avi|wmv|flv|3gp|mpe?g)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
-        const MOVING = /\.(?:mp4|mov|webm|m4v|mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         const page = location.href.split("#")[0]
         const FROM = "#grabbit-from="
@@ -117,8 +118,8 @@ const pick = outside => {
 
         function mediaLink(href) {
             const found = withPage(href)
-            if (found && SOUND_FILE.test(new URL(found).pathname) && pointed?.closest("img, picture, video")) return ""
-            return found && MEDIA_FILE.test(new URL(found).pathname) ? found : ""
+            if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
+            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
@@ -453,6 +454,11 @@ const pick = outside => {
                 if (!c.url || !withPage(c.url)) continue
                 if (!best || (c.width || c.density) > (best.width || best.density)) best = c
             }
+            // Wikipedia says how wide the original is, and has copies in these widths. It has the wider ones too,
+            // but those are blown up. The original itself is only for a few at a time, see page_versions().
+            const wide = [3840, 1920, 1280, 960, 500].find(n => n <= img.dataset.fileWidth), copy = /(\.wikimedia\.org\/.+\/thumb\/.+\/)(\d+)(px-[^/]+)$/
+            const url = wide && best?.url.split("?")[0].match(copy)
+            if (url && +url[2] < wide && !/\.svg\.png$/i.test(url[3])) best = { url: best.url.split("?")[0].replace(copy, "$1" + wide + "$3") }
             const data = best ? "" : svgData(img.currentSrc || img.src) || onlyHere(img)
             const least = data || /\.svg(?:[?#]|$)/i.test(best?.url || "") ? DRAWING : 64
             if ((!best && !data) || ((best?.width || 0) < 64 && tooSmall(img, least))) return ""
@@ -654,7 +660,7 @@ const pick = outside => {
             if (!own || !(shows(own) || !(small && small < 200) && around(element, 8).some(player))) return ""
             const picture = still ? "&grabbit-image=" + encodeURIComponent(still.split("#")[0]) : ""
             const file = withPage(own.contentUrl)
-            if (file && /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(file).pathname)) return file + picture
+            if (file && isFile(file, FILM_FILE)) return file + picture
             const time = /^P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(own.duration) || []
             const seconds = (+time[1] || 0) * 3600 + (+time[2] || 0) * 60 + (+time[3] || 0)
             return leadsTo(own.embedUrl, SITES) ? leadsTo(own.embedUrl, SITES) + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
@@ -1009,7 +1015,7 @@ const pick = outside => {
             const sound = pageAllowed && found && isWave(element, found) && soundAt(element)
             if (sound) return sound
             // Only instead of a picture, or nothing.
-            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && MOVING.test(new URL(found).pathname)) && ownVideo(element, found)
+            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE)) && ownVideo(element, found)
             if (own) return own
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
@@ -1020,7 +1026,7 @@ const pick = outside => {
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
             const link = mediaLink(anchor?.href)
-            if (link && /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(link).pathname)) return link  // Never its still.
+            if (link && isFile(link, FILM_FILE)) return link  // Never its still.
             if (link) {
                 const inside = anchor.querySelectorAll("img")
                 const shown = element.closest("img") || (inside.length === 1 ? inside[0] : null)
@@ -1169,8 +1175,7 @@ const pick = outside => {
                     }
                 }
             }
-            const media = link => SOUND_FILE.test(new URL(link).pathname) || /\.(?:mp4|mov|webm|m4v)$/i.test(new URL(link).pathname)
-                ? "other" : "image"
+            const media = link => isFile(link, SOUND_FILE, FILM_FILE) ? "other" : "image"
             // A picture search: the pictures, not the small copies of them.
             const where = SEARCH === "google" ? googled() : new Map()
             if (where.size) for (const tile of document.querySelectorAll("[data-docid]")) add(original(where.get(tile.dataset.docid)))

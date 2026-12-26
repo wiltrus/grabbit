@@ -242,7 +242,7 @@ class Extension(unittest.TestCase):
             self.assertEqual(manifest["version"], (ROOT / "VERSION").read_text().strip())
             self.assertIn("nativeMessaging", manifest["permissions"])
             core = (out / "generated/core.js").read_text()
-            self.assertIn("function grabbitPick(SITES, outside)", core)
+            self.assertIn("function grabbitPick(SITES, outside, tell)", core)
             self.assertIn("function resolve(", core)
             sites = (out / "generated/sites.js").read_text()
             names = {json.loads(p.read_text())["name"] for p in (ROOT / "sites").glob("*.json")}
@@ -320,6 +320,8 @@ class Codec(unittest.TestCase):
         for codec in ("vp9", "av1", "h264"):
             with mock.patch.object(save, "video_codec", return_value=codec):
                 self.assertEqual(save.needs_conversion(Path("clip.mp4")), codec != "h264")
+        for old in ("a.ogv", "a.AVI", "a.wmv", "a.mpg"):  # No one asks what is in these.
+            self.assertTrue(save.needs_conversion(Path(old)))
         for audio, expected in (("opus", "aac"), ("aac", "copy")):
             with mock.patch.object(save.subprocess, "run") as run:
                 run.return_value.stderr = f"  Stream #0:1: Audio: {audio}, 48000 Hz"
@@ -327,6 +329,16 @@ class Codec(unittest.TestCase):
                 cmd = run.call_args.args[0]
                 self.assertEqual(cmd[cmd.index("-crf") + 1], "14")
                 self.assertEqual(cmd[cmd.index("-pix_fmt") + 1], "yuv420p")
+                self.assertEqual(cmd[cmd.index("-c:a") + 1], expected)
+                self.assertIn("-xerror", cmd)
+                save.compatible_copy("clip.mpg", "clip.mp4")
+                self.assertNotIn("-xerror", run.call_args.args[0])  # A picture that can't be read is no reason to give up.
+        for told, target, expected in (("vorbis, 44100 Hz, stereo, fltp", "a.m4a", "aac"), ("flac, 44100 Hz, stereo, s16", "a.wav", "pcm_s16le"),
+                                       ("flac, 96000 Hz, stereo, s32 (24 bit)", "a.wav", "pcm_s24le")):
+            with mock.patch.object(save.subprocess, "run") as run:
+                run.return_value.stderr = "  Stream #0:0: Audio: " + told
+                save.compatible_sound("a.x", target)
+                cmd = run.call_args.args[0]
                 self.assertEqual(cmd[cmd.index("-c:a") + 1], expected)
 
     def test_codec_from_ffmpeg(self):
@@ -428,8 +440,8 @@ class Generic(unittest.TestCase):
         ytdlp = commands["v"]
         self.assertEqual(ytdlp[ytdlp.index("--referer") + 1], "https://www.example.com/")
         self.assertIn("--playlist-items", ytdlp)
-        # An mp4 before an avi, and an avi before nothing.
-        self.assertRegex(ytdlp[ytdlp.index("-f") + 1], r"^bv\*\[ext!~='\^\(\?:avi\|.*\+ba/b\[ext!~=.*\]/bv\*\+ba/b$")
+        # An mp4 before an avi, and an avi before nothing. Never the list of a film's parts.
+        self.assertRegex(ytdlp[ytdlp.index("-f") + 1], r"^bv\*(\[ext!~='\^\(\?:mpd\|m3u8\|avi\|[^/]+\])\+ba/b\1/bv\*(\[ext!~='\^\(\?:mpd\|m3u8\)\$'\])\+ba/b\2$")
         self.assertEqual(ytdlp[-1], self.IMAGE)
 
     def test_commands_without_page(self):
