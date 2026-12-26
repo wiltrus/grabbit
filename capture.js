@@ -1265,7 +1265,7 @@ const pick = asked => {
         }
         const shown = !post && taken || pointed
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
-        flash(document, shown, found)
+        if (!task?.at) flash(document, shown, found)  // Grabbit has drawn a ring around it already when it was let go there.
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
@@ -1358,7 +1358,7 @@ const pick = asked => {
         globalThis.grabbitLeave?.()  // One rabbit at a time.
         const view = window, root = document.documentElement, mark = Math.random().toString(36).slice(2, 8)
         let at = null, where = null, element = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
-        let turns = 0, dropped = false, corner = null, density = 2
+        let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
         const parentOf = e => e.parentElement || e.getRootNode().host || null
@@ -1468,6 +1468,7 @@ const pick = asked => {
 
         // Out of the page, or on its way into a frame in it, which then tells.
         function leave() {
+            if (put) return
             clearTimeout(leaving)
             delete globalThis.grabbitAt
             leaving = setTimeout(() => {
@@ -1478,8 +1479,10 @@ const pick = asked => {
         }
 
         function move(e, free = false) {
+            if (put && !free) return
             clearTimeout(leaving)
             at = globalThis.grabbitAt = { x: e.clientX, y: e.clientY }
+            if (!free) spot(e)
             where = { screen: [e.screenX, e.screenY], time: Date.now() - Math.max(0, performance.now() - e.timeStamp), ratio: ratio() }
             look(document.elementFromPoint(at.x, at.y) || e.target)
             say(free)
@@ -1496,18 +1499,19 @@ const pick = asked => {
             dragleave: e => { e.stopImmediatePropagation(); if (!e.relatedTarget) leave() },
             drop: e => { e.stopImmediatePropagation(); e.preventDefault(); dropped = true; move(e) },
             // It was let go before this was here to hear about it, and the pointer moves on. That says where the page is.
-            pointermove: e => { if (!at) corner = [e.screenX - e.clientX * scale(), e.screenY - e.clientY * scale()] },
+            pointermove: e => spot(e),
             scroll: () => { turns++; if (at && thing) { thing.box = boxOf(thing); say(false) } },
             message: e => {
                 const what = e.data
                 if (what?.grabbit !== id || !e.source || e.source === view) return
                 e.stopImmediatePropagation()
                 // From the page this frame is in: the place, when only that knew it.
-                if (what.place) return e.source === view.parent && put(...what.place, what.screen)
+                if (what.place) return e.source === view.parent && settle(...what.place, what.screen)
                 if (what.out) return leave()
                 const frame = frameOf(document, e.source)
-                if (!frame) return
+                if (!frame || (put && !what.free)) return
                 clearTimeout(leaving)
+                clearTimeout(asked)
                 // From its places to the ones here.
                 const [left, top, size] = insideOf(frame)
                 at = globalThis.grabbitAt = { x: left + what.at[0] * size, y: top + what.at[1] * size }
@@ -1537,28 +1541,39 @@ const pick = asked => {
             return [r.left + (frame.clientLeft + parseFloat(style.paddingLeft)) * size, r.top + (frame.clientTop + parseFloat(style.paddingTop)) * size, size]
         }
 
-        // Let go before this was here. Then Grabbit knows the place on the screen, and where the window is. The page
-        // fills it below the toolbar, next to a panel on the left if there is one. The pointer knows better, if it moved.
+        // Where the page begins on the screen, as the pointer knows it.
+        function spot(e) { corner = [e.screenX, e.screenY, e.clientX, e.clientY] }
+
+        // Let go before this was here, or before the browser had heard that there was something to take. Then Grabbit knows
+        // the place on the screen, and where the window is. The page fills it below the toolbar, next to a panel on the left
+        // if there is one. The pointer knows better, if it moved.
         globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots) => {
-            if (at) return
+            if (dropped) return
             density = dots
             const side = width - innerWidth * scale(), edge = side > 16 ? 0 : side / 2
             let page = view.mozInnerScreenX !== undefined ? [view.mozInnerScreenX * scale(), view.mozInnerScreenY * scale()]
                 : [left + (side > 16 ? side : edge), top + height - innerHeight * scale() - edge]
             // Some browsers make up where the window is.
-            if (corner && corner[0] > left - 4 && corner[0] < left + side + 4 && Math.abs(corner[1] - page[1]) < 60) page = corner
-            put((x - page[0]) / scale(), (y - page[1]) / scale(), [x, y])
+            const [across, down] = corner ? [corner[0] - corner[2] * scale(), corner[1] - corner[3] * scale()] : []
+            if (across > left - 4 && across < left + side + 4 && Math.abs(down - page[1]) < 60) page = [across, down]
+            settle((x - page[0]) / scale(), (y - page[1]) / scale(), [x, y])
         }
-        function put(x, y, screen) {
-            move({ clientX: x, clientY: y, screenX: screen[0], screenY: screen[1], timeStamp: performance.now() }, true)
-            if (!element?.contentWindow || !/^I?FRAME$/.test(element.tagName)) return
-            const [left, top, size] = insideOf(element)
-            element.contentWindow.postMessage({ grabbit: id, place: [(x - left) / size, (y - top) / size], screen }, "*")
+        function settle(x, y, screen) {
+            put = true
+            said = ""
+            clearTimeout(leaving)
+            const here = () => move({ clientX: x, clientY: y, screenX: screen[0], screenY: screen[1], timeStamp: performance.now() }, true)
+            let on = document.elementFromPoint(x, y)
+            for (let e = on; e && (e = e.shadowRoot?.elementFromPoint(x, y)) && e !== on;) on = e
+            if (!on?.contentWindow || !/^I?FRAME$/.test(on.tagName)) return here()
+            // The page in the frame knows better, if it answers.
+            const [left, top, size] = insideOf(on)
+            asked = setTimeout(here, 150)
+            on.contentWindow.postMessage({ grabbit: id, place: [(x - left) / size, (y - top) / size], screen }, "*")
         }
         globalThis.grabbitLeave = left => {
             if (left && left !== id) return  // Another one is out already.
-            clearTimeout(leaving)
-            clearTimeout(end)
+            for (const timer of [leaving, asked, end]) clearTimeout(timer)
             for (const [name, act] of Object.entries(heard)) view.removeEventListener(name, act, true)
             delete globalThis.grabbitAt
             delete globalThis.grabbitPlace
@@ -1692,10 +1707,18 @@ if (pull) {
         }
     }
 
-    // It was let go before the page was listening. Then only Grabbit knows the place: on the screen, and in which window.
-    globalThis.place = (...where) => Promise.all(watched.map(({ tab }) => tab?.evaluate(([at, frame, dots]) => {
-        if (Math.abs(screenX - frame[0]) < 4 && Math.abs(outerWidth - frame[2]) < 4) globalThis.grabbitPlace?.(at, frame, dots)
-    }, where).catch(() => null)))
+    // It was let go before the page was listening, or before the browser knew that there was something to take. Then only
+    // Grabbit knows the place: on the screen, and in which window. Of two in the same place, the one behind is hidden.
+    globalThis.place = async (...where) => {
+        for (const hidden of [false, true]) for (const { tab } of watched) {
+            if (await tab?.evaluate(([hidden, at, frame, dots]) => {
+                const same = [screenX, screenY, outerWidth, outerHeight].every((n, i) => Math.abs(n - frame[i]) < 4)
+                if (!same || (document.hidden && !hidden) || !globalThis.grabbitPlace) return false
+                globalThis.grabbitPlace(at, frame, dots)
+                return true
+            }, [hidden, ...where]).catch(() => false)) return
+        }
+    }
     globalThis.grab = async n => say("LINK", {}, await find(watched[n].tab, true) || "")
     globalThis.leave = () => Promise.all(watched.map(async ({ tab }) => {
         const bye = id => { globalThis.grabbitLeave?.(id); delete globalThis.grabbitHeard }

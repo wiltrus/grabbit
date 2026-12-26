@@ -250,10 +250,10 @@ async function file({ id, grab, links }) {
 // with, and the link when Grabbit asks for it as usual. See follow() in capture.js.
 let out = null
 
-async function pullOut(id) {
+function pullOut(id) {
     const old = out, now = out = { id, tabs: new Set(), heard: new Set(), on: null, sent: "", sentAt: 0, shot: null, took: [], timer: 0 }
     if (old) leave(old)
-    for (const tab of await ext.tabs.query({ active: true }).catch(() => [])) follow(now, tab)
+    now.asked = ext.tabs.query({ active: true }).catch(() => []).then((tabs) => { for (const tab of tabs) follow(now, tab) })
 }
 
 function follow(now, tab) {
@@ -328,15 +328,26 @@ async function picture(now, last) {
     } catch {}  // The rabbit then runs off with a blank card.
 }
 
-// It was let go before the page was listening. Then only Grabbit knows the place: on the screen, and in which window.
+// It was let go before the page was listening, or before the browser knew that there was something to take. Then only
+// Grabbit knows the place: on the screen, and in which window. Two windows can have the same place. The one behind is
+// hidden, and the one that was used last is likely to be in front.
 async function putDown({ id, at, window: frame, dots }) {
     const now = out
     if (!now || now.id !== id) return
+    await now.asked
+    const last = await ext.windows.getLastFocused().catch(() => null), there = []
     for (const tabId of now.tabs) {
         const tab = await ext.tabs.get(tabId).catch(() => null), win = tab?.active && await ext.windows.get(tab.windowId).catch(() => null)
-        if (!win || Math.abs(win.left - frame[0]) > 3 || Math.abs(win.width - frame[2]) > 3) continue
-        ext.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: (...where) => { globalThis.grabbitPlace?.(...where) }, args: [at, frame, dots] }).catch(() => {})
+        if (win && [win.left, win.top, win.width, win.height].every((n, i) => Math.abs(n - frame[i]) <= 3)) there.push([win.id === last?.id, tabId])
     }
+    const put = (tabId, hidden) => ext.scripting.executeScript({
+        target: { tabId },
+        injectImmediately: true,
+        func: (hidden, ...where) => Boolean((hidden || !document.hidden) && globalThis.grabbitPlace) && (globalThis.grabbitPlace(...where), true),
+        args: [hidden, at, frame, dots],
+    }).then(([done]) => done?.result, () => false)
+    there.sort(([a], [b]) => b - a)
+    for (const hidden of [false, true]) for (const [, tabId] of there) if (out !== now || await put(tabId, hidden)) return
 }
 
 // The rabbit is back in the menu bar.
