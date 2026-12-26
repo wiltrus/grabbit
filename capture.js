@@ -180,15 +180,16 @@ const pick = outside => {
                 const request = new document.defaultView.XMLHttpRequest()
                 request.open("GET", src, false)
                 if (range) request.setRequestHeader("Range", range)
-                request.overrideMimeType("text/plain; charset=x-user-defined")  // Each byte becomes one character.
+                // Each byte becomes one character. Firefox then says that the file is text.
+                else request.overrideMimeType("text/plain; charset=x-user-defined")
                 request.send()
                 return request
             }
             try {
-                const size = +/\/(\d+)$/.exec(ask("bytes=0-0").getResponseHeader("content-range") || "")?.[1]
+                const first = ask("bytes=0-0"), size = +/\/(\d+)$/.exec(first.getResponseHeader("content-range") || "")?.[1]
                 if (size * 4 / 3 > MOST_HANDED) return ""
-                const request = ask(), text = request.responseText, parts = []
-                const type = (request.getResponseHeader("content-type") || "application/octet-stream").split(";")[0]
+                const type = (first.getResponseHeader("content-type") || "application/octet-stream").split(";")[0]
+                const text = ask().responseText, parts = []
                 if (!text || !/^(?:(?:image|video|audio)\/|application\/(?:octet-stream|ogg)$)/.test(type)) return ""
                 for (let i = 0; i < text.length; i += 8192) {
                     const codes = new Array(Math.min(8192, text.length - i))
@@ -600,7 +601,10 @@ const pick = outside => {
         function leadsTo(href, sites, short) {
             let u
             try { u = new URL(href, location.href) } catch (e) { return "" }
-            for (let link of [u.href, ...[...u.searchParams.values()].filter(v => /^https?:\/\//.test(v))]) {
+            const links = [u.href]
+            // Firefox doesn't let an extension loop over them.
+            u.searchParams.forEach(value => { if (/^https?:\/\//.test(value)) links.push(value) })
+            for (let link of links) {
                 link = link.replace(/^http:/, "https:")
                 for (const s of sites) {
                     const post = normalize(s, link)

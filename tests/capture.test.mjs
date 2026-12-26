@@ -393,10 +393,11 @@ test("Any site: a picture that only the browser has goes along itself", () => {
         for (const side of ["naturalWidth", "naturalHeight"]) Object.defineProperty(window.HTMLImageElement.prototype, side, { get: () => size })
         window.XMLHttpRequest = class {
             open(method, url, late) { this.url = url; assert.equal(late, false) }
-            overrideMimeType() {}
+            overrideMimeType() { this.text = true }
             setRequestHeader(name, value) { this.range = value }
             send() { asked.push(this.url); if (file === null) throw new Error("NetworkError") }
-            getResponseHeader(name) { return name === "content-type" ? type : this.range ? "bytes 0-0/" + whole : null }
+            // Firefox says what it was told to take it for.
+            getResponseHeader(name) { return name === "content-type" ? this.text ? "text/plain;charset=x-user-defined" : type : this.range ? "bytes 0-0/" + whole : null }
             // As with charset=x-user-defined: byte 0xff comes as U+F7FF.
             get responseText() { return [...file].map(c => c.charCodeAt(0) > 127 ? String.fromCharCode(0xf700 + c.charCodeAt(0)) : c).join("") }
         }
@@ -431,6 +432,19 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
     // A link to the file itself wins, and the preview has nothing to add.
     assert.equal(look(`<a href="/whole.jpg">${blob}</a>`)[0], "https://chat.example/whole.jpg" + from)
+})
+
+test("Firefox: an extension can't loop over the parts of an address", () => {
+    const loops = ["values", "keys", "entries", Symbol.iterator].map(name => [name, URLSearchParams.prototype[name]])
+    for (const [name] of loops) URLSearchParams.prototype[name] = () => ({})
+    try {
+        const from = "#grabbit-from=" + encodeURIComponent("https://example.com/a?b=c")
+        assert.equal(run("https://example.com/a?b=c", `<a href="/more?d=e"><img id=x src="/a.jpg?w=9"></a>`, "#x"), "https://example.com/a.jpg?w=9" + from)
+        const post = "https://www.instagram.com/p/ABC123/"
+        assert.equal(run("https://example.com/", `<a id=x href="https://mail.example/?to=${encodeURIComponent(post)}">this</a>`, "#x"), post)
+    } finally {
+        for (const [name, loop] of loops) URLSearchParams.prototype[name] = loop
+    }
 })
 
 test("Any site: a link to a post, in a mail or a chat", () => {
