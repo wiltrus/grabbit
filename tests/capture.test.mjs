@@ -296,6 +296,62 @@ test("Any site: a name on top of a large background isn't the picture of the car
     assert.equal(page.at("camera"), "https://example.com/camera.jpg" + FROM)
 })
 
+// As placed(), and the browser tells what lies in a place. styles: what the style sheet says about "id" or "id::before".
+function layered(html, boxes, styles = {}, at) {
+    const page = placed(html, boxes), { document } = page.dom.window, view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    const holds = (e, x, y) => { const r = e.getBoundingClientRect(); return r.width && r.left <= x && x < r.left + r.width && r.top <= y && y < r.top + r.height }
+    for (const e of document.querySelectorAll("*")) {
+        const { left, top, width, height } = e.getBoundingClientRect()
+        e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })
+    }
+    document.elementsFromPoint = (x, y) => [...document.querySelectorAll("*")].reverse().filter(e => holds(e, x, y) && plain(e).pointerEvents !== "none")
+    view.getComputedStyle = (e, pseudo) => pseudo ? { content: "none", position: "static", backgroundImage: "none", ...styles[e.id + pseudo] } : plain(e)
+    const on = (id, place) => resolve(sites, page.dom.window.location, document, document.getElementById(id), place && { at: place })
+    return { document, at: (id, place = at) => on(id, place).split("#")[0] }
+}
+
+test("Any site: a picture or video that doesn't show isn't taken, also when it is on top", () => {
+    const all = [0, 0, 400, 300], page = layered(`<div id=box><img id=now src="/now.jpg"><img id=next src="/next.jpg"></div>
+        <div><img id=still src="/still.jpg"><video id=preview src="/preview.mp4"></video></div><div style="opacity: 0.001"><img id=only src="/only.jpg"></div>`,
+        { now: all, next: all, still: [0, 300, 400, 300], preview: [0, 300, 400, 300], only: [0, 600, 400, 300] })
+    for (const id of ["next", "preview"]) page.document.getElementById(id).checkVisibility = () => false
+    assert.equal(page.at("next"), "https://example.com/now.jpg")
+    assert.equal(page.at("preview"), "https://example.com/still.jpg")
+    // There is nothing else there. Some paint it themselves, and keep the real one out of sight.
+    page.document.getElementById("only").checkVisibility = () => true
+    assert.equal(page.at("only"), "https://example.com/only.jpg")
+})
+
+test("Any site: a picture on the empty box before or after what is in an element", () => {
+    const cover = { content: '""', position: "absolute", width: "400px", height: "300px", backgroundRepeat: "repeat", backgroundSize: "cover" }
+    const page = layered("<div id=a></div><div id=b></div><div id=c></div><div id=d></div>", { a: [0, 0, 400, 300], b: [0, 300, 400, 300], c: [0, 600, 400, 300], d: [0, 900, 400, 300] },
+        { "a::before": { ...cover, backgroundImage: 'url("/a.jpg")' }, "b::after": { ...cover, backgroundImage: 'url("/icon.png")', width: "24px", height: "24px" },
+          "c::before": { ...cover, backgroundImage: 'url("/noise.png")', backgroundSize: "auto" }, "d::after": { ...cover, backgroundImage: 'url("/hover.jpg")', opacity: "0" } })
+    assert.deepEqual(["a", "b", "c", "d"].map(id => page.at(id)), ["https://example.com/a.jpg", "", "", ""])
+})
+
+test("Any site: under a layer it's the picture where the pointer is", () => {
+    const page = layered(`<div id=box><img id=before src="/before.jpg"><img id=after src="/after.jpg"><div id=layer></div></div>`,
+        { before: [0, 0, 300, 400], after: [300, 0, 300, 400], layer: [0, 0, 600, 400] })
+    assert.equal(page.at("layer", { x: 100, y: 200 }), "https://example.com/before.jpg")
+    assert.equal(page.at("layer", { x: 500, y: 200 }), "https://example.com/after.jpg")
+})
+
+test("Any site: what is behind a box with a question isn't taken", () => {
+    const page = layered(`<img id=photo src="/photo.jpg"><div id=ask style="position: fixed; background-color: rgb(255, 255, 255)"><p id=text>Cookies?</p></div>`,
+        { photo: [0, 0, 400, 300], ask: [50, 50, 300, 300], text: [60, 60, 280, 200] })
+    assert.equal(page.at("text"), "")
+    assert.equal(page.at("photo"), "https://example.com/photo.jpg")
+    page.document.getElementById("ask").style.backgroundColor = "transparent"
+    assert.equal(page.at("text"), "https://example.com/photo.jpg")
+})
+
+test("Any site: a drawing that gives a picture its shape is the picture", () => {
+    const all = [0, 0, 400, 300], page = layered(`<div><svg id=x viewBox="0 0 400 300"><image id=i href="/photo.jpg"/></svg><a id=link href="/story"></a></div>`, { x: all, i: all, link: all })
+    Object.defineProperty(page.document.getElementById("i"), "href", { value: { baseVal: "/photo.jpg" } })
+    for (const id of ["i", "x", "link"]) assert.equal(page.at(id), "https://example.com/photo.jpg", id)
+})
+
 test("Any site: a background with one picture for each kind of screen", () => {
     const dom = new JSDOM(`<div id=x></div>`, { url: PAGE })
     const { document, location } = dom.window, plain = dom.window.getComputedStyle.bind(dom.window)

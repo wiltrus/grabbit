@@ -346,6 +346,8 @@ const pick = asked => {
             return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
         }
 
+        const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
+
         // An empty picture of a few pixels, stretched to keep the place for the real one: a background, or
         // a picture that a script puts in later.
         function isSpacer(img) {
@@ -353,7 +355,10 @@ const pick = asked => {
         }
 
         function isShowing(e) {
-            return !e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+            // Some leave a thousandth of it, so that the browser gets it ready.
+            for (let a = e; a && e.checkVisibility; a = parentOf(a)) if (+a.ownerDocument.defaultView.getComputedStyle(a).opacity < 0.05) return false
+            return true
         }
 
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
@@ -756,7 +761,7 @@ const pick = asked => {
         }
 
         function fromMedia(e, pageAllowed) {
-            return e.tagName === "IMG" ? playingBehind(e, pageAllowed) || bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
+            return e.tagName === "image" ? withPage(e.href?.baseVal) : e.tagName === "IMG" ? playingBehind(e, pageAllowed) || bestImage(e) : e.tagName === "IFRAME" ? fromFrame(e) : fromVideo(e, pageAllowed)
         }
 
         // The picture that was taken from under something else, for the outline.
@@ -789,7 +794,7 @@ const pick = asked => {
         function backgroundOf(element) {
             const view = document.defaultView
             const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
-            const image = style?.backgroundImage || ""
+            const image = /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
             const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(image)
             if (!m || tooSmall(element)) return ""
             // image-set() holds the same picture for screens with more and more dots.
@@ -800,6 +805,21 @@ const pick = asked => {
             if (!found || !isPlay(element, found)) return found
             arrow = arrow || found
             return ""
+        }
+
+        // Many pages put it on the empty box before or after what is in an element, to shade or move it on its own.
+        // One of those can also be an icon, or a pattern over everything.
+        function onEmpty(element) {
+            const view = document.defaultView, r = element.getBoundingClientRect?.()
+            if (!view?.getComputedStyle || !r?.width) return ""
+            return ["::before", "::after"].map(name => view.getComputedStyle(element, name)).find(style =>
+                /url\(/.test(style.backgroundImage) && style.content !== "none" && style.opacity !== "0" && fills(style)
+                && parseFloat(style.width) * parseFloat(style.height) * 2 > r.width * r.height)?.backgroundImage
+        }
+
+        // One picture, and not a pattern.
+        function fills(style) {
+            return /no-repeat/.test(style.backgroundRepeat || "repeat") || /cover|contain|100%/.test(style.backgroundSize || "auto")
         }
 
         // The only sound in a small box around the pointer, like a sound effect with its name, its wave and a button.
@@ -886,14 +906,32 @@ const pick = asked => {
             return list
         }
 
+        // All that lies in a place, the topmost first, also inside web components.
+        function stack(x, y, root = document, seen = new Set()) {
+            for (const e of root.elementsFromPoint?.(x, y) || []) {
+                if (seen.has(e)) continue
+                if (e.shadowRoot && e.shadowRoot !== root && !seen.has(e.shadowRoot)) stack(x, y, e.shadowRoot, seen.add(e.shadowRoot))
+                seen.add(e)
+            }
+            return [...seen].filter(e => e.tagName)
+        }
+
+        const middle = box => [box.left + box.width / 2, box.top + box.height / 2]
+
+        // Where the pointer is in a box, or the middle of it when only the browser knows.
+        function spotIn(box) {
+            const { x, y } = task?.at || {}
+            return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? [x, y] : middle(box)
+        }
+
         // A picture or player under a layer on top of it (a caption, a play button, a shade).
         // Only when the layer isn't much larger, so a big box with a picture in it doesn't count.
         function underneath(element) {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            return document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).filter(e => {
-                if (!/^(?:IMG|VIDEO|IFRAME)$/.test(e.tagName)) return false
+            return stack(...spotIn(box)).filter(e => {
+                if (!/^(?:IMG|VIDEO|IFRAME|image)$/.test(e.tagName) || !isShowing(e) || barOver(e, element)) return false
                 const own = e.getBoundingClientRect()
                 return own.width * own.height * 2 >= box.width * box.height
             })
@@ -917,6 +955,11 @@ const pick = asked => {
             return element.getBoundingClientRect()
         }
 
+        // The browser leaves out what doesn't react to the pointer.
+        function isSilent(e) {
+            return document.defaultView?.getComputedStyle(e).pointerEvents === "none" || Boolean(e.closest("[inert]"))
+        }
+
         // The picture or video that fills most of the layer's box. Unlike underneath(), it also finds
         // pictures that don't react to the pointer (pointer-events: none). The one showing wins when
         // several lie on top of each other, like the slides of a carousel.
@@ -930,7 +973,7 @@ const pick = asked => {
                     const r = e.getBoundingClientRect()
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    if (e === skip || width <= 0 || height <= 0 || width * height < most || !isShowing(e)) continue
+                    if (e === skip || width <= 0 || height <= 0 || width * height < most || !isShowing(e) || barOver(e, element)) continue
                     best = e
                     most = width * height
                 }
@@ -974,14 +1017,17 @@ const pick = asked => {
             if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
-            const below = document.elementsFromPoint?.(box.left + box.width / 2, box.top + box.height / 2) || []
-            for (const e of new Set([...below, ...around(element, 12)])) {
+            const below = stack(...spotIn(box)), [x, y] = spotIn(box)
+            const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
+                const r = e.getBoundingClientRect()
+                return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && isSilent(e)
+            })
+            for (const e of new Set([...silent.reverse(), ...below, ...stack(...middle(box)), ...around(element, 12)])) {
                 if (e === document.body || e === document.documentElement) continue
                 const r = e.getBoundingClientRect(), style = view.getComputedStyle(e)
-                if (!/url\(/.test(style.backgroundImage) || style.position === "fixed" || r.height > view.innerHeight * 1.1) continue
+                if (style.position === "fixed" || r.height > view.innerHeight * 1.1 || barOver(e, element)) continue
                 if (r.width * r.height * 2 < box.width * box.height || r.width * r.height > most || !isShowing(e)) continue
-                const repeats = style.backgroundRepeat || "repeat", size = style.backgroundSize || "auto"
-                if (!/no-repeat/.test(repeats) && !/cover|contain|100%/.test(size)) continue
+                if (/url\(/.test(style.backgroundImage) && !fills(style)) continue
                 const found = take(e, backgroundOf(e))
                 if (found) return found
             }
@@ -1113,14 +1159,15 @@ const pick = asked => {
             const picture = img ? bestImage(img) : ""
             const behind = picture && playingBehind(img, pageAllowed)
             if (behind) return behind
-            arrow = picture && isPlay(img, picture) ? picture : ""
+            // One that doesn't show, like the next slide, can lie on top of the one that does.
+            arrow = picture && (isPlay(img, picture) || !isShowing(img)) ? picture : ""
             if (picture && !arrow) return picture
             const object = element.closest("object, embed")
             const file = object ? mediaLink(object.getAttribute("data") || object.getAttribute("src")) : ""
             if (file) return file
             // 3. A video.
             const video = element.closest("video")
-            const playing = video ? fromVideo(video, pageAllowed) : ""
+            const playing = video && isShowing(video) ? fromVideo(video, pageAllowed) : ""
             if (playing) return playing
             if (element.tagName === "IFRAME") return fromFrame(element)
             const audio = element.closest("audio")
@@ -1138,7 +1185,7 @@ const pick = asked => {
             // 4. A background picture on the element or a parent.
             const below = [...underneath(element), covered(element, arrow && img)].filter(e => e && !(arrow && e === img))
             for (const e of around(element, 4)) {
-                const found = backgroundOf(e)
+                const found = isShowing(e) && backgroundOf(e)
                 // Something shown until the real picture has loaded in front of it doesn't count.
                 const front = found && below.find(m => e.contains(m) && isShowing(m) && fromMedia(m, pageAllowed))
                 if (found) return front ? take(front, fromMedia(front, pageAllowed)) : take(e, playingBehind(e, pageAllowed) || found)
@@ -1149,9 +1196,13 @@ const pick = asked => {
                 if (found) return found
             }
             // 6. The only video in a box around the pointer, like a player with its controls.
+            // One that doesn't show can be a preview that waits for the pointer, so that counts last.
+            let unseen = null
             for (const e of around(element, 5)) {
                 const videos = e.querySelectorAll("video")
-                if (videos.length === 1) return fromVideo(videos[0], pageAllowed, true)
+                if (videos.length === 1 && barOver(videos[0], element)) break
+                if (videos.length === 1 && isShowing(videos[0])) return fromVideo(videos[0], pageAllowed, true)
+                if (videos.length === 1) unseen ||= videos[0]
                 if (videos.length > 1) break
                 const frames = videos.length ? [] : [...e.querySelectorAll("iframe")].map(fromFrame).filter(Boolean)
                 if (frames.length === 1) return frames[0]
@@ -1167,7 +1218,11 @@ const pick = asked => {
             const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
-            if (!layers.length) return found
+            // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
+            const alike = e => e.tagName === "IMG" && size(e) * 2 > size(element) && size(element) * 2 > size(e) && !barOver(e, element)
+            const real = layers.length && stack(...spotIn(element.getBoundingClientRect())).find(alike)
+            const last = found || (real && take(real, bestImage(real))) || (unseen ? fromVideo(unseen, pageAllowed, true) : "")
+            if (last || !layers.length) return last
             shownBy.set(CANVAS, layers)
             return CANVAS
         }
@@ -1199,7 +1254,7 @@ const pick = asked => {
             for (const e of around(element, 5)) {
                 const found = [...(e.shadowRoot ? videosIn(e.shadowRoot) : []), ...videosIn(e)].filter(v => {
                     const r = v.getBoundingClientRect()
-                    return r.width * r.height * 2 >= box.width * box.height && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
+                    return r.width * r.height * 2 >= box.width * box.height && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && !barOver(v, element)
                 })
                 if (found.length) return found.length === 1 ? found[0] : null
             }
@@ -1291,6 +1346,24 @@ const pick = asked => {
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
+    }
+
+    const parentOf = e => e.parentElement || e.getRootNode().host || null
+    // Can be seen through, as browsers write colours.
+    const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
+
+    // A header stays where it is when the page is scrolled, and hides what goes under it. So does a box with a question.
+    // That one, when on is a part of it. on is what lies on top of e.
+    function barOver(e, on) {
+        const own = new Set()
+        for (let a = e; a; a = parentOf(a)) own.add(a)
+        let solid = false
+        for (let a = on; a && !own.has(a); a = parentOf(a)) {
+            const style = a.ownerDocument.defaultView.getComputedStyle(a)
+            solid ||= !CLEAR.test(style.backgroundColor)
+            if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
+        }
+        return null
     }
 
     // The link is the file one of the videos here plays.
@@ -1396,9 +1469,6 @@ const pick = asked => {
         let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null, silent = 0
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
-        const parentOf = e => e.parentElement || e.getRootNode().host || null
-        // Can be seen through, as browsers write colours.
-        const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
         // The picture or video itself, out of the post or the card it is in: the one the pointer is on, or else the
         // largest. The card, when there is no large one. null for the whole page: a post that is open, with the pointer
@@ -1445,19 +1515,6 @@ const pick = asked => {
             return /^(?:VIDEO|IFRAME)$/.test(e?.tagName) || on?.tagName === "IFRAME" || link.split("#")[0] === location.href.split("#")[0] ? "video" : "picture"
         }
 
-        // A header stays where it is when the page is scrolled, and hides what goes under it. That, or another bar like it,
-        // when on is a part of it. on is what lies on top of e.
-        function barOver(e, on) {
-            const own = new Set()
-            for (let a = e; a; a = parentOf(a)) own.add(a)
-            let solid = false
-            for (let a = on; a && !own.has(a); a = parentOf(a)) {
-                const style = view.getComputedStyle(a)
-                solid ||= !CLEAR.test(style.backgroundColor)
-                if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
-            }
-            return null
-        }
         // The box without what is under such bars, at the top or at the bottom. There can be two of them in a row.
         function uncovered(e, [left, top, width, height]) {
             let from = top, to = top + height

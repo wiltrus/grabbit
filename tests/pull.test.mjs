@@ -106,14 +106,14 @@ test("a header that stays on top hides what has gone under it", () => {
     document.getElementById("head").style.backgroundColor = "rgba(255, 255, 255, 0.1)"
     drag("dragover", 150, 30)
     assert.deepEqual(last().thing.box, [20, 0, 400, 250])
-    // Let go on the header, it's taken all the same, since the shortcut does that. Also when Grabbit knows the place.
+    // Let go on the header, it isn't taken either, and the shortcut does the same. Also when Grabbit knows the place.
     document.getElementById("head").style.backgroundColor = "rgb(255, 255, 255)"
     for (const [id, letGo] of [["b", () => drag("drop", 150, 30)], ["c", () => window.grabbitPlace([250, 310], [100, 200, 1000, 880], 1)]]) {
         window.pull(id)
         drag("dragover", 150, 30)
         assert.equal(last().thing, null)
         letGo()
-        assert.deepEqual([last().dropped || last().free, last().thing?.box], [true, [20, 60, 400, 190]])
+        assert.deepEqual([last().dropped || last().free, last().thing], [true, null])
     }
 })
 
