@@ -138,12 +138,12 @@ async function findLink(tabId, page, pulled = false) {
     if (typeof link !== "string") link = ""
     if (!link || link.includes(IN_FRAME)) {
         const outside = link, all = await askFrames(tabId, outside, pulled).catch(() => [])
-        const inside = grabbitInside(all.map((frame) => frame.result), page)
+        const answers = all.map((frame) => frame.result), inside = grabbitInside(answers, page)
         if (inside) {
             const right = all.find((frame) => frame.result?.link && inside.startsWith(frame.result.link))
             link = inside
             ask = async () => grabbitInside([await askPage("MAIN", [right.frameId], outside)], page)
-        }
+        } else if (link) link = grabbitStill(answers, link)
     }
     if (link.includes(ASK_PLAYER)) {
         const better = await ask().catch(() => "")
@@ -170,6 +170,28 @@ async function findMoment(tabId, page) {
     return typeof frame?.result === "string" ? frame.result : ""
 }
 
+// Two pages can share a window, side by side. Only the one in use is active, but both of them show.
+async function sharing(tab) {
+    const all = tab.splitViewId >= 0 ? await ext.tabs.query({ windowId: tab.windowId }).catch(() => []) : []
+    const both = all.filter((one) => one.splitViewId === tab.splitViewId)
+    return both.length ? both : [tab]
+}
+
+// And then it's the one with the pointer on it that is meant.
+async function meant(tab) {
+    const other = (await sharing(tab)).find((one) => one.id !== tab.id)
+    const has = (one) => within(300, isOver(one.id).catch(() => false))
+    return other && await has(other) && !await has(tab) ? other : tab
+}
+async function isOver(tabId) {
+    const [over] = await ext.scripting.executeScript({
+        target: { tabId },
+        injectImmediately: true,
+        func: () => document.querySelector(":hover:not(x-none)") !== null,
+    })
+    return Boolean(over?.result)
+}
+
 async function onHostMessage(message) {
     if (message.type === "hello") {
         state = { connected: true, error: "", app: message.version }
@@ -194,21 +216,14 @@ async function onHostMessage(message) {
             return
         }
         reply.focused = Boolean(win.focused)
-        const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await ext.tabs.query({ active: true, windowId: win.id })
+        const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await Promise.all((await ext.tabs.query({ active: true, windowId: win.id })).map(meant))
         if (tab) {
             reply.page = (tab.url || "").slice(0, 4096)
             // Without the pointer on it, this page isn't the one that was meant.
-            if (!reply.focused) {
-                const [over] = await ext.scripting.executeScript({
-                    target: { tabId: tab.id },
-                    injectImmediately: true,
-                    func: () => document.querySelector(":hover:not(x-none)") !== null,
-                })
-                if (!over?.result) {
-                    reply.error = NOT_IN_FRONT
-                    port?.postMessage(reply)
-                    return
-                }
+            if (!reply.focused && !await isOver(tab.id)) {
+                reply.error = NOT_IN_FRONT
+                port?.postMessage(reply)
+                return
             }
             // The app waits for 6 seconds.
             const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled))
@@ -257,9 +272,14 @@ async function file({ id, grab, links }) {
 let out = null
 
 function pullOut(id) {
-    const old = out, now = out = { id, tabs: new Set(), heard: new Set(), on: null, sent: "", sentAt: 0, shot: null, took: [], timer: 0 }
+    const old = out, now = out = { id, since: Date.now(), tabs: new Set(), heard: new Set(), shut: new Set(), on: null, sent: "", sentAt: 0, shot: null, took: [], timer: 0 }
     if (old) leave(old)
-    now.asked = ext.tabs.query({ active: true }).catch(() => []).then((tabs) => { for (const tab of tabs) follow(now, tab) })
+    now.asked = ext.tabs.query({ active: true }).catch(() => []).then((tabs) => Promise.all(tabs.map((tab) => followBoth(now, tab))))
+}
+
+async function followBoth(now, tab) {
+    follow(now, tab)
+    for (const one of await sharing(tab)) follow(now, one)
 }
 
 function follow(now, tab) {
@@ -272,22 +292,32 @@ function follow(now, tab) {
         args: [GRABBIT_SITES, now.id],
     }).catch(async () => {
         const error = (await hasAccess()) ? "unreadable" : NO_ACCESS, win = await ext.windows.get(tab.windowId).catch(() => ({}))
+        const shares = (await sharing(tab)).length > 1
         if (out !== now || now.heard.has(tab.id)) return  // Only a frame in it was gone.
+        if (error !== NO_ACCESS) {
+            now.shut.add(tab.id)
+            if (shares) return  // The other page in that window may be the one that is meant. putDown() knows.
+        }
         port?.postMessage({ type: "sight", id: now.id, tab: tab.id, error, window: [win.left ?? 0, win.top ?? 0, win.width ?? 0, win.height ?? 0] })
     })
 }
 
+// Grabbit may have quit without telling that the rabbit is back. A page that is loaded much later has its drags to itself.
+const stillOut = () => out && Date.now() - out.since < 90000 ? out : null
+
 // Another tab was opened, or the rabbit was held over one until it came to the front.
 ext.tabs.onActivated.addListener(async ({ tabId }) => {
-    const now = out, tab = now && await ext.tabs.get(tabId).catch(() => null)
-    if (tab) follow(now, tab)
+    const now = stillOut(), tab = now && await ext.tabs.get(tabId).catch(() => null)
+    if (tab) followBoth(now, tab)
 })
 
 // Or it was loaded again.
-ext.tabs.onUpdated.addListener((tabId, change, tab) => {
-    if (!out || !change.status || !tab.active) return
-    out.tabs.delete(tabId)
-    follow(out, tab)
+ext.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+    const now = stillOut()
+    if (!now || !change.status || !(tab.active || (await sharing(tab)).some((one) => one.active))) return
+    now.tabs.delete(tabId)
+    now.shut.delete(tabId)
+    follow(now, tab)
 })
 
 // What a page tells about it.
@@ -315,6 +345,7 @@ function hear(what, tab) {
 async function picture(now, last) {
     const on = now.on
     if (out !== now || !on) return
+    if (on.tab.active === false) return  // Of two that share the window, Chrome only gives a picture of the one in use.
     const age = now.shot?.page === on.page ? Date.now() - now.shot.at : Infinity
     try {
         if (age > (on.thing.kind === "video" ? 1200 : 5000)) {
@@ -353,9 +384,9 @@ async function putDown({ id, at, window: frame, dots, all = 0 }) {
     const last = await inUse(), there = []
     for (const tabId of now.tabs) {
         const tab = await ext.tabs.get(tabId).catch(() => null), win = tab?.active && await ext.windows.get(tab.windowId).catch(() => null)
-        if (win && [win.left, win.top, win.width, win.height].every((n, i) => Math.abs(n - frame[i]) <= 3)) there.push([win.id === last?.id, tabId])
+        if (win && [win.left, win.top, win.width, win.height].every((n, i) => Math.abs(n - frame[i]) <= 3)) there.push([win.id === last?.id, ...half(await sharing(tab), frame, at)])
     }
-    const put = (tabId, hidden) => ext.scripting.executeScript({
+    const put = (tabId, frame, hidden) => ext.scripting.executeScript({
         target: { tabId },
         injectImmediately: true,
         func: (hidden, ...where) => Boolean((hidden || !document.hidden) && globalThis.grabbitPlace) && (globalThis.grabbitPlace(...where), true),
@@ -368,8 +399,27 @@ async function putDown({ id, at, window: frame, dots, all = 0 }) {
     const more = all > there.length
     if (more && !last) return tell(false)
     if (there.length) tell(true)
-    for (const hidden of more ? [false] : [false, true]) for (const [, tabId] of there) if (out !== now || await put(tabId, hidden)) return
+    // Nobody may read the page in front, and then it isn't the one behind it either.
+    if (now.shut.has(there[0]?.[1])) return port?.postMessage({ type: "sight", id, tab: there[0][1], error: "unreadable", window: frame })
+    const shut = there.some(([, tabId]) => now.shut.has(tabId))
+    for (const hidden of more ? [false] : [false, true]) for (const [used, tabId, frame] of there) {
+        if (hidden && shut && !used) continue
+        if (out !== now || await put(tabId, frame, hidden)) return
+    }
     tell(false)
+}
+
+// The page that has that place in the window, and its part of it. Of two that share the window, the first is on the left,
+// or on top. There is a little edge around each.
+function half([first, second], [left, top, width, height], [x, y]) {
+    if (!second) return [first.id, [left, top, width, height]]
+    const [a, b] = [first.width || 0, second.width || 0]
+    if (a + b < width) {
+        const cut = (width + a - b) / 2
+        return x < left + cut ? [first.id, [left, top, cut, height]] : [second.id, [left + cut, top, width - cut, height]]
+    }
+    const cut = height - second.height - 23
+    return y < top + cut ? [first.id, [left, top, width, cut]] : [second.id, [left, top + cut, width, height - cut]]
 }
 
 // The rabbit is back in the menu bar.

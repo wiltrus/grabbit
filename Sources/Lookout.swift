@@ -52,21 +52,29 @@ final class Lookout {
 
     // MARK: The windows
 
-    struct Window { let app: String, frame: CGRect }
+    /// floats: over the others, like a video that has been taken out of its page.
+    struct Window { let app: String, frame: CGRect, floats: Bool }
     private(set) var windows: [Window] = []
 
-    /// The windows on the screen, the front one first. Only whose they are and where, which needs no permission.
+    /// The windows on the screen, the front one first. Only whose they are and where, which needs no permission. Grabbit's
+    /// own hide what is behind them too, and are nobody's: "-".
     static func windows(_ which: CGWindowListOption = .optionOnScreenOnly) -> [Window] {
         let list = CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var apps: [pid_t: String] = [getpid(): "-"]
-        return list.compactMap { window in
+        let found = list.compactMap { window -> Window? in
             // Panels lie over the windows. The Dock and the menu bar are over them all, and cover more than they show.
             guard let layer = window[kCGWindowLayer as String] as? Int, 0..<20 ~= layer, window[kCGWindowAlpha as String] as? Double ?? 1 > 0,
                   let pid = window[kCGWindowOwnerPID as String] as? pid_t, let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds), frame.width > 40, frame.height > 40 else { return nil }
             let app = apps[pid] ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
             apps[pid] = app
-            return app == "-" ? nil : Window(app: app, frame: frame)
+            return Window(app: app, frame: frame, floats: layer > 0)
+        }
+        // In full screen the toolbar has a window of its own, over the one it belongs to.
+        return found.filter { bar in
+            bar.frame.height > 130 || !found.contains {
+                $0.app == bar.app && $0.frame.height > 130 && abs($0.frame.minX - bar.frame.minX) < 4 && abs($0.frame.width - bar.frame.width) < 4
+            }
         }
     }
 
@@ -93,7 +101,7 @@ final class Lookout {
 
     /// The window under the pointer when it's this app's, or else the front one of those that are.
     static func window(of app: String) -> Window? {
-        let all = windows(), at = NSScreen.place(NSEvent.mouseLocation)
+        let all = windows().filter { !$0.floats }, at = NSScreen.place(NSEvent.mouseLocation)
         return all.first { $0.frame.contains(at) }.flatMap { $0.app == app ? $0 : nil } ?? all.first { $0.app == app }
     }
 

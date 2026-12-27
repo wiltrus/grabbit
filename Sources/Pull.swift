@@ -268,7 +268,7 @@ final class Pull: NSObject, NSDraggingSource {
         guard let screen = screen(at: start), let lookout else { return click() }
         phase = .loose
         (over, telling, pictures, seen, release, verdict, early) = (nil, [], [:], false, nil, nil, nil)
-        (told, toldAt, unreadable, silent, knows) = (nil, 0, [], [], [:])
+        (told, toldAt, unreadable, silent, knows) = (nil, 0, [:], [], [:])
         (releasedAt, goingUp, lookedAt, hintUntil) = (nil, false, CACurrentMediaTime(), 0)
         bar = screen.bar
         item.button?.highlight(false)
@@ -338,7 +338,9 @@ final class Pull: NSObject, NSDraggingSource {
 
     private func hear(_ page: Lookout.Page, _ news: Lookout.News) {
         switch news {
-        case .here: telling.insert(page)
+        case .here:
+            telling.insert(page)
+            unreadable[page] = nil
         case .picture(let key, let picture):
             pictures[key] = picture
             if taken == key { heist.give(picture) }
@@ -356,7 +358,7 @@ final class Pull: NSObject, NSDraggingSource {
                 if thing != nil || over?.page == page { put(thing.map { (page, $0) }) }
             }
         case .unreadable(let frame):
-            unreadable.append((page.browser, frame))
+            unreadable.updateValue(frame, forKey: page)
         case .noAccess:
             silent.insert(page.browser)
         case .window(let known):
@@ -365,8 +367,8 @@ final class Pull: NSObject, NSDraggingSource {
             knows[page] = known
         }
     }
-    /// The windows with a page nobody may read, and the browsers that can't be asked.
-    private var unreadable: [(browser: String, frame: CGRect?)] = [], silent: Set<String> = []
+    /// The pages nobody may read, and their windows if the browser said which, and the browsers that can't be asked.
+    private var unreadable: [Lookout.Page: CGRect?] = [:], silent: Set<String> = []
     /// Whether the window it was let go in is one of theirs, as each profile's extension says, and then the page there.
     private var knows: [Lookout.Page: Bool] = [:]
 
@@ -536,14 +538,17 @@ final class Pull: NSObject, NSDraggingSource {
                 lookout.place(it.at, in: window, dots: NSScreen.screens.first { NSScreen.place($0.frame).contains(it.at) }?.backingScaleFactor ?? 2)
             }
             if silent.contains(app), !telling.contains(where: { $0.browser == app }) { return empty { [answered] in answered(app, .noAnswer) } }
-            if unreadable.contains(where: { $0.browser == app && ($0.frame.map { Lookout.near($0, window.frame) } ?? !telling.contains { $0.browser == app }) }) {
-                return empty { [answered] in answered(app, .unreadable) }
-            }
+            let theirs = knows.filter { $0.key.browser == app }, there = theirs.first { $0.value }?.key
+            // Nobody may read the page there. Another window can be in the very same place, so what counts is the page that
+            // told last, or else the one the browser says is there. Only when it says nothing, the place has to do.
+            let shut = (told?.browser == app ? told : there).map { unreadable.keys.contains($0) } ?? (long > 0.3 && unreadable.contains { page, frame in
+                page.browser == app && (frame.map { Lookout.near($0, window.frame) } ?? !telling.contains { $0.browser == app })
+            })
+            if shut { return empty { [answered] in answered(app, .unreadable) } }
             // A private window. There can be one the browser does tell about right behind it, and that isn't what was meant.
             // taken says nothing here: Chrome says so in a private window too, where nobody took it.
-            let theirs = knows.filter { $0.key.browser == app }, there = theirs.first { $0.value }?.key
             if long > 0.3, told?.browser != app, !theirs.isEmpty, there == nil {
-                return empty { [answered] in answered(app, .hidden) }
+                return empty(window.floats ? lost : { [answered] in answered(app, .hidden) })
             }
             if needsExtension(app) != nil {
                 // Nothing went wrong, so it doesn't shake its head.

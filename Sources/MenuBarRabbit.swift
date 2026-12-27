@@ -47,12 +47,13 @@ final class MenuBarRabbit {
     func show(_ mark: Mark) {
         guard mark != self.mark else { return }
         self.mark = mark
+        // The next download starts from nothing, also when this one was done while the rabbit was away.
+        if case .busy = mark {} else { wheel = 0 }
         guard !away else { return }
         progress = 1
         timer?.invalidate()
         timer = nil
         if case .busy(let share) = mark { turn(to: share); return }
-        wheel = 0
         guard mark == .saved || mark == .failed, !Motion.reduced else { draw(); return }
         let start = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] timer in

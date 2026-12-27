@@ -1298,6 +1298,13 @@ const pick = asked => {
         return Array.from(document.querySelectorAll("video")).some(e => link.startsWith((e.currentSrc || e.src || "-") + "#"))
     }
 
+    // Whether link can be the still of a player that waits: it fills the page, or something here says that it plays.
+    function maybeStill(document, pointed, link) {
+        const view = document.defaultView, r = outlined(document, pointed, link)?.getBoundingClientRect()
+        return !(r && r.width * r.height * 2 < view.innerWidth * view.innerHeight)
+            || /video|audio|m3u8|(?<!dis)play|<(?:i?frame|object|embed)\b/i.test(document.documentElement.innerHTML)
+    }
+
     // What belongs together with what was taken: the box around the pointer that mentions the post or file (its id,
     // or the file name), else the picture or video under the pointer, else null, when the page was taken.
     function outlined(document, pointed, link) {
@@ -1537,14 +1544,14 @@ const pick = asked => {
 
         // The link for what it was let go on, and where that is now. Grabbit asks a moment later, and by then the page can
         // have moved on, and have something else in that place. Only found once, and not before the page has told: the
-        // rabbit is to be off with it at once.
+        // rabbit is to be off with it at once. Outside the page, on the toolbar, someone has changed their mind.
         function keep() {
             const on = element, { x, y } = at, inside = deepest(x, y) || on, from = inside?.getBoundingClientRect()
             let kept = null
             const got = globalThis.grabbitGot = () => {
                 if (kept) return kept
                 let link = ""
-                try { link = resolve(SITES, location, document, on, { at: { x, y } }) } catch (e) {}
+                try { link = on ? resolve(SITES, location, document, on, { at: { x, y } }) : "" } catch (e) {}
                 return kept = { link, own: playsHere(document, link) }
             }
             // null when it's gone, or out of the window.
@@ -1656,12 +1663,12 @@ const pick = asked => {
         globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots) => {
             if (dropped) return
             density = dots
-            const side = width - innerWidth * scale(), edge = side > 16 ? 0 : side / 2
+            const side = width - innerWidth * scale(), panel = side > 30, edge = panel ? 0 : side / 2
             let page = view.mozInnerScreenX !== undefined ? [view.mozInnerScreenX * scale(), view.mozInnerScreenY * scale()]
-                : [left + (side > 16 ? side : edge), top + height - innerHeight * scale() - edge]
-            // Some browsers make up where the window is.
+                : [left + (panel ? side : edge), top + height - innerHeight * scale() - edge]
+            // Some browsers make up where the window is. But with their tools open below the page, it does begin higher up.
             const [across, down] = corner ? [corner[0] - corner[2] * scale(), corner[1] - corner[3] * scale()] : []
-            if (across > left - 4 && across < left + side + 4 && Math.abs(down - page[1]) < 60) page = [across, down]
+            if (across > left - 4 && across < left + side + 4 && (Math.abs(down - page[1]) < 60 || (down > top + 30 && down < page[1]))) page = [across, down]
             settle((x - page[0]) / scale(), (y - page[1]) / scale(), [x, y])
         }
         function settle(x, y, screen) {
@@ -1729,11 +1736,13 @@ const pick = asked => {
     })
     const on = hovered || filling
     const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, place && { at: place }) : ""
-    // A player that hasn't started shows a picture. Then its own page is the better answer.
+    // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
+    // when there is no video there.
     const own = got ? got.own : playsHere(document, link)
-    const still = !own && link.includes("grabbit-from=") && !/&grabbit-(?:length=|locked)/.test(link)
-        && !/\.(?:mp4|mov|webm|m4v)#/i.test(link)
-    return { depth, over: Boolean(hovered), link: still && outside ? "" : link }
+    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+    const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
+    const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
+    return { depth, over: Boolean(hovered), link: still ? "" : link, still: shown.startsWith("https:") ? shown : "" }
     // </pick>
 }
 
@@ -1746,6 +1755,11 @@ function grabbitInside(answers, page) {
     const link = (over || found.find(r => !r.over))?.link || ""
     return !link || link.startsWith("data:") || link.includes("#grabbit-from=") ? link
         : link + "#grabbit-from=" + encodeURIComponent(page.split("#")[0])
+}
+// None of them had a better answer than the frame's own address. This is what it showed there.
+function grabbitStill(answers, link) {
+    const still = answers.filter(r => r?.over && r.still).sort((a, b) => b.depth - a.depth)[0]?.still
+    return still && !link.includes("&grabbit-image=") ? link + "&grabbit-image=" + encodeURIComponent(still) : link
 }
 // Save Video Frame: which of the frames has the video that was meant. Each has told about its own.
 function grabbitShowing(frames) {
@@ -1762,7 +1776,7 @@ const find = async (tab, at) => {
         const late = new Promise(done => setTimeout(done, 1200))
         const answers = await Promise.all(tab.frames().slice(1, 60).map(f =>
             Promise.race([f.evaluate(pick, { outside: link, at }), late]).catch(() => null)))
-        link = grabbitInside(answers, tab.url()) || link
+        link = grabbitInside(answers, tab.url()) || grabbitStill(answers, link)
     } catch (e) {}  // Another player in the way must never stop the grab.
     return link
 }
@@ -1775,7 +1789,8 @@ if (pull) {
     // hear(), and for the link with grab(). A number says which page. See Sources/Lookout.swift.
     const watched = [], photos = []
     const everywhere = (one, act, about) => Promise.race([Promise.all(one.frames().slice(1, 40).map(f => f.evaluate(act, about).catch(() => null))), sleep(200)])
-    const listen = async one => { await one.evaluate(pick, { pull }); await everywhere(one, pick, { pull }) }
+    // One that is stuck doesn't answer at all, and must not hold up the others.
+    const listen = async one => { await Promise.race([one.evaluate(pick, { pull }), sleep(800)]); await everywhere(one, pick, { pull }) }
 
     // The tab in front in each window. One can be opened while the rabbit is held over it.
     globalThis.look = async () => {
@@ -1837,14 +1852,15 @@ if (pull) {
     // Grabbit knows the place: on the screen, and in which window. all is how many Aside has in that place. When that is
     // more than there are here, one of them is private, and only the one in use will do.
     globalThis.place = async (at, frame, dots, all) => {
-        const [tabs, ...is] = await Promise.all([listBrowserTabs().catch(() => []), ...watched.map(({ tab }) => tab && isIn(tab, frame).catch(() => false))])
-        const used = inUse(tabs), there = watched.filter((_, n) => is[n])
+        const [tabs, ...is] = await Promise.all([listBrowserTabs().catch(() => []),
+            ...watched.map(({ tab }) => tab && Promise.race([isIn(tab, frame).catch(() => false), sleep(300).then(() => "stuck")]))])
+        const used = inUse(tabs), there = watched.filter((_, n) => is[n] === true)
         const right = there.find(({ id }) => used.some(one => one.targetId === id)) ?? (all > 1 || there.length > 1 ? null : there[0])
-        // Two that it does know, and either could be in front. Nothing is said, so Grabbit asks for another try.
-        if (!right && there.length > 1 && all <= there.length) return
+        // Two that it does know, and either could be in front. Or one is stuck. Nothing is said, so Grabbit asks for another try.
+        if (!right && (is.includes("stuck") || (there.length > 1 && all <= there.length))) return
         const done = await right?.tab.evaluate(where => Boolean(globalThis.grabbitPlace) && (globalThis.grabbitPlace(...where), true), [at, frame, dots]).catch(() => false)
         const kept = !there.length && used.length && !used.some(one => one.active)
-        if (!done) console.log("GRABBIT-HEARD:" + JSON.stringify(kept ? { error: "unreadable", window: frame } : { known: false }))
+        if (!done) console.log("GRABBIT-HEARD:" + JSON.stringify(kept ? { error: "unreadable", tab: -1, window: frame } : { known: false }))
     }
     // The file itself can be the link, and Aside cuts off what is longer than this.
     let text = ""
