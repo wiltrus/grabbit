@@ -39,6 +39,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let notifyNote = SettingsWindow.note()
     private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
     private let loginSwitch = NSSwitch()
+    private let countSwitch = NSSwitch()
     private let cookiesPopup = NSPopUpButton()
     private let browsersLabel = SettingsWindow.note(width: 330)
     private lazy var browserButton = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
@@ -110,7 +111,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifySwitch.action = #selector(notifyChanged)
         loginSwitch.target = self
         loginSwitch.action = #selector(loginChanged)
-        for control in [notifySwitch, loginSwitch] { control.controlSize = .small }
+        countSwitch.target = self
+        countSwitch.action = #selector(countChanged)
+        for control in [notifySwitch, loginSwitch, countSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -138,6 +141,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             group([
                 row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
                 row("Start Grabbit when I log in", nil, [loginSwitch]),
+                row("Count this Mac", SettingsWindow.note(
+                    "Once a week, to see how many use Grabbit. Sends no name, no ID and nothing about what you grab.", width: 330), [countSwitch]),
             ]),
             group([
                 row("Grabbit", version, [newsButton, appUpdateButton]),
@@ -149,6 +154,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyButton.setAccessibilityLabel("Open notification settings")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
+        countSwitch.setAccessibilityLabel("Count this Mac")
         namingPopup.setAccessibilityLabel("File names")
         qualityPopup.setAccessibilityLabel("Video quality")
         cookiesPopup.setAccessibilityLabel("Use login")
@@ -236,6 +242,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showBrowsers()
         showNotifyNote()
         loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        countSwitch.state = config.counted ? .on : .off
         fit()
     }
 
@@ -397,6 +404,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.notifications = notifySwitch.state == .on
         Config.shared.save()
         showNotifyNote()
+    }
+
+    @objc private func countChanged() {
+        Config.shared.counted = countSwitch.state == .on
+        Config.shared.save()
     }
 
     @objc private func loginChanged() {

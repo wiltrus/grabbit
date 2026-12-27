@@ -55,13 +55,20 @@ enum UpdateFiles {
         return release.version.compare(current, options: .numeric) == .orderedDescending ? release : nil
     }
 
+    private static let downloads = URL(string: "https://github.com/wiltrus/grabbit/releases/download/")!
+
+    /// Fetches the file that counts this version's Macs. See Count.swift.
+    static func count() async throws {
+        let file = downloads.appendingPathComponent("v\(current)/Grabbit-\(current).count")
+        try check(try await session.data(for: request(file)).1)
+    }
+
     static func download(_ release: Release, into folder: URL) async throws -> URL {
         // Detect Apple silicon even when running under Rosetta.
         var arm: Int32 = 0, size = MemoryLayout<Int32>.size
         sysctlbyname("hw.optional.arm64", &arm, &size, nil, 0)
         let processor = arm == 1 ? "apple-silicon" : "intel"
-        let base = URL(string: "https://github.com/wiltrus/grabbit/releases/download/")!
-            .appendingPathComponent(release.tag_name)
+        let base = downloads.appendingPathComponent(release.tag_name)
         let name = "Grabbit-\(release.version)"
         let filename = "\(name)-\(processor).dmg"
         let (data, response) = try await session.data(for: request(base.appendingPathComponent(name + ".sha256")))

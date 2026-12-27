@@ -251,6 +251,15 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
+func toggle(_ label: String, in view: NSView?) -> NSSwitch? {
+    (view as? NSSwitch).flatMap { $0.accessibilityLabel() == label ? $0 : nil } ?? view?.subviews.lazy.compactMap { toggle(label, in: $0) }.first
+}
+let counted = toggle("Count this Mac", in: settings.window!.contentView)
+let atFirst = counted?.state
+counted?.performClick(nil)
+check(atFirst == .on && !Config.shared.counted, "a Mac is counted until someone turns it off")
+counted?.performClick(nil)
+check(Config.shared.counted, "and can be turned on again")
 let shortcutButton = button(Config.shared.shortcut.display, in: settings.window!.contentView)
 shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")
@@ -410,6 +419,46 @@ do {
           "the wheel turns before the first percentage and never goes back")
     rabbit.show(.saved)
     check(rabbit.wheel == 0, "the next download starts a new wheel")
+}
+
+// The weekly count, with its own clock and file, and nobody to call.
+do {
+    let hour: TimeInterval = 3600, day = 24 * hour, start = Date(timeIntervalSince1970: 1_800_000_000)
+    /// How often a Mac is counted in a year, when it looks every half hour that it is on.
+    func year(_ on: (_ day: Int, _ hour: Double) -> Bool) -> Int {
+        var due: Date?, times = 0
+        for half in 0..<(364 * 48) where on(half / 48, Double(half % 48) / 2) {
+            let now = start.addingTimeInterval(Double(half) * 1800)
+            if Count.isDue(due, now) { due = Count.next(after: due, now); times += 1 }
+        }
+        return times
+    }
+    let always = year { _, _ in true }, office = year { day, hour in day % 7 < 5 && hour >= 9 && hour < 17 }
+    let evenings = year { _, hour in hour >= 20 && hour < 21 }, monthly = year { day, _ in day % 28 == 0 }
+    check([always, office, evenings, monthly] == [52, 52, 52, 13],
+          "a Mac in use is counted once a week, one that is on once a month only then: \([always, office, evenings, monthly])")
+    check(Count.isDue(start.addingTimeInterval(400 * day), start), "a clock that was wrong doesn't stop the count for good")
+
+    MainActor.assumeIsolated {
+        let suite = "grabbit-count-check", file = UserDefaults(suiteName: suite)!
+        file.removePersistentDomain(forName: suite)
+        var clock = start, on = true, works = true, calls = 0
+        let count = Count(defaults: file, allowed: { on }, now: { clock }, delay: { 0.05 }, fetch: {
+            calls += 1
+            if !works { throw URLError(.notConnectedToInternet) }
+        })
+        @MainActor func look(after time: TimeInterval) -> Int { clock += time; count.check(); count.check(); wait(0.2); return calls }
+        on = false
+        check(look(after: 0) == 0, "turned off, nothing is fetched")
+        (on, works) = (true, false)
+        check([look(after: 0), look(after: hour), look(after: 6 * hour)] == [1, 1, 2], "without an answer it waits six hours")
+        works = true
+        check([look(after: 6 * hour), look(after: day), look(after: 5 * day), look(after: day)] == [3, 3, 3, 4], "then once a week")
+        clock += 7 * day
+        count.check(); on = false; wait(0.2)
+        check(calls == 4, "turned off while it waits, nothing is fetched")
+        file.removePersistentDomain(forName: suite)
+    }
 }
 
 // The menus, as text.

@@ -19,4 +19,8 @@ done
 if [[ -n ${GRABBIT_SIGN_IDENTITY:-} ]]; then
     for dmg in build/Grabbit-$version-*.dmg; do scripts/notarize.sh "$dmg"; done
 fi
+# Every Mac fetches this once a week, so its number of downloads is the number of Macs. See Sources/Count.swift.
+echo "A Mac with Grabbit $version fetches this file once a week, to show how many use it. It can be turned off in Settings." \
+    > build/Grabbit-$version.count
 cd build && shasum -a 256 Grabbit-$version-*.dmg | tee Grabbit-$version.sha256
+echo "▸ Upload the DMGs, Grabbit-$version.sha256 and Grabbit-$version.count"

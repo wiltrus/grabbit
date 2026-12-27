@@ -752,6 +752,7 @@ DispatchQueue.main.async {
     }
     Updater.shared.busy = { !actions.jobs.isEmpty }
     Updater.shared.start()
+    Count.shared.start()
 }
 // Keep the browser extension and its helper in step with this version of the app.
 BrowserBridge.copyExtension()
