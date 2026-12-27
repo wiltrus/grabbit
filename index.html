@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grabbit: point at a picture, press ⌃⌥S, and it's saved</title>
+<meta name="description" content="A free Mac menu bar app. Point at a picture, a video or a sound on any website, press ⌃⌥S, and it's saved on your Mac in full size.">
+<meta name="theme-color" content="#ffffff">
+<link rel="canonical" href="https://wiltrus.github.io/grabbit/">
+<link rel="icon" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Grabbit">
+<meta property="og:description" content="Point at a picture. Press ⌃⌥S. Nobody saw a thing.">
+<meta property="og:image" content="https://wiltrus.github.io/grabbit/img/share.jpg">
+<meta property="og:url" content="https://wiltrus.github.io/grabbit/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+<script src="figurer.js" defer></script>
+<script src="grain.js" defer></script>
+<script src="heist.js" defer></script>
+<script src="page.js" defer></script>
+<noscript><style>
+  .fig, .cleaning, .carry, .panel, .cone, .player canvas, #play, #folder { display: none }
+  .stick, .cards.loot, .cards img { position: static; height: auto; min-height: 0 }
+  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px }
+</style></noscript>
+</head>
+<body>
+<a class="skip" href="#install">Skip the heist, go to the install steps</a>
+
+<header id="bar">
+  <a class="brand" href="#top">Grabbit</a>
+  <nav aria-label="Main">
+    <a href="#film" data-film>The film</a>
+    <a class="wide" href="#install">Install</a>
+    <a class="wide" href="https://github.com/wiltrus/grabbit">GitHub</a>
+    <button id="rabbit" type="button" aria-label="The rabbit. Drag it down onto a picture, or press Enter to send it for the nearest one"><img src="img/rabbit.webp" alt="" width="34" height="34" draggable="false"></button>
+    <a class="pill" data-get="apple-silicon" href="https://github.com/wiltrus/grabbit/releases/download/v0.8.0/Grabbit-0.8.0-apple-silicon.dmg">Download</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <h1><span class="now">Point at a picture.</span><span class="then" aria-hidden="true">Successful heist.</span></h1>
+  <p class="lead">Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>S</kbd> and it’s saved on your Mac, in full size. Grabbit is a free menu bar app for pictures, videos and sounds on any website.</p>
+  <p class="actions">
+    <a class="btn" data-get="apple-silicon" href="https://github.com/wiltrus/grabbit/releases/download/v0.8.0/Grabbit-0.8.0-apple-silicon.dmg">Download for Mac</a>
+    <a class="btn ghost" href="#film" data-film>Watch the film</a>
+  </p>
+  <div class="museum">
+    <div class="fig backs-left" data-fig="backs-left"></div>
+    <figure class="work">
+      <div class="loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the angry fish">
+        <img src="img/angry-fish.webp" width="1600" height="1062" alt="A goldfish with flowing fins and a very angry look" fetchpriority="high" draggable="false">
+      </div>
+      <div class="keys" aria-hidden="true"><i data-key="c">⌃<b>control</b></i><i data-key="a">⌥<b>option</b></i><i data-key="s">S</i></div>
+      <figcaption>Angry fish. Please do not touch.</figcaption>
+    </figure>
+    <div class="fig backs-right" data-fig="backs-right"></div>
+  </div>
+</section>
+
+<section class="trick" id="film">
+  <h2>That’s the whole trick.</h2>
+  <p class="lead">Here’s the crew doing it, in 86 seconds. With sound, if nobody’s listening.</p>
+  <div class="screening">
+    <div class="fig crew" data-fig="crew"></div>
+    <div class="screen">
+      <video id="movie" src="film.mp4" poster="img/film.webp" preload="none" playsinline width="1280" height="720" aria-label="The Grabbit film: a masked rabbit crew takes a picture, a video and a sound from a museum website" controls></video>
+      <button id="play" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 7.5v25L33 20z"/></svg><span>Play the film</span></button>
+    </div>
+  </div>
+</section>
+
+<section class="full">
+  <h2>Full size.<br>Not the thumbnail.</h2>
+  <p class="lead">Websites show you a small copy. Grabbit goes back for the largest one it can find.</p>
+  <figure class="work thumb">
+    <div class="loot" data-kind="picture" data-full="img/pillars-2000.webp" tabindex="0" role="button" aria-label="Grab the nebula in full size">
+      <img src="img/pillars-250.webp" srcset="img/pillars-250.webp 250w, img/pillars-8423.webp 8423w" sizes="1px" width="250" height="73" alt="The Pillars of Creation, a nebula, as a tiny thumbnail" loading="lazy" draggable="false">
+    </div>
+    <figcaption>250 pixels wide</figcaption>
+  </figure>
+  <div class="carry" data-scene="carry">
+    <div class="load">
+      <div class="panel loot" data-kind="picture"><img src="img/pillars-2000.webp" srcset="img/pillars-2000.webp 2000w, img/pillars-8423.webp 8423w" sizes="500px" width="2000" height="584" alt="The same nebula, as wide as the page, carried by four masked rabbits" loading="lazy" draggable="false"></div>
+      <div class="fig" data-fig="carriers"></div>
+      <p class="cap">8423 pixels wide</p>
+    </div>
+  </div>
+</section>
+
+<section class="post" data-scene="post">
+  <div class="stick">
+    <h2>The whole post.<br>Every picture in it.</h2>
+    <p class="lead">On Instagram, X, Reddit, Pinterest, Behance and ten more, one grab takes them all.</p>
+    <div class="bagging">
+      <div class="fig bag" data-fig="bag"></div>
+      <div class="cards loot" data-kind="post" tabindex="0" role="button" aria-label="Grab every picture in the post">
+        <img src="img/frog.webp" alt="A frog" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/flamingo.webp" alt="A flamingo" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/chameleon.webp" alt="A chameleon" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/orangutan.webp" alt="An orangutan" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/jellyfish.webp" alt="A jellyfish" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/parrot.webp" alt="A parrot" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/beetle.webp" alt="A beetle" width="896" height="1120" loading="lazy" draggable="false">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="tape">
+  <h2>Videos, too.</h2>
+  <p class="lead">Saved as MP4, so they open in Premiere and QuickTime. Or just one frame: press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> and you get the picture the video shows right then.</p>
+  <div class="road" data-scene="road">
+    <div class="ride">
+      <div class="panel loot" data-kind="video" tabindex="0" role="button" aria-label="Grab the cat video"><video id="cat" src="img/how-to-open-a-safe.mp4" muted loop playsinline preload="none" width="960" height="540" aria-label="A masked cat blows up a safe full of sardines"></video></div>
+      <div class="fig" data-fig="car"></div>
+    </div>
+  </div>
+</section>
+
+<section class="sound">
+  <h2>And sounds.</h2>
+  <p class="lead">Point at a sound effect in a list, or at its player. It’s saved with its name, as WAV when the site has one.</p>
+  <div class="loot player" data-kind="sound" tabindex="-1">
+    <button id="siren" type="button" aria-label="Play siren, getting closer.wav"><svg viewBox="0 0 40 40" aria-hidden="true"><path class="p" d="M13 8.5v23L32 20z"/><path class="s" d="M11 9h6v22h-6zM23 9h6v22h-6z"/></svg></button>
+    <canvas width="1100" height="220" aria-hidden="true"></canvas>
+    <div class="row"><span class="name">siren, getting closer.wav</span><time>0:00</time></div>
+    <audio src="siren-getting-closer.wav" preload="none"></audio>
+  </div>
+  <div class="listening"><div class="fig" data-fig="listener"></div><canvas class="cone" aria-hidden="true"></canvas></div>
+</section>
+
+<section class="pull" data-scene="pull">
+  <h2>Or just pull<br>the rabbit down.</h2>
+  <p class="lead">Drag it from the menu bar onto what you want, and let go. It runs off with it, and leaves a note.</p>
+  <figure class="work">
+    <div class="loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the llama">
+      <img src="img/llama.webp" width="896" height="1120" alt="A llama in a red scarf who has seen enough" loading="lazy" draggable="false">
+    </div>
+    <figcaption>Go on. It’s hanging right there.</figcaption>
+  </figure>
+</section>
+
+<section class="wall" data-scene="wall">
+  <h2>Every picture<br>on the page.</h2>
+  <p class="lead">Grabbit counts them and asks first. Then they get a folder of their own, up to 500 at a time.</p>
+  <div class="cleaning">
+    <div class="tiles" aria-hidden="true"></div>
+    <div class="fig" data-fig="cleaner"></div>
+    <div class="menu">
+      <img src="img/rabbit.webp" alt="" width="30" height="30">
+      <ul>
+        <li aria-hidden="true">Save from Clipboard</li>
+        <li aria-hidden="true">Save Video Frame<span>⌃⌥⇧S</span></li>
+        <li><button id="all" type="button">Save All Pictures on Page…</button></li>
+        <li aria-hidden="true">Recent<span>›</span></li>
+        <li aria-hidden="true">Save To<span>›</span></li>
+        <li aria-hidden="true">Settings…<span>⌘,</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="end" id="get">
+  <div class="boot">
+    <div class="fig" data-fig="trunk"></div>
+    <div class="pile" aria-hidden="true"></div>
+  </div>
+  <h2>Nobody saw a thing.</h2>
+  <p class="actions">
+    <a class="btn" data-get="apple-silicon" href="https://github.com/wiltrus/grabbit/releases/download/v0.8.0/Grabbit-0.8.0-apple-silicon.dmg">Download for Mac</a>
+    <a class="btn ghost" data-get="intel" href="https://github.com/wiltrus/grabbit/releases/download/v0.8.0/Grabbit-0.8.0-intel.dmg">For Intel Macs</a>
+  </p>
+  <p class="fine">Free and open source. macOS 13 or later. Version <span id="version">0.8.0</span>.<br>Apple menu → About This Mac tells you if you have an Apple M-series chip or Intel.</p>
+</section>
+
+<section class="install" id="install">
+  <div class="fig pointer" data-fig="pointer"></div>
+  <div>
+    <h2>Moving in.</h2>
+    <ol>
+      <li><b>Put it in place.</b> Open the download and drag Grabbit onto Applications. Then open it from there.</li>
+      <li><b>Get past the guard.</b> Your Mac may say it can’t verify Grabbit. Click Done. If you trust the download, go to System Settings → Privacy &amp; Security and click Open Anyway. Only the first time.</li>
+      <li><b>Pick a folder.</b> That’s where everything lands.</li>
+      <li><b>Connect your browser.</b> The short welcome shows you how. Works with Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet, Firefox and Aside. In Safari it takes the page in front.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="small">
+  <h2>The small print.</h2>
+  <dl>
+    <div><dt>It only looks when you ask.</dt><dd>The browser extension reads a page when you press the shortcut, pull the rabbit down or pick a save in the menu. Never otherwise.</dd></div>
+    <div><dt>Some things are locked.</dt><dd>DRM-protected video can’t be saved. Pictures for sale come with the watermark, just as you see them.</dd></div>
+    <div><dt>No account.</dt><dd>Your files go straight to your folder. Grabbit goes online to fetch what you point at, to look for updates, and once a week to count this Mac. You can turn the counting off.</dd></div>
+    <div><dt>The rabbit is the thief. You’re not.</dt><dd>Grabbit is for references you’re allowed to keep. Respect copyright, and don’t republish other people’s work without permission.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/wiltrus/grabbit">Source code</a>
+  <a href="https://github.com/wiltrus/grabbit/releases">What’s new</a>
+  <a href="https://github.com/wiltrus/grabbit/issues">Report a bug</a>
+  <a href="https://github.com/wiltrus/grabbit#readme">Everything it can do</a>
+  <span>Space pictures: NASA, ESA, CSA, STScI. No fish were harmed.</span>
+</footer>
+
+<div id="folder" aria-hidden="true"><a href="#get" tabindex="-1"><i class="back"></i><canvas class="catch" width="360" height="300"></canvas><i class="front">Grabbit</i><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="29" fill="#fff"/><circle cx="30" cy="30" r="25" fill="#21a84d"/><path d="M19 31l8 8 15-17" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
+<p id="said" class="hidden" role="status"></p>
+</body>
+</html>
