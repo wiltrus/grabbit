@@ -56,8 +56,8 @@
     const r = post.getBoundingClientRect(); if (r.top > vh || r.bottom < 0) return;
     const p = still ? 0 : clamp(-r.top / (r.height - stick.offsetHeight)), W = bagging.offsetWidth, H = bagging.offsetHeight, bh = bag.offsetHeight, cw = cards[0].offsetWidth, ch = cw * 1.25, lip = H - bh * (1 - LIP), at = W < 820 ? FAN : SPOT; let n = 0;
     cards.forEach((c, i) => {
-      const q = clamp((p - .10 - i * .108) / .15), e = q * q * (3 - 2 * q), x0 = at[i][0] * Math.min(W, 1700), y0 = at[i][1] * (H - 20);
-      const x = x0 * (1 - Math.pow(e, .8)), up = -Math.sin(Math.PI * Math.min(q * 1.15, 1)) * H * (.10 + at[i][1] * .5), y = mix(y0, lip + ch * .16, Math.pow(e, 1.7)) + up, s = mix(1, Math.min(.92, bh * .34 / cw), e), a = turn[i] * (1 - e), cy = y + ch / 2, bot = cy + ch * s / 2, cut = q > .45 ? clamp((bot - lip) / (ch * s)) : 0;
+      const q = clamp((p - .10 - i * .108) / .15), e = q * q * (3 - 2 * q), x0 = at[i][0] * Math.min(W, 1700), y0 = at[i][1] * (H - 20), hop = W < 820 ? .02 : .10;                              // på mobil ligger teksten rett over
+      const x = x0 * (1 - Math.pow(e, .8)), up = -Math.sin(Math.PI * Math.min(q * 1.15, 1)) * H * (hop + at[i][1] * .5), y = mix(y0, lip + ch * .16, Math.pow(e, 1.7)) + up, s = mix(1, Math.min(.92, bh * .34 / cw), e), a = turn[i] * (1 - e), cy = y + ch / 2, bot = cy + ch * s / 2, cut = q > .45 ? clamp((bot - lip) / (ch * s)) : 0;
       c.style.transform = `translate(${x - cw / 2}px,${y}px) rotate(${a}deg) scale(${s})`; c.style.clipPath = cut > 0 ? `inset(0 0 ${cut * 100}% 0)` : ''; c.style.visibility = q >= 1 ? 'hidden' : ''; c.style.zIndex = q > 0 ? 9 : 1; if (q >= 1) n++;
     });
     if (n > landed && !still) bag.animate([{ transform: 'translateX(-50%) scale(1.035,.955)' }, { transform: 'translateX(-50%) scale(.99,1.015)', offset: .5 }, { transform: 'translateX(-50%)' }], { duration: 340, easing: 'ease-out' }); landed = n;
@@ -83,7 +83,8 @@
   }
   let lt = 0; (function run(t) { requestAnimationFrame(run); if (t - lt < 38 || document.hidden) return; lt = t; if (on) paint(); bars(t) })(0);
   const stop = () => { on = false; player.classList.remove('on'); $('#siren').setAttribute('aria-label', 'Play siren, getting closer.wav'); paint() };
-  $('#siren').onclick = () => { if (on) { au.pause(); return stop() } if (au.ended) au.currentTime = 0; on = true; player.classList.add('on'); $('#siren').setAttribute('aria-label', 'Pause'); au.volume = .8; au.play().catch(stop) };
+  $('#siren').onclick = () => { if (on) { au.pause(); return stop() } if (au.ended) au.currentTime = 0; movie.pause(); on = true; player.classList.add('on'); $('#siren').setAttribute('aria-label', 'Pause'); au.volume = .8; au.play().catch(stop) };
+  movie.addEventListener('play', () => { if (on) { au.pause(); stop() } });
   au.addEventListener('ended', () => { au.currentTime = 0; stop() }); player.addEventListener('grabbed', () => { au.pause(); stop() }); paint();
 
   // ---------- bagasjerommet ----------

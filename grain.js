@@ -3,18 +3,27 @@
   const D = window.GRABBIT, still = matchMedia('(prefers-reduced-motion: reduce)').matches, TICK = 80;
   // ---------- støyen ----------
   const N = 512, rnd = (s => () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)(7);
-  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.28318 * rnd());
-  function field(sig) {                                                     // myk støy som går i ett i kantene
-    let a = Float32Array.from({ length: N * N }, gauss); const r = Math.ceil(sig * 3), k = [];
-    for (let i = -r; i <= r; i++) k.push(Math.exp(-i * i / 2 / sig / sig));
-    for (const [sx, sy] of [[1, 0], [0, 1]]) {
+  const base = new Float32Array(N * N); for (let i = 0; i < N * N; i += 2) { const r = Math.sqrt(-2 * Math.log(rnd() + 1e-9)), t = 6.28318 * rnd(); base[i] = r * Math.cos(t); base[i + 1] = r * Math.sin(t) }
+  const from = o => { const a = new Float32Array(N * N); a.set(base.subarray(o)); a.set(base.subarray(0, o), N * N - o); return a };      // samme støy fra et annet sted, så feltene ikke følger hverandre
+  const even = a => { let v = 0; for (const q of a) v += q * q; v = Math.sqrt(v / a.length); return a.map(q => q / v) };
+  function field(a, sig) {                                                   // myk støy som går i ett i kantene
+    const r = Math.ceil(sig * 3), k = []; for (let i = 0; i <= r; i++) k.push(Math.exp(-i * i / 2 / sig / sig));
+    for (const [st, ln] of [[1, N], [N, 1]]) {
       const b = new Float32Array(N * N);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let i = -r; i <= r; i++) s += k[i + r] * a[((y + i * sy) & 511) * N + ((x + i * sx) & 511)]; b[y * N + x] = s }
+      for (let l = 0; l < N; l++) for (let i = 0, o = l * ln; i < N; i++) { let s = a[o + i * st]; for (let j = 1; j <= r; j++) s += k[j] * (a[o + ((i + j) & 511) * st] + a[o + ((i - j) & 511) * st]); b[o + i * st] = s }
       a = b;
     }
-    let v = 0; for (const q of a) v += q * q; v = Math.sqrt(v / a.length); return a.map(q => q / v);
+    return even(a);
   }
-  const f1 = field(.62), f2 = field(1.15), f3 = field(7), fine = f1.map((q, i) => (q * .85 + f2[i] * .38) / .93);
+  function wide(a, R) {                                                     // samme for de store flekkene, med tre raske snitt i stedet for ett tregt
+    for (let n = 0; n < 3; n++) for (const [st, ln] of [[1, N], [N, 1]]) {
+      const b = new Float32Array(N * N);
+      for (let l = 0; l < N; l++) { const o = l * ln; let s = 0; for (let i = -R; i <= R; i++) s += a[o + (i & 511) * st]; for (let i = 0; i < N; i++) { b[o + i * st] = s; s += a[o + ((i + R + 1) & 511) * st] - a[o + ((i - R) & 511) * st] } }
+      a = b;
+    }
+    return even(a);
+  }
+  const f1 = field(base, .62), f2 = field(from(91237), 1.15), f3 = wide(from(170411), 7), fine = f1.map((q, i) => (q * .85 + f2[i] * .38) / .93);
   const tex8 = new Uint8Array(N * N * 4);
   for (let i = 0; i < N * N; i++) { tex8[i * 4] = 128 + fine[i] * 30; tex8[i * 4 + 1] = 128 + f3[i] * 40; tex8[i * 4 + 2] = 128 + (fine[i] * .75 + f3[i] * .66) * 38; tex8[i * 4 + 3] = 255 }
   // masker som brenner inn titler og bilder
@@ -52,19 +61,21 @@
   }
   let ok = !!gl; if (ok) try { setup() } catch (e) { console.warn(e); ok = false }
   function fallback(F) { if (F.img) return; F.img = new Image(); F.img.alt = ''; F.img.src = `fig/${F.name}.webp`; F.el.replaceChildren(F.img) }
+  function drop(F) { if (F.v) { F.v.pause(); F.v = null; fallback(F) } }     // stillbildet tar over
   function load(F) {
     if (F.v || F.img) return;
-    if (!ok) return fallback(F);
+    if (!ok || still) return fallback(F);
     const v = F.v = document.createElement('video'); v.muted = v.loop = v.playsInline = true; v.preload = 'auto'; v.tabIndex = -1; v.setAttribute('aria-hidden', 'true'); v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.src = `fig/${F.name}.mp4`;
-    v.onerror = () => { F.c.remove(); v.remove(); fallback(F) };
+    v.onerror = () => drop(F);
     F.t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, F.t);
     for (const [k, w] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, w);
     F.c = document.createElement('canvas'); F.x = F.c.getContext('2d'); F.el.append(v, F.c);                            // Safari spiller bare av seg selv når videoen ligger på siden
   }
   function draw(F, dt) {
-    const v = F.v; if (!v || v.readyState < 2) return;
+    const v = F.v; if (!v) return;
     const r = F.el.getBoundingClientRect(); if (r.bottom < -40 || r.top > innerHeight + 40 || r.right < 0 || r.left > innerWidth || !r.width) return;
-    if (!still && v.paused) v.play().catch(() => {});
+    if (v.paused) v.play().catch(e => { if (e.name === 'NotAllowedError') drop(F) });                                // før bildene er her: iPhone henter dem først når den blir bedt om å spille. I strømsparing får den ikke lov
+    if (v.readyState < 2) return;
     const dpr = Math.min(devicePixelRatio || 1, 2), lw = F.el.offsetWidth, w = Math.min(Math.round(lw * dpr), 2600), h = Math.round(w * F.d.h / F.d.w), k = w / lw;
     if (F.c.width !== w || F.c.height !== h) { F.c.width = w; F.c.height = h }
     if (G.width < w || G.height < h) { G.width = Math.max(G.width, w); G.height = Math.max(G.height, h) }
@@ -84,6 +95,6 @@
   addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { ptr.x = e.clientX; ptr.y = e.clientY; ptr.s = 1 } }, { passive: true });
   let last = 0;
   (function loop(t) { requestAnimationFrame(loop); const dt = t - last; if (dt < TICK - 4 || document.hidden || !ok) return; last = t; for (const F of figs) if (F.near && F.go) draw(F, Math.min(dt, 120)) })(0);
-  if (ok) G.addEventListener('webglcontextlost', () => { ok = false; figs.forEach(F => { if (F.v) { F.c.remove(); F.v.remove(); F.v = null; fallback(F) } }) });
+  if (ok) G.addEventListener('webglcontextlost', () => { ok = false; figs.forEach(drop) });
   window.Grain = { still, frame: name => { const F = figs.find(f => f.name === name); return F && F.v ? Math.floor(F.v.currentTime * D.fps) % F.d.n : 0 }, fig: name => figs.find(f => f.name === name) };
 })();

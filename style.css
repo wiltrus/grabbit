@@ -28,7 +28,7 @@ kbd { display: inline-block; min-width: 1.55em; margin: 0 .1em; padding: 0 .3em;
 #bar { position: fixed; z-index: 30; inset: 0 0 auto; height: var(--bar); padding: 0 var(--pad); display: flex; align-items: center; justify-content: space-between; background: #fff; color: #000 }
 #bar .brand { font-weight: 700; font-size: 23px; letter-spacing: -.045em; text-decoration: none }
 #bar nav { display: flex; align-items: center; gap: clamp(14px, 2.2vw, 30px); font-size: 16px }
-#bar nav a { text-decoration: none; padding: 8px 0 }
+#bar nav a { text-decoration: none; padding: 8px 0; white-space: nowrap }
 #bar nav a:not(.pill):hover { text-decoration: underline }
 #bar .pill { padding: 7px 15px 8px; font-weight: 700; color: #fff; background: #000; border-radius: 10px }
 #rabbit { position: relative; width: 44px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: grab }
@@ -256,4 +256,17 @@ footer span { margin-left: auto; color: #555 }
   .js .burn.in, .dusted { animation: none }
   .js .post { height: auto }
   .stick { position: relative }
+}
+@media (max-width: 400px) {
+  #bar nav { gap: 10px; font-size: 15px }
+  #bar .pill { padding-inline: 12px }
+}
+@media (max-width: 340px) { #bar a[data-film] { display: none } }
+/* telefonen på siden: innlegget og bagen skal få plass i ett bilde */
+@media (max-height: 560px) and (orientation: landscape) {
+  .stick { min-height: 0; padding-top: calc(var(--bar) + 6px) }
+  .stick h2 { font-size: min(4.4vw, 34px) }
+  .stick h2 br, .stick .lead { display: none }
+  .bagging { margin-top: 6px }
+  .cards img { width: clamp(56px, 21svh, 96px) }
 }

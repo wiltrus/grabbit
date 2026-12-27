@@ -1,7 +1,8 @@
 // Kuppet: det du peker på, løses opp i korn og renner ned i mappen. Kaninen kan dras ned og gjøre det samme
 (() => {
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], root = document.documentElement;
-  const still = Grain.still, wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), small = innerWidth < 820;
+  const still = Grain.still, wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), narrow = matchMedia('(max-width: 820px)');
+  let small = narrow.matches; narrow.addEventListener('change', () => { small = narrow.matches });
 
   // ---------- øyeblikksbilde av det som skal tas ----------
   function snap(media, w, h, max = 1000) {
@@ -19,6 +20,7 @@
   function init() {
     if (gl !== undefined) return !!gl;
     gl = rain.getContext('webgl', { premultipliedAlpha: true, antialias: false }) || null; if (!gl) return false; document.body.append(rain);
+    rain.addEventListener('webglcontextlost', () => { gl = null; for (const s of swarms) { s.host?.remove(); s.done() } swarms = []; running = false });   // da går kuppet uten korn
     const prog = (v, f) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const o = gl.createShader(t); gl.shaderSource(o, 'precision highp float;' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.warn(gl.getShaderInfoLog(o)); gl.attachShader(p, o) } gl.linkProgram(p); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n) } return { p, u, a: n => gl.getAttribLocation(p, n) } };
     P = prog(`attribute vec4 r;uniform vec2 view,to;uniform vec4 box;uniform float t,seed,front,dur,size,sway;uniform vec2 dir;uniform sampler2D im;varying vec4 c;varying float z;${NOISE}
       void main(){vec2 uv=r.xy;float t0=slip(uv,dir,seed)*front+r.z*.10;float p=clamp((t-t0)/(dur*(.72+.5*r.w)),0.,1.);vec2 a=box.xy+uv*box.zw;vec2 d=to-a;
@@ -39,7 +41,7 @@
     gl.uniform2f(u.view, ...view); gl.uniform4f(u.box, ...box); gl.uniform1f(u.t, t); gl.uniform1f(u.seed, s.seed); gl.uniform1f(u.front, s.front); gl.uniform2f(u.dir, ...s.dir); return u;
   }
   function frame(now) {
-    gl.clearColor(0, 0, 0, 0); if (!swarms.length) { running = false; gl.clear(gl.COLOR_BUFFER_BIT); return } requestAnimationFrame(frame);
+    if (!gl) return; gl.clearColor(0, 0, 0, 0); if (!swarms.length) { running = false; gl.clear(gl.COLOR_BUFFER_BIT); return } requestAnimationFrame(frame);
     const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr); if (rain.width !== w || rain.height !== h) { rain.width = w; rain.height = h }
     for (const s of swarms) {                                               // det som er igjen av bildet tegnes i sin egen flate, så folk og taster blir liggende foran
       const c = s.host, t = (now - s.t0) / 1000, [, , bw, bh] = s.box; if (!c) continue; if (t > s.front + .12) { c.remove(); s.host = null; continue }
@@ -119,8 +121,9 @@
   });
   document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('loot')) { e.preventDefault(); grab(e.target) } });
   function nearest() {
-    if (aim) return aim; const f = document.activeElement?.closest?.('.loot'); if (f) return f; let b, d = 1e9;
-    for (const el of $$('.loot')) { const r = el.getBoundingClientRect(), y = Math.abs((r.top + r.bottom) / 2 - innerHeight / 2); if (r.bottom > 80 && r.top < innerHeight - 40 && y < d) { d = y; b = el } } return b;
+    const seen = el => { const r = el?.getBoundingClientRect(); return r && r.bottom > 80 && r.top < innerHeight - 40 ? r : null };      // aldri noe som er rullet ut av syne
+    if (seen(aim)) return aim; const f = document.activeElement?.closest?.('.loot'); if (seen(f)) return f; let b, d = 1e9;
+    for (const el of $$('.loot')) { const r = seen(el), y = r && Math.abs((r.top + r.bottom) / 2 - innerHeight / 2); if (r && y < d) { d = y; b = el } } return b;
   }
 
   // ---------- tastene ----------
