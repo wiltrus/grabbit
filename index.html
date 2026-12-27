@@ -16,15 +16,16 @@
 <meta property="og:image" content="https://wiltrus.github.io/grabbit/img/share.jpg">
 <meta property="og:url" content="https://wiltrus.github.io/grabbit/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=65501b85">
-<link rel="stylesheet" href="sider.css?v=f77480e4">
+<link rel="stylesheet" href="style.5da7edb5.css">
+<link rel="stylesheet" href="sider.f77480e4.css">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": "https://wiltrus.github.io/grabbit/#app", "name": "Grabbit", "url": "https://wiltrus.github.io/grabbit/", "image": "https://wiltrus.github.io/grabbit/img/icon.png", "applicationCategory": "MultimediaApplication", "operatingSystem": "macOS 13 or later", "description": "A free, open source Mac menu bar app that saves the picture, video or sound you point at in your browser, in full size.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/wiltrus/grabbit/releases/latest", "sameAs": ["https://github.com/wiltrus/grabbit"], "license": "https://www.gnu.org/licenses/gpl-3.0.html", "author": {"@type": "Person", "name": "Marcus Wilter"}}</script>
 <script>document.documentElement.classList.add('js')</script>
-<script src="figurer.js?v=6804303e" defer></script>
-<script src="grain.js?v=ac677128" defer></script>
-<script src="heist.js?v=1a9649cf" defer></script>
-<script src="gang.js?v=2a7263ec" defer></script>
-<script src="page.js?v=a4f08d25" defer></script>
+<script src="figurer.4340cb7c.js" defer></script>
+<script src="grain.ac677128.js" defer></script>
+<script src="heist.1a9649cf.js" defer></script>
+<script src="gang.2a7263ec.js" defer></script>
+<script src="page.a4f08d25.js" defer></script>
+<script src="flytt.0d192cff.js" defer></script>
 <noscript><style>
   .fig, .macbar, .cone, .t .player, #play, #folder, #all, .menu, .crawl, .reel, .still, .ride, .load, .tiles { display: none }
   .stick { position: static; height: auto; min-height: 0 }
@@ -39,6 +40,10 @@
   .t-full .words, .t-frame p { position: static }
   .cards.loot { position: static; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px }
   .cards img { position: static; width: 22%; height: auto }
+  .m-drag, .m-guard, .m-loot, .m-first { height: auto }
+  .m-drag, .m-loot { padding-bottom: calc(var(--u) * 17) }
+  .title span, .apps .front::before, .den .front::before { display: none }
+  .post { background: url(fig/guard.webp) 50% 100% / auto 82% no-repeat; mix-blend-mode: multiply; filter: contrast(4) }
 </style></noscript>
 </head>
 <body>
@@ -186,15 +191,66 @@
 </section>
 
 <section class="install" id="install">
-  <div class="fig pointer" data-fig="pointer"></div>
-  <div>
-    <h2>Moving in.</h2>
-    <ol>
-      <li><b>Put it in place.</b> Open the download and drag Grabbit onto Applications. Then open it from there.</li>
-      <li><b>Get past the guard.</b> Your Mac may say it can’t verify Grabbit. Click Done. If you trust the download, go to System Settings → Privacy &amp; Security and click Open Anyway. Only the first time.</li>
-      <li><b>Pick a folder.</b> That’s where everything lands.</li>
-      <li><b>Connect your browser.</b> The short welcome shows you how. Works with Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet, Firefox and Aside. In Safari it takes the page in front.</li>
+  <div class="move">
+
+    <article class="m m-drag">
+      <div class="title" aria-hidden="true"><i></i><i></i><i></i><b>Grabbit</b><span>Practice here first</span></div>
+      <h2>Help the rabbit move in.</h2>
+      <p>Drag <b>Grabbit</b> onto <b>Applications</b>. Then open it from there.</p>
+      <div class="hop">
+        <svg class="paws" viewBox="0 0 270 110" aria-hidden="true"></svg>
+        <div class="apps"><i class="back"></i><img class="peek" src="img/rabbit.webp" alt="" width="336" height="336" loading="lazy" draggable="false"><i class="front">Applications</i></div>
+        <button id="app" type="button" aria-label="Grabbit. Drag it onto Applications, or press Enter"><img src="img/icon.png" alt="" width="512" height="512" loading="lazy" draggable="false"><span>Grabbit</span></button>
+      </div>
+    </article>
+
+    <article class="m m-guard">
+      <h2><span class="now">Your Mac will stop the rabbit.</span><span class="then" aria-hidden="true">It’s in.</span></h2>
+      <p><span class="now">Just this once. Three clicks and it’s in.</span><span class="then" aria-hidden="true">The guard saw nothing.</span></p>
+      <div class="post" aria-hidden="true">
+        <div class="fig sneak" data-fig="duct"></div>
+        <div class="fig stop" data-fig="guard"></div>
+        <div class="fig off" data-fig="guard-off"></div>
+      </div>
+    </article>
+
+    <ol class="clicks">
+      <li class="m">
+        <div class="says"><b>“Grabbit” Not Opened</b><span>Apple could not verify “Grabbit” is free of malware…</span><div><button type="button" class="go">Done</button><button type="button" class="no">Move to Trash</button></div></div>
+        <p>Click <b>Done</b>. Not Move to Trash.</p>
+      </li>
+      <li class="m">
+        <div class="says"><b>Privacy &amp; Security</b><span>“Grabbit” was blocked to protect your Mac.</span><div><button type="button" class="go">Open Anyway</button></div></div>
+        <p>Open System Settings → <b>Privacy &amp; Security</b>. Scroll down and click <b>Open Anyway</b>.</p>
+      </li>
+      <li class="m">
+        <div class="says"><b>Open “Grabbit”?</b><span>It asks one last time, and wants your password.</span><div><button type="button" class="go">Open Anyway</button><button type="button" class="no">Done</button></div></div>
+        <p>Click <b>Open Anyway</b> again and type your Mac password.</p>
+      </li>
     </ol>
+
+    <article class="m m-loot">
+      <h2>Where should the loot go?</h2>
+      <p>Pick a folder. Every grab lands there.</p>
+      <div class="den" aria-hidden="true"><i class="back"></i><div class="fig" data-fig="box"></div><i class="front">Loot</i></div>
+    </article>
+
+    <article class="m m-first">
+      <div class="title mac" aria-hidden="true"><img src="img/menubar-icon.png" alt="" width="34" height="40" draggable="false"><svg viewBox="0 0 27 13"><rect x=".7" y=".7" width="22.6" height="11.6" rx="3.6" fill="none" stroke="#000" stroke-width="1.2" opacity=".45"/><path d="M24.6 4.3c1.5.5 1.5 3.900 0 4.400z" opacity=".5"/><rect x="2.300" y="2.300" width="15" height="8.400" rx="2.200"/></svg><svg viewBox="0 0 20 15"><g fill="none" stroke="#000" stroke-width="2.300"><path d="M1.200 5.400a12.500 12.500 0 0 1 17.600 0"/><path d="M4.300 8.700a8.100 8.100 0 0 1 11.400 0"/></g><path d="M10 14.600 6.900 11.500a4.400 4.400 0 0 1 6.200 0z"/></svg><time>Sun 21:41</time></div>
+      <ul class="drop" aria-hidden="true"><li>Save from Clipboard</li><li>Save Video Frame</li><li>Save All Pictures on Page…</li></ul>
+      <h2>Your first grab.</h2>
+      <p>Copy a picture or a public video link. Click the rabbit in the menu bar and choose <b>Save from Clipboard</b>.</p>
+      <div class="fig" data-fig="point"></div>
+      <div class="got"><img src="img/parrot.webp" alt="" width="896" height="1120" loading="lazy" draggable="false"><p>Find it again under <b>Recent</b>.</p></div>
+    </article>
+
+    <article class="m m-eyes">
+      <h2>Give the rabbit eyes.</h2>
+      <p>Then you can just point. The welcome window sets up your browser, now or later.</p>
+      <canvas class="peep" aria-hidden="true"></canvas>
+      <p class="which">Works in Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet, Firefox and Aside. In Safari it takes the page in front.</p>
+    </article>
+
   </div>
 </section>
 
