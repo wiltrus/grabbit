@@ -70,6 +70,10 @@ final class Config {
     var shortcut = Shortcut.standard
     /// "compatible": H.264 up to 1080p, opens everywhere. "best": whatever the site offers.
     var quality = "compatible"
+    /// WebP and AVIF pictures become JPEG or PNG, which every program opens.
+    var commonPictures = true
+    /// Write the caption, the photographer and the link in pictures and videos, as far as the page or post has them.
+    var details = true
     var notifications = true
     /// Be one of the Macs in the number of those that use Grabbit. See Count.swift.
     var counted = true
@@ -94,6 +98,8 @@ final class Config {
             shortcut = Shortcut(keyCode: keyCode, modifiers: flags, label: label)
         }
         quality = json["quality"] as? String ?? quality
+        commonPictures = json["commonPictures"] as? Bool ?? commonPictures
+        details = json["details"] as? Bool ?? details
         notifications = json["notifications"] as? Bool ?? notifications
         counted = json["counted"] as? Bool ?? counted
         cookiesFrom = json["cookiesFrom"] as? String ?? ""
@@ -131,6 +137,8 @@ final class Config {
         if let folder { json["folder"] = folder.path }
         json["shortcut"] = ["keyCode": Int(shortcut.keyCode), "modifiers": Int(shortcut.modifiers), "label": shortcut.label]
         json["quality"] = quality
+        json["commonPictures"] = commonPictures
+        json["details"] = details
         json["notifications"] = notifications
         json["counted"] = counted
         json["cookiesFrom"] = cookiesFrom

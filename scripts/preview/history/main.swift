@@ -260,6 +260,16 @@ counted?.performClick(nil)
 check(atFirst == .on && !Config.shared.counted, "a Mac is counted until someone turns it off")
 counted?.performClick(nil)
 check(Config.shared.counted, "and can be turned on again")
+for (label, setting) in [("Save WebP as JPEG or PNG", \Config.commonPictures), ("Save caption and credit in the file", \Config.details)] {
+    let control = toggle(label, in: settings.window!.contentView)
+    let atFirst = control?.state
+    control?.performClick(nil)
+    check(atFirst == .on && !Config.shared[keyPath: setting], "“\(label)” is on until someone turns it off")
+    control?.performClick(nil)
+    check(Config.shared[keyPath: setting], "and can be turned on again")
+}
+let pageGrab = Grab(id: "1", date: Date(), files: ["/a.jpg"], page: "https://www.vg.no/a", site: "vg.no", by: "Kari Nordmann / NTB")
+check(pageGrab.credit == "Photo: Kari Nordmann / NTB", "the credit is the page's own, when it has one")
 let shortcutButton = button(Config.shared.shortcut.display, in: settings.window!.contentView)
 shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")

@@ -1261,18 +1261,92 @@ const pick = asked => {
             return null
         }
 
-        // Every picture on the page, in the order it has them, as plain file links. Icons, avatars and
-        // drawings stay out. So do pictures the page hasn't put in yet: many pages do that on the way down.
+        // What the page says about a picture or a film: the words under it, whose it is, and who may use it. save.py
+        // writes that into the file. Only what can't be about another one: this climbs out until there is one more.
+        const WORDS = "figcaption, [itemprop=caption], [class*=caption i], [class*=bildetekst i]"
+        const WHOSE = "[class*=credit i], [class*=photographer i], [class*=fotograf i], [itemprop=creditText], [itemprop=copyrightHolder]"
+        const MADE_BY = "[class*=byline i], [class*=attribution i], [class~=author i]"
+        const LABEL = /^\W*(?:foto|photo|bild|image|illustra|grafik|credit|©|(?:getty|reuters|afp|epa|ap|ntb|scanpix|pa media|shutterstock)\b)/i
+        const textOf = e => (e?.innerText ?? e?.textContent ?? "").replace(/\s+/g, " ").trim()
+        // A link can't end in a full stop or a bracket, as save.py sees it.
+        const encoded = text => encodeURIComponent(text).replace(/[!'()*.]/g, c => "%" + c.charCodeAt().toString(16))
+        const LONG = 1800  // More than this around a picture is the whole article.
+        const plain = value => typeof value === "string" ? value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : ""
+        // A file's name without the size in it, which is all that differs between two copies.
+        const bareName = link => {
+            try { link = new URL(link, location.href) } catch (e) { return "" }
+            const name = link.pathname.split("/").filter(part => part.length > 7).pop() || ""
+            return name.replace(/[_-](?:(?:[whrq]|fp[xy])[\d.]+|\d+x\d+)(?=[._-]|$)|^\d+px-|\.\w{3,4}$/gi, "")
+        }
+        const isCopy = (a, b) => Boolean(a && b) && (a === b || (bareName(a).length > 7 && bareName(a) === bareName(b)))
+        let listed = null
+        function saidAbout(element, link) {
+            try { return aboutIt(element, link) } catch (e) { return "" }  // The picture is what counts.
+        }
+        function aboutIt(element, link) {
+            const own = link.split("#")[0], found = {}
+            const img = element?.closest?.("img, video") || element?.closest?.("picture")?.querySelector("img") || element
+            const keep = (name, text, most) => { if (!found[name] && text && text.length <= most) found[name] = text }
+            // What it tells search engines.
+            listed ||= described(/ImageObject/)
+            for (const { url, contentUrl, caption, creditText, creator, author, copyrightNotice, license } of listed) {
+                if (![url, contentUrl].flat().some(one => typeof one === "string" && isCopy(one, own))) continue
+                const name = who => [who].flat().map(one => plain(one?.name || one)).filter(one => one && !/^https?:/.test(one)).join(", ")
+                keep("credit", plain(creditText), 200)
+                keep("author", name(creator) || name(author), 120)
+                keep("rights", plain(copyrightNotice) || plain(license), 300)
+                keep("caption", plain(caption), 2000)
+            }
+            // Wikimedia's own page about a file has it in a table.
+            if (img?.closest?.(".fullImageLink")) {
+                const cell = name => document.querySelector('[id="fileinfotpl_' + name + '"] + td')
+                const licence = ["short", "link"].map(name => textOf(document.querySelector(".licensetpl_" + name))).filter(Boolean).join(", ")
+                keep("author", textOf(cell("aut")), 120)
+                keep("caption", textOf(cell("desc")?.querySelector(".description") || cell("desc")).replace(/^\p{L}+: /u, ""), 2000)
+                if (licence) found.rights = licence
+            }
+            // One that waits for the real picture, or a dot, isn't another picture.
+            const isOther = e => e !== img && !e.contains(img) && !(e.tagName === "IMG" && (tooSmall(e, 100) || isSpacer(e) || /placeholder/i.test(e.src)
+                || [e.currentSrc, e.src, candidates(e.getAttribute("srcset"))[0]?.url].some(src => isCopy(src, own))))
+            let box = img
+            for (let n = 0; box?.querySelectorAll && n < 8 && box !== document.body; n++, box = parentOf(box)) {
+                if ([...box.querySelectorAll("img, video")].some(isOther)) break
+                const all = n && box.textContent.length < 4 * LONG ? textOf(box) : ""  // How it shows takes long to find out.
+                if (n && !all && box.textContent.length >= 4 * LONG || all.length > LONG) break
+                const under = [...box.querySelectorAll(WORDS)], texts = under.map(textOf).filter(Boolean)
+                const inWords = e => under.some(one => one.contains(e))
+                const maker = [...box.querySelectorAll("[itemprop=author], [itemprop=creator]")].find(inWords)
+                const by = [...box.querySelectorAll(MADE_BY)].filter(e => !(maker && e.contains(maker)) && (inWords(e) || LABEL.test(textOf(e))))
+                const whose = [...box.querySelectorAll(WHOSE), ...by].map(textOf).filter(Boolean)
+                keep("author", textOf(maker), 120)
+                // Without a name for it in the page's code, a line that is nothing but that.
+                keep("credit", whose[0] || (!texts.length && box.tagName === "FIGURE" && LABEL.test(all) ? all : ""), 200)
+                keep("caption", texts.find(text => text !== found.credit), 2000)
+                const free = box.querySelector("[itemprop=license], a[rel~=license]")
+                keep("rights", free ? free.href || textOf(free) : "", 300)
+                if (found.caption && (found.credit || found.author)) break
+            }
+            // Written for those who can't see it, so it says what is in it. Often it's only the name of the file.
+            const alt = plain(img?.getAttribute?.("alt"))
+            if (alt.split(" ").length > 2 && !/\.\w{3,4}$|\d{6}/.test(alt)) keep("caption", alt, 2000)
+            return Object.entries(found).map(([name, text]) => "&grabbit-" + name + "=" + encoded(text)).join("")
+        }
+
+        // Every picture on the page, in the order it has them, as <file>#<as shown>#<what the page says about it>. Only
+        // the first is always there. Icons, avatars and drawings stay out. So do pictures the page hasn't put in yet:
+        // many pages do that on the way down.
         const LEAST = 100, MOST_PICTURES = 500
         function pictures() {
             const links = new Set(), shown = new Set()
             let length = 0
-            const add = (link, picture) => {
+            const add = (link, picture, element) => {
                 if (!link.startsWith("https:") || links.size >= MOST_PICTURES) return
                 const bare = link.split("#")[0], own = (picture?.startsWith("https:") ? picture : link).split("#")[0]
                 if (shown.has(own) || shown.has(bare)) return
-                const entry = bare + (picture && own !== bare ? "#" + own : "")
+                let entry = bare + (picture && own !== bare ? "#" + own : "")
                 if (length + entry.length > MOST / 2) return
+                const about = element ? saidAbout(element, picture || link) : ""
+                if (about && length + entry.length + about.length < MOST / 2) entry += (entry === bare ? "##" : "#") + about
                 length += entry.length
                 shown.add(own).add(bare)
                 links.add(entry)
@@ -1295,13 +1369,13 @@ const pick = asked => {
                         const picture = bestImage(e)
                         // The large set of links wins, unless all there is, is the empty one.
                         const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture
-                        if (best) add(full || best, best)
+                        if (best) add(full || best, best, e)
                     } else if (!/^(?:SCRIPT|STYLE|HEAD|META|LINK|SOURCE|VIDEO|AUDIO|IFRAME)$/i.test(e.tagName) && e.namespaceURI !== SVG) {
                         // Behind a line of text it is an icon, however long the line.
                         const box = e.getBoundingClientRect ? e.getBoundingClientRect() : {}
                         if (box.width && Math.min(box.width, box.height) < LEAST) continue
                         const found = backgroundOf(e)
-                        if (found) add(found)
+                        if (found) add(found, "", e)
                     }
                 }
             }
@@ -1344,8 +1418,11 @@ const pick = asked => {
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
         if (!task?.at) flash(document, shown, found)  // Grabbit has drawn a ring around it already when it was let go there.
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
+        // What the page says about it goes along, for save.py to write in the file.
+        const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
+        const about = told ? saidAbout(shown, own) : ""
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
-        return heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own
+        return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
     }
 
     const parentOf = e => e.parentElement || e.getRootNode().host || null
