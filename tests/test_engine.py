@@ -1471,6 +1471,9 @@ class SaidAboutFiles(unittest.TestCase):
                 ("Smoke rises. Photo by Kevin Dietsch/Getty Images", ["Kevin Dietsch"], "Kevin Dietsch/Getty Images", "Smoke rises."),
                 ("Slottet (Foto: Lise Åserud og Terje Pedersen / NTB)", ["Lise Åserud", "Terje Pedersen"], "Lise Åserud og Terje Pedersen / NTB", "Slottet"),
                 ("Konge: Harald (89). Foto: Håkon Mosvold Larsen / NTB", ["Håkon Mosvold Larsen"], "Håkon Mosvold Larsen / NTB", "Konge: Harald (89)."),
+                ("Barn. Foto: Khin Maung Win / AP Photo / NTB", ["Khin Maung Win"], "Khin Maung Win / AP Photo / NTB", "Barn."),
+                ("Skrift. Illustrasjon: Marit Gustavsen / Foto: Tom Olsen / NRK", [], "Marit Gustavsen / Foto: Tom Olsen / NRK", "Skrift."),
+                ("Yrker. Foto: Ill.foto: / NRK", [], "NRK", "Yrker."),
                 ("Foto: Foto: Privat", [], "Privat", ""), ("Image source, Getty Images", [], "Getty Images", ""),
                 ("Ferga. Foto: Ibestad kommune", [], "Ibestad kommune", "Ferga.")):
             self.assertEqual(self.about(line), (people, credit, caption), line)
@@ -1481,6 +1484,17 @@ class SaidAboutFiles(unittest.TestCase):
                      "VIDEO: Politiet rykket ut med flere patruljer.", "Final Images of Mars Show Cratered Landscape", "Bergen (arkivfoto)",
                      "Jens Stoltenberg (t.v.) og Jonas Gahr Støre (t.h.)", "Han tok et foto: en laks", "Prisveksten i år. Kilde: SSB"):
             self.assertEqual(self.about(line), ([], "", line))
+        # Those who sell, lend or own it didn't take it. It still says who they are.
+        for line in ("Polar Bears International", "CNN/imran kadir photography/Moment RF/Getty Images", "Bauchi State Government House/Handout/Reuters", "Ice Station",
+                     "Courtesy Lauren Thomas", "Arapahoe County Sheriff's Office", "Taiwan Rail Transit Hub", "CNN / Warner Bros. Discovery", "Statens Vegvesen", "Røde Kors",
+                     "Norsk Folkemuseum", "Mary Evans/Ronald Grant Archive"):
+            self.assertEqual(self.about(credit=line), ([], line, ""), line)
+        self.assertEqual(self.about(credit="Courtesy of Lauren Thomas"), ([], "Lauren Thomas", ""))
+        for line in ("Kevin Dietsch/Getty Images/File", "AP Photo/Kevin Dietsch, File", "Cavan Images/Kevin Dietsch/Getty Images"):
+            self.assertEqual(self.about(credit=line), (["Kevin Dietsch"], line, ""), line)
+        # When isn't who.
+        self.assertEqual(self.about("At the stadium in Yaoundé. Photo: 26 December 2026."), ([], "", "At the stadium in Yaoundé. Photo: 26 December 2026."))
+        self.assertEqual(self.about(credit="December 26, 2026", caption="A boat."), ([], "", "A boat."))
         # Two pictures in one: nobody knows whose the file is.
         self.assertEqual(self.about("Foto: Ole Nilsen / AP. Foto: Bo Olsen / AFP")[0], [])
         self.assertEqual(self.about(credit="NTB", caption="Politiet. Foto: TT")[:2], ([], "TT"))  # The line people read.

@@ -1549,22 +1549,28 @@ def said_as_sent(url):
 # "Foto:", "Photograph by", "Image source,", "Credit…". Not "Foto av" or "Bilde av": that is who's in it. Words that
 # often say something else, like "Video: Se målet", count only when a known name follows.
 CREDIT = re.compile(
-    r"(?:^|(?<=[\s(\[.,;•|–—-]))(?:(?:(?P<sure>(?:\w*foto(?:gra(?:f|v|fi|fie|fía|fia|fer|fen))?|photo(?:graph(?:er|s|y)?|s)?|(?:image|photo|picture|bild) ?credits?|credits?|courtesy(?: of)?))"
+    r"(?:^|(?<=[\s(\[.,;•|–—-]))(?:(?:(?P<sure>(?:(?:ill\.)?\w*foto(?:gra(?:f|v|fi|fie|fía|fia|fer|fen))?|photo(?:graph(?:er|s|y)?|s)?|(?:image|photo|picture|bild) ?credits?|credits?|courtesy(?: of)?))"
     r"|bild(?:e|er|rechte|quelle)?|images?|pictures?|illustra(?:sjon|tion|tör|tør|tor)|grafi[kc]k?s?|video|film|kilde|quelle|källa|(?:image |photo )?source|copyright)"
     r"(?:\s*(?:[:/©]|\.{3}|…)|\s+by\s*:?(?=\s)|(?:(?<=source)|(?<=credit)),|(?<=courtesy of)(?=\s))|(?P<sign>©|\(c\)(?=\s)))[\s:©]*", re.I)
 # Who sells or passes on a picture, and words for not knowing. None of them took it.
 AGENCY = re.compile(
     r"(?:the |via )?(?:ntb|getty(?: images)?|scanpix|ritzau(?: scanpix)?|afp(?: photo)?|ap(?: photo| images)?|(?:the )?associated press|reuters|epa(?:-efe)?|efe|tt|dpa|ansa|pa|lehtikuva"
-    r"|bettmann|nurphoto|sipa(?: usa)?|imago\w*|zuma\w*|anadolu(?: agency| ajansı)?|xinhua|tass|upi|picture[ -]alliance|bulls|gado|rex(?: features)?"
+    r"|bettmann|mary evans|nurphoto|sipa(?: usa)?|imago\w*|zuma\w*|anadolu(?: agency| ajansı)?|xinhua|tass|upi|picture[ -]alliance|bulls|gado|rex(?: features)?"
     r"|unsplash|pexels|pixabay|shutterstock|i?stock|alamy|flickr|wikimedia(?: commons)?|wikipedia|instagram|facebook|x|twitter|tiktok|youtube|google(?: maps| street view)?"
     r"|cnn|bbc|nrk|vg|dagbladet|aftenposten|nettavisen|bergens tidende|dr|svt|der spiegel|al jazeera|nasa|esa|datawrapper"
     r"|handout|pool|arkiv|archive|file|privat[et]?|privé|ukjent|unknown|uvisst|okänd|ukendt|anonym\w*|skjermdump|skjermbilde|screenshot|faksimile|press[e]?|redaksjonen)", re.I)
 FIRM = re.compile(
     r"\b(?:images|media|news|press\w*|agenc\w+|pictures|photos?|photography|foto|stock|muse\w+|universi\w+|h[øo]gskole\w*|kommune|fylke\w*|archives?|\w*arkiv\w*|a/?s|asa|ab|ltd|inc|llc"
-    r"|gmbh|group|politi\w*|police|department|ministry|institut\w*|foundation|newspapers?|studios?|films?|tech\w*|tv|hockey|club|klubb|fk|university|library|bibliotek\w*|lisens\w*|licen[sc]e\w*|\w+\.\w{2,3})\b"
+    r"|gmbh|group|politi\w*|police|department|ministry|institut\w*|foundation|newspapers?|studios?|films?|tech\w*|tv|hockey|club|klubb|fk|university|library|bibliotek\w*|lisens\w*|licen[sc]e\w*|\w+\.\w{2,3}"
+    r"|international|national|american|european|nordic|global|world|united|norges|norsk[e]?|statens|station|hub|house|offices?|sheriff|developments?|discovery|bros|brothers|services?|county|state|government|entertainment"
+    r"|courtesy|collection|corp|corporation|company|co|association|society|council|authority|cent(?:er|re)|court|embassy|church|school|college|academy|gallery|theatre|festival\w*|productions?|airlines?|airport"
+    r"|hotels?|resorts?|zoo|editorial|sportswire|team|rf|kors|\w*(?:bank(?:en)?|forening(?:en)?|forbund(?:et)?|forlag(?:et)?|muse(?:um|et)|vesen(?:et)?|hjelp(?:en)?|direktorat(?:et)?|departement(?:et)?"
+    r"|skolen?|sykehus(?:et)?|senter(?:et)?|teater|teatret|stiftelsen?|selskap(?:et)?))\b"
     r"|\d|[@#]", re.I)
 PARTICLE = re.compile(r"(?:d[aeiou]s?|del|della|den|der|van|von|zu|af|av|la|le|bin|ibn|al|el|y|ten|ter|st\.?)", re.I)
 LICENCE = re.compile(r"\b(?:CC[ -]BY(?:[ -](?:SA|NC|ND))*(?:[ -]\d\.\d)?|CC0(?: 1\.0)?|public domain)\b", re.I)
+# "Photo: 26 December 2026" says when, not who.
+WHEN = re.compile(r"[\W\d]*|\d{1,2}\W+[^\W\d]+\W+\d{4}\W*|[^\W\d]+ \d{1,2}\W+\d{4}\W*")
 MADE_OF = re.compile(r"\s*(?:/|,|;|\||•|\s[-–—]\s|\bvia\b)\s*", re.I)
 
 
@@ -1590,7 +1596,7 @@ def without_label(text):
     text = re.sub(r"^\d+:\d\d\W+", "", text)  # How long the film is.
     text = re.sub(r"^\W*(?i:foto(?:graf)?|photo(?:graph(?:er)?)?) (?=[^\W\d_a-zæøå])", "", text)  # "Fotograf Ola Nordmann".
     while True:
-        bare = text.strip(" .,;|•-–—")
+        bare = text.strip(" .,;|•-–—/")
         if bare[:1] + bare[-1:] in ("()", "[]") and not re.search(r"[)\]].", bare):
             bare = bare[1:-1]
         found = CREDIT.match(bare)
@@ -1614,8 +1620,10 @@ def split_caption(caption):
         if CREDIT.match(inside) or any(AGENCY.fullmatch(p.strip()) for p in MADE_OF.split(re.sub("^file: ", "", inside, flags=re.I))):
             if len(inside) <= 160 and not re.fullmatch(r"(?:file|archive|arkiv) (?:photo|picture|image|foto)|arkiv|file|archive", inside.strip(), re.I):
                 return caption[:bracket.start()].strip(), inside
-    labels = [m for m in CREDIT.finditer(caption) if m["sign"] or known_name(caption[m.end():])
-              or m["sure"] and (re.match(r"[^\W_a-zæøåäöü]|[@\[]", caption[m.end():]) or AGENCY.match(caption, m.end()))]
+    # What follows can have labels of its own: "Illustrasjon: A / Foto: B / NTB".
+    labels = [m for m in CREDIT.finditer(caption) if not WHEN.fullmatch(caption, m.end())
+              and (m["sign"] or known_name(CREDIT.sub("", caption[m.end():]))
+                   or m["sure"] and (re.match(r"[^\W_a-zæøåäöü]|[@\[]", caption[m.end():]) or AGENCY.match(caption, m.end())))]
     if labels:
         # "Foto: Foto: Privat" is one, and so is "Foto: A / AP. Foto: B / AFP".
         first = labels[-1]
@@ -1642,12 +1650,18 @@ def described_by(said):
         credit = author  # Any other words there are about the picture.
     if written and not author:
         credit = written  # The one people read, right under it.
-    several = len(CREDIT.findall(credit)) > 1 and not re.match(r"\W*(\w+)\W+\1\b", credit, re.I)
-    late = CREDIT.search(credit)
-    people = [] if several else photographers(without_label(credit[late.start():] if late else credit))
+    # "Getty Images/File" and "AP Photo / NTB" are names, not labels.
+    names = re.sub(r"\b([A-Z]\w+) (?:Images?|Photos?|Pictures?)(?=\s*/)", r"\1", credit)
+    several = len(CREDIT.findall(names)) > 1 and not re.match(r"\W*(\w+)\W+\1\b", names, re.I)
+    late = CREDIT.search(names)
+    # Whoever a picture is a courtesy of has it, and seldom took it.
+    lent = re.search(r"^\W*(?:\w+:\s*)?courtesy\b", credit, re.I)
+    people = [] if several or lent else photographers(without_label(names[late.start():] if late else names))
     if not people and author and not AGENCY.fullmatch(author) and not FIRM.search(author) and len(author) < 60 and "/" not in author and not re.fullmatch("[A-ZÆØÅ]{2,6}", author):
         people = [author]
     credit = without_label(credit)
+    if WHEN.fullmatch(credit):
+        credit = ""
     if len(credit) > 6:  # Pages often say it twice, in the caption as well.
         caption = re.sub(rf"^{re.escape(credit)}\W*\s(?=[^\W\d_a-zæøå])|(?<=[.!?»”\"])\s*{re.escape(credit)}\W*$", "", caption) or caption
     if licence := not rights and LICENCE.search(" ".join(said.values())):

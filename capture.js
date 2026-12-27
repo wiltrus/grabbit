@@ -1266,7 +1266,9 @@ const pick = asked => {
         const WORDS = "figcaption, [itemprop=caption], [class*=caption i], [class*=bildetekst i]"
         const WHOSE = "[class*=credit i], [class*=photographer i], [class*=fotograf i], [itemprop=creditText], [itemprop=copyrightHolder]"
         const MADE_BY = "[class*=byline i], [class*=attribution i], [class~=author i]"
-        const LABEL = /^\W*(?:foto|photo|bild|image|illustra|grafik|credit|©|(?:getty|reuters|afp|epa|ap|ntb|scanpix|pa media|shutterstock)\b)/i
+        // "Foto: Kari", "Photo by Kari", "Image source, NTB" and "Foto Kari", but not a button with "Bild vergrößern" on it.
+        const LABEL = { test: text => /^\W*(?:(?:foto|photo|bild|image|illustra|grafi|credit)\p{L}*(?:\s+\p{L}+)?\s*(?:[:\/©,…]|\.{3}|\bby\b)|©|(?:getty|reuters|afp|epa|ap|ntb|scanpix|pa media|shutterstock)\b)/iu.test(text)
+            || /^\W*(?:[Ff]oto|[Pp]hoto|[Cc]redit|FOTO|PHOTO|CREDIT)\p{L}*\s+(?!Gal)\p{Lu}/u.test(text) }
         const textOf = e => (e?.innerText ?? e?.textContent ?? "").replace(/\s+/g, " ").trim()
         // A link can't end in a full stop or a bracket, as save.py sees it.
         const encoded = text => encodeURIComponent(text).replace(/[!'()*.]/g, c => "%" + c.charCodeAt().toString(16))

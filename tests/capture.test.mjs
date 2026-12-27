@@ -1127,6 +1127,10 @@ test("What it says under a picture goes along: the words, and who took it", () =
     assert.deepEqual(at(`<div><figure><div><img id=x src="/a.jpg"><span>Getty Images</span></div></figure></div>`), { credit: "Getty Images" })
     // For those who can't see it, but not the name of the file.
     assert.deepEqual(at(`<img id=x src="/a.jpg" alt="En hund på stranda">`), { caption: "En hund på stranda" })
+    // A button isn't a credit, but these are.
+    for (const [text, credit] of [["Bild vergrößern", ""], ["Photo gallery", ""], ["Image 1 of 5", ""], ["Bild: dpa", "Bild: dpa"], ["Foto Kari Nordmann", "Foto Kari Nordmann"],
+        ["Photograph by Kari Nordmann", "Photograph by Kari Nordmann"], ["Image source, Getty Images", "Image source, Getty Images"]])
+        assert.deepEqual(at(`<figure><img id=x src="/a.jpg"><span>${text}</span></figure>`), credit ? { credit } : {}, text)
     assert.deepEqual(at(`<img id=x src="/a.jpg" alt="IMG 20261227 a.jpg">`), {})
     // Who wrote the story isn't who took the picture.
     assert.deepEqual(at(`<article><img id=x src="/a.jpg"><p class="byline">Ola Nordmann</p></article>`), {})
