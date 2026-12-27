@@ -195,7 +195,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         page.removeFromSuperview()
         page = NSView()
         let guiding = step == .browser && guide != nil && !guideDone
-        posterHeight.constant = guiding ? 104 : Onboarding.posterHeight
+        posterHeight.constant = guiding ? 86 : Onboarding.posterHeight
         let stack: NSStackView
         switch step {
         case .hello: stack = hello()
@@ -356,7 +356,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
         done.isHidden = true
         browserButton = button
         browserCheck = done
-        browserStatus.stringValue = "Needs a small extension, once"
+        let forgetful = browsers.filter { $0.family == .firefox }.count
+        browserStatus.stringValue = forgetful == 0 ? "Needs a small extension, once"
+            : forgetful == browsers.count ? "Needs a small extension each time it opens" : "Needs a small extension"
         let own = browsers.isEmpty ? [] : [
             row(browsers.map(\.icon), .label(browsers.map(\.name).listed,
                                              .systemFont(ofSize: 13, weight: .semibold)), browserStatus,
@@ -383,17 +385,17 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func steps(for browser: InstalledBrowser) -> NSStackView {
         watchBrowsers()
         let firefox = browser.family == .firefox
-        let words = Onboarding.chromeWords()
+        let words = Onboarding.chromeWords(browser), left = browser.name.hasPrefix("Edge")
         let item = DragTile(file: BrowserBridge.setupItem(browser.family),
                             name: firefox ? "manifest.json" : "Grabbit extension")
         let open = NSButton(title: firefox ? "Copy Address" : "Open Page", target: self, action: #selector(openSetupPage))
         let list = firefox ? [
             line(1, "Copy the address, and paste it into Firefox’s address bar.", open),
-            line(2, "Click **Load Temporary Add-on…**", nil),
+            line(2, "Click **\(browser.app.flatMap(BrowserWords.firefox) ?? "Load Temporary Add-on…")**", nil),
             line(3, "Drag this file into the window that opens, and click **Open**.", item),
         ] : [
             line(1, "Open the extensions page in \(browser.name).", open),
-            line(2, "Turn on **\(words.mode)**, the switch \(browser.name.hasPrefix("Edge") ? "on" : "at the top right of") the page.", nil),
+            line(2, "Turn on **\(words.mode)**, the switch \(left ? "on the left of" : "at the top right of") the page.", SwitchPicture(left: left)),
             line(3, "Drag this folder onto the page and let go.", item),
         ]
         let note = NSTextField.wrapping(firefox
@@ -403,28 +405,30 @@ final class Onboarding: NSObject, NSWindowDelegate {
         note.attributedStringValue = Onboarding.bold(note.stringValue, note.font!, .secondaryLabelColor)
         note.widthAnchor.constraint(equalToConstant: 420).isActive = true
         let heading = NSTextField.label("Add Grabbit to \(browser.name)", Look.rounded(26))
+        let why = NSTextField.label("It’s not from the Chrome Web Store, so one switch has to be on.",
+                                    .systemFont(ofSize: 13), .secondaryLabelColor)
         // Only if it takes longer than it should.
         let restart = NSTextField.wrapping("Added it, and still waiting? Quit \(browser.name) and open it again.",
                                            .systemFont(ofSize: 11, weight: .semibold), width: 420)
         restart.widthAnchor.constraint(equalToConstant: 420).isActive = true
         restart.isHidden = true
         restartHint = firefox ? nil : restart
-        let stack = NSStackView(.vertical, spacing: 8, alignment: .centerX, [heading] + list + [note, restart])
-        stack.setCustomSpacing(16, after: heading)
+        let stack = NSStackView(.vertical, spacing: 8, alignment: .centerX, [heading] + (firefox ? [] : [why]) + list + [note, restart])
+        stack.setCustomSpacing(firefox ? 16 : 6, after: heading)
+        if !firefox { stack.setCustomSpacing(14, after: why) }
         stack.setCustomSpacing(12, after: list[2])
         return stack
     }
 
-    /// What Chrome calls these two. It follows the Mac's language, and Grabbit is in English.
-    static func chromeWords(_ language: String = Locale.preferredLanguages.first ?? "en") -> (mode: String, load: String) {
-        ["nb", "nn", "no"].contains(String(language.prefix(2))) ? ("Utviklermodus", "Last inn upakket")
-                                                                : ("Developer mode", "Load unpacked")
+    /// What the browser calls these two. It follows the Mac's language, and Grabbit is in English.
+    private static func chromeWords(_ browser: InstalledBrowser) -> (mode: String, load: String) {
+        browser.app.flatMap { BrowserWords.chromium($0) } ?? ("Developer mode", "Load unpacked")
     }
 
     private func connectedPage(_ browser: InstalledBrowser) -> NSStackView {
         let keys = Onboarding.spoken(Config.shared.shortcut)
         let keep = browser.family == .firefox ? "Firefox forgets the extension when it quits. Set it up again from Settings."
-            : "Leave \(Onboarding.chromeWords().mode) on. Without it, \(browser.name) turns the extension off."
+            : "Leave \(Onboarding.chromeWords(browser).mode) on. Without it, \(browser.name) turns the extension off."
         return column("\(browser.name) is connected",
                       (onlySetup ? "Point at a picture or video and press \(keys).\n" : "") + keep)
     }
@@ -444,7 +448,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         plate.addSubview(line)
         NSLayoutConstraint.activate([
             plate.widthAnchor.constraint(equalToConstant: 420),
-            plate.heightAnchor.constraint(equalToConstant: trailing is DragTile ? 76 : 52),
+            plate.heightAnchor.constraint(equalToConstant: trailing is DragTile ? 70 : trailing is SwitchPicture ? 62 : 52),
             line.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 13),
             line.trailingAnchor.constraint(equalTo: plate.trailingAnchor, constant: -13),
             line.centerYAnchor.constraint(equalTo: plate.centerYAnchor),
@@ -738,6 +742,45 @@ private final class NumberView: NSView {
         let text = NSAttributedString(string: "\(number)", attributes: [.font: Look.rounded(13), .foregroundColor: Look.onInk])
         let size = text.size()
         text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+    }
+}
+
+/// The extensions page in small, with the switch where it is there.
+private final class SwitchPicture: NSView {
+    private let left: Bool
+
+    init(left: Bool) {
+        self.left = left
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 124, height: 48) }
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let page = NSRect(x: 16, y: 0.5, width: 92, height: 47)
+        let shape = NSBezierPath(roundedRect: page, xRadius: 6, yRadius: 6)
+        NSColor.textBackgroundColor.setFill()
+        shape.fill()
+        Look.hairline.setStroke()
+        shape.stroke()
+        func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 4, _ radius: CGFloat = 2) {
+            NSBezierPath(roundedRect: NSRect(x: page.minX + x, y: page.minY + y, width: width, height: height),
+                         xRadius: radius, yRadius: radius).fill()
+        }
+        NSColor.quaternaryLabelColor.setFill()
+        // The heading, and the extensions as cards.
+        bar(left ? 38 : 8, 10, 22)
+        for column in 0..<(left ? 2 : 3) { bar((left ? 38 : 8) + CGFloat(column) * 26, 25, 23, 14, 3) }
+        // The switch, on, larger than it is there.
+        let place = left ? NSPoint(x: 6, y: 25) : NSPoint(x: 62, y: 5)
+        Look.ink.setFill()
+        bar(place.x, place.y, 24, 14, 7)
+        Look.onInk.setFill()
+        bar(place.x + 12, place.y + 2, 10, 10, 5)
     }
 }
 

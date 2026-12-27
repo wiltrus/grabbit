@@ -275,6 +275,40 @@ let plain = label("s", [.option])
 check(plain?.count == 1 && label("\u{13}", [.control, .option]) == plain && label("!", [.control, .shift]) == plain,
       "a shortcut shows the key's own letter, also with Control and Shift")
 
+// The names of the buttons come from the browser's own language files. These are made up, in Chrome's format.
+func pack(_ texts: [(Int, String)], edge: Bool = false) -> Data {
+    func bytes(_ value: Int, _ size: Int) -> [UInt8] { (0..<size).map { UInt8(value >> (8 * $0) & 255) } }
+    let size = edge ? 4 : 2
+    var data = Data(bytes(5, 4) + bytes(1, 4) + bytes(texts.count, size) + bytes(0, size))
+    var place = data.count + (texts.count + 1) * (size + 4)
+    for (number, text) in texts { data += bytes(number, size) + bytes(place, 4); place += text.utf8.count }
+    data += bytes(0, size) + bytes(place, 4)
+    return texts.reduce(data) { $0 + Data($1.1.utf8) }
+}
+func put(_ data: Data, _ path: String) {
+    let file = samples.appendingPathComponent(path)
+    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: file)
+}
+let framework = "Browser.app/Contents/Frameworks/Browser Framework.framework/", resources = framework + "Versions/1/Resources/"
+put(pack([(7, "Cancel"), (40, "Developer mode"), (41, "Load unpacked")]), resources + "en.lproj/locale.pak")
+put(pack([(7, "Abbrechen"), (40, "Entwicklermodus "), (41, "Entpackte Erweiterung laden")]), resources + "de.lproj/locale.pak")
+put(pack([(7, "Abbrechen")]), resources + "de_FEMININE.lproj/locale.pak")
+put(Data("broken".utf8), resources + "fr.lproj/locale.pak")
+try? FileManager.default.createSymbolicLink(atPath: samples.appendingPathComponent(framework + "Resources").path, withDestinationPath: "Versions/1/Resources")
+let edges = "Edge.app/Contents/Frameworks/Edge Framework.framework/Resources/"
+put(pack([(70001, "Developer mode"), (70002, "Load Unpacked")], edge: true), edges + "en.lproj/locale.pak")
+put(pack([(70001, "Utviklermodus"), (70002, "Last inn utpakket")], edge: true), edges + "nb.lproj/locale.pak")
+let button = "\nabout-debugging-tmp-extension-install-button = "
+put(Data("x\(button)Load Temporary Add-on…\nx\(button)Temporäres Add-on laden…\ny".utf8), "Fox.app/Contents/Resources/browser/omni.ja")
+let made = samples.appendingPathComponent("Browser.app"), fox = samples.appendingPathComponent("Fox.app")
+check(BrowserWords.chromium(made, languages: ["de-AT", "en"]).map { [$0.mode, $0.load] } == ["Entwicklermodus", "Entpackte Erweiterung laden"],
+      "the setup names Chrome's buttons in the Mac's language")
+check(BrowserWords.chromium(samples.appendingPathComponent("Edge.app"), languages: ["nb-NO"])?.load == "Last inn utpakket", "and Edge's, which has its own kind of file")
+check(BrowserWords.chromium(made, languages: ["xh"])?.mode == "Developer mode", "a language the browser doesn't have gives the English names")
+check(BrowserWords.chromium(made, languages: ["fr"]) == nil && BrowserWords.chromium(fox) == nil, "a language file it can't read gives none")
+check(BrowserWords.firefox(fox) == "Temporäres Add-on laden…" && BrowserWords.firefox(made) == nil, "and Firefox's button in Firefox's own")
+
 // The welcome window, step by step. The browsers are made up, so it looks the same on every Mac.
 let welcome = Onboarding.shared
 let globe = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)!
@@ -308,6 +342,9 @@ snap(welcome.window!, "welcome-3-done")
 welcome.goBack()
 welcome.begin(.init(name: "Firefox", icon: globe, family: .firefox))
 snap(welcome.window!, "welcome-3-guide-firefox")
+welcome.goBack()
+welcome.begin(.init(name: "Edge", icon: globe))
+snap(welcome.window!, "welcome-3-guide-edge")
 welcome.goBack()
 connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
