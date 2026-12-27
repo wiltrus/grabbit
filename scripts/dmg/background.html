@@ -1,39 +1,66 @@
 <!doctype html>
 <meta charset="utf-8">
 <!-- The picture behind the icons in the disk image. scripts/dmg/render-background.swift turns it into
-     the picture. It's 660 x 520 points: taller than the window shows, so there's never a gap below it.
-     The icons are placed by layout.py, so keep the two in step: Grabbit at (160, 200), Applications at
-     (500, 200), the note at (330, 350). -->
+     the picture. It's 780 x 640 points: taller than the window shows, so there's never a gap below it.
+     The icons are placed by layout.py, so keep the two in step: Grabbit at (150, 185), Applications at
+     (440, 185), the note at (662, 185).
+     The three steps are the ones macOS puts in the way of an app Apple hasn't notarized. The words on the
+     buttons are macOS's own (15 and later). Once Grabbit is notarized, take the steps out again. -->
 <style>
   * { margin: 0; box-sizing: border-box }
-  html, body { width: 660px; height: 520px; overflow: hidden }
+  html, body { width: 780px; height: 640px; overflow: hidden }
   /* The light grey of the logo's own backdrop, so the pictures never show a seam. */
   body { background: #f6f6f6; font: 13px/1.35 -apple-system, "SF Pro Text", sans-serif; color: #111; position: relative }
-  h1 { position: absolute; top: 30px; left: 0; width: 100%; text-align: center; font: 800 30px/1 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -0.8px }
-  .sub { position: absolute; top: 72px; left: 0; width: 100%; text-align: center; font-size: 15px; color: #555 }
+  h1 { position: absolute; top: 24px; left: 0; width: 590px; text-align: center; font: 800 30px/1 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -0.8px }
+  .sub { position: absolute; top: 64px; left: 0; width: 590px; text-align: center; font-size: 15px; color: #555 }
   .sub b { color: #111; font-weight: 600 }
   /* The burrow: a dark hole at the foot of the Applications folder. */
-  .hole { position: absolute; left: 436px; top: 217px; width: 164px; height: 26px; border-radius: 50%; background: #111 }
+  .hole { position: absolute; left: 376px; top: 202px; width: 164px; height: 26px; border-radius: 50%; background: #111 }
   /* The rabbit from the logo, as the welcome window draws it: cropped, never changed. It peeks over the burrow
      (the hole is drawn after it). The page has the logo's own backdrop, so there's no seam. */
-  .rabbit { position: absolute; left: 536px; top: 162px; width: 62px; height: 70px;
+  .rabbit { position: absolute; left: 476px; top: 147px; width: 62px; height: 70px;
             background: url(../../assets/appicon-1024.png) -9.5px -5.2px / 81.4px 81.4px; }
   svg { position: absolute; inset: 0 }
-  .note { position: absolute; left: 36px; top: 322px; width: 190px; text-align: right; color: #555; font-size: 13px }
-  .note b { display: block; color: #111; font-size: 14px; font-weight: 700 }
+  .note { position: absolute; left: 582px; top: 64px; width: 160px; text-align: center; color: #555; font-size: 13px }
+  /* The three steps: small drawings of what the Mac shows, with the button to click in black. */
+  .guard { position: absolute; left: 0; top: 290px; width: 100%; height: 350px; background: #fff; border-top: 1px solid #ddd }
+  h2 { position: absolute; top: 20px; left: 0; width: 100%; text-align: center; font: 800 20px/1.1 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -0.4px }
+  .guard > p { position: absolute; top: 46px; left: 0; width: 100%; text-align: center; font-size: 13.5px; color: #555 }
+  ol { position: absolute; top: 80px; left: 30px; right: 30px; list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px }
+  .shot { height: 128px; border-radius: 12px; background: #ececec; padding: 13px 14px; font-size: 11px; line-height: 1.3; color: #444; display: flex; flex-direction: column }
+  .shot strong { display: block; color: #111; font-size: 12px; font-weight: 700; margin-bottom: 3px }
+  .shot .row { margin-top: auto; display: flex; gap: 7px }
+  .shot i { flex: 1; font-style: normal; font-size: 11px; font-weight: 500; text-align: center; padding: 5px 0; border-radius: 8px; background: #d6d6d6; color: #888; white-space: nowrap }
+  .shot i.go { background: #111; color: #fff; font-weight: 700 }
+  .shot .line { background: #fff; border-radius: 8px; padding: 8px 9px; margin-top: 5px; color: #111; flex: 1; display: flex; flex-direction: column }
+  .step { display: grid; grid-template-columns: auto 1fr; gap: 9px; margin-top: 11px; font-size: 13.5px; line-height: 1.32; color: #444 }
+  .step > span:first-child { font: 800 26px/0.95 -apple-system, "SF Pro Display", sans-serif; color: #111 }
+  .step b { color: #111; font-weight: 700 }
 </style>
 <h1>Help the rabbit move in.</h1>
-<p class="sub">Drag <b>Grabbit</b> onto <b>Applications</b>.</p>
+<p class="sub">Drag <b>Grabbit</b> onto <b>Applications</b>. Then open it from there.</p>
 <div class="rabbit"></div>
 <div class="hole"></div>
-<svg width="660" height="520" viewBox="0 0 660 520" id="art"></svg>
-<p class="note"><b>Mac says no?</b>Open this note first.</p>
+<svg width="780" height="640" viewBox="0 0 780 640" id="art"></svg>
+<p class="note">Rather read it?</p>
+<section class="guard">
+  <h2>Your Mac will stop the rabbit. Just this once.</h2>
+  <p>Three clicks and it’s in. Leave this window open until then.</p>
+  <ol>
+    <li><div class="shot"><strong>“Grabbit” Not Opened</strong>Apple could not verify “Grabbit” is free of malware…<div class="row"><i class="go">Done</i><i>Move to Trash</i></div></div>
+      <p class="step"><span>1</span><span class="t">Click <b>Done</b>.<br>Not Move to Trash.</span></p></li>
+    <li><div class="shot"><strong>Privacy &amp; Security</strong><div class="line">“Grabbit” was blocked to protect your Mac.<div class="row"><i class="go">Open Anyway</i></div></div></div>
+      <p class="step"><span>2</span><span class="t">Open System Settings → <b>Privacy &amp; Security</b>. Scroll down and click <b>Open Anyway</b>.</span></p></li>
+    <li><div class="shot"><strong>Open “Grabbit”?</strong>It asks one last time, and wants your password.<div class="row"><i class="go">Open Anyway</i><i>Done</i></div></div>
+      <p class="step"><span>3</span><span class="t">Click <b>Open Anyway</b> again and type your Mac password.</span></p></li>
+  </ol>
+</section>
 <script>
   // Paw prints along an arc from the rabbit to the burrow, small to big, as if it hops away.
   const svg = document.getElementById("art"), ns = "http://www.w3.org/2000/svg"
-  const p0 = [226, 176], p1 = [330, 96], p2 = [428, 176]
+  const p0 = [212, 163], p1 = [295, 92], p2 = [372, 163]
   const at = t => [0, 1].map(i => (1 - t) ** 2 * p0[i] + 2 * (1 - t) * t * p1[i] + t ** 2 * p2[i])
-  const prints = 6
+  const prints = 5
   for (let i = 0; i < prints; i++) {
     const t = (i + 0.5) / prints, [x, y] = at(t), [ax, ay] = at(t + 0.01), [bx, by] = at(t - 0.01)
     const angle = Math.atan2(ay - by, ax - bx) * 180 / Math.PI + 90
@@ -47,10 +74,4 @@
       '<ellipse cx="8" cy="-4" rx="2.6" ry="4" fill="#111" transform="rotate(18 8 -4)"/>'
     svg.appendChild(g)
   }
-  // A hand-drawn arrow from the note down to the text file.
-  const arrow = document.createElementNS(ns, "path")
-  arrow.setAttribute("d", "M236 342 C262 340 280 344 292 352 M281 342 L293 352 L279 360")
-  arrow.setAttribute("fill", "none"); arrow.setAttribute("stroke", "#111")
-  arrow.setAttribute("stroke-width", "3.5"); arrow.setAttribute("stroke-linecap", "round"); arrow.setAttribute("stroke-linejoin", "round")
-  svg.appendChild(arrow)
 </script>

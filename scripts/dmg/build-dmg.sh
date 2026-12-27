@@ -19,8 +19,8 @@ fi
 # The picture, in normal and Retina size in one file.
 swiftc -O "$here/render-background.swift" -o "$build/obj/render-background"
 "$build/obj/render-background" "$here/background.html" "$work/big.png"
-sips -s format tiff -z 520 660 -s dpiWidth 72 -s dpiHeight 72 "$work/big.png" --out "$work/1x.tiff" >/dev/null
-sips -s format tiff -z 1040 1320 -s dpiWidth 144 -s dpiHeight 144 "$work/big.png" --out "$work/2x.tiff" >/dev/null
+sips -s format tiff -z 640 780 -s dpiWidth 72 -s dpiHeight 72 "$work/big.png" --out "$work/1x.tiff" >/dev/null
+sips -s format tiff -z 1280 1560 -s dpiWidth 144 -s dpiHeight 144 "$work/big.png" --out "$work/2x.tiff" >/dev/null
 tiffutil -cathidpicheck "$work/1x.tiff" "$work/2x.tiff" -out "$work/stage/.background/background.tiff" 2>/dev/null
 
 cp -R "$app" "$work/stage/Grabbit.app"

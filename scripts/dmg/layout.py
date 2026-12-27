@@ -10,7 +10,7 @@ from ds_store import DSStore
 from mac_alias import Alias
 
 volume = Path(sys.argv[1])
-icons = {"Grabbit.app": (160, 200), "Applications": (500, 200), "How to open Grabbit.txt": (330, 350)}
+icons = {"Grabbit.app": (150, 185), "Applications": (440, 185), "How to open Grabbit.txt": (662, 185)}
 missing = [name for name in icons if not (volume / name).exists()]
 if missing:
     sys.exit(f"Not on the disk image: {missing}")
@@ -24,7 +24,7 @@ with DSStore.open(str(volume / ".DS_Store"), "w+") as store:
     window["icvl"] = ("type", b"icnv")
     # Tall enough for people who have Finder's path bar on. It takes 28 points of this.
     window["bwsp"] = {
-        "WindowBounds": "{{260, 160}, {660, 510}}", "ShowToolbar": False, "ShowSidebar": False,
+        "WindowBounds": "{{220, 120}, {780, 615}}", "ShowToolbar": False, "ShowSidebar": False,
         "ContainerShowSidebar": False, "ShowStatusBar": False, "ShowPathbar": False, "ShowTabView": False,
         "PreviewPaneVisibility": False, "SidebarWidth": 180,
     }
