@@ -111,25 +111,64 @@
     await wait(1700); back(el); await wait(1200); $('.hero').classList.remove('done');
   }
   let aim = null; const setAim = el => { if (aim === el) return; aim?.classList.remove('aim'); aim = el; if (el && !el._busy) el.classList.add('aim') };
-  document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && !drag) setAim(e.target.closest?.('.loot') || null) });
-  document.addEventListener('click', e => { if (e.target.closest('#siren')) return; const el = e.target.closest('.loot'); if (el) { grab(el) } });
+  const keys = $('.keys'), fish = $('.museum .loot'), onto = t => t.closest?.('.loot') || (t.closest?.('.keys') ? fish : null); let under = null, both = false, cover = null;
+  document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || drag || e.target === cover) return; under = e.target; setAim(onto(under) || (both ? nearest() : null)) });
+  document.addEventListener('click', e => {
+    if (e.target === cover) { off(); document.elementFromPoint(e.clientX, e.clientY)?.click(); return }
+    if (e.target.closest('#siren')) return; if (e.target.closest('.keys')) return chord(); const el = e.target.closest('.loot'); if (el) { grab(el) }
+  });
   document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('loot')) { e.preventDefault(); grab(e.target) } });
   function nearest() {
     if (aim) return aim; const f = document.activeElement?.closest?.('.loot'); if (f) return f; let b, d = 1e9;
     for (const el of $$('.loot')) { const r = el.getBoundingClientRect(), y = Math.abs((r.top + r.bottom) / 2 - innerHeight / 2); if (r.bottom > 80 && r.top < innerHeight - 40 && y < d) { d = y; b = el } } return b;
   }
 
-  // ---------- tastene. Har du Grabbit fra før, tar appen S-en, så siden ser bare ⌃⌥ ----------
-  const caps = Object.fromEntries($$('.keys i').map(k => [k.dataset.key, k])), show = (k, on) => caps[k]?.classList.toggle('down', on); let armed = 0;
+  // ---------- tastene ----------
+  // Tre veier inn: trykk på tastene på skjermen, ⌃⌥S uten Grabbit (siden ser S-en), og ⌃⌥S med Grabbit (appen tar
+  // S-en, så siden ser bare ⌃⌥). Da går kuppet når ⌃⌥ slippes, eller når de har vært nede en stund.
+  const caps = Object.fromEntries($$('i', keys).map(k => [k.dataset.key, k])), show = (k, on) => caps[k].classList.toggle('down', on);
+  let spent = false, since = 0, mouse = -1e9, hold, lift, playing = false, held = {};
+  const recent = () => performance.now() - mouse < 60000;                   // bare med mus: VoiceOver bruker også ⌃⌥
+  const tapS = () => { show('s', true); setTimeout(() => show('s', false), 280) };
+  const rest3 = () => { show('c', !!held.c); show('a', !!held.a); show('s', false) };
+  function fire() { if (spent || !recent()) return; spent = true; clearTimeout(hold); tapS(); grab(nearest()) }
+  // Med ⌃⌥ nede ligger bildet usynlig under pekeren, så appen finner det også når pekeren er litt utenfor.
+  function lay(el) {
+    clearTimeout(lift); if (cover || !el || el.dataset.kind === 'sound' || !under || under.closest?.('.loot, .screening, video')) return;
+    const m = $('img, video', el); if (!m) return; cover = document.createElement(m.tagName);
+    for (const a of ['src', 'srcset', 'sizes']) if (m.hasAttribute(a)) cover.setAttribute(a, m.getAttribute(a));
+    if (el.dataset.full) cover.src = el.dataset.full; if (m.tagName === 'VIDEO') { cover.preload = 'auto'; cover.muted = true }
+    cover.className = 'cover'; cover.draggable = false; cover.setAttribute('aria-hidden', 'true'); document.body.append(cover);
+  }
+  function off() { clearTimeout(lift); if (cover) { cover.remove(); cover = null } if (!both) setAim(under ? onto(under) : null) }
+  function mods(c, a, m) {
+    if (held.c !== c || held.a !== a) { held = { c, a }; if (!playing) { show('c', c); show('a', a) } }
+    const now = c && a && !m; if (now === both) return; both = now; clearTimeout(hold);
+    if (both) { spent = false; since = performance.now(); if (recent()) { const el = nearest(); lay(el); setAim(el) } hold = setTimeout(fire, 900) }
+    else { if (!m && performance.now() - since > 90) fire(); clearTimeout(lift); lift = setTimeout(off, 3000) }
+  }
   addEventListener('keydown', e => {
-    show('c', e.ctrlKey); show('a', e.altKey);
-    if (e.ctrlKey && e.altKey && !e.metaKey) { if (e.code === 'KeyS') { e.preventDefault(); show('s', true); setTimeout(() => show('s', false), 260); if (!e.repeat) grab(nearest()); armed = 0; return } armed = /^(Control|Alt)/.test(e.key) ? performance.now() : 0 } else armed = 0;
+    mods(e.ctrlKey, e.altKey, e.metaKey);
+    if (e.code === 'KeyS' && !e.metaKey) { show('s', true); if (both) { e.preventDefault(); spent = true; clearTimeout(hold); if (!e.repeat) grab(nearest()) } }
+    else if (both && !/^(Control|Alt)/.test(e.key)) { spent = true; clearTimeout(hold) }
   });
-  addEventListener('keyup', e => {
-    show('c', e.ctrlKey); show('a', e.altKey);
-    if (armed && /^(Control|Alt)/.test(e.key)) { const dt = performance.now() - armed; armed = 0; if (dt > 90 && dt < 2500) { show('s', true); setTimeout(() => show('s', false), 260); grab(nearest()) } }
+  addEventListener('keyup', e => { if (e.code === 'KeyS') show('s', false); mods(e.ctrlKey, e.altKey, e.metaKey) });
+  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = performance.now(); mods(e.ctrlKey, e.altKey, e.metaKey) } }, { passive: true });
+  addEventListener('blur', () => { show('s', false); mods(false, false, false) });
+  addEventListener('resize', () => { spent = true; clearTimeout(hold) });
+  // ⌃ og klikk er høyreklikk på Mac. På bildene og tastene er det et vanlig trykk. Vanlig høyreklikk er som før.
+  addEventListener('contextmenu', e => {
+    if (!e.ctrlKey) return; const el = e.target === cover ? nearest() : onto(e.target); if (!el && !both) return; e.preventDefault();
+    if (both) { spent = true; clearTimeout(hold); tapS(); grab(el || nearest()) } else if (e.target.closest('.keys')) chord(); else grab(el);
   });
-  for (const n of ['blur', 'resize']) addEventListener(n, () => { armed = 0; show('c', false); show('a', false) });
+  addEventListener('pointerdown', e => { if (cover && e.button === 2 && !e.ctrlKey) off() });
+  // Et trykk på en av tastene på skjermen: den går ned med en gang, så resten av ⌃⌥S, så kuppet.
+  keys.addEventListener('pointerdown', e => { const k = e.target.closest('i'); if (k && !e.button) show(k.dataset.key, true) });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) keys.addEventListener(n, () => { if (!playing) rest3() });
+  async function chord() {
+    if (playing) return; playing = true; for (const k of ['c', 'a', 's']) { show(k, true); await wait(95) }
+    grab(fish); await wait(240); playing = false; rest3();
+  }
 
   // ---------- kaninen i tauet ----------
   const home = $('#rabbit'), box = document.createElement('div'); box.id = 'pull'; box.setAttribute('aria-hidden', 'true');
