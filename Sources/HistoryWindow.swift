@@ -506,14 +506,15 @@ final class GrabItem: NSCollectionViewItem {
         titleLabel.stringValue = grab.title
         dateLabel.stringValue = GrabItem.when(grab.date)
         let files = grab.existing
-        cell.toolTip = files.isEmpty ? grab.credit + "\nThe drive with this file isn’t connected."
+        let away = grab.urls.contains(where: History.onMissingDrive)
+        cell.toolTip = files.isEmpty ? grab.credit + (away ? "\nThe drive with this file isn’t connected." : "\nThe folder with this file has been moved or renamed.")
             : ([grab.credit] + files.map(\.lastPathComponent)).joined(separator: "\n")
         cell.setAccessibilityLabel([
             grab.title, files.count > 1 ? "\(files.count) files" : grab.isVideo ? "video" : grab.isSound ? "sound" : "picture",
             dateLabel.stringValue,
-            files.isEmpty ? "drive not connected" : nil].compactMap { $0 }.joined(separator: ", "))
+            !files.isEmpty ? nil : away ? "drive not connected" : "folder not found"].compactMap { $0 }.joined(separator: ", "))
         cell.selected = isSelected
-        cell.missing = files.isEmpty
+        cell.missing = !files.isEmpty ? nil : away ? "externaldrive.badge.xmark" : "questionmark.folder"
         cell.picture = nil
         if let first = files.first {
             if let image = Thumbnails.shared.cached(first, size: GrabItem.source) {
@@ -570,7 +571,13 @@ final class CellView: NSView {
     var selected = false { didSet { if selected != oldValue { restyle() } } }
     var highlighted = false { didSet { if highlighted != oldValue { restyle() } } }
     var hovered = false { didSet { if hovered != oldValue { restyle() } } }
-    var missing = false { didSet { arrange() } }
+    /// The symbol for where its file should have been, when that isn't there.
+    var missing: String? {
+        didSet {
+            gone.image = missing.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+            arrange()
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -584,7 +591,6 @@ final class CellView: NSView {
         print.cornerRadius = 5
         print.masksToBounds = true
         ring.cornerRadius = 9
-        gone.image = NSImage(systemSymbolName: "externaldrive.badge.xmark", accessibilityDescription: nil)
         gone.symbolConfiguration = .init(pointSize: 28, weight: .light)
         gone.contentTintColor = .tertiaryLabelColor
         gone.unregisterDraggedTypes()
@@ -611,7 +617,7 @@ final class CellView: NSView {
         print.contents = picture?.layerContents(forContentsScale: window?.backingScaleFactor ?? 2)
         ring.frame = place.insetBy(dx: -4.5, dy: -4.5)
         CATransaction.commit()
-        gone.isHidden = !missing
+        gone.isHidden = missing == nil
         gone.frame = place
         badgeRight.constant = place.maxX - 6
         badgeBottom.constant = place.maxY - 6

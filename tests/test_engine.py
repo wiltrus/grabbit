@@ -350,6 +350,56 @@ class Results(unittest.TestCase):
                 if ok:  # And found again.
                     self.assertTrue(save.download(post)["message"].startswith("Already in"))
 
+    def shell(self, *scripts, link="https://example.com/page", kinds=None, folder=None):
+        """What came of a download where each command is a line for the shell."""
+        def commands(post, tmp, config):
+            return [(["/bin/sh", "-c", "mkdir -p v f; " + script, *more], sub) for script, sub, *more in scripts], []
+        with contextlib.ExitStack() as stack:
+            if not folder:
+                folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            for name, what in {"ROOT": folder, "build_commands": commands, "load_config": dict, "needs_conversion": lambda p: False,
+                               "with_extras": lambda cmd, sub: cmd, **({"mime_type": kinds} if kinds else {})}.items():
+                stack.enter_context(mock.patch.object(save, name, what))
+            answer = save.download(save.generic(link))
+            return answer, [Path(f).read_text() for f in answer["files"]], sorted(p.name for p in folder.glob("*"))
+
+    def test_what_macos_writes_next_to_a_file_is_not_one_of_them(self):
+        # On exFAT and FAT drives: "._1.mp4" next to "1.mp4", and it goes when that one does.
+        kinds = lambda p: "video/mp4" if not p.name.startswith("._") else "application/octet-stream"
+        answer, texts, _ = self.shell(("echo film > v/1.mp4; echo x > v/._1.mp4", "v"), kinds=kinds)
+        self.assertEqual((answer["ok"], texts), (True, ["film\n"]))
+        answer, texts, _ = self.shell(("echo film > f/download; echo x > f/._download", "f"), kinds=kinds)
+        self.assertEqual((answer["ok"], texts), (True, ["film\n"]))
+
+    def test_a_video_with_a_piece_missing_says_so(self):
+        # The second time, without the flag, it goes on from where it was.
+        first = 'case "$*" in *abort*) echo half > v/1.part; echo "ERROR: fragment 3 not found, unable to continue" >&2; exit 1;; esac; '
+        gap = first + 'cat v/1.part > v/1.mp4; rm v/1.part; echo "[download] fragment not found; Skipping fragment 3 ..."'
+        kinds = lambda p: "video/mp4"
+        answer, texts, _ = self.shell((gap, "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"], texts), (True, "partial", ["half\n"]))
+        self.assertIn("Some of the video didn't come through.", answer["message"])
+        # It only took its time.
+        answer, texts, _ = self.shell((first + "mv v/1.part v/1.mp4", "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"], answer["message"][:7]), (True, None, "Saved 1"))
+        with mock.patch.object(save, "ytdlp_command", return_value=["yt-dlp"]):
+            commands = save.build_commands(save.generic("https://example.com/film"), "/nowhere", {})[0]
+        self.assertEqual([save.WHOLE in cmd for cmd, sub in commands if sub == "v"], [True])
+
+    def test_a_link_that_does_not_say_what_it_holds(self):
+        for kind, ok in (("video/mp4", True), ("image/png", True), ("application/pdf", False)):
+            with self.subTest(kind=kind):
+                answer, _, names = self.shell(("echo x > v/1.unknown_video", "v"), kinds=lambda p, kind=kind: kind)
+                self.assertEqual((answer["ok"], [n[-4:] for n in names]), (ok, [save.EXTENSIONS[kind]] if ok else []))
+
+    def test_a_drive_that_was_pulled_out_is_not_a_full_one(self):
+        said = "echo 'curl: (23) Failure writing output to destination' >&2; exit 23"
+        self.assertEqual(self.shell((said, "f"))[0]["reason"], "full")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "drive"
+            folder.mkdir()
+            self.assertEqual(self.shell((f"rm -r '{folder}'; {said}", "f"), folder=folder)[0]["reason"], "folder")
+
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
         for script, reason in (("mkdir v; echo '%PDF-1.4' > v/1.pdf", "filetype"), ("mkdir v; echo hi > v/1.txt", "filetype"),
@@ -636,6 +686,24 @@ class PicturePages(unittest.TestCase):
             answer = save.download(save.generic(link))
             self.assertEqual([Path(f).read_text() for f in answer["files"]], ["shown"])
 
+    def test_a_login_page_instead_of_the_file(self):
+        """It names a picture of its own: the site's logo."""
+        logo, asked = "https://cdn.example.com/logo.png", []
+
+        def run(cmd, tmp, deadline):
+            asked.append(cmd[-1])
+            Path(cmd[cmd.index("-o") + 1]).write_text("logo" if cmd[-1] == logo else "html")
+            return 0, deadline, ""
+
+        for link, right in (("https://work.example.com/files/photo.jpg", False), ("https://work.example.com/files/film.mp4", False),
+                            ("https://work.example.com/files/logo.jpg", True), ("https://work.example.com/pictures/7", True)):
+            asked.clear()
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "run_download", run), \
+                    mock.patch.object(save, "mime_type", lambda p: "text/html" if p.read_text() == "html" else "image/png"), \
+                    mock.patch.object(save, "page_picture", return_value=logo):
+                self.assertEqual((save.download(save.generic(link, "image/jpeg"))["ok"], logo in asked), (right, right))
+
     def test_an_html_response_is_not_the_original(self):
         for direct in (True, False):
             with self.subTest(direct=direct):
@@ -708,6 +776,13 @@ class Streams(unittest.TestCase):
         self.assertEqual(self.match(files, 0), ([], False, False))
         del files[c + "ad/high.m3u8"]
         self.assertEqual(self.match(files, 0), ([c + "f/all.m3u8"], False, False))
+
+    def test_two_videos_of_almost_the_same_length(self):
+        c = "https://cdn.example.com/"
+        files = {c + "other.m3u8": self.WHOLE.format("5.4"), c + "right.m3u8": self.WHOLE.format("5")}
+        self.assertEqual(self.match(files, 15)[0][0], c + "right.m3u8")
+        keys = {save.generic(self.link(length, c + "a.m3u8"))["key"] for length in ("7.60", "8.00", "8.40")}
+        self.assertEqual(len(keys), 3)
 
     def test_parts_live_and_a_detour(self):
         c = "https://cdn.example.com/"
@@ -1108,6 +1183,27 @@ class PageAgain(unittest.TestCase):
         self.assertEqual(grab(film, {page: "Saved the video."}, "missing"), ([film, page], True, "Saved the video.", None, None))
         self.assertEqual(grab(film, {}, "missing"), ([film, page], False, "No video here.", "missing", [film, still]))
         self.assertEqual(grab(film, {still: "Saved the picture."}, "drm")[1:4], (True, "No video here. Saved its picture instead.", "still"))
+
+    def test_a_picture_in_a_frame_without_a_video(self):
+        still, frame = "https://cdn.example.com/one.jpg", "https://frame.example.net/embed/7"
+        link = frame + "#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-frame&grabbit-image=https%3A%2F%2Fcdn.example.com%2Fone.jpg"
+
+        def grab(reason, works=True):
+            def download(post):
+                if post["media"] == frame:
+                    return save.result(False, "No video here.", reason=reason)
+                self.assertEqual((post["media"], post["methods"]), (still, ["file"]))
+                return save.result(works, "Saved 1 from example.com to x" if works else "No.", ["x"] if works else [], None if works else "login")
+            with mock.patch.object(save, "download_alone", download), mock.patch.object(save, "named_post", return_value=None), \
+                    mock.patch.object(save, "is_local", return_value=False):
+                answer = save.save_post(link)
+            return answer["ok"], answer["message"], answer["reason"], answer.get("ask")
+
+        self.assertEqual(grab("unsupported"), (True, "Saved 1 from example.com to x. Found no video there, so you got the picture.", "still", None))
+        self.assertEqual(grab("drm"), (True, "No video here. Saved its picture instead.", "still", None))
+        # The browser has the login for the picture, too.
+        self.assertEqual(grab("unsupported", works=False), (False, "No.", "login", [still]))
+        self.assertEqual(grab("drm", works=False), (False, "No video here.", "drm", None))
 
     def check_page(self, answers, **patches):
         """A site that asks for a browser check, and what its page answers each time."""

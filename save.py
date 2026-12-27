@@ -206,6 +206,7 @@ GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".h
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
+IN_FRAME = "&grabbit-frame"  # What the pointer was on is in a frame, and this is that one's page.
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
 # Save Video Frame: how far into the video it is. For a broadcast, the time of the day.
@@ -216,7 +217,8 @@ USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1
 # curl follows redirects to FTP and other protocols by default. Links from pages may only go to the web.
 # Some sites (VisitNorway, Pixabay, ArtStation) turn curl away over HTTP/2, and answer it over HTTP/1.1. Of 173
 # hosts, none did the opposite. Of 500 others three did, so what is turned away gets another try over HTTP/2.
-WEB_ONLY = ["--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
+# And it reads [1-9] and {a,b} in one as many.
+WEB_ONLY = ["--globoff", "--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
 HTTP2_ONLY = re.compile(r"(?:.+\.)?asos(?:-media)?\.com")  # Doesn't say no, but never answers.
 # Wikipedia and its kin do the opposite: they turn away a program that calls itself a browser, and one that asks for
 # more than about ten pictures in ten seconds. https://wikitech.wikimedia.org/wiki/Robot_policy
@@ -386,7 +388,7 @@ def generic(url, content_type=None):
     toot = not kind and MASTODON_POST.fullmatch(u.path)
     streams, length = ([], 0) if kind or toot else shown_streams(url)
     if streams:  # A page can have several videos. The length tells them apart.
-        bare += f"#{length:.0f}" if length else ""
+        bare += f"#{length:.1f}" if length else ""
     return {
         "site": {"name": HOST_PREFIX.sub("", host.lower()), "key": "Web", "download": {
             "sound": True, "page": "mastodon",
@@ -876,10 +878,15 @@ def mime_type(path):
     return kind
 
 
+# What a downloader left in a folder. On exFAT and FAT drives macOS keeps what it knows about a file in one of its own
+# next to it, "._name", which comes and goes with that one.
+SHOWN = "[!.]*"
+
+
 def name_by_type(folder):
     """Gives downloaded files the extension of what they really are. Removes anything that is
     not a picture or video, like the web page a server sends instead of the file."""
-    for path in list(folder.glob("*")):
+    for path in list(folder.glob(SHOWN)):
         kind = mime_type(path)
         if kind in EXTENSIONS:
             path.rename(path.with_suffix(EXTENSIONS[kind]))
@@ -1058,7 +1065,7 @@ def account_from(tmp, sub=None):
     """Read only the successful downloader's metadata, never a failed attempt's."""
     paths = [Path(tmp) / ACCOUNT_FILE] if sub in (None, "v") else []
     if sub in (None, "g"):
-        paths.extend(sorted((Path(tmp) / "g").glob("*.json")))
+        paths.extend(sorted((Path(tmp) / "g").glob(SHOWN + ".json")))
     for path in paths:
         try:
             text = path.read_text(errors="replace") if path.stat().st_size < 5_000_000 else ""
@@ -1173,7 +1180,7 @@ def expected_files(tmp, sub):
     if sub == "p":
         paths = [Path(tmp) / "expected"]
     elif sub == "g":
-        paths = (Path(tmp) / "g").glob("*.json")
+        paths = (Path(tmp) / "g").glob(SHOWN + ".json")
     else:
         return 0
     found = 0
@@ -1192,6 +1199,7 @@ UNREACHABLE = "Could not reach the site. Check your connection, and that no fire
 SILENT = "Nothing is coming through. Check your connection. If you use a firewall such as LuLu, allow Grabbit in it."
 LOCKED = "This video is DRM protected, so it can't be downloaded."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
+NO_FOLDER = "Grabbit couldn't save here. Choose another folder under Save To in the menu bar."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
     ("drm", r"\bDRM\b", LOCKED),
@@ -1223,6 +1231,8 @@ FAILURES = [
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
     ("refused", r"\b403\b|HTTP/2 stream .*INTERNAL_ERROR",
      "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
+    ("ratelimit", r"\b503\b|service (?:temporarily )?unavailable",
+     "The site has too much to do right now. Try again in a few minutes."),
     ("missing", r"\b404\b|not found|no longer available|has been removed|does not exist|deleted|unavailable",
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
@@ -1235,6 +1245,8 @@ FAILURES = [
     ("unsupported", r"Unsupported URL", "Found nothing to save here. Point at a picture or a video."),
 ]
 
+
+LOGIN_PAGE = re.compile(r"//(?:(?:log|sign)[-_]?in|sso|accounts)\.|/(?:wp-)?(?:log|sign)[-_]?in(?:\.\w+)?(?:[/?#]|$)", re.I)
 
 # What a site itself answered, as yt-dlp passes it on: "ERROR: [NRK] ABCD12345678: NRK said: Kommer om 10 dager".
 SAID = re.compile(r"^ERROR: .*?([\w.&-]+) said: ([^\n]{3,})", re.M)
@@ -1251,8 +1263,11 @@ ASK_BROWSER = ("login", "cookies", "private", "refused", "missing", "ratelimit",
 def explain(errors, missing_tools):
     if missing_tools or any("No module named" in err for err in errors):
         return "tool", REINSTALL
-    # Downloaders name the files they write. A folder called "Private" says nothing about the post.
+    # Downloaders name the files they write. A folder called "Private" says nothing about the post. Nor do the words in
+    # an address, unless it's the login page they were sent to.
     text = "\n".join(errors).replace(str(ROOT), "")
+    text = re.sub(r"https?://[^\s'\"<>]+", lambda m: "log in" if LOGIN_PAGE.search(m[0]) else "", text)
+    text = re.sub(LOST_PIECE + "|ffprobe not found", "", text)
     for reason, pattern, message in FAILURES:
         if re.search(pattern, text, re.I):
             return reason, message
@@ -1387,24 +1402,25 @@ def run_download(cmd, tmp, deadline):
         cmd = cmd[:2] + ["-D", str(answer)] + cmd[2:]
     sizes = dict(download_sizes(tmp))  # A previous attempt's files aren't progress.
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
-        read, partial, shown, working = 0, b"", None, False
+        read, partial, shown, working, gap = 0, b"", None, False, ""
 
         def output():
             errors.seek(0)
             text = errors.read()[-4000:].decode(errors="replace")
             # yt-dlp says on stdout that it skipped a live stream, and calls that a success.
             skipped = re.search(rb"does not pass filter.*", os.pread(out.fileno(), 1 << 20, 0))
-            return text + (skipped[0].decode(errors="replace") if skipped else "")
+            return text + (skipped[0].decode(errors="replace") if skipped else "") + gap
 
         def progress():
             # Only whole lines, and only when the whole percent changes, so the app isn't flooded.
             # pread, not seek and read: the downloader writes through the same file offset.
-            nonlocal read, partial, shown, working
+            nonlocal read, partial, shown, working, gap
             chunk = os.pread(out.fileno(), 1 << 20, read)
             read += len(chunk)
             lines = (partial + chunk).split(b"\n")
             partial = lines.pop()[-1000:]
             text = b"\n".join(lines).decode(errors="replace")
+            gap = "\n" + GAP if GAP in text else gap
             for state in re.findall(WORKING + r" (\w+)", text):
                 working = state != "finished"
             # Most files are there within a second.
@@ -1662,7 +1678,7 @@ def shades(path, side):
     with tempfile.TemporaryDirectory(dir=Path(path).parent, prefix=".shades-") as folder:
         subprocess.run(["/usr/bin/sips", "-z", str(side), str(side), "-s", "format", "bmp", str(path), "--out", folder],
                        capture_output=True)
-        made = list(Path(folder).glob("*"))
+        made = list(Path(folder).glob(SHOWN))
         data = made[0].read_bytes() if made else b""
     if data[:2] != b"BM":
         return None
@@ -1921,7 +1937,7 @@ def matching_streams(links, length, referer, folder):
         lasts = playlist_length({**more, **texts}.get(first[link], "") if link in first else text)
         off = abs(lasts - length) if length else 0
         if lasts and off <= max(1.0, length * 0.005):
-            found.append((link not in first and "<MPD" not in text, round(off), i, link))
+            found.append((link not in first and "<MPD" not in text, round(off, 1), i, link))
             lengths.append(lasts)
     live = not lengths and any(map(is_live, [*texts.values(), *more.values()]))
     if not length and lengths and max(lengths) - min(lengths) > max(1.0, max(lengths) * 0.005):
@@ -2433,17 +2449,23 @@ def build_commands(post, tmp, config):
             for link in links:
                 if link.startswith("/"):  # What join_parts() wrote.
                     args, link = args + ["-f", "picture+sound"], "--load-info-json=" + link
-                commands.append((ytdlp + ["--ignore-config", "--no-playlist", "--socket-timeout", str(ANSWER_SECONDS),
+                commands.append((ytdlp + ["--ignore-config", "--no-playlist", WHOLE, "--socket-timeout", str(ANSWER_SECONDS),
                                   "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
                                   "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [link], "v"))
     return commands, missing
+
+
+# yt-dlp otherwise leaves out the pieces of a video that don't come, and calls that a success.
+WHOLE = "--abort-on-unavailable-fragments"
+LOST_PIECE = r"fragment \d+ not found"
+GAP = "Skipping fragment"
 
 
 def another_post(tmp, number):
     """True when gallery-dl came back with another post than the one asked for. It takes the first set of
     pictures it sees on the page, which can be another post of the same page, or one from your own feed.
     A post's own set is named after it: pcb.<the post's number>. Only that one is trusted."""
-    for path in (Path(tmp) / "g").glob("*.json"):
+    for path in (Path(tmp) / "g").glob(SHOWN + ".json"):
         try:
             found = str(json.loads(path.read_text(errors="replace")).get("set_id") or "")
         except (OSError, ValueError, AttributeError):
@@ -2570,7 +2592,7 @@ def download(post):
                     code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
                     if sub in ("s", "f") and http2 is None and turned_away(cmd, err):
                         again = run_download(over_http2(cmd), tmp, time.monotonic() + IDLE_SECONDS)
-                        http2 = any(p.stat().st_size for p in (Path(tmp) / sub).glob("*"))
+                        http2 = any(p.stat().st_size for p in (Path(tmp) / sub).glob(SHOWN))
                         if http2:
                             code, deadline, err = again
                     # A link to one picture can only give that picture.
@@ -2591,7 +2613,7 @@ def download(post):
 
                         code, err = pass_check(config, source, again) or (code, err)
                         deadline = time.monotonic() + IDLE_SECONDS
-                    if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob("*"))):
+                    if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob(SHOWN))):
                         break
                 if sub == "f" and code == 28 and post.get("referer"):  # It took too long.
                     raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=err.encode())
@@ -2615,7 +2637,10 @@ def download(post):
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
                 if code and sub != "g":
-                    if sub == "v":  # The next one must not go on from half a video.
+                    if sub == "v" and WHOLE in cmd and re.search(LOST_PIECE, err):
+                        # Better with a gap than not at all, when that is said. It goes on from where it was.
+                        commands.insert(at + 1, ([x for x in cmd if x != WHOLE], sub))
+                    elif sub == "v":  # The next one must not go on from half a video.
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
@@ -2634,8 +2659,10 @@ def download(post):
                 if kind and kind not in EXTENSIONS and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
                 name_by_type(Path(tmp) / sub)
-                if picture and post.get("shown") and not same_picture(picture, cmd[-1]):
-                    picture = None  # The picture under the pointer is next, and that is the right one.
+                # A page that came instead of the file, like one that asks for a login, has a picture of its own.
+                named = post.get("shown") or media_kind(urlsplit(cmd[-1]).path)
+                if picture and (post.get("kind") in ("video", "audio") or named and not same_picture(picture, cmd[-1])):
+                    picture = None  # The picture under the pointer is next, if there is one, or else the browser.
                 if picture:
                     # The link led to a page about the picture. Fetch the picture that page names.
                     for link in larger(picture) + [picture]:
@@ -2648,9 +2675,9 @@ def download(post):
                             name_by_type(found.parent)
                         except (subprocess.TimeoutExpired, OSError):
                             break
-                        if any(found.parent.glob("*")):
+                        if any(found.parent.glob(SHOWN)):
                             break
-            files = sorted(p for p in (Path(tmp) / sub).glob("*") if p.is_file()
+            files = sorted(p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file()
                            and p.suffix.lower() in wanted and p.stat().st_size > 0)
             if sub == "v" and files and post.get("streams") and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
@@ -2658,10 +2685,10 @@ def download(post):
                 continue
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
-                others = [p for p in (Path(tmp) / "v").glob("*") if p.is_file() and p.stat().st_size]
-                # A link that doesn't say what it holds, from a server that wouldn't tell, can also be a picture.
+                others = [p for p in (Path(tmp) / "v").glob(SHOWN) if p.is_file() and p.stat().st_size]
+                # A link that doesn't say what it holds, from a server that wouldn't tell, can be anything.
                 files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others if mime_type(p) in OLD_FILMS
-                         or p.suffix == ".unknown_video" and mime_type(p).startswith("image/") and mime_type(p) in EXTENSIONS]
+                         or p.suffix == ".unknown_video" and EXTENSIONS.get(mime_type(p)) in wanted]
             if sub == "v" and not code and not files:
                 sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
                 errors.append("Unsupported URL" if not others else "Found only sound" if sound
@@ -2678,7 +2705,8 @@ def download(post):
                 # gallery-dl's count includes parts it skips on purpose, such as embeds. Only an error
                 # means something is missing. A page reader exits 0 as long as one file came.
                 failed = code != 0 or sub == "p"
-                partial = failed and (total < expected if expected else code != 0)
+                gaps = sub == "v" and GAP in err
+                partial = gaps or failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 ready, original = [], False
@@ -2716,7 +2744,7 @@ def download(post):
                                 note(p, "-d")
                 if partial:
                     count = f"{total} of {expected}" if expected else str(total)
-                    missed = "" if expected else " Some files didn't come through."
+                    missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
                     # A video that is private or gone stays missing, so say so instead of asking for a retry.
                     retry = ("The rest is private, gone or needs a login, so grabbing it again won't help."
                              if explain(errors, missing)[0] in PERMANENT else "Grab it again to try the rest.")
@@ -2732,6 +2760,8 @@ def download(post):
     if post.get("live"):
         errors.append("does not pass filter (!is_live)")
     reason, message = explain(errors, missing)
+    if reason == "full" and not ROOT.is_dir():  # curl says the same when the drive is gone.
+        return result(False, NO_FOLDER, reason="folder", **about)
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
 
@@ -2847,10 +2877,16 @@ def save_post(url):
             out["ask"] = links
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"]:
-            still = download_alone(generic(post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="")))
-            if still["ok"]:
-                if still["files"] and not still["message"].startswith("Already in"):
-                    still.update(message=f"{out['message']} Saved its picture instead.", reason="still")
+            link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture"
+            still = download_alone(generic(link))
+            # In a frame it may have been no more than a picture all along.
+            only = IN_FRAME in url and out["reason"] in ("unsupported", "nomedia")
+            if still["ok"] and still["files"] and not still["message"].startswith("Already in"):
+                still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if only
+                             else f"{out['message']} Saved its picture instead.")
+            elif only and still["reason"] in ASK_BROWSER and (links := for_browser(generic(link), link)):
+                still["ask"] = links
+            if still["ok"] or only:
                 return still
         return out
     except FileNotFoundError as e:
@@ -3054,7 +3090,7 @@ def save_page(data):
                     errors.append("Found another kind of file")
         small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
         dest = page_folder(page, title, host)
-        existing = sorted(p for p in dest.glob("*") if p.is_file() and p.suffix.lower() in GENERIC_IMAGE) if dest.exists() else []
+        existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE) if dest.exists() else []
         have, new = {fingerprint(p) for p in existing}, []
         for i, path in sorted(arrived.items()):
             if path.name in small:
@@ -3189,7 +3225,7 @@ def moment_from_file(url, at, about=""):
 
 def save_image(data):
     key = hashlib.sha256(data).hexdigest()[:20]
-    existing = list(ROOT.glob("*_Image_" + key + ".png"))
+    existing = list(ROOT.glob(SHOWN + "_Image_" + key + ".png"))
     if existing:
         return result(True, f"Already in {folder_name()}", existing)
     dest = ROOT / f"{day()}_Image_{key}.png"
@@ -3377,7 +3413,7 @@ if __name__ == "__main__":
         out = result(False, "This took too long, so Grabbit stopped it.", reason="stopped")
     except OSError as e:
         out = result(False, NO_ROOM, reason="full") if e.errno in (errno.ENOSPC, errno.EDQUOT) else \
-            result(False, "Grabbit couldn't save here. Choose another folder under Save To in the menu bar.", reason="folder")
+            result(False, NO_FOLDER, reason="folder")
     except Exception:
         # Without an answer, the app says that Grabbit is damaged and must be downloaded again.
         traceback.print_exc()

@@ -153,6 +153,16 @@ func checkStorage() throws {
     wait(5) { scanned }
     check(scanned && history.grabs.map(\.account) == ["a"], "only missing files are pruned")
 
+    // The folder has another name now. The pictures of a whole page have one in it, and that one can be deleted.
+    let moved = History(file: root.appendingPathComponent("moved.json"), grabs: [])
+    moved.record(files: [root.path + "/Old name/2026-12-27_Web_a_01.jpg"], page: nil, site: nil, account: "stays")
+    moved.record(files: [root.path + "/Old name/2026-12-27_example.com/001_a.jpg"], page: nil, site: nil, account: "stays too")
+    moved.record(files: [root.path + "/2026-12-27_example.com/001_a.jpg"], page: nil, site: nil, account: "goes")
+    scanned = false
+    moved.prune { scanned = true }
+    wait(5) { scanned }
+    check(scanned && moved.grabs.map(\.account) == ["stays too", "stays"], "a folder with another name doesn't empty the history")
+
     // The rest of a post that only partly came through replaces its entry, and leaves other posts.
     let posts = History(file: root.appendingPathComponent("posts.json"), grabs: [])
     posts.record(files: ["/x/other.jpg"], page: nil, site: nil, account: nil)

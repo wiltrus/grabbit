@@ -469,6 +469,14 @@ class Generic(unittest.TestCase):
     def test_failure_reasons(self):
         self.assertEqual(save.explain(["curl: (63) Maximum file size exceeded"], [])[0], "toolarge")
         self.assertEqual(save.explain(["ERROR: Unsupported URL: https://example.com/"], [])[0], "unsupported")
+        # The words in an address say nothing, unless that is where it was sent to log in.
+        for word in ("cookies", "private-tour", "403", "deleted-scenes"):
+            self.assertEqual(save.explain([f"ERROR: Unsupported URL: https://example.com/{word}"], [])[0], "unsupported", word)
+        for login in ("https://example.com/login?next=1", "https://accounts.example.com/x", "https://example.com/wp-login.php"):
+            self.assertEqual(save.explain([f"ERROR: Unsupported URL: {login}"], [])[0], "login", login)
+        self.assertEqual(save.explain(["ERROR: [generic] HTTP Error 503: Service Unavailable"], [])[0], "ratelimit")
+        self.assertEqual(save.explain(["WARNING: ffprobe not found\nERROR: Unsupported URL: https://example.com/"], [])[0], "unsupported")
+        self.assertIn("--globoff", save.file_command("https://example.com/photo[1].jpg", None, "/nowhere"))
 
     def test_an_http_link_is_fetched_over_https(self):
         with mock.patch.object(save, "save_link", side_effect=lambda url: save.result(True, url)), \

@@ -137,15 +137,15 @@ final class History {
         changed()
     }
 
-    /// Drops grabs whose files are all gone, moved or deleted in Finder. Grabs on a drive that
-    /// isn't connected stay until it is.
+    /// Drops grabs whose files are all gone, moved or deleted in Finder. When the folder isn't there either, it may only
+    /// have another name now, or be on a drive that isn't connected. Those grabs stay.
     func prune(completion: @escaping () -> Void = {}) {
         // A scan of 500 grabs can involve thousands of files on a network drive.
         let snapshot = grabs
         DispatchQueue.global(qos: .utility).async {
             let missing = Set(snapshot.filter { grab in
                 grab.urls.allSatisfy { url in
-                    access(url.path, F_OK) != 0 && errno == ENOENT && !History.onMissingDrive(url)
+                    access(url.path, F_OK) != 0 && errno == ENOENT && History.folderIsThere(url)
                 }
             })
             DispatchQueue.main.async {
@@ -156,6 +156,14 @@ final class History {
                 completion()
             }
         }
+    }
+
+    /// Whether the folder a file was saved in is still there. The pictures of a whole page have one of their own in it,
+    /// and that can be deleted as one.
+    private static func folderIsThere(_ file: URL) -> Bool {
+        var folder = file.deletingLastPathComponent()
+        if file.lastPathComponent.range(of: #"^\d+_"#, options: .regularExpression) != nil { folder.deleteLastPathComponent() }
+        return access(folder.path, F_OK) == 0
     }
 
     /// True for a file on an external drive or network share that isn't mounted now.
