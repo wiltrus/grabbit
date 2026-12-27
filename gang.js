@@ -132,7 +132,7 @@
   document.querySelectorAll('.hero .btn').forEach(b => b.addEventListener('pointerenter', () => crew.forEach((m, i) => m.nod = now() + i * 90)));
   const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'gang/' + src });
   (async () => {
-    try { A = make(back, true); B = make(front, false); if (!A || !B) throw Error('ingen WebGL') } catch (e) { console.warn(e); hero.classList.add('flat'); return }
+    try { A = make(back, false); B = make(front, false); if (!A || !B) throw Error('ingen WebGL') } catch (e) { console.warn(e); hero.classList.add('flat'); return }
     const im = await Promise.all([...crew.map(m => load(m.n + '.webp')), load('eyes.png'), ...HANDS.map(h => load(h[2] + '.webp'))]);
     crew.forEach((m, i) => { m.tex = A.tex(im[i]); m.net = mesh(A.gl, m) }); B.use(mesh(B.gl)); A.gl.activeTexture(A.gl.TEXTURE2); A.eye = A.tex(im[5]); B.hand = [B.tex(im[6]), B.tex(im[7])];
     size(); new ResizeObserver(() => { size(); if (still) draw(0) }).observe(hero); new IntersectionObserver(e => { on = e.at(-1).isIntersecting }).observe(hero);

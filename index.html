@@ -16,14 +16,14 @@
 <meta property="og:image" content="https://wiltrus.github.io/grabbit/img/share.jpg">
 <meta property="og:url" content="https://wiltrus.github.io/grabbit/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=114b70ea">
+<link rel="stylesheet" href="style.css?v=40ffad5b">
 <link rel="stylesheet" href="sider.css?v=f77480e4">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": "https://wiltrus.github.io/grabbit/#app", "name": "Grabbit", "url": "https://wiltrus.github.io/grabbit/", "image": "https://wiltrus.github.io/grabbit/img/icon.png", "applicationCategory": "MultimediaApplication", "operatingSystem": "macOS 13 or later", "description": "A free, open source Mac menu bar app that saves the picture, video or sound you point at in your browser, in full size.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/wiltrus/grabbit/releases/latest", "sameAs": ["https://github.com/wiltrus/grabbit"], "license": "https://www.gnu.org/licenses/gpl-3.0.html", "author": {"@type": "Person", "name": "Marcus Wilter"}}</script>
 <script>document.documentElement.classList.add('js')</script>
 <script src="figurer.js?v=2a16c3a1" defer></script>
 <script src="grain.js?v=035f4b01" defer></script>
 <script src="heist.js?v=477e52a3" defer></script>
-<script src="gang.js?v=7cec6979" defer></script>
+<script src="gang.js?v=d770cdd8" defer></script>
 <script src="page.js?v=72f49830" defer></script>
 <noscript><style>
   .fig, .cleaning, .carry, .panel, .cone, .player canvas, #play, #folder { display: none }
@@ -48,7 +48,6 @@
 <main id="top">
 
 <section class="hero">
-  <h1><span class="now">Point at a picture.</span><span class="then" aria-hidden="true">Successful heist.</span></h1>
   <canvas class="gang" aria-hidden="true"></canvas>
   <div class="museum">
     <figure class="work">
@@ -56,9 +55,10 @@
         <img src="img/angry-fish.webp" width="3072" height="1152" alt="A goldfish with flowing fins and a very angry look" fetchpriority="high" draggable="false">
       </div>
       <div class="keys" aria-hidden="true"><i data-key="c">⌃<b>control</b></i><i data-key="a">⌥<b>option</b></i><i data-key="s">S</i></div>
+      <p class="plate">Angry fish. Please do not touch.</p>
       <figcaption class="plaque">
-      <b>Angry fish. Please do not touch.</b>
-      <p class="lead">Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>S</kbd> and it’s saved on your Mac, in full size. Grabbit is a free menu bar app for pictures, videos and sounds on any website.</p>
+      <h1><span class="now">Save any picture<br>or video.</span><span class="then" aria-hidden="true">Successful<br>heist.</span></h1>
+      <p class="lead">Point at it and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>S</kbd>. <br>Free for Mac, works on any website.</p>
       <p class="actions">
         <a class="btn" data-get="apple-silicon" href="https://github.com/wiltrus/grabbit/releases/download/v0.9.0/Grabbit-0.9.0-apple-silicon.dmg">Download for Mac</a>
         <a class="btn ghost" href="#film" data-film>Watch the film</a>
@@ -69,13 +69,10 @@
   <canvas class="grip" aria-hidden="true"></canvas>
 </section>
 
-<section class="trick" id="film">
-  <h2>That’s the whole trick.</h2>
+<section class="trick" id="film" aria-label="The film">
   <div class="screening">
-    <div class="fig crew" data-fig="crew"></div>
-    <p class="lead">Here’s how the crew is doing it, in 86 seconds.</p>
     <div class="screen">
-      <video id="movie" src="film.mp4" poster="img/film.webp" preload="none" playsinline width="1280" height="720" aria-label="The Grabbit film: a masked rabbit crew takes a picture, a video and a sound from a museum website" controls></video>
+      <video id="movie" src="film.mp4" poster="img/film.webp" preload="none" playsinline width="1280" height="720" aria-label="The Grabbit film, in 86 seconds. A masked rabbit crew takes a picture, a video and a sound from a museum website" controls></video>
       <button id="play" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 7.5v25L33 20z"/></svg><span>Play the film</span></button>
     </div>
   </div>
@@ -95,25 +92,6 @@
       <div class="panel loot" data-kind="picture"><img src="img/pillars-2000.webp" srcset="img/pillars-2000.webp 2000w, img/pillars-8423.webp 8423w" sizes="500px" width="2000" height="584" alt="The same nebula, as wide as the page, carried by four masked rabbits" loading="lazy" draggable="false"></div>
       <div class="fig" data-fig="carriers"></div>
       <p class="cap">8423 pixels wide</p>
-    </div>
-  </div>
-</section>
-
-<section class="post" data-scene="post">
-  <div class="stick">
-    <h2>The whole post. <br>Every picture in it.</h2>
-    <p class="lead">On Instagram, X, Reddit, Pinterest, Behance and ten more, one grab takes them all.</p>
-    <div class="bagging">
-      <div class="fig bag" data-fig="bag"></div>
-      <div class="cards loot" data-kind="post" tabindex="0" role="button" aria-label="Grab every picture in the post">
-        <img src="img/frog.webp" alt="A frog" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/flamingo.webp" alt="A flamingo" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/chameleon.webp" alt="A chameleon" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/orangutan.webp" alt="An orangutan" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/jellyfish.webp" alt="A jellyfish" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/parrot.webp" alt="A parrot" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/beetle.webp" alt="A beetle" width="896" height="1120" loading="lazy" draggable="false">
-      </div>
     </div>
   </div>
 </section>
@@ -139,6 +117,25 @@
     <audio src="siren-getting-closer.wav" preload="none"></audio>
   </div>
   <div class="listening"><div class="fig" data-fig="listener"></div><canvas class="cone" aria-hidden="true"></canvas></div>
+</section>
+
+<section class="post" data-scene="post">
+  <div class="stick">
+    <h2>The whole post. <br>Every picture in it.</h2>
+    <p class="lead">On Instagram, X, Reddit, Pinterest, Behance and ten more, one grab takes them all.</p>
+    <div class="bagging">
+      <div class="fig bag" data-fig="bag"></div>
+      <div class="cards loot" data-kind="post" tabindex="0" role="button" aria-label="Grab every picture in the post">
+        <img src="img/frog.webp" alt="A frog" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/flamingo.webp" alt="A flamingo" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/chameleon.webp" alt="A chameleon" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/orangutan.webp" alt="An orangutan" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/jellyfish.webp" alt="A jellyfish" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/parrot.webp" alt="A parrot" width="896" height="1120" loading="lazy" draggable="false">
+        <img src="img/beetle.webp" alt="A beetle" width="896" height="1120" loading="lazy" draggable="false">
+      </div>
+    </div>
+  </div>
 </section>
 
 <section class="pull" data-scene="pull">
@@ -221,6 +218,7 @@
   <a href="https://github.com/wiltrus/grabbit/blob/main/docs/guide.md">Everything it can do</a>
   <span>Space pictures: NASA, ESA, CSA, STScI. No fish were harmed.</span>
 </footer>
+<div class="fig crew" data-fig="crew" aria-hidden="true"></div>
 
 <div id="folder" aria-hidden="true"><a href="#get" tabindex="-1"><i class="back"></i><canvas class="catch" width="360" height="300"></canvas><i class="front">Grabbit</i><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="29" fill="#fff"/><circle cx="30" cy="30" r="25" fill="#21a84d"/><path d="M19 31l8 8 15-17" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></div>
 <p id="said" class="hidden" role="status"></p>

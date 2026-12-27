@@ -70,39 +70,39 @@ section { position: relative; padding: var(--gap) var(--pad) 0 }
 }
 
 /* ---- 1. gjengen kikker over kanten på fiskebildet ---- */
-.hero { --band: clamp(300px, 47svh, 640px); display: flex; flex-direction: column; justify-content: space-between; min-height: max(100svh, 600px); padding: calc(var(--bar) + clamp(2px, 1.2svh, 20px)) 0 0; background: #fff; isolation: isolate; overflow: clip }
-.hero h1 { display: grid; padding: 0 var(--pad); font-size: min(clamp(46px, 10.4vw, 190px), 19svh) }
+.hero { --plaque: clamp(362px, calc(28.2vw + 54px), 526px); --band: clamp(325px, calc(100svh - min(27.4vw, 570px) - 84px), 72svh); display: flex; flex-direction: column; justify-content: flex-end; min-height: max(100svh, 600px); padding: var(--bar) 0 0; background: #fff; isolation: isolate; overflow: clip }
+.hero h1 { display: grid; text-align: left; font-size: clamp(34px, 3.7vw, 62px); white-space: nowrap }
 .hero h1 span { grid-area: 1 / 1 }
 .hero h1 .then { visibility: hidden }
 .hero.done h1 .now { visibility: hidden }
 .hero.done h1 .then { visibility: visible }
-.gang { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: difference }
+.gang { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 .grip { position: absolute; z-index: 3; left: 0; width: 100%; height: 220px; pointer-events: none }
 .museum { position: relative }
 .flat .gang, .flat .grip { display: none }
-.flat h1, html:not(.js) .hero h1 { position: relative; z-index: 4; color: #fff; mix-blend-mode: difference }
 .flat .museum::before, html:not(.js) .museum::before { content: ""; position: absolute; z-index: 3; left: 0; top: 0; width: 100%; aspect-ratio: 1440 / 450; background: url(gang/still.webp) 0 0 / 100% 100%; transform: translateY(-84.4%); pointer-events: none }  /* uten WebGL eller skript: samme gjeng som stillbilde */
 .museum .work { position: relative; width: 100% }
 .museum .loot { height: var(--band) }
 .museum .loot::before { inset: 0; z-index: 3; border-radius: 0; background: none; box-shadow: inset 0 0 0 10px var(--blue); pointer-events: none }
 .museum .loot img { width: 100%; height: 100%; object-fit: cover; object-position: 66% 50% }
 .museum .loot .iou { background: none }
-.museum .plaque { position: absolute; z-index: 4; left: var(--pad); bottom: 24px; width: min(420px, 34vw); margin: 0; padding: 18px 22px 22px; text-align: left; font-weight: 400; letter-spacing: inherit; background: #fff }
-.plaque b { letter-spacing: -.02em }
-.plaque .lead { margin: .3em 0 0; text-align: left; text-wrap: pretty; font-size: clamp(15px, 1.2vw, 18px) }
+.museum .plaque { position: absolute; z-index: 4; left: var(--pad); bottom: 24px; width: var(--plaque); margin: 0; padding: 20px 26px 26px; text-align: left; font-weight: 400; letter-spacing: inherit; background: #fff }
+.plate { position: absolute; z-index: 4; right: var(--pad); bottom: 24px; padding: .42em .8em .5em; font-size: 15px; font-weight: 700; letter-spacing: -.02em; background: #fff; transition: right .5s var(--e), opacity .2s }
+:root:has(#folder.up) .plate { right: calc(max(18px, 2.4vw) + 206px) }          /* mappen dytter skiltet til side */
+.plaque .lead { max-width: none; margin: .7em 0 0; text-align: left; text-wrap: pretty; font-size: clamp(15px, 1.2vw, 18px) }
+.plaque kbd:last-of-type { margin-right: 0 }
 .plaque .actions { justify-content: flex-start; margin-top: 16px; font-size: clamp(15px, 1.2vw, 18px) }
 .plaque .btn { padding: .62em 1.05em .66em; border-radius: 12px }
 .keys { position: absolute; z-index: 4; left: 50%; bottom: 26px; display: flex; gap: 10px; transform: translateX(-50%); cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent }
 .cover { position: fixed; z-index: 50; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; filter: opacity(0) }
-.work .keys { bottom: 30px; left: max(50%, calc(var(--pad) + min(420px, 34vw) + 150px)) }
+.work .keys { bottom: 30px; left: max(50%, calc(var(--pad) + var(--plaque) + 30px + 1.5 * clamp(54px, 6.6vw, 92px))) }
 .keys i { position: relative; width: clamp(54px, 6.6vw, 92px); aspect-ratio: 1; display: grid; place-content: center; justify-items: center; font: 500 clamp(24px, 3vw, 42px)/1 "Helvetica Neue", -apple-system, sans-serif; color: #fff; background: linear-gradient(#262626, #000 55%); border-radius: 19%; box-shadow: inset 0 2px 1px -1px #bbb, 0 6px 0 #000, 0 9px 16px rgb(0 0 0 / .4); transition: transform .07s, box-shadow .07s }
 .keys i b { margin-top: .5em; font: 700 clamp(9px, .95vw, 13px)/1 "Helvetica Neue", Helvetica, sans-serif; letter-spacing: -.01em }
 .keys i.down { transform: translateY(6px); box-shadow: inset 0 2px 1px -1px #777, 0 0 0 #000 }
 
 /* ---- 2. filmen ---- */
-.screening { position: relative; width: min(100%, 1280px, 140svh); margin: clamp(20px, 3vw, 44px) auto 0 }
-.crew { width: 74%; margin: 0 auto calc(var(--gap) * .6) }                    /* mindre luft her enn under filmen, fordi teksten står imellom */
-.screening .lead { margin: 0 auto clamp(20px, 3vw, 44px) }
+.trick { padding-top: clamp(40px, 5vw, 80px) }
+.screening { position: relative; width: min(100%, 1280px, 140svh); margin: 0 auto }
 .screen { position: relative; background: #000 }
 .screen video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000 }
 #play { position: absolute; inset: 0; width: 100%; display: grid; place-content: center; justify-items: center; font-weight: 700; color: #fff }
@@ -215,6 +215,7 @@ dt { font-weight: 700 }
 dd { margin: 0; max-width: 32em }
 footer { max-width: 1320px; margin: clamp(80px, 10vw, 150px) auto 0; padding: 0 var(--pad) 44px; display: flex; flex-wrap: wrap; gap: 10px 30px; font-size: 16px }
 footer span { margin-left: auto; color: #555 }
+.crew { width: clamp(240px, 26vw, 380px); margin: clamp(30px, 4vw, 60px) auto 0; overflow: clip }          /* gjengen står på kanten av siden */
 
 /* ---- mappen ---- */
 #folder { position: fixed; z-index: 35; right: max(18px, 2.4vw); bottom: 20px; width: 186px; height: 134px; transform: translateY(190%); transition: transform .5s var(--e); transform-origin: 100% 100% }
@@ -239,10 +240,11 @@ footer span { margin-left: auto; color: #555 }
   h1 { font-size: 14.2vw }
   h2 { font-size: 11.6vw }
   .hero { --band: clamp(230px, 36svh, 420px); min-height: max(100svh, 740px) }
-  .museum .plaque { position: static; width: auto; padding: 18px var(--pad) 0 }
+  .hero h1 { font-size: min(11.8vw, 72px) }
+  .plate { position: static; padding: 14px var(--pad) 0; text-align: left }
+  .museum .plaque { position: static; width: auto; padding: 16px var(--pad) 0 }
   .museum .loot img { object-position: 97% 50% }
   .work .keys { left: 50%; bottom: auto; top: calc(var(--band) - 1.6 * clamp(54px, 6.6vw, 92px)) }
-  .crew { width: 96% }
   .load { width: 190vw; margin-left: -45vw }
   .ride { width: 128vw; margin-left: -14vw }
   .js .post { height: 240vh }
@@ -285,13 +287,16 @@ footer span { margin-left: auto; color: #555 }
   .bagging { margin-top: 6px }
   .cards img { width: clamp(56px, 21svh, 96px) }
 }
+@media (min-width: 821px) and (max-height: 780px) { .museum .plaque { bottom: 18px; padding: 15px 24px 19px } .plate { bottom: 18px } .plaque .lead { margin-top: .5em } .plaque .actions { margin-top: 13px } }
+@media (min-width: 821px) and (max-width: 1279px) { :root:has(#folder.up) .plate { opacity: 0 } }
 @media (min-width: 821px) and (max-width: 1160px) {
+  .plate { right: 16px; font-size: 13px }
   .plaque .actions { gap: 8px }
   .plaque .btn { padding-inline: .78em }
 }
 @media (min-width: 821px) and (max-height: 560px) {
-  .hero { --band: 230px; min-height: 0 }
-  .hero h1 { margin-bottom: 120px }
+  .hero { --band: 230px; min-height: 0; padding-top: calc(var(--bar) + 200px) }
+  .plate { bottom: auto; top: 180px }
   .museum .plaque { position: static; width: auto; padding: 18px var(--pad) 0 }
   .work .keys { left: 50%; bottom: auto; top: 140px }
 }
