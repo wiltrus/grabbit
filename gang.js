@@ -1,7 +1,7 @@
 // Gjengen bak bildet: fem hoder som kikker over kanten og følger pekeren. Når et hode snur seg, glir ansiktet rundt innenfor
 // omrisset, som står fast. Slik kan hodet aldri vrenges. Øynene er tegnet for seg. Kornet er det samme som i grain.js
 (() => {
-  const $ = s => document.querySelector(s), hero = $('.hero'), loot = $('.museum .loot'), back = $('.gang'), front = $('.grip'); if (!back) return;
+  const $ = s => document.querySelector(s), hero = $('.hero'), loot = $('.museum .loot'), back = $('.gang'), front = $('.grip'), sign = $('.museum .plaque'); if (!back) return;
   const still = Grain.still, W = 1792, H = 2240, clamp = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), mix = (a, b, t) => a + (b - a) * t, rand = (a, b) => a + Math.random() * (b - a);
   // c = midten av hodet, r = halve bredden, høyden og dybden, neck = der hodet slutter og jakken begynner, ear = der ørene starter,
   // edge = så langt ned på fotoet bildekanten går når de kikker, x = plass i bredden, k/d = hvor rask og hvor treg,
@@ -9,11 +9,13 @@
   const crew = [
     { n: 1, c: [907, 900], r: [268, 350, 300], neck: [1230, 1500], ear: 640, edge: 1090, x: .105, s: 1.00, k: 74, d: 90,  eyes: [[821, 945, 0, 0, 17], [1017, 948, 1, 0, 17]], side: [680, 217, 233, 253, 263, 261, 259, 258, 265, 261, 258, 240, 223, 213, 203], hands: [-400, 430] },
     { n: 2, c: [880, 975], r: [300, 350, 320], neck: [1300, 1520], ear: 710, edge: 1160, x: .300, s: 1.06, k: 52, d: 190, eyes: [[785, 1004, 1, 0, 18], [981, 1004, 1, 0, 18]], side: [760, 241, 253, 273, 286, 291, 295, 294, 301, 304, 303, 296, 293, 292, 296], hands: [-430, 440] },
-    { n: 3, c: [890, 1010], r: [259, 345, 290], neck: [1330, 1700], ear: 760, edge: 1215, x: .500, s: 1.00, k: 26, d: 300, eyes: [[802, 1108, -1, -6, 18.5], [999, 1107, 0, -5.5, 18.5]], side: [800, 232, 233, 246, 250, 251, 249, 254, 259, 255, 253, 236, 220, 209, 193], hands: [-390, 400] },
+    { n: 3, c: [890, 1010], r: [259, 345, 290], neck: [1330, 1700], ear: 760, edge: 1395, x: .500, s: .88, k: 26, d: 300, eyes: [[802, 1108, -1, -6, 18.5], [999, 1107, 0, -5.5, 18.5]], side: [800, 232, 233, 246, 250, 251, 249, 254, 259, 255, 253, 236, 220, 209, 193], hands: [-390, 400] },
     { n: 4, c: [895, 920], r: [273, 345, 300], neck: [1130, 1330], ear: 660, edge: 1100, x: .700, s: 1.02, k: 62, d: 130, eyes: [[804, 988, 1, -1, 17.5], [1000, 988, -3, -1, 17.5]], side: [720, 225, 239, 259, 265, 264, 265, 273, 270, 268, 258, 240], hands: [-440, 440] },
     { n: 5, c: [888, 975], r: [274, 350, 300], neck: [1300, 1500], ear: 700, edge: 1170, x: .892, s: .98, k: 96, d: 40,  eyes: [[804, 1048, -3, 1, 18], [1001, 1048, 1, 1, 18]], side: [760, 240, 246, 262, 271, 271, 267, 271, 271, 269, 265, 251, 231, 220, 207], hands: [-420, 400] },
   ];
   const HANDS = [[411, 372, 'hand1'], [423, 384, 'hand2']];
+  // Tastene henger rett under hendene som holder i bildet. n = hvem, i = hvilken hånd, p = plass fra midten, h = hvor langt ned hånden er (minus er løftet), q = hodet, som følger etter
+  const TAST = [['c', 2, 1, -1], ['a', 3, 0, 0], ['s', 4, 0, 1]].map(([k, n, i, p]) => ({ k, n, i, p, h: 0, v: 0, q: 0, on: 0 })), tast = (m, i) => TAST.find(a => a.n === m.n && (i === undefined || a.i === i)), PITCH = 398, OVER = 190;      // OVER = så mange piksler over kanten hendene kan løftes
   // ---------- WebGL ----------
   const VS = `precision highp float;attribute vec3 p;uniform vec2 dim,res,org;uniform float sc,hand,ang,foot;uniform vec3 C,R,rot;uniform vec4 neck;uniform vec2 ear;varying vec2 v,q;
     void main(){v=p.xy;q=p.xy*dim;vec2 o;
@@ -65,19 +67,27 @@
   for (const m of crew) Object.assign(m, { yaw: 0, pitch: 0, vy: 0, vp: 0, lift: 0, vl: 0, want: 0, grip: 0, vg: 0, hold: 0, el: 0, er: 0, vel: 0, ver: 0, lx: 0, ly: 0, blink: 0, pop: 0, nod: -1e9, next: rand(900, 3500), aim: null, till: 0, down: 0, inn: 0, back: 0, seen: [] });
   let A, B, box, ptr = { x: 0, y: 0, t: -1e9 }, mood = 'hide', born = 0, t0 = 0, last = 0, tick = 0, seed = [0, 0], on = true, few = false;
   const now = () => performance.now(), up = m => { m.want = 1; m.hold = 1 };
-  function size() {
+  function mal() {
     const h = hero.getBoundingClientRect(), r = loot.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(7e6 / (h.width * h.height))); few = h.width < 820;
     box = { w: h.width, h: h.height, edge: r.top - h.top, bottom: r.bottom - h.top, dpr }; box.s = Math.min(h.width / (few ? 1950 : 4500), (box.edge - 60) / 1235, .46);
-    for (const [g, top, hgt] of [[A, 0, h.height], [B, box.edge - 90, 220]]) { g.cv.width = Math.round(h.width * dpr); g.cv.height = Math.round(hgt * dpr); g.top = top; g.hgt = hgt }
-    front.style.top = box.edge - 90 + 'px';
+    box.k = box.s * (few ? .86 : 1); 
+    // tastene står midt i bildet, men aldri oppå skiltet med teksten
+    const p = sign.getBoundingClientRect(), side = p.right - h.left + 26 + (1.5 * PITCH - 15) * box.k; box.cx = p.top - r.top < 660 * box.k ? Math.max(box.w / 2, side) : box.w / 2;
+    hero.style.setProperty('--k', box.k.toFixed(4) + 'px'); hero.style.setProperty('--cx', box.cx.toFixed(1) + 'px');
   }
-  const place = m => ({ x: few ? { 2: .17, 3: .5, 4: .83 }[m.n] * box.w : m.x * box.w, s: box.s * m.s });
+  function size() {
+    mal(); const { dpr } = box;
+    for (const [g, top, hgt] of [[A, 0, box.h], [B, box.edge - OVER, 440]]) { g.cv.width = Math.round(box.w * dpr); g.cv.height = Math.round(hgt * dpr); g.top = top; g.hgt = hgt }
+    front.style.top = box.edge - OVER + 'px';
+  }
+  const place = m => ({ x: few ? { 2: .17, 3: .5, 4: .83 }[m.n] * box.w : m.x * box.w + (box.cx - box.w / 2) * ({ 2: .3, 3: 1, 4: .6 }[m.n] || 0), s: box.s * m.s });
   const team = () => few ? crew.filter(m => m.n > 1 && m.n < 5) : crew;
   // ser de ned, lener de seg opp og fram, så øynene ikke forsvinner bak kanten
-  const org = m => { const { x, s } = place(m); return [x - m.c[0] * s + Math.sin(m.yaw) * 46 * s, box.edge - (m.edge - (1 - m.lift) * (m.edge - 20) + Math.max(0, m.pitch) * 230 * clamp(m.lift * 2 - 1) + (still ? 0 : Math.sin(last / 760 + m.n * 1.9) * 7)) * s, s] };
+  const org = m => { const { x, s } = place(m); return [x - m.c[0] * s + Math.sin(m.yaw) * 46 * s, box.edge - (m.edge - (1 - m.lift) * (m.edge - 20) + Math.max(0, m.pitch) * 230 * clamp(m.lift * 2 - 1) + (still ? 0 : Math.sin(last / 760 + m.n * 1.9) * 7) - (tast(m)?.q || 0)) * s, s] };
   const head = m => { const [x, y, s] = org(m); return [x + m.c[0] * s, y + m.c[1] * s, s] };
   // ---------- hva de ser på ----------
   function target(m, t) {
+    const a = tast(m); if (a?.on && mood === 'look') return [box.cx + a.p * PITCH * box.k, box.edge + 420 * box.k];       // den som trykker, ser på tasten
     if (mood === 'heist') { const k = clamp((t - t0 - 250) / 1700), f = Heist.target(), h = hero.getBoundingClientRect(); return [mix(box.w * .62, f[0] - h.left, k * k), mix(box.edge + 160, f[1] - h.top, k)] }
     if (mood === 'caught') { const k = t - t0; if (k < 620) { const l = team(), o = l[(l.indexOf(m) + (m.n % 2 ? 1 : l.length - 1)) % l.length], q = head(o); return [q[0], q[1]] } return null }
     if (t - ptr.t < 3200) { while (m.seen.length > 1 && m.seen[1][2] < t - m.d) m.seen.shift(); const p = m.seen[0] || [ptr.x, ptr.y]; return p }
@@ -94,6 +104,8 @@
     // opp og ned
     const kl = m.want > m.lift ? 95 : 260, cl = 2 * Math.sqrt(kl) * (m.want > m.lift ? .58 : .8), v0 = m.vl; m.vl += ((m.want - m.lift) * kl - m.vl * cl) * dt; m.lift += m.vl * dt;
     m.vg += ((m.hold - m.grip) * 240 - m.vg * 20) * dt; m.grip = Math.min(1.12, m.grip + m.vg * dt);
+    // hånden på tasten: løftes, smeller ned, og hodet følger med
+    const a = tast(m); if (a) { const w = a.on > 0 ? 136 : a.on < 0 ? -135 : 0, ka = a.on > 0 ? 3200 : a.on < 0 ? 900 : 260, ca = 2 * Math.sqrt(ka) * (a.on > 0 ? .62 : .85); a.v += ((w - a.h) * ka - a.v * ca) * dt; a.h += a.v * dt; a.q += (a.h * (a.h > 0 ? .26 : .2) - a.q) * Math.min(1, dt * 26) }
     // ørene henger etter
     const push = -(m.vy - y0) / dt * .011 - m.vy * .035, sag = (m.vl - v0) / dt * .0012; for (const [e, v, s] of [['el', 'vel', -1], ['er', 'ver', 1]]) { m[v] += ((push + s * sag * -1 - m[e]) * 130 - m[v] * 9) * dt; m[e] = clamp(m[e] + m[v] * dt, -.42, .42) }
     // blunk
@@ -121,8 +133,8 @@
         }
       } else {
         for (const m of team()) if (m.grip > .02) for (const i of [0, 1]) {
-          if (few && m.n === 3) continue; const { x, s } = place(m), [w, h] = HANDS[i], hx = few ? [[.02, .335], 0, [.665, .985]][m.n - 2][i] * box.w : x + m.hands[i] * s, hs = s * 1.02, off = (1 - m.grip); gl.bindTexture(gl.TEXTURE_2D, B.hand[i]); gl.uniform1f(u.hand, 1); gl.uniform2f(u.dim, w, h); gl.uniform1f(u.sc, hs); gl.uniform1f(u.ang, (i ? 1 : -1) * .06 + m.n * .013);
-          gl.uniform2f(u.org, hx, 90 + (22 + off * 330) * s); gl.uniform1f(u.cut, m.grip < .9 ? (90 + mix(0, h * hs, clamp((m.grip - .55) / .35))) * k : 1e6); gl.uniform2f(u.off, seed[0] + i * .3 + m.n * .17, seed[1]); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0);
+          if (m.n === 3 && i) continue; const { x, s } = place(m), a = tast(m, i), [w, h] = HANDS[i], hx = a ? box.cx + a.p * PITCH * box.k : few ? (i ? .985 : .02) * box.w : x + m.hands[i] * s, hs = (a || few ? box.k : s) * 1.02, off = (1 - m.grip); gl.bindTexture(gl.TEXTURE_2D, B.hand[i]); gl.uniform1f(u.hand, 1); gl.uniform2f(u.dim, w, h); gl.uniform1f(u.sc, hs); gl.uniform1f(u.ang, a ? a.p * .05 - a.h * .0004 * (a.p || .6) : (i ? 1 : -1) * .06 + m.n * .013);
+          gl.uniform2f(u.org, hx, OVER + (22 + off * 330) * s + (a ? a.h * box.k : 0)); gl.uniform1f(u.cut, m.grip < .9 ? (OVER + mix(0, h * hs, clamp((m.grip - .55) / .35))) * k : 1e6); gl.uniform2f(u.off, seed[0] + i * .3 + m.n * .17, seed[1]); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0);
         }
       }
     }
@@ -130,13 +142,16 @@
   function loop(t) { requestAnimationFrame(loop); if (!on || document.hidden || A.gl.isContextLost()) { last = t; return } let dt = Math.min((t - last) / 1000, .05); last = t; for (; dt > 0; dt -= .0125) for (const m of team()) step(m, t, Math.min(dt, .0125)); draw(t) }
   // ---------- i gang ----------
   document.querySelectorAll('.hero .btn').forEach(b => b.addEventListener('pointerenter', () => crew.forEach((m, i) => m.nod = now() + i * 90)));
+  // når en tast går i bunn, rykker hele bildet. Det tyngste rykket er S
+  const smell = k => hero.animate([{ translate: '0 0' }, { translate: `0 ${k === 's' ? 20 : 13}px`, offset: .16 }, { translate: `0 ${k === 's' ? -7 : -4}px`, offset: .46 }, { translate: '0 2px', offset: .72 }, { translate: '0 0' }], { delay: 45, duration: k === 's' ? 420 : 340, easing: 'ease-out' });
   const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = 'gang/' + src });
+  mal(); hero.classList.add('held');
   (async () => {
-    try { A = make(back, false); B = make(front, false); if (!A || !B) throw Error('ingen WebGL') } catch (e) { console.warn(e); hero.classList.add('flat'); return }
+    try { A = make(back, false); B = make(front, false); if (!A || !B) throw Error('ingen WebGL') } catch (e) { console.warn(e); hero.classList.add('flat'); hero.classList.remove('held'); return }
     const im = await Promise.all([...crew.map(m => load(m.n + '.webp')), load('eyes.png'), ...HANDS.map(h => load(h[2] + '.webp'))]);
     crew.forEach((m, i) => { m.tex = A.tex(im[i]); m.net = mesh(A.gl, m) }); B.use(mesh(B.gl)); A.gl.activeTexture(A.gl.TEXTURE2); A.eye = A.tex(im[5]); B.hand = [B.tex(im[6]), B.tex(im[7])];
     size(); new ResizeObserver(() => { size(); if (still) draw(0) }).observe(hero); new IntersectionObserver(e => { on = e.at(-1).isIntersecting }).observe(hero);
-    for (const g of [A, B]) g.cv.addEventListener('webglcontextlost', () => { on = false; hero.classList.add('flat') });
+    for (const g of [A, B]) g.cv.addEventListener('webglcontextlost', () => { on = false; hero.classList.add('flat'); hero.classList.remove('held') });
     if (still) { for (const m of crew) m.lift = m.grip = 1; return draw(0) }
     addEventListener('pointermove', e => { const h = hero.getBoundingClientRect(); ptr = { x: e.clientX - h.left, y: e.clientY - h.top, t: now() }; for (const m of crew) m.seen.push([ptr.x, ptr.y, ptr.t]) }, { passive: true });
     addEventListener('pointerdown', e => { const h = hero.getBoundingClientRect(); ptr = { x: e.clientX - h.left, y: e.clientY - h.top, t: now() }; for (const m of crew) m.seen.push([ptr.x, ptr.y, ptr.t]) }, { passive: true });
@@ -145,5 +160,7 @@
     [2, 0, 4, 1, 3].forEach((i, k) => setTimeout(() => { crew[i].want = .42; setTimeout(() => up(crew[i]), 520 + k * 40) }, 260 + k * 150)); setTimeout(() => { mood = 'look' }, 1500);
     requestAnimationFrame(t => { last = t; loop(t) });
   })();
-  window.Gang = { crew, draw: () => draw(now()), state: () => ({ mood, box }), look: (x, y) => { ptr = { x, y, t: now() }; for (const m of crew) m.seen.push([x, y, ptr.t]) } };
+  // on: -1 = hånden løftes, 1 = ned, 0 = tilbake. Svarer true når det finnes en hånd å vente på
+  const press = (k, on) => { const a = TAST.find(a => a.k === k), klar = !!a && !still && !!A && hero.classList.contains('held') && crew[a.n - 1].grip > .5; if (!a) return false; if (on > 0 && a.on <= 0 && klar) smell(k); a.on = on; return klar };
+  window.Gang = { crew, press, draw: () => draw(now()), state: () => ({ mood, box }), look: (x, y) => { ptr = { x, y, t: now() }; for (const m of crew) m.seen.push([x, y, ptr.t]) } };
 })();

@@ -73,12 +73,13 @@
   // ---------- mappen ----------
   const folder = $('#folder'), katch = $('.catch', folder), said = $('#said'); let total = 0, rest;
   const mouth = () => { const r = folder.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * .2] };
-  const target = () => { const w = small ? 150 : 186, h = small ? 108 : 134, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - h * .82] };
+  const target = () => { const w = small ? 150 : 186, h = small ? 108 : 134, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - h * .77] };
   function open() { clearTimeout(rest); folder.classList.remove('rest', 'ok'); katch.classList.remove('in'); folder.classList.add('up'); folder.setAttribute('aria-hidden', 'false') }
   function thud() { folder.classList.remove('thud'); void folder.offsetWidth; folder.classList.add('thud') }
-  function receive(src, n = 1, what = 'picture') {
+  function receive(src, n = 1, what = 'picture', q = false) {
     const x = katch.getContext('2d'), k = Math.min(336 / src.width, 276 / src.height), w = src.width * k, h = src.height * k; x.clearRect(0, 0, 360, 300); x.fillStyle = '#fff'; x.fillRect((360 - w) / 2 - 12, 0, w + 24, h + 24); x.drawImage(src, (360 - w) / 2, 12, w, h);
-    total += n; thud(); katch.classList.add('in'); setTimeout(() => folder.classList.add('ok'), 240); said.textContent = `${n} ${what}${n > 1 ? 's' : ''} saved. ${total} in the folder.`;
+    const kort = (h + 24) * katch.offsetWidth / 360; katch.style.setProperty('--opp', Math.max(-64, (small ? 2 : 7) - kort * .6) + 'px');       // brede bilder er lave: resten skal alltid stå nede i mappen
+    total += n; thud(); katch.classList.add('in'); setTimeout(() => folder.classList.add('ok'), 240); if (!q) said.textContent = `${n} ${what}${n > 1 ? 's' : ''} saved. ${total} in the folder.`;
     $('a', folder).setAttribute('aria-label', `${total} in the folder. Get Grabbit`); $('a', folder).tabIndex = 0; clearTimeout(rest); rest = setTimeout(() => folder.classList.add('rest'), 3600);
   }
 
@@ -105,11 +106,12 @@
     clearInterval(n); receive(snap(all[0], 300, 375), all.length, 'picture'); await wait(1500);
     all.forEach(i => { i.style.opacity = ''; i.classList.add('dusted') }); await wait(460); all.forEach(i => i.classList.remove('dusted')); el._busy = false;
   }
+  let quiet = false;                                                        // når kuppet går av seg selv: tittelen blir stående, og skjermleseren sier ingenting
   async function grab(el) {
-    if (!el || el._busy) return; if (el.dataset.kind === 'post') return whole(el); el._busy = true; el.classList.add('aim'); el.dispatchEvent(new CustomEvent('grabbed')); await wait(110);
+    if (!el || el._busy) return; const q = quiet; quiet = false; if (el.dataset.kind === 'post') return whole(el); el._busy = true; el.classList.add('aim'); el.dispatchEvent(new CustomEvent('grabbed')); await wait(110);
     const src = shot(el), r = el.getBoundingClientRect(); open(); el.classList.remove('aim'); el.classList.add('gone');
     const n = setInterval(thud, 170); setTimeout(() => clearInterval(n), 1900);
-    await dissolve(src, r, target, { inn: el }); receive(src, 1, el.dataset.kind); $('.hero').classList.toggle('done', !!el.closest('.hero'));
+    await dissolve(src, r, target, { inn: el }); receive(src, 1, el.dataset.kind, q); $('.hero').classList.toggle('done', !q && !!el.closest('.hero'));
     await wait(1700); back(el); await wait(1200); $('.hero').classList.remove('done');
   }
   let aim = null; const setAim = el => { if (aim === el) return; aim?.classList.remove('aim'); aim = el; if (el && !el._busy) el.classList.add('aim') };
@@ -129,9 +131,10 @@
   // ---------- tastene ----------
   // Tre veier inn: trykk på tastene på skjermen, ⌃⌥S uten Grabbit (siden ser S-en), og ⌃⌥S med Grabbit (appen tar
   // S-en, så siden ser bare ⌃⌥). Da går kuppet når ⌃⌥ slippes, eller når de har vært nede en stund.
-  const caps = Object.fromEntries($$('i', keys).map(k => [k.dataset.key, k])), show = (k, on) => caps[k].classList.toggle('down', on);
+  const caps = Object.fromEntries($$('i', keys).map(k => [k.dataset.key, k])), show = (k, on) => { caps[k].classList.toggle('down', on); window.Gang?.press?.(k, on ? 1 : 0) };
   let spent = false, since = 0, mouse = -1e9, hold, lift, playing = false, held = {};
   const recent = () => performance.now() - mouse < 60000;                   // bare med mus: VoiceOver bruker også ⌃⌥
+  const push = async (k, pause) => { if (!caps[k].classList.contains('down') && window.Gang?.press?.(k, -1)) { await wait(150); Gang.press(k, 1); await wait(45) } show(k, true); await wait(pause) };      // hånden løftes først, så smeller den ned
   const tapS = () => { show('s', true); setTimeout(() => show('s', false), 280) };
   const rest3 = () => { show('c', !!held.c); show('a', !!held.a); show('s', false) };
   function fire() { if (spent || !recent()) return; spent = true; clearTimeout(hold); tapS(); grab(nearest()) }
@@ -169,9 +172,22 @@
   keys.addEventListener('pointerdown', e => { const k = e.target.closest('i'); if (k && !e.button) show(k.dataset.key, true) });
   for (const n of ['pointerup', 'pointercancel', 'pointerleave']) keys.addEventListener(n, () => { if (!playing) rest3() });
   async function chord() {
-    if (playing) return; playing = true; for (const k of ['c', 'a', 's']) { show(k, true); await wait(95) }
+    if (playing) return; playing = true; for (const k of ['c', 'a', 's']) await push(k, 60);
     grab(fish); await wait(240); playing = false; rest3();
   }
+
+  // ---------- kuppet går av seg selv én gang, så alle ser hva appen gjør ----------
+  // Ikke for dem som alt har begynt å bla, trykke eller skrive, og ikke på nytt når de kommer tilbake fra en underside.
+  (async () => {
+    let sett; try { sett = sessionStorage.kupp && performance.getEntriesByType('navigation')[0]?.type !== 'reload' } catch {} if (still || sett || location.hash) return;
+    let stop = false; const halt = () => { stop = true }, bla = () => { if (scrollY > 40) stop = true }; for (const n of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(n, halt, { passive: true }); addEventListener('scroll', bla, { passive: true }); bla();
+    const klar = () => !document.hidden && $('img', fish).complete && ($('.hero').classList.contains('flat') || window.Gang?.state().mood === 'look');
+    while (!stop && !klar()) await wait(120); await wait(700); if (stop || playing || fish._busy || drag) return;
+    fish.classList.add('aim'); await wait(650); if (stop || playing || fish._busy) return fish.classList.toggle('aim', aim === fish && !fish._busy);
+    playing = true; for (const k of ['c', 'a', 's']) await push(k, 230);
+    quiet = true; const ferdig = grab(fish); try { sessionStorage.kupp = 1 } catch {} await wait(420); playing = false; rest3();
+    await ferdig; if (small && total === 1 && !$$('.loot').some(e => e._busy)) { folder.classList.toggle('up', false); folder.setAttribute('aria-hidden', 'true'); $('a', folder).tabIndex = -1 }      // på mobil ville mappen ligget oppå knappene
+  })();
 
   // ---------- kaninen i tauet ----------
   const home = $('#rabbit'), box = document.createElement('div'); box.id = 'pull'; box.setAttribute('aria-hidden', 'true');
