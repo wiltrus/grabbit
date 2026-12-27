@@ -101,7 +101,8 @@ section { position: relative; padding: var(--gap) var(--pad) 0 }
 
 /* ---- 2. filmen ---- */
 .screening { position: relative; width: min(100%, 1280px, 140svh); margin: clamp(20px, 3vw, 44px) auto 0 }
-.crew { width: 74%; margin: 0 auto var(--gap) }                               /* like mye luft over filmen som under */
+.crew { width: 74%; margin: 0 auto calc(var(--gap) * .6) }                    /* mindre luft her enn under filmen, fordi teksten står imellom */
+.screening .lead { margin: 0 auto clamp(20px, 3vw, 44px) }
 .screen { position: relative; background: #000 }
 .screen video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000 }
 #play { position: absolute; inset: 0; width: 100%; display: grid; place-content: center; justify-items: center; font-weight: 700; color: #fff }
