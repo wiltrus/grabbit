@@ -9,10 +9,6 @@ A free menu-bar app for macOS 13 and later.</p>
 
 <p align="center"><img src="docs/images/demo.gif" width="720" alt="Point at a picture on a web page, press ⌃⌥S, and the picture lands in your Grabbit folder with a green check mark"></p>
 
-**New in 0.7.0** (43 seconds, sound on):
-
-https://github.com/user-attachments/assets/ea0fbba7-df9f-4e9b-884b-386f90834b87
-
 ## Get it
 
 1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple M-series chip, otherwise **Intel**.
@@ -28,6 +24,8 @@ https://github.com/user-attachments/assets/ea0fbba7-df9f-4e9b-884b-386f90834b87
 **No browser setup?** Copy a picture or a public video link, click the rabbit in the menu bar and choose **Save from Clipboard**.
 
 ## Rather drag than press keys?
+
+<p align="center"><img src="docs/images/pull.gif" width="600" alt="The rabbit is pulled down from the menu bar and let go on a picture. It runs off with it, and leaves a note that says IOU 1 picture"></p>
 
 Pull the rabbit down from the menu bar. What it can take lights up under it. Let go, and the rabbit runs off with it. Changed your mind? Take it back up to the menu bar, or press Esc.
 
