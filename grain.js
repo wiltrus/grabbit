@@ -96,5 +96,5 @@
   let last = 0;
   (function loop(t) { requestAnimationFrame(loop); const dt = t - last; if (dt < TICK - 4 || document.hidden || !ok) return; last = t; for (const F of figs) if (F.near && F.go) draw(F, Math.min(dt, 120)) })(0);
   if (ok) G.addEventListener('webglcontextlost', () => { ok = false; figs.forEach(drop) });
-  window.Grain = { still, frame: name => { const F = figs.find(f => f.name === name); return F && F.v ? Math.floor(F.v.currentTime * D.fps) % F.d.n : 0 }, fig: name => figs.find(f => f.name === name) };
+  window.Grain = { still, tex: tex8, frame: name => { const F = figs.find(f => f.name === name); return F && F.v ? Math.floor(F.v.currentTime * D.fps) % F.d.n : 0 }, fig: name => figs.find(f => f.name === name) };
 })();
