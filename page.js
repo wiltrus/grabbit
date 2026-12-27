@@ -35,7 +35,7 @@
     const c = document.createElement('canvas'), W = wall.offsetWidth, H = wall.offsetHeight; c.width = W; c.height = H; const x = c.getContext('2d');
     $$('img', tiles).forEach((im, i) => {
       if (!im.naturalWidth) return; const u = i % 11 * 272, v = (i / 11 | 0) * 273.7, a = onWall(u, v), b = onWall(u + 250, v), d = onWall(u, v + 251), m = Math.min(im.naturalWidth, im.naturalHeight), e = onWall(u + 250, v + 251);
-      x.save(); x.beginPath(); for (const p of [a, b, e, d]) x.lineTo(...p); x.clip(); x.setTransform((b[0] - a[0]) / m, ((b[1] - a[1]) + (e[1] - d[1])) / 2 / m, (d[0] - a[0]) / m, (d[1] - a[1]) / m * 1.03, a[0], a[1]); x.drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, 0, 0, m, m); x.restore();
+      x.save(); x.beginPath(); for (const p of [a, b, e, d]) x.lineTo(...p); x.clip(); x.setTransform((b[0] - a[0]) / m, ((b[1] - a[1]) + (e[1] - d[1])) / 2 / m, (d[0] - a[0]) / m, (d[1] - a[1]) / m * 1.03, a[0], a[1]); x.drawImage(im, (im.naturalWidth - m) * parseFloat(getComputedStyle(im).objectPosition) / 100, (im.naturalHeight - m) / 2, m, m, 0, 0, m, m); x.restore();
     }); return c;
   }
   const tip = () => { const r = $('.cleaning .fig').getBoundingClientRect(), [x, y] = D.fig.cleaner.tip[Grain.frame('cleaner')] || [1, .3]; return [r.left + x * r.width, r.top + y * r.height] };
@@ -88,7 +88,7 @@
   au.addEventListener('ended', () => { au.currentTime = 0; stop() }); player.addEventListener('grabbed', () => { au.pause(); stop() }); paint();
 
   // ---------- bagasjerommet ----------
-  $('.pile').append(...['llama', 'jellyfish', 'parrot', 'frog', 'angry-fish', 'chameleon', 'orangutan', 'beetle', 'flamingo'].map((n, i) => { const m = new Image(); m.src = `img/${n}.webp`; m.alt = ''; m.loading = 'lazy'; m.draggable = false; m.style.cssText = `left:${i * 11 - .5}%;z-index:${[1, 3, 2, 4, 5, 3, 4, 2, 1][i]};transform:translateY(${[12, 22, 8, 26, 44, 18, 6, 24, 10][i]}%) rotate(${[-8, 5, -4, 7, -3, 9, -6, 4, 8][i]}deg)`; if (n === 'angry-fish') m.style.width = '17%'; return m }));
+  $('.pile').append(...['llama', 'jellyfish', 'parrot', 'frog', 'angry-fish', 'chameleon', 'orangutan', 'beetle', 'flamingo'].map((n, i) => { const m = new Image(); m.src = `img/${n}.webp`; m.alt = ''; m.loading = 'lazy'; m.draggable = false; m.style.cssText = `left:${i * 11 - (n === 'angry-fish' ? 3 : .5)}%;z-index:${[1, 3, 2, 4, 5, 3, 4, 2, 1][i]};transform:translateY(${[12, 22, 8, 26, 44, 18, 6, 24, 10][i]}%) rotate(${[-8, 5, -4, 7, -3, 9, -6, 4, 8][i]}deg)`; if (n === 'angry-fish') m.className = 'wide'; return m }));
 
   // ---------- siste versjon: lenkene peker rett på filen ----------
   fetch('https://api.github.com/repos/wiltrus/grabbit/releases/latest').then(r => r.ok ? r.json() : null).then(j => { if (!j) return; for (const a of $$('[data-get]')) { const f = j.assets.find(f => f.name.endsWith(a.dataset.get + '.dmg')); if (f) a.href = f.browser_download_url } $('#version').textContent = j.tag_name.replace(/^v/, '') }).catch(() => {});
