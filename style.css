@@ -90,7 +90,7 @@ section { position: relative; padding: clamp(90px, 13vw, 200px) var(--pad) 0 }
 
 /* ---- 2. filmen ---- */
 .screening { position: relative; width: min(100%, 1280px, 140svh); margin: clamp(20px, 3vw, 44px) auto 0 }
-.crew { width: 74%; margin: 0 auto -.5%; z-index: 2 }
+.crew { width: 74%; margin: 0 auto clamp(26px, 4.4vw, 64px) }
 .screen { position: relative; background: #000 }
 .screen video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000 }
 #play { position: absolute; inset: 0; width: 100%; display: grid; place-content: center; justify-items: center; font-weight: 700; color: #fff }
