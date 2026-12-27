@@ -2,8 +2,8 @@
 
 <h1 align="center">Grabbit</h1>
 
-<p align="center"><b>Point at a picture, a video or a sound in your browser, press ⌃⌥S, and it's saved on your Mac.</b><br>
-A free menu-bar app for macOS 13 and later.</p>
+<p align="center"><b>A free Mac app that downloads pictures, videos and sounds from any website.</b><br>
+Point at it in your browser, press ⌃⌥S, and it's saved. macOS 13 and later.</p>
 
 <p align="center"><a href="https://github.com/wiltrus/grabbit/releases/latest"><b>Download</b></a> &nbsp;·&nbsp; <a href="https://wiltrus.github.io/grabbit/"><b>Website</b></a> &nbsp;·&nbsp; <a href="docs/guide.md"><b>Guide</b></a></p>
 
@@ -30,6 +30,31 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
 - **All pictures on a page**, from the menu.
 
+Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.
+
+## How to
+
+<p align="center"><img src="docs/images/one-trip.jpg" width="640" alt="A person in overalls and a rabbit balaclava pushes a wheelbarrow with a towering pile of colorful framed pictures"></p>
+
+**Video**
+
+- [Download YouTube videos](https://wiltrus.github.io/grabbit/youtube-video-downloader-mac/) and Shorts as MP4, up to 4K
+- [Download a video from any website](https://wiltrus.github.io/grabbit/download-video-from-website-mac/), also when it's embedded in an article
+- [Download TikTok videos](https://wiltrus.github.io/grabbit/tiktok-downloader-mac/) and photo slideshows
+- [Download Twitter (X) videos and photos](https://wiltrus.github.io/grabbit/twitter-video-downloader-mac/)
+- [Save a still frame from a video](https://wiltrus.github.io/grabbit/save-frame-from-video-mac/), without the play button on top
+
+**Pictures**
+
+- [Download Instagram reels and carousels](https://wiltrus.github.io/grabbit/instagram-downloader-mac/), every picture in one go
+- [Download Pinterest images in full size](https://wiltrus.github.io/grabbit/pinterest-image-downloader-mac/), not the copy in the feed
+- [Download Behance projects](https://wiltrus.github.io/grabbit/behance-image-downloader-mac/), all the images in order
+- [Save all images from a website](https://wiltrus.github.io/grabbit/save-all-images-from-website-mac/) into one folder
+- [Download an SVG from a website](https://wiltrus.github.io/grabbit/download-svg-from-website/), with its colors
+- [Save an image when right-click won't](https://wiltrus.github.io/grabbit/right-click-disabled-save-image/)
+
+**Coming from something else?** Here's Grabbit next to [Downie](https://wiltrus.github.io/grabbit/downie-alternative-mac/) and [yt-dlp in Terminal](https://wiltrus.github.io/grabbit/yt-dlp-gui-mac/), with what each does best.
+
 ## Get it
 
 1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple M-series chip, otherwise **Intel**.
@@ -49,7 +74,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 - DRM-protected video can't be saved, and live streams only when the broadcast is over.
 - Pictures and videos for sale are saved as you see them, with the watermark.
-- Some posts need you to be logged in. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
+- Some posts need you to be logged in, like photos on Instagram. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
 - The browser extension only talks to Grabbit on your Mac, and reads a page only when you ask it to take something.
 - Grabbit is for collecting references you're allowed to keep. Respect copyright and each site's terms, and don't republish other people's work without permission. You are responsible for what you download.
 
