@@ -41,9 +41,9 @@
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); return o };
     const p = gl.createProgram();
     gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}'));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D f,n;uniform vec2 res,off;uniform float gr,mat,solid;uniform vec3 ptr;
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;varying vec2 v;uniform sampler2D f,n;uniform vec2 res,off;uniform float gr,mat,solid,am;uniform vec3 ptr;
       void main(){
-        vec2 px=vec2(v.x,1.-v.y)*res;vec4 q=texture2D(n,px*gr+off);float k=(q.r-.502)*8.5;
+        vec2 px=vec2(v.x,1.-v.y)*res;vec4 q=texture2D(n,px*gr+off);float k=(q.r-.502)*8.5*am;
         float d=ptr.z*exp(-pow(distance(px,ptr.xy)/(62./gr/512.),2.));
         vec2 uv=v+(q.gb-.5)*vec2(.16,.13)*d;
         float h=(texture2D(f,uv).r-.02)*1.03;float m=clamp(h*(1.-h)*4.,0.,1.);
@@ -54,7 +54,7 @@
     gl.linkProgram(p); gl.useProgram(p);
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const a = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    U = Object.fromEntries(['f', 'n', 'res', 'off', 'gr', 'mat', 'solid', 'ptr'].map(k => [k, gl.getUniformLocation(p, k)]));
+    U = Object.fromEntries(['f', 'n', 'res', 'off', 'gr', 'mat', 'solid', 'am', 'ptr'].map(k => [k, gl.getUniformLocation(p, k)]));
     noise = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, noise); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, tex8);
     for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.uniform1i(U.f, 0); gl.uniform1i(U.n, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -82,7 +82,8 @@
     F.mat = still ? 1 : Math.min(1, F.mat + dt / 620);
     gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, F.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
-    gl.uniform2f(U.res, w, h); gl.uniform2f(U.off, still ? 0 : Math.random(), still ? 0 : Math.random()); gl.uniform1f(U.gr, 1.12 / k / N); gl.uniform1f(U.mat, F.mat); gl.uniform1f(U.solid, F.name === 'trunk' ? 1 : 0);
+    gl.uniform2f(U.res, w, h); gl.uniform2f(U.off, still ? 0 : Math.random(), still ? 0 : Math.random()); const f = Math.min(1, Math.max(.42, lw / 520)); gl.uniform1f(U.gr, 1.12 / k / N / f); gl.uniform1f(U.am, .45 + .55 * f);          // små figurer: finere korn og mindre av det, så ansiktet fortsatt kan leses
+    gl.uniform1f(U.mat, F.mat); gl.uniform1f(U.solid, F.name === 'trunk' ? 1 : 0);
     const s = lw / r.width; gl.uniform3f(U.ptr, (ptr.x - r.left) * k * s, (ptr.y - r.top) * k * s, still ? 0 : ptr.s || 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     F.x.clearRect(0, 0, w, h); F.x.drawImage(G, 0, G.height - h, w, h, 0, 0, w, h);

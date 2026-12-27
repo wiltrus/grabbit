@@ -16,19 +16,29 @@
 <meta property="og:image" content="https://wiltrus.github.io/grabbit/img/share.jpg">
 <meta property="og:url" content="https://wiltrus.github.io/grabbit/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=9b8a1266">
+<link rel="stylesheet" href="style.css?v=65501b85">
 <link rel="stylesheet" href="sider.css?v=f77480e4">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": "https://wiltrus.github.io/grabbit/#app", "name": "Grabbit", "url": "https://wiltrus.github.io/grabbit/", "image": "https://wiltrus.github.io/grabbit/img/icon.png", "applicationCategory": "MultimediaApplication", "operatingSystem": "macOS 13 or later", "description": "A free, open source Mac menu bar app that saves the picture, video or sound you point at in your browser, in full size.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/wiltrus/grabbit/releases/latest", "sameAs": ["https://github.com/wiltrus/grabbit"], "license": "https://www.gnu.org/licenses/gpl-3.0.html", "author": {"@type": "Person", "name": "Marcus Wilter"}}</script>
 <script>document.documentElement.classList.add('js')</script>
-<script src="figurer.js?v=2a16c3a1" defer></script>
-<script src="grain.js?v=035f4b01" defer></script>
-<script src="heist.js?v=666cef07" defer></script>
+<script src="figurer.js?v=6804303e" defer></script>
+<script src="grain.js?v=ac677128" defer></script>
+<script src="heist.js?v=1a9649cf" defer></script>
 <script src="gang.js?v=2a7263ec" defer></script>
-<script src="page.js?v=72f49830" defer></script>
+<script src="page.js?v=a4f08d25" defer></script>
 <noscript><style>
-  .fig, .cleaning, .carry, .panel, .cone, .player canvas, #play, #folder { display: none }
-  .stick, .cards.loot, .cards img { position: static; height: auto; min-height: 0 }
-  .cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px }
+  .fig, .macbar, .cone, .t .player, #play, #folder, #all, .menu, .crawl, .reel, .still, .ride, .load, .tiles { display: none }
+  .stick { position: static; height: auto; min-height: 0 }
+  .board { display: flex; flex-wrap: wrap; aspect-ratio: auto }
+  .t { flex: 1 1 240px; aspect-ratio: auto; height: auto }
+  .t-film { flex: 1 0 100%; order: -1; aspect-ratio: 16 / 9 }
+  .t-pull { aspect-ratio: 4 / 5 }
+  .t-box { padding: 20px }
+  .t-box::after { display: none }
+  .t-box h2 { position: static }
+  .t-tape p { white-space: normal }
+  .t-full .words, .t-frame p { position: static }
+  .cards.loot { position: static; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px }
+  .cards img { position: static; width: 22%; height: auto }
 </style></noscript>
 </head>
 <body>
@@ -69,112 +79,105 @@
   <canvas class="grip" aria-hidden="true"></canvas>
 </section>
 
-<section class="trick" id="film" aria-label="The film">
-  <div class="screening">
-    <div class="screen">
-      <video id="movie" src="film.mp4" poster="img/film.webp" preload="none" playsinline width="1280" height="720" aria-label="The Grabbit film, in 86 seconds. A masked rabbit crew takes a picture, a video and a sound from a museum website" controls></video>
-      <button id="play" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 7.5v25L33 20z"/></svg><span>Play the film</span></button>
-    </div>
-  </div>
-</section>
+<section class="haul" id="film" aria-label="The film, and everything Grabbit takes">
+  <div class="pin">
+    <div class="board">
 
-<section class="full">
-  <h2>Full size.<br>Not the thumbnail.</h2>
-  <p class="lead">Websites show you a small copy. Grabbit goes back for the largest one it can find.</p>
-  <figure class="work thumb">
-    <div class="loot" data-kind="picture" data-full="img/pillars-2000.webp" tabindex="0" role="button" aria-label="Grab the nebula in full size">
-      <img src="img/pillars-250.webp" srcset="img/pillars-250.webp 250w, img/pillars-8423.webp 8423w" sizes="1px" width="250" height="73" alt="The Pillars of Creation, a nebula, as a tiny thumbnail" loading="lazy" draggable="false">
-    </div>
-    <figcaption>250 pixels wide</figcaption>
-  </figure>
-  <div class="carry" data-scene="carry">
-    <div class="load">
-      <div class="panel loot" data-kind="picture"><img src="img/pillars-2000.webp" srcset="img/pillars-2000.webp 2000w, img/pillars-8423.webp 8423w" sizes="500px" width="2000" height="584" alt="The same nebula, as wide as the page, carried by four masked rabbits" loading="lazy" draggable="false"></div>
-      <div class="fig" data-fig="carriers"></div>
-      <p class="cap">8423 pixels wide</p>
-    </div>
-  </div>
-</section>
+      <article class="t t-post">
+        <h2>The whole carousel.</h2>
+        <p>Every picture in the post. Instagram, X, Pinterest and twelve more.</p>
+        <div class="fig" data-fig="bag"></div>
+        <div class="cards loot" data-kind="post" tabindex="0" role="button" aria-label="Grab every picture in the carousel"><img src="img/frog.webp" alt="A frog" width="896" height="1120" loading="lazy" draggable="false"><img src="img/flamingo.webp" alt="A flamingo" width="896" height="1120" loading="lazy" draggable="false"><img src="img/chameleon.webp" alt="A chameleon" width="896" height="1120" loading="lazy" draggable="false"><img src="img/orangutan.webp" alt="An orangutan" width="896" height="1120" loading="lazy" draggable="false"><img src="img/jellyfish.webp" alt="A jellyfish" width="896" height="1120" loading="lazy" draggable="false"><img src="img/parrot.webp" alt="A parrot" width="896" height="1120" loading="lazy" draggable="false"><img src="img/beetle.webp" alt="A beetle" width="896" height="1120" loading="lazy" draggable="false"></div>
+      </article>
 
-<section class="tape">
-  <h2>Videos, too.</h2>
-  <p class="lead">Saved as MP4, so they open in Premiere and QuickTime. Or just one frame: press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> and you get the picture the video shows right then.</p>
-  <div class="road" data-scene="road">
-    <div class="ride">
-      <div class="panel loot" data-kind="video" tabindex="0" role="button" aria-label="Grab the cat video"><video id="cat" src="img/how-to-open-a-safe.mp4" poster="img/cat.webp" muted loop playsinline preload="none" width="960" height="540" aria-label="A masked cat blows up a safe full of sardines"></video></div>
-      <div class="fig" data-fig="car"></div>
-    </div>
-  </div>
-</section>
+      <article class="t t-full">
+        <div class="load">
+          <div class="panel loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the nebula in full size"><img src="img/pillars-2000.webp" srcset="img/pillars-2000.webp 2000w, img/pillars-8423.webp 8423w" sizes="500px" width="2000" height="584" alt="The Pillars of Creation, a nebula, in a frame carried by four masked rabbits" loading="lazy" draggable="false"></div>
+          <div class="fig" data-fig="carriers"></div>
+        </div>
+        <div class="words"><h2>Full size.</h2><p>Not the thumbnail.</p></div>
+      </article>
 
-<section class="sound">
-  <h2>And sounds.</h2>
-  <p class="lead">Point at a sound effect in a list, or at its player. It’s saved with its name, as WAV when the site has one.</p>
-  <div class="loot player" data-kind="sound" tabindex="-1">
-    <button id="siren" type="button" aria-label="Play siren, getting closer.wav"><svg viewBox="0 0 40 40" aria-hidden="true"><path class="p" d="M13 8.5v23L32 20z"/><path class="s" d="M11 9h6v22h-6zM23 9h6v22h-6z"/></svg></button>
-    <canvas width="1100" height="220" aria-hidden="true"></canvas>
-    <div class="row"><span class="name">siren, getting closer.wav</span><time>0:00</time></div>
-    <audio src="siren-getting-closer.wav" preload="none"></audio>
-  </div>
-  <div class="listening"><div class="fig" data-fig="listener"></div><canvas class="cone" aria-hidden="true"></canvas></div>
-</section>
+      <article class="t t-frame">
+        <h2>One frame<br> of a video.</h2>
+        <p><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd></p>
+        <div class="reel" aria-hidden="true"><img src="img/reel-1.webp" alt="" width="480" height="270" loading="lazy" draggable="false"><img src="img/reel-2.webp" alt="" width="480" height="270" loading="lazy" draggable="false"><img src="img/reel-3.webp" alt="" width="480" height="270" loading="lazy" draggable="false"><i></i><img src="img/reel-4.webp" alt="" width="480" height="270" loading="lazy" draggable="false"></div>
+        <div class="still loot" data-kind="frame" tabindex="0" role="button" aria-label="Grab the frame"><img src="img/still.webp" width="800" height="450" alt="One frame of the cat video, in full colour: the cat flies backwards in a cloud of sardines" loading="lazy" draggable="false"></div>
+        <div class="fig" data-fig="wire"></div>
+      </article>
 
-<section class="post" data-scene="post">
-  <div class="stick">
-    <h2>The whole post. <br>Every picture in it.</h2>
-    <p class="lead">On Instagram, X, Reddit, Pinterest, Behance and ten more, one grab takes them all.</p>
-    <div class="bagging">
-      <div class="fig bag" data-fig="bag"></div>
-      <div class="cards loot" data-kind="post" tabindex="0" role="button" aria-label="Grab every picture in the post">
-        <img src="img/frog.webp" alt="A frog" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/flamingo.webp" alt="A flamingo" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/chameleon.webp" alt="A chameleon" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/orangutan.webp" alt="An orangutan" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/jellyfish.webp" alt="A jellyfish" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/parrot.webp" alt="A parrot" width="896" height="1120" loading="lazy" draggable="false">
-        <img src="img/beetle.webp" alt="A beetle" width="896" height="1120" loading="lazy" draggable="false">
+      <article class="t t-pull pull">
+        <div class="loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the llama"><img src="img/llama.webp" width="896" height="1120" alt="A llama in a red scarf who has seen enough" loading="lazy" draggable="false"></div>
+        <div class="words"><h2>Pull the rabbit down.</h2><p>Let go on what you want.</p></div>
+      </article>
+
+      <article class="t t-duct">
+        <h2>Can’t right-click?</h2>
+        <p>Grabbit saves it anyway.</p>
+        <div class="menu" aria-hidden="true"><s>Save Image As…</s><s>Copy Image</s><svg viewBox="0 0 24 34"><path d="M2 2v25l6.2-5.6L12 31l4.6-2-4-9H21z"/></svg></div>
+        <div class="crawl">
+          <div class="swag loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the fish"><img src="img/angry-fish.webp" width="3072" height="1152" alt="The angry fish, on the back of a masked rabbit crawling under the right-click menu" loading="lazy" draggable="false"></div>
+          <div class="fig" data-fig="duct"></div>
+        </div>
+      </article>
+
+      <div class="t t-film">
+        <div class="screen">
+          <video id="movie" src="film.mp4" poster="img/film.webp" preload="none" playsinline width="1280" height="720" aria-label="The Grabbit film, in 86 seconds. A masked rabbit crew takes a picture, a video and a sound from a museum website" controls></video>
+          <button id="play" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 7.5v25L33 20z"/></svg><span>Play the film</span></button>
+        </div>
       </div>
+
+      <article class="t t-tape">
+        <h2>Videos.</h2>
+        <p>As MP4, for Premiere and QuickTime.</p>
+        <div class="ride">
+          <div class="panel loot" data-kind="video" tabindex="0" role="button" aria-label="Grab the cat video"><video id="cat" src="img/how-to-open-a-safe.mp4" poster="img/cat.webp" muted loop playsinline preload="none" width="960" height="540" aria-label="A masked cat blows up a safe full of sardines"></video></div>
+          <div class="fig" data-fig="car"></div>
+        </div>
+      </article>
+
+      <article class="t t-sound">
+        <h2>And sounds.</h2>
+        <p>As WAV, when the site has one.</p>
+        <div class="loot player" data-kind="sound" tabindex="-1">
+          <button id="siren" type="button" aria-label="Play siren, getting closer.wav"><svg viewBox="0 0 40 40" aria-hidden="true"><path class="p" d="M13 8.5v23L32 20z"/><path class="s" d="M11 9h6v22h-6zM23 9h6v22h-6z"/></svg></button>
+          <canvas width="1100" height="220" aria-hidden="true"></canvas>
+          <audio src="siren-getting-closer.wav" preload="none"></audio>
+        </div>
+        <div class="listening"><div class="fig" data-fig="listener"></div><canvas class="cone" aria-hidden="true"></canvas></div>
+      </article>
+
+      <article class="t t-box">
+        <div class="macbar" aria-hidden="true"><span class="me"><img src="img/menubar-icon.png" alt="" width="34" height="40" draggable="false"><i class="fig" data-fig="hang"></i></span><svg viewBox="0 0 27 13"><rect x=".7" y=".7" width="22.6" height="11.6" rx="3.6" fill="none" stroke="#000" stroke-width="1.2" opacity=".45"/><path d="M24.6 4.3c1.5.5 1.5 3.9 0 4.4z" opacity=".5"/><rect x="2.3" y="2.3" width="15" height="8.4" rx="2.2"/></svg><svg viewBox="0 0 20 15"><g fill="none" stroke="#000" stroke-width="2.3"><path d="M1.2 5.4a12.5 12.5 0 0 1 17.6 0"/><path d="M4.3 8.7a8.1 8.1 0 0 1 11.4 0"/></g><path d="M10 14.6 6.9 11.5a4.4 4.4 0 0 1 6.2 0z"/></svg><time>Sun 21:41</time></div>
+        <h2>Lives in your<br> menu bar.</h2>
+      </article>
+
+      <article class="t t-all">
+        <h2>Every picture on the page.</h2>
+        <div class="cleaning">
+          <canvas class="tiles" aria-hidden="true"></canvas>
+          <div class="fig" data-fig="cleaner"></div>
+        </div>
+        <button id="all" type="button">Take everything</button>
+      </article>
+
+      <article class="t t-free">
+        <h2>Free.</h2>
+        <p>Open source. The crew works for carrots.</p>
+        <div class="fig" data-fig="carrot"></div>
+      </article>
+
     </div>
   </div>
 </section>
 
-<section class="pull" data-scene="pull">
-  <h2>Or just pull<br>the rabbit down.</h2>
-  <p class="lead">Drag it from the menu bar onto what you want, and let go. It runs off with it, and leaves a note.</p>
-  <figure class="work">
-    <div class="loot" data-kind="picture" tabindex="0" role="button" aria-label="Grab the llama">
-      <img src="img/llama.webp" width="896" height="1120" alt="A llama in a red scarf who has seen enough" loading="lazy" draggable="false">
-    </div>
-    <figcaption>Go on. It’s hanging right there.</figcaption>
-  </figure>
-</section>
-
-<section class="wall" data-scene="wall">
-  <h2>Every picture<br>on the page.</h2>
-  <p class="lead">Grabbit counts them and asks first. Then they get a folder of their own, up to 500 at a time.</p>
-  <div class="cleaning">
-    <div class="tiles" aria-hidden="true"></div>
-    <div class="fig" data-fig="cleaner"></div>
-    <div class="menu">
-      <img src="img/rabbit.webp" alt="" width="30" height="30">
-      <ul>
-        <li aria-hidden="true">Save from Clipboard</li>
-        <li aria-hidden="true">Save Video Frame<span>⌃⌥⇧S</span></li>
-        <li><button id="all" type="button">Save All Pictures on Page…</button></li>
-        <li aria-hidden="true">Recent<span>›</span></li>
-        <li aria-hidden="true">Save To<span>›</span></li>
-        <li aria-hidden="true">Settings…<span>⌘,</span></li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<section class="end" id="get">
+<section class="end">
   <div class="boot">
     <div class="fig" data-fig="trunk"></div>
     <div class="pile" aria-hidden="true"></div>
   </div>
-  <h2>Nobody saw a thing.</h2>
+  <h2 id="get">Nobody saw a thing.</h2>
   <p class="actions">
     <a class="btn" data-get="apple-silicon" href="https://github.com/wiltrus/grabbit/releases/download/v0.9.0/Grabbit-0.9.0-apple-silicon.dmg">Download for Mac</a>
     <a class="btn ghost" data-get="intel" href="https://github.com/wiltrus/grabbit/releases/download/v0.9.0/Grabbit-0.9.0-intel.dmg">For Intel Macs</a>

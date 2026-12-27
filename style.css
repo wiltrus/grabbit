@@ -106,66 +106,148 @@ section { position: relative; padding: var(--gap) var(--pad) 0 }
 .hero.held .keys i b { font-size: max(9px, calc(var(--k) * 46)) }
 .hero.held .keys i.down { transform: translateY(calc(var(--k) * 54)); background: #fff; box-shadow: 0 calc(var(--k) * 6) 0 #000 }
 
-/* ---- 2. filmen ---- */
-.trick { padding-top: clamp(40px, 5vw, 80px) }
-.screening { position: relative; width: min(100%, 1280px, 140svh); margin: 0 auto }
-.screen { position: relative; background: #000 }
-.screen video { width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000 }
+/* ---- 2. kollasjen: filmen i midten, gjengen på jobb i rommene rundt ---- */
+/* Alt er laget på et brett som er 1392 × 800. cqw er hundredeler av bredden, så brettet skalerer som ett bilde */
+.haul { padding: 0; overflow-x: clip }
+.js .haul.zoom { height: calc(100svh + 85vh) }
+.pin { position: relative; padding: clamp(24px, 4vw, 60px) 0 0; --w: min(100vw - 48px, 1720px); --f: #ededed }
+.zoom .pin { position: sticky; top: 0; height: 100vh; height: 100svh; padding: var(--bar) 0 0; display: grid; place-content: center; clip-path: inset(0 0 -40vw); --w: min(100vw - 48px, (100svh - var(--bar) - 52px) * 1.74, 1720px) }
+.board { position: relative; width: var(--w); margin: 0 auto; aspect-ratio: 1392 / 800; container-type: inline-size; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); grid-template-rows: repeat(12, minmax(0, 1fr)); gap: calc(var(--w) * .01) }
+.t { --u: 1cqw; --r: 1.5cqw; position: relative; min-width: 0; min-height: 0; padding: calc(var(--u) * 1.35) calc(var(--u) * 1.5); background: var(--f); border-radius: var(--r) }
+.moving .t { will-change: transform }
+.t h2 { position: relative; z-index: 2; text-align: left; font-size: calc(var(--u) * 2.2); line-height: 1.02; letter-spacing: -.04em }
+.t p { position: relative; z-index: 2; margin-top: .45em; font-size: max(12px, calc(var(--u) * 1.12)); line-height: 1.32; letter-spacing: -.012em; text-wrap: pretty }
+.t .fig { position: absolute }
+.t-post { grid-area: 1 / 1 / 6 / 7 }
+.t-full { grid-area: 1 / 7 / 4 / 14 }
+.t-frame { grid-area: 1 / 14 / 4 / 19 }
+.t-pull { grid-area: 1 / 19 / 6 / 25 }
+.t-duct { grid-area: 6 / 1 / 9 / 7 }
+.t-film { grid-area: 4 / 7 / 10 / 19 }
+.t-tape { grid-area: 6 / 19 / 10 / 25 }
+.t-sound { grid-area: 9 / 1 / 13 / 7 }
+.t-box { grid-area: 10 / 7 / 13 / 12 }
+.t-all { grid-area: 10 / 12 / 13 / 19 }
+.t-free { grid-area: 10 / 19 / 13 / 25 }
+
+/* filmen */
+.t-film { z-index: 5; padding: 0; background: #000 }
+.screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; container-type: inline-size; overflow: hidden; background: #000; border-radius: var(--r); transform-origin: 0 0 }
+.moving .screen { will-change: transform }
+.screen video { width: 100%; height: 100%; object-fit: cover; background: #000 }
+.screen.playing video { object-fit: contain }
 #play { position: absolute; inset: 0; width: 100%; display: grid; place-content: center; justify-items: center; font-weight: 700; color: #fff }
-#play svg { width: clamp(84px, 10vw, 148px); padding: 6% 0 0 0; fill: #fff; background: #000; border-radius: 50%; padding: clamp(18px, 2.2vw, 32px); transition: transform .35s var(--e) }
-#play span { margin-top: 14px; padding: .4em .8em .45em; background: #000; border-radius: 10px }
+#play svg { box-sizing: border-box; width: 11.5cqw; padding: 2.5cqw; fill: #fff; background: #000; border-radius: 50%; transition: transform .35s var(--e) }
+#play span { margin-top: 1.2cqw; padding: .4em .8em .45em; font-size: 2.3cqw; background: #000; border-radius: .5em }
 #play:hover svg { transform: scale(1.09) }
 .playing #play { display: none }
 
-/* ---- 3. full størrelse ---- */
-.full { overflow-x: clip }
-.thumb { margin-top: clamp(34px, 4vw, 60px) }
-.thumb .loot img { width: 250px; height: 73px }
-.carry { margin: clamp(10px, 3vw, 40px) calc(var(--pad) * -1) 0 }
-.load { position: relative; width: 124vw; margin-left: -12vw; will-change: transform }
-.load .panel, .ride .panel { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #ddd }
-.panel > * { width: 100%; height: 100%; object-fit: cover }
-.panel.loot::before { inset: 0; z-index: 3; border-radius: 0; background: none; box-shadow: inset 0 0 0 10px var(--blue); pointer-events: none }
-.panel.loot.gone { background: #fff }
-.cap { position: absolute; left: 0; right: 0; bottom: 15%; text-align: center; font-weight: 700; letter-spacing: -.02em }
-
-/* ---- 4. hele innlegget ---- */
-.js .post { height: 300vh; padding: clamp(40px, 5vw, 80px) var(--pad) 0 }
-.stick { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 620px; padding-top: calc(var(--bar) + 4svh); margin: 0 calc(var(--pad) * -1); display: flex; flex-direction: column; overflow: clip }
-.stick h2 { font-size: clamp(40px, min(7.4vw, 11.5svh), 112px) }
-.bagging { position: relative; flex: 1; min-height: 0; margin-top: 10px }
-.bag { position: absolute; left: 50%; bottom: 0; height: min(100%, 118vw); transform: translateX(-50%); transform-origin: 50% 100% }
-.cards.loot { position: absolute; inset: 0; pointer-events: none }
+/* hele innlegget */
+.t-post .fig { left: 50%; bottom: 0; height: calc(var(--u) * 15.9); transform: translateX(-50%); transform-origin: 50% 100% }
+.cards.loot { position: absolute; z-index: 3; inset: 0; pointer-events: none }
 .cards.loot::before { display: none }
-.cards.aim img, .cards:focus-visible img { outline: 9px solid var(--blue) }
-.cards img { pointer-events: auto; position: absolute; left: 50%; top: 0; width: clamp(84px, min(11.4vw, 19svh), 190px); will-change: transform }
+.cards.aim img, .cards:focus-visible img { outline: calc(var(--u) * .42) solid var(--blue) }
+.cards img { pointer-events: auto; position: absolute; left: 0; top: 0; width: calc(var(--u) * 4.9); cursor: pointer }
 
-/* ---- 5. video ---- */
-.tape { overflow-x: clip }
-.road { margin: clamp(20px, 3vw, 40px) calc(var(--pad) * -1) 0 }
-.ride { position: relative; width: min(94vw, 1240px, 118svh); margin: 0 auto; will-change: transform }
+/* full størrelse */
+.panel.loot { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #ddd }
+.panel > * { width: 100%; height: 100%; object-fit: cover }
+.panel.loot::before { inset: 0; z-index: 3; border-radius: 0; background: none; box-shadow: inset 0 0 0 calc(var(--u) * .55) var(--blue); pointer-events: none }
+.panel.loot.gone { background: #fff }
+.t-full { clip-path: inset(calc(var(--u) * -20) 0 0 0 round 0 0 var(--r) var(--r)) }
+.load { position: absolute; left: calc(var(--u) * -1.1); bottom: calc(var(--u) * 1.3); width: calc(var(--u) * 30.7) }
+.t .load .fig, .t .ride .fig { position: relative }
+.t-full .words { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(var(--u) * 1.1); text-align: center }
+.t-full h2 { text-align: center; font-size: calc(var(--u) * 2.05) }
+.t-full p { display: inline-block; margin-top: .1em; padding: 0 .5em; background: var(--f) }
 
-/* ---- 6. lyd ---- */
-.player { width: min(100%, 720px); margin: clamp(30px, 4vw, 56px) auto 0; padding: 26px 30px 22px; display: grid; grid-template-columns: auto 1fr; gap: 6px 24px; align-items: center; color: #fff; cursor: pointer }
-.player::after { content: ""; position: absolute; z-index: 0; inset: 0; background: #000; border-radius: 18px }
+/* ett bilde fra videoen: stripen er svart-hvit, bare ruten som blir tatt, har farge */
+.t-frame { overflow: hidden }
+.t-frame h2 { font-size: calc(var(--u) * 1.75) }
+.t-frame p { margin-top: .6em; font-size: calc(var(--u) * 1.1) }
+.reel { position: absolute; left: calc(var(--u) * -6.6); bottom: calc(var(--u) * -.1); display: flex; gap: calc(var(--u) * .3); padding: calc(var(--u) * .62) calc(var(--u) * .3); background: #000; transform: rotate(-3deg) }
+.reel::before, .reel::after { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--u) * .17); height: calc(var(--u) * .29); background: repeating-linear-gradient(90deg, transparent 0 calc(var(--u) * .3), #fff calc(var(--u) * .3) calc(var(--u) * .72), transparent calc(var(--u) * .72) calc(var(--u) * .9)) }
+.reel::after { top: auto; bottom: calc(var(--u) * .17) }
+.reel img, .reel i { flex: none; width: calc(var(--u) * 5.6); height: calc(var(--u) * 3.15) }
+.reel i { background: var(--f) }
+.still.loot { position: absolute; z-index: 1; right: calc(var(--u) * .55); bottom: calc(var(--u) * .95); width: calc(var(--u) * 6.4); transform: rotate(5deg); outline: calc(var(--u) * .16) solid #000 }
+.still.loot::before, .swag.loot::before { inset: calc(var(--u) * -.5); border-radius: calc(var(--u) * .3) }
+.still .iou b, .swag .iou b { font-size: calc(var(--u) * .9); white-space: nowrap }
+.t-frame .fig { z-index: 2; right: calc(var(--u) * -.2); bottom: calc(var(--u) * 3.35); width: calc(var(--u) * 11) }
+.t-frame .fig::before { content: ""; position: absolute; left: 54.75%; bottom: 63%; width: calc(var(--u) * .13); height: calc(var(--u) * 40); background: #000 }
+
+/* dra kaninen */
+.t-pull { overflow: hidden; color: #fff; background: #000 }
+.t-pull .loot { position: absolute; inset: 0; border-radius: inherit }
+.t-pull .loot::before { inset: 0; z-index: 3; border-radius: inherit; background: none; box-shadow: inset 0 0 0 calc(var(--u) * .55) var(--blue); pointer-events: none }
+.t-pull .loot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18% }
+.t-pull .words { position: absolute; z-index: 4; left: calc(var(--u) * 1.1); bottom: calc(var(--u) * 1.1); padding: calc(var(--u) * .8) calc(var(--u) * 1.15) calc(var(--u) * .95); color: #000; background: #fff; pointer-events: none }
+.t-pull h2 { font-size: calc(var(--u) * 1.62) }
+.t-pull p { margin-top: .2em }
+.t-pull .loot .iou { background: #000 }
+.t-pull .loot .iou b { color: #000; background: #fff }
+
+/* høyreklikkmenyen, og tyven som kryper under den med bildet på ryggen */
+.t-duct { overflow: hidden }
+.menu { position: absolute; z-index: 1; right: calc(var(--u) * 1.3); bottom: calc(var(--u) * 3.35); width: calc(var(--u) * 10.6); padding: calc(var(--u) * .45) 0; display: grid; font-size: max(11px, calc(var(--u) * 1.12)); line-height: 1.5; background: #fff; border: calc(var(--u) * .14) solid #000; border-radius: calc(var(--u) * .7) }
+.menu > * { padding: 0 calc(var(--u) * .85); white-space: nowrap }
+.menu s { color: #707070; text-decoration: line-through #000 max(1px, calc(var(--u) * .075)) }
+.menu svg { position: absolute; left: calc(var(--u) * -1.2); top: calc(var(--u) * -.3); width: calc(var(--u) * 1.75); padding: 0; fill: #000; stroke: #fff; stroke-width: 2.4; stroke-linejoin: round }
+.crawl { position: absolute; z-index: 2; left: calc(var(--u) * .4); bottom: calc(var(--u) * .15); width: calc(var(--u) * 16.6); pointer-events: none }
+.t .crawl .fig { position: relative }
+.swag.loot { position: absolute; left: 22%; bottom: 62%; width: 47%; transform: rotate(-7deg); pointer-events: auto }
+.swag img { width: 100%; height: auto; aspect-ratio: 2.1; object-fit: cover; object-position: 90% 50% }
+
+/* video */
+.ride { position: absolute; left: calc(var(--u) * .5); bottom: calc(var(--u) * .4); width: calc(var(--u) * 22.3) }
+.t-tape { overflow: hidden }
+.t-tape p { white-space: nowrap }
+
+/* lyd */
+.t .player { position: relative; z-index: 2; width: auto; margin: calc(var(--u) * .9) 0 0; padding: calc(var(--u) * .55) calc(var(--u) * 1); display: grid; grid-template-columns: auto 1fr; gap: calc(var(--u) * 1); align-items: center; color: #fff; cursor: pointer }
+.player::after { content: ""; position: absolute; z-index: 0; inset: 0; background: #000; border-radius: calc(var(--u) * 1) }
 .player.gone::after { opacity: 0 }
-.player.aim::before { inset: -10px; border-radius: 27px }
-.player canvas { width: 100%; height: clamp(74px, 9vw, 110px) }
-.player .row { grid-column: 1 / -1; display: flex; justify-content: space-between; font-weight: 700; letter-spacing: -.02em }
-.player time { font-weight: 400; font-variant-numeric: tabular-nums; opacity: .7 }
-#siren { width: clamp(58px, 7vw, 84px); aspect-ratio: 1; display: grid; place-items: center; background: #fff; border-radius: 50%; transition: transform .3s var(--e) }
+.player.aim::before { inset: calc(var(--u) * -.5); border-radius: calc(var(--u) * 1.4) }
+.player canvas { width: 100%; height: calc(var(--u) * 3.3) }
+#siren { width: calc(var(--u) * 3.2); aspect-ratio: 1; display: grid; place-items: center; background: #fff; border-radius: 50%; transition: transform .3s var(--e) }
 #siren:hover { transform: scale(1.07) }
 #siren svg { width: 52%; fill: #000 }
 #siren .s, .on #siren .p { display: none }
 .on #siren .s { display: block }
-.listening { position: relative; width: min(100%, 1080px); margin: clamp(8px, 2vw, 30px) auto 0 }
+.listening { position: absolute; z-index: 3; right: calc(var(--u) * .7); bottom: calc(var(--u) * .1); width: calc(var(--u) * 14.6); pointer-events: none }
+.t .listening .fig { position: relative }
 .cone { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
 
-/* ---- 7. dra kaninen ---- */
-.pull { margin-top: clamp(60px, 8vw, 120px); padding-bottom: clamp(90px, 12vw, 180px); background: #000; color: #fff }
-.pull .work { margin-top: clamp(40px, 5vw, 72px) }
-.pull .loot img { width: min(68vw, 400px) }
-.pull .loot::before { box-shadow: 0 0 90px 24px rgb(74 30 255 / .55) }
+/* menylinjen */
+.t-box { padding: 0 }
+.t-box::after { content: ""; position: absolute; z-index: 1; inset: 0; border: calc(var(--u) * .14) solid #000; border-radius: inherit; pointer-events: none }          /* skjermen på Mac-en */
+.macbar { position: relative; z-index: 2; height: calc(var(--u) * 2.75); padding: calc(var(--u) * .14) calc(var(--u) * 1.15) 0; display: flex; align-items: center; justify-content: flex-end; gap: calc(var(--u) * 1.3); font-size: calc(var(--u) * 1.24); font-weight: 500; letter-spacing: -.015em; white-space: nowrap; background: #fff; border-radius: var(--r) var(--r) 0 0; box-shadow: inset 0 0 0 calc(var(--u) * .14) #000 }
+.me > img { position: relative; height: calc(var(--u) * 2.05); width: auto }
+.me { position: relative }
+.me::before { content: ""; position: absolute; inset: calc(var(--u) * -.1) calc(var(--u) * -.5); background: rgb(0 0 0 / .12); border-radius: calc(var(--u) * .5) }
+.macbar svg { height: calc(var(--u) * 1.05); width: auto }
+.macbar svg + svg { height: calc(var(--u) * 1.15) }
+.macbar time { font-variant-numeric: tabular-nums }
+.t-box h2 { position: absolute; left: calc(var(--u) * 9.1); top: calc(var(--u) * 4.2); font-size: calc(var(--u) * 1.75) }
+.t-box .fig { z-index: 6; left: 50%; top: calc(var(--u) * 1.95); height: calc(var(--u) * 19); margin-left: calc(var(--u) * -1.15); transform-origin: 20.2% 4%; animation: sway 2.6s ease-in-out infinite alternate }          /* neven holder i kanten av menylinjen, rett under ikonet */
+@keyframes sway { from { transform: rotate(1.6deg) } to { transform: rotate(-2.4deg) } }
+
+/* alt på siden */
+.t-all { overflow: hidden }
+.cleaning { position: absolute; inset: 0 }
+.t-all .cleaning .fig { left: calc(var(--u) * .6); bottom: calc(var(--u) * .3); width: calc(var(--u) * 11.2) }
+.t-all h2 { font-size: calc(var(--u) * 1.75) }
+.tiles { position: absolute; inset: 0; width: 100%; height: 100% }
+.tiles.gone { opacity: 0 }
+#all { position: absolute; z-index: 4; right: calc(var(--u) * 1.2); bottom: calc(var(--u) * 1.2); padding: .6em 1em .66em; font-size: max(12px, calc(var(--u) * 1.12)); font-weight: 700; color: #fff; background: #000; border-radius: .7em; transition: transform .25s var(--e), background .1s }
+#all:hover { background: var(--blue); transform: translateY(-2px) }
+
+/* gratis */
+.t-free h2 { font-size: calc(var(--u) * 5.2); letter-spacing: -.055em; margin-top: -.06em }
+.t-free p { width: calc(var(--u) * 11.6) }
+.t-free .fig { z-index: 6; right: calc(var(--u) * 1.6); bottom: calc(var(--u) * -8.1); width: calc(var(--u) * 9.6) }
+
+/* kaninen i tauet */
 #pull { position: fixed; z-index: 40; inset: 0; pointer-events: none; visibility: hidden }
 .out #pull { visibility: visible }
 #pull svg { position: absolute; inset: 0; width: 100%; height: 100% }
@@ -179,31 +261,13 @@ section { position: relative; padding: var(--gap) var(--pad) 0 }
 #tip { position: absolute; left: 0; top: 0; padding: .4em .8em .45em; font-size: 16px; font-weight: 700; white-space: nowrap; color: #fff; background: #000; border: 1.5px solid #fff; border-radius: 10px; opacity: 0 }
 #tip.on { opacity: 1 }
 
-/* ---- 8. alle bildene ---- */
-.wall { overflow-x: clip }
-.cleaning { position: relative; aspect-ratio: 1920 / 1000; margin: clamp(20px, 3vw, 40px) calc(var(--pad) * -1) 0; overflow: clip }
-.cleaning .fig { position: absolute; left: 2.5%; bottom: 0; width: 55.5% }
-.tiles { position: absolute; left: 0; top: 0; width: 2970px; height: 1620px; transform-origin: 0 0; display: grid; grid-template-columns: repeat(11, 1fr); gap: 22px }
-.tiles img { width: 100%; height: 100%; object-fit: cover }
-.tiles img[src*="angry-fish"] { object-position: 88% 50% }
-.tiles.gone { opacity: 0 }
-.menu { position: absolute; z-index: 3; right: clamp(12px, 6vw, 110px); top: 0; width: clamp(290px, 27vw, 400px); color: #000 }
-.menu > img { margin: 0 0 6px 18px; padding: 4px; background: #000; border-radius: 7px }
-.menu ul { padding: 8px; list-style: none; font-size: clamp(15px, 1.25vw, 18px); font-weight: 700; letter-spacing: -.015em; background: #fff; border: 2.5px solid #000; border-radius: 15px }
-.menu li { padding: 7px 12px; display: flex; justify-content: space-between }
-.menu li:has(button) { padding: 0 }
-.menu button { width: 100%; padding: 7px 12px; font-weight: 700; text-align: left; color: #fff; background: #000; border-radius: 8px }
-.menu button:hover { background: var(--blue) }
-.menu { transition: transform .4s var(--e), opacity .1s .25s }
-.busy .menu { transform: translateY(-120%); opacity: 0 }
-
 /* ---- 9. bagasjerommet ---- */
-.end { margin-top: clamp(60px, 8vw, 120px); padding: 0 0 clamp(80px, 9vw, 140px); overflow-x: clip; background: #000; color: #fff }
+.end { margin-top: clamp(90px, 11vw, 190px); padding: 0 0 clamp(80px, 9vw, 140px); overflow-x: clip; background: #000; color: #fff }
 .boot { position: relative; width: min(100%, 1500px); margin: 0 auto }
 .pile { position: absolute; inset: 0 }
 .pile img { position: absolute; bottom: 0; width: 12% }
 .pile img.wide { width: 22% }
-.end h2 { margin-top: clamp(90px, 10vw, 160px); padding: 0 var(--pad) }
+.end h2 { margin-top: clamp(90px, 10vw, 160px); padding: 0 var(--pad); scroll-margin-top: 44svh }          /* mappen og lenkene lander så både tyvegodset, teksten og knappene synes */
 .end .btn { color: #000; background: #fff; border-color: #fff }
 .end .btn.ghost { color: #fff; background: transparent }
 .fine { margin-top: 26px; padding: 0 var(--pad); text-align: center; font-size: 16px; color: #b8b8b8 }
@@ -226,6 +290,7 @@ footer span { margin-left: auto; color: #555 }
 /* ---- mappen ---- */
 #folder { position: fixed; z-index: 35; right: max(18px, 2.4vw); bottom: 20px; width: 186px; height: 134px; transform: translateY(190%); transition: transform .5s var(--e); transform-origin: 100% 100% }
 #folder.up { transform: translateY(var(--loft, 0px)) }
+#folder.up.mini { transform: translateY(var(--loft, 0px)) scale(.62) }          /* i kollasjen: aldri oppå teksten i hjørnet */
 #folder.up.rest { transform: translateY(var(--loft, 0px)) scale(.52) }
 #folder.up.rest:hover { transform: translateY(var(--loft, 0px)) scale(.62) }
 #folder a { position: absolute; inset: 0; color: #fff; text-decoration: none; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff) }
@@ -241,6 +306,31 @@ footer span { margin-left: auto; color: #555 }
 @keyframes thud { 25% { transform: scale(1.05, .93) } }
 #rain { position: fixed; z-index: 36; inset: 0; width: 100%; height: 100%; pointer-events: none }
 
+@media (max-width: 820px), (max-width: 1100px) and (orientation: portrait) {
+  /* kollasjen i to spalter. Hvert rom er det samme som på Mac, bare med egen målestokk */
+  .pin { --w: calc(100vw - 24px) }
+  .board { aspect-ratio: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; gap: 10px }
+  .t { --u: 4.1cqw; --r: 16px; grid-area: auto / span 2 }
+  .t-film { order: 0; aspect-ratio: 16 / 9 }
+  .t-full { --u: 3.5cqw; order: 1; margin-top: 6.5cqw; aspect-ratio: 28.5 / 13.4 }
+  .t-post, .t-pull { --u: 2.55cqw; order: 2; grid-area: auto / span 1; height: 68cqw }
+  .t-pull .words { right: calc(var(--u) * 1.1); padding: calc(var(--u) * 1) }
+  .t-tape { order: 3; aspect-ratio: 24.2 / 18.6 }
+  .t-sound { order: 4; aspect-ratio: 24.2 / 18.6 }
+  .t-frame, .t-box { --u: 2.42cqw; order: 5; grid-area: auto / span 1; height: 41.6cqw }
+  .t-box .fig { height: calc(var(--u) * 15.8); margin-left: calc(var(--u) * -.96) }          /* støvlene stikker så vidt ut, ikke ned i tittelen under */
+  .t-frame h2 { font-size: calc(var(--u) * 2.15) }
+  .t-frame p { font-size: calc(var(--u) * 1.35) }
+  .t-post h2 { font-size: calc(var(--u) * 1.95); white-space: nowrap }
+  .t-duct { order: 7; aspect-ratio: 24.2 / 13.4 }
+  .t-all { --u: 3.06cqw; order: 6; aspect-ratio: 32.7 / 13.6 }
+  .t-free { order: 8; aspect-ratio: 24.2 / 13.6 }
+}
+@media (min-width: 600px) and (max-width: 820px), (min-width: 600px) and (max-width: 1100px) and (orientation: portrait) {
+  /* nettbrett: de store rommene to og to */
+  .t-tape, .t-sound, .t-duct, .t-free { --u: 2.04cqw; grid-area: auto / span 1; aspect-ratio: auto; height: 37.6cqw }
+  .t-duct, .t-free { height: 27.6cqw }
+}
 @media (max-width: 820px) {
   #bar .wide { display: none }
   h1 { font-size: 14.2vw }
@@ -251,14 +341,6 @@ footer span { margin-left: auto; color: #555 }
   .museum .plaque { position: static; width: auto; padding: 16px var(--pad) 0 }
   .museum .loot img { object-position: 97% 50% }
   .work .keys { left: 50%; bottom: auto; top: calc(var(--band) - 1.6 * clamp(54px, 6.6vw, 92px)) }
-  .load { width: 190vw; margin-left: -45vw }
-  .ride { width: 128vw; margin-left: -14vw }
-  .js .post { height: 240vh }
-  .cards img { width: min(21vw, 13svh) }
-  .bag { height: min(56%, 118vw) }
-  .cleaning { aspect-ratio: 1 / 1.6 }
-  .cleaning .fig { width: 92%; left: -4% }
-  .menu { top: 0; right: 16px }
   .end .actions { padding: 0 var(--pad) }
   .end .btn { padding-inline: 1.05em }
   .boot .fig { width: 150%; margin-left: -25% }
@@ -275,24 +357,15 @@ footer span { margin-left: auto; color: #555 }
 }
 @media (prefers-reduced-motion: reduce) {
   .btn, #play svg, #siren, #folder, #folder * { transition: none !important }
+  .t-box .fig { animation: none }
   .js .burn { opacity: 1 }
   .js .burn.in, .dusted { animation: none }
-  .js .post { height: auto }
-  .stick { position: relative }
 }
 @media (max-width: 400px) {
   #bar nav { gap: 10px; font-size: 15px }
   #bar .pill { padding-inline: 12px }
 }
 @media (max-width: 340px) { #bar a[data-film] { display: none } }
-/* telefonen på siden: innlegget og bagen skal få plass i ett bilde */
-@media (max-height: 560px) and (orientation: landscape) {
-  .stick { min-height: 0; padding-top: calc(var(--bar) + 6px) }
-  .stick h2 { font-size: min(4.4vw, 34px) }
-  .stick h2 br, .stick .lead { display: none }
-  .bagging { margin-top: 6px }
-  .cards img { width: clamp(56px, 21svh, 96px) }
-}
 @media (min-width: 821px) and (max-height: 780px) { .museum .plaque { bottom: 18px; padding: 15px 24px 19px } .plate { bottom: 18px } .plaque .lead { margin-top: .5em } .plaque .actions { margin-top: 13px } }
 @media (min-width: 821px) and (max-width: 1279px) { :root:has(#folder.up) .plate { opacity: 0 } }
 @media (min-width: 821px) and (max-width: 1160px) {

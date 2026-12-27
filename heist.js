@@ -71,12 +71,14 @@
   }
 
   // ---------- mappen ----------
-  const folder = $('#folder'), katch = $('.catch', folder), said = $('#said'); let total = 0, rest, loft = 0;                    // loft: på mobil løftes mappen opp i bildet på toppen, så den ikke dekker teksten under
+  const folder = $('#folder'), katch = $('.catch', folder), said = $('#said'); let total = 0, rest, loft = 0, mini = false;                    // loft: på mobil løftes mappen opp i bildet på toppen, så den ikke dekker teksten under
   const mouth = () => { const r = folder.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * .2] };
-  const target = () => { const w = small ? 150 : 186, h = small ? 108 : 134, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - loft - h * .77] };
+  const target = () => { const z = mini ? .62 : 1, w = (small ? 150 : 186) * z, h = (small ? 108 : 134) * z, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - loft - h * .77] };
   const hoist = y => { loft = y; folder.style.setProperty('--loft', -y + 'px') };
   addEventListener('scroll', () => { if (loft && scrollY > 40 && folder.classList.contains('rest')) hoist(0) }, { passive: true });      // ned i hjørnet igjen når man blar videre
+  addEventListener('scroll', () => { if (!mini && scrollY > innerHeight * .45 && folder.classList.contains('up')) { mini = true; folder.classList.add('mini') } }, { passive: true });      // tok du fisken og blar videre med en gang, krymper den også
   function open(el) {
+    mini = !el?.closest?.('.museum'); folder.classList.toggle('mini', mini);      // liten i kollasjen, der hjørnet er fullt av tekst
     hoist(small && el?.closest?.('.museum') ? clamp(innerHeight - el.getBoundingClientRect().bottom - 6, 0, Math.max(0, innerHeight - 240)) : 0);
     clearTimeout(rest); folder.classList.remove('rest', 'ok'); katch.classList.remove('in'); folder.classList.add('up'); folder.setAttribute('aria-hidden', 'false');
   }
@@ -129,15 +131,15 @@
   document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('loot')) { e.preventDefault(); grab(e.target) } });
   function nearest() {
     const seen = el => { const r = el?.getBoundingClientRect(); return r && r.bottom > 80 && r.top < innerHeight - 40 ? r : null };      // aldri noe som er rullet ut av syne
-    if (seen(aim)) return aim; const f = document.activeElement?.closest?.('.loot'); if (seen(f)) return f; let b, d = 1e9;
-    for (const el of $$('.loot')) { const r = seen(el), y = r && Math.abs((r.top + r.bottom) / 2 - innerHeight / 2); if (r && y < d) { d = y; b = el } } return b;
+    if (seen(aim)) return aim; const f = document.activeElement?.closest?.('.loot'); if (seen(f)) return f; let b, d = 1e9; const near = recent() && at;                      // i kollasjen ligger mye side om side: da gjelder det som er nærmest pekeren
+    for (const el of $$('.loot')) { const r = seen(el), y = r && (near ? Math.hypot(Math.max(r.left - at[0], 0, at[0] - r.right), Math.max(r.top - at[1], 0, at[1] - r.bottom)) : Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)); if (r && y < d) { d = y; b = el } } return b;
   }
 
   // ---------- tastene ----------
   // Tre veier inn: trykk på tastene på skjermen, ⌃⌥S uten Grabbit (siden ser S-en), og ⌃⌥S med Grabbit (appen tar
   // S-en, så siden ser bare ⌃⌥). Da går kuppet når ⌃⌥ slippes, eller når de har vært nede en stund.
   const caps = Object.fromEntries($$('i', keys).map(k => [k.dataset.key, k])), show = (k, on) => { caps[k].classList.toggle('down', on); window.Gang?.press?.(k, on ? 1 : 0) };
-  let spent = false, since = 0, mouse = -1e9, hold, lift, playing = false, held = {};
+  let at = null, spent = false, since = 0, mouse = -1e9, hold, lift, playing = false, held = {};
   const recent = () => performance.now() - mouse < 60000;                   // bare med mus: VoiceOver bruker også ⌃⌥
   const push = async (k, pause) => { if (!caps[k].classList.contains('down') && window.Gang?.press?.(k, -1)) { await wait(150); Gang.press(k, 1); await wait(45) } show(k, true); await wait(pause) };      // hånden løftes først, så smeller den ned
   const tapS = () => { show('s', true); setTimeout(() => show('s', false), 280) };
@@ -145,7 +147,7 @@
   function fire() { if (spent || !recent()) return; spent = true; clearTimeout(hold); tapS(); grab(nearest()) }
   // Med ⌃⌥ nede ligger bildet usynlig under pekeren, så appen finner det også når pekeren er litt utenfor.
   function lay(el) {
-    clearTimeout(lift); if (cover || !el || el.dataset.kind === 'sound' || !under || under.closest?.('.loot, .screening, video')) return;
+    clearTimeout(lift); if (cover || !el || el.dataset.kind === 'sound' || !under || under.closest?.('.loot, .screen, video')) return;
     const m = $('img, video', el); if (!m) return; cover = document.createElement(m.tagName);
     for (const a of ['src', 'srcset', 'sizes']) if (m.hasAttribute(a)) cover.setAttribute(a, m.getAttribute(a));
     if (el.dataset.full) cover.src = el.dataset.full; if (m.tagName === 'VIDEO') { cover.preload = 'auto'; cover.muted = true }
@@ -164,7 +166,7 @@
     else if (both && !/^(Control|Alt)/.test(e.key)) { spent = true; clearTimeout(hold) }
   });
   addEventListener('keyup', e => { if (e.code === 'KeyS') show('s', false); mods(e.ctrlKey, e.altKey, e.metaKey) });
-  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = performance.now(); mods(e.ctrlKey, e.altKey, e.metaKey) } }, { passive: true });
+  addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = performance.now(); at = [e.clientX, e.clientY]; mods(e.ctrlKey, e.altKey, e.metaKey) } }, { passive: true });
   addEventListener('blur', () => { show('s', false); mods(false, false, false) });
   addEventListener('resize', () => { spent = true; clearTimeout(hold) });
   // ⌃ og klikk er høyreklikk på Mac. På bildene og tastene er det et vanlig trykk. Vanlig høyreklikk er som før.
