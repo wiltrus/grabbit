@@ -13,6 +13,10 @@ struct News {
 
     /// The newest first. Only what someone would want to try. An update without any of it gets a notification.
     static let all = [
+        News(version: "0.9.0", title: "The credit comes along",
+             text: "The photographer, the caption and a link to the page\nare saved inside the file, when the page has them.", film: "credit", still: 3.6),
+        News(version: "0.9.0", title: "No more WebP",
+             text: "Pictures are saved as JPEG or PNG,\nso they open in every program.", film: "webp", still: 3.6),
         News(version: "0.8.0", title: "Pull the rabbit down",
              text: "Drag it from the menu bar onto a picture or a video,\nlet go, and it runs off with the loot.", film: "pull", still: 3.1),
     ]

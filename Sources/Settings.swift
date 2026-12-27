@@ -21,6 +21,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var connections: (@escaping ([String: String]) -> Void) -> Void = BrowserBridge.connections
 
     private(set) var window: NSWindow?
+    private var groups: NSView?
+    /// How tall it can be. Set by the previews, to try a small screen.
+    var room: CGFloat?
     private let shortcutButton = NSButton()
     private lazy var resetButton = NSButton(title: "Reset", target: self, action: #selector(resetShortcut))
     private let shortcutNote = SettingsWindow.note()
@@ -169,9 +172,29 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         qualityPopup.setAccessibilityLabel("Video quality")
         cookiesPopup.setAccessibilityLabel("Use login")
 
-        window.contentView = groups
-        window.center()
+        // On a small screen the window is only as tall as there's room for, and the rest scrolls.
+        let page = PageView(), scroll = NSScrollView()
+        for view in [page, groups] { view.translatesAutoresizingMaskIntoConstraints = false }
+        page.addSubview(groups)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay  // Always beside the switches otherwise, for those who use a mouse.
+        scroll.documentView = page
+        // As short as it can be, which is what fittingSize measures.
+        let short = page.heightAnchor.constraint(equalToConstant: 0)
+        short.priority = .fittingSizeCompression
+        NSLayoutConstraint.activate([
+            short,
+            groups.topAnchor.constraint(equalTo: page.topAnchor),
+            groups.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            groups.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            groups.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+        ])
+        self.groups = groups
+        window.contentView = scroll
         self.window = window
+        fit()
+        window.center()
     }
 
     private static func note(_ text: String = "", width: CGFloat = 250) -> NSTextField {
@@ -223,11 +246,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         return plate
     }
 
-    /// A note can take another line, so the window follows.
+    /// A note can take another line, so the window follows, as far as the screen goes.
     private func fit() {
-        guard let window, let content = window.contentView else { return }
-        content.layoutSubtreeIfNeeded()
-        let size = content.fittingSize
+        guard let window, let groups, let content = window.contentView else { return }
+        groups.layoutSubtreeIfNeeded()
+        let screen = room ?? (window.screen ?? NSScreen.main).map { window.contentRect(forFrameRect: $0.visibleFrame).height }
+        let size = NSSize(width: SettingsWindow.width, height: min(groups.fittingSize.height, screen ?? .infinity))
         if abs(size.height - content.frame.height) > 0.5 { window.setContentSize(size) }
     }
 
@@ -516,4 +540,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let text = String(utf16CodeUnits: chars, count: length).uppercased()
         return text.unicodeScalars.allSatisfy { $0.value >= 0x20 } ? text : nil
     }
+}
+
+/// Begins at the top, where a view in a scroll view otherwise begins at the bottom.
+private final class PageView: NSView {
+    override var isFlipped: Bool { true }
 }

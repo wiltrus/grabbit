@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Makes the short films in assets/news, for the window that tells what is new after an update (Sources/News.swift).
-# Each folder in scripts/news draws one. Needs ffmpeg. Give a name to make only that one.
+# Each folder in scripts/news draws one, with what they share in scripts/news/Film.swift. Needs ffmpeg. Give a name to make only that one.
 #
 #   scripts/news.sh [name]
 set -euo pipefail
@@ -11,9 +11,9 @@ mkdir -p assets/news build/obj
 for folder in scripts/news/${1:-*}(/); do
     name=${folder:t}
     draw=build/obj/news-$name
-    newer=(Sources/*.swift(Nom[1]) "$folder/main.swift")
-    if [[ ! -x $draw || $newer[1] -nt $draw || $newer[2] -nt $draw ]]; then
-        swiftc -O -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) "$folder/main.swift" -o "$draw"
+    newer=(Sources/*.swift(Nom[1]) scripts/news/Film.swift "$folder/main.swift")
+    if [[ ! -x $draw || $newer[1] -nt $draw || $newer[2] -nt $draw || $newer[3] -nt $draw ]]; then
+        swiftc -O -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) scripts/news/Film.swift "$folder/main.swift" -o "$draw"
     fi
     # H.264, which every Mac with macOS 13 plays without effort. Without setparams nobody writes down that these are sRGB
     # colours, and macOS shows them too light.
