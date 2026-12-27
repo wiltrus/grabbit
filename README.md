@@ -5,7 +5,7 @@
 <p align="center"><b>Point at a picture or video in your browser, press ⌃⌥S, and it's saved on your Mac.</b><br>
 A free menu-bar app for macOS 13 and later.</p>
 
-<p align="center"><a href="https://github.com/wiltrus/grabbit/releases/latest"><b>Download Grabbit</b></a></p>
+<p align="center"><a href="https://github.com/wiltrus/grabbit/releases/latest"><b>Download Grabbit</b></a> &nbsp;·&nbsp; <a href="https://wiltrus.github.io/grabbit/"><b>See the website</b></a></p>
 
 <p align="center"><img src="docs/images/demo.gif" width="720" alt="Point at a picture on a web page, press ⌃⌥S, and the picture lands in your Grabbit folder with a green check mark"></p>
 
