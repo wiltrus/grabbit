@@ -59,4 +59,10 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 Build from source, tests, layout and releases: [docs/development.md](docs/development.md). Support for another site takes one small JSON file: [docs/adding-a-site.md](docs/adding-a-site.md).
 
-MIT license, see [LICENSE](LICENSE). The download also carries Python, yt-dlp, gallery-dl, QuickJS-ng and FFmpeg under their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## License
+
+Copyright © 2026 Marcus Wilter. Grabbit's code is free software under the [GNU General Public License, version 3](LICENSE). You may use it, change it and pass it on. If you pass on a changed version, its code has to be open under the same license.
+
+**The name Grabbit, the rabbit logo, the films, and their music and sounds are not covered by that license.** You may pass on Grabbit unchanged, with its name and logo. Your own version needs another name and another logo. Ask before you use the films, the music or the sounds.
+
+Versions up to and including 0.8.0 were released under the MIT License. The download also carries Python, yt-dlp, gallery-dl, QuickJS-ng and FFmpeg under their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
