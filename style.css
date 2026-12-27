@@ -225,9 +225,9 @@ footer span { margin-left: auto; color: #555 }
 
 /* ---- mappen ---- */
 #folder { position: fixed; z-index: 35; right: max(18px, 2.4vw); bottom: 20px; width: 186px; height: 134px; transform: translateY(190%); transition: transform .5s var(--e); transform-origin: 100% 100% }
-#folder.up { transform: none }
-#folder.up.rest { transform: scale(.52) }
-#folder.up.rest:hover { transform: scale(.62) }
+#folder.up { transform: translateY(var(--loft, 0px)) }
+#folder.up.rest { transform: translateY(var(--loft, 0px)) scale(.52) }
+#folder.up.rest:hover { transform: translateY(var(--loft, 0px)) scale(.62) }
 #folder a { position: absolute; inset: 0; color: #fff; text-decoration: none; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff) }
 #folder .back { position: absolute; inset: 14px 0 0; background: #0a0a0a; border-radius: 10px }
 #folder .back::before { content: ""; position: absolute; left: 0; top: -14px; width: 42%; height: 30px; background: inherit; border-radius: 9px }

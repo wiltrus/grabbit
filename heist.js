@@ -71,10 +71,15 @@
   }
 
   // ---------- mappen ----------
-  const folder = $('#folder'), katch = $('.catch', folder), said = $('#said'); let total = 0, rest;
+  const folder = $('#folder'), katch = $('.catch', folder), said = $('#said'); let total = 0, rest, loft = 0;                    // loft: på mobil løftes mappen opp i bildet på toppen, så den ikke dekker teksten under
   const mouth = () => { const r = folder.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * .2] };
-  const target = () => { const w = small ? 150 : 186, h = small ? 108 : 134, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - h * .77] };
-  function open() { clearTimeout(rest); folder.classList.remove('rest', 'ok'); katch.classList.remove('in'); folder.classList.add('up'); folder.setAttribute('aria-hidden', 'false') }
+  const target = () => { const w = small ? 150 : 186, h = small ? 108 : 134, m = Math.max(18, innerWidth * .024); return [root.clientWidth - m - w / 2, innerHeight - 20 - loft - h * .77] };
+  const hoist = y => { loft = y; folder.style.setProperty('--loft', -y + 'px') };
+  addEventListener('scroll', () => { if (loft && scrollY > 40 && folder.classList.contains('rest')) hoist(0) }, { passive: true });      // ned i hjørnet igjen når man blar videre
+  function open(el) {
+    hoist(small && el?.closest?.('.museum') ? clamp(innerHeight - el.getBoundingClientRect().bottom - 6, 0, Math.max(0, innerHeight - 240)) : 0);
+    clearTimeout(rest); folder.classList.remove('rest', 'ok'); katch.classList.remove('in'); folder.classList.add('up'); folder.setAttribute('aria-hidden', 'false');
+  }
   function thud() { folder.classList.remove('thud'); void folder.offsetWidth; folder.classList.add('thud') }
   function receive(src, n = 1, what = 'picture', q = false) {
     const x = katch.getContext('2d'), k = Math.min(336 / src.width, 276 / src.height), w = src.width * k, h = src.height * k; x.clearRect(0, 0, 360, 300); x.fillStyle = '#fff'; x.fillRect((360 - w) / 2 - 12, 0, w + 24, h + 24); x.drawImage(src, (360 - w) / 2, 12, w, h);
@@ -98,7 +103,7 @@
   }
   /** hele innlegget: alle bildene som synes, går i mappen etter hverandre */
   async function whole(el) {
-    el._busy = true; el.classList.add('aim'); await wait(160); el.classList.remove('aim'); open();
+    el._busy = true; el.classList.add('aim'); await wait(160); el.classList.remove('aim'); open(el);
     const all = $$('img', el).filter(i => { const r = i.getBoundingClientRect(); return i.naturalWidth && r.width > 8 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(i).visibility !== 'hidden' && +getComputedStyle(i).opacity > .1 });
     if (!all.length) { el._busy = false; folder.classList.add('rest'); return }
     const src = all.map(tilted), n = setInterval(thud, 170);
@@ -109,7 +114,7 @@
   let quiet = false;                                                        // når kuppet går av seg selv: tittelen blir stående, og skjermleseren sier ingenting
   async function grab(el) {
     if (!el || el._busy) return; const q = quiet; quiet = false; if (el.dataset.kind === 'post') return whole(el); el._busy = true; el.classList.add('aim'); el.dispatchEvent(new CustomEvent('grabbed')); await wait(110);
-    const src = shot(el), r = el.getBoundingClientRect(); open(); el.classList.remove('aim'); el.classList.add('gone');
+    const src = shot(el), r = el.getBoundingClientRect(); open(el); el.classList.remove('aim'); el.classList.add('gone');
     const n = setInterval(thud, 170); setTimeout(() => clearInterval(n), 1900);
     await dissolve(src, r, target, { inn: el }); receive(src, 1, el.dataset.kind, q); $('.hero').classList.toggle('done', !q && !!el.closest('.hero'));
     await wait(1700); back(el); await wait(1200); $('.hero').classList.remove('done');
@@ -218,7 +223,7 @@
     if (el.dataset.kind === 'post') { if (S) { S.mode = 'run'; S.vy = 420; S.vx *= .2 } return whole(el) }
     el._busy = true; const src = shot(el), x = loot.getContext('2d'), k = Math.min(180 / src.width, 180 / src.height); x.clearRect(0, 0, 180, 180); x.drawImage(src, (180 - src.width * k) / 2, (180 - src.height * k) / 2, src.width * k, src.height * k); loot.style.display = 'block';
     el.dispatchEvent(new CustomEvent('grabbed')); el.classList.add('gone'); const n = document.createElement('div'); n.className = 'iou'; n.innerHTML = `<b>IOU 1 ${el.dataset.kind}</b>`; el.append(n); if (S) { S.mode = 'run'; S.vy = 420; S.vx *= .2 }
-    await wait(800); open(); await wait(450); receive(src, 1, el.dataset.kind); await wait(3400); back(el);
+    await wait(800); open(el); await wait(450); receive(src, 1, el.dataset.kind); await wait(3400); back(el);
   }
   async function send() { const el = nearest(); if (!el) { if (S) S.mode = 'run'; return } start(); const r = el.getBoundingClientRect(); drag = { x: r.left + r.width / 2, y: clamp(r.top + r.height * .6, 100, innerHeight - 60), x0: -99, y0: -99 }; S.mode = 'drag'; setAim(el); await wait(still ? 50 : 620); drag = null; setAim(null); take(el) }
   for (const el of [home, hand]) { el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', () => up()); el.addEventListener('pointercancel', () => up(true)) }
