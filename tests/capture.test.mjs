@@ -1112,3 +1112,72 @@ test("The shortcut never takes the whole page", () => {
     // Off unless the app asks for it, and then only once in the file.
     assert.equal(script.split("/*WHOLE PAGE*/false").length, 2)
 })
+
+// What the page says about the picture, as it is sent along with its link.
+const said = link => Object.fromEntries(link.split("&grabbit-").slice(1).map(part => part.split("="))
+    .filter(([name]) => ["caption", "credit", "author", "rights"].includes(name)).map(([name, text]) => [name, decodeURIComponent(text)]))
+
+test("What it says under a picture goes along: the words, and who took it", () => {
+    const at = html => said(run("https://news.example/a", html, "#x"))
+    assert.deepEqual(at(`<figure><img id=x src="/a.jpg"><figcaption>Kongen på slottet. <span class="byline">Foto: Kari Nordmann / NTB</span></figcaption></figure>`),
+        { caption: "Kongen på slottet. Foto: Kari Nordmann / NTB", credit: "Foto: Kari Nordmann / NTB" })
+    assert.deepEqual(at(`<figure><img id=x src="/a.jpg"><figcaption>Isroser <span itemprop="author">(Foto: Yngve Vogt)</span></figcaption></figure>`),
+        { caption: "Isroser (Foto: Yngve Vogt)", author: "(Foto: Yngve Vogt)" })
+    // The credit is further out than the words, and there's no name for it but the agency's.
+    assert.deepEqual(at(`<div><figure><div><img id=x src="/a.jpg"><span>Getty Images</span></div></figure></div>`), { credit: "Getty Images" })
+    // For those who can't see it, but not the name of the file.
+    assert.deepEqual(at(`<img id=x src="/a.jpg" alt="En hund på stranda">`), { caption: "En hund på stranda" })
+    assert.deepEqual(at(`<img id=x src="/a.jpg" alt="IMG 20261227 a.jpg">`), {})
+    // Who wrote the story isn't who took the picture.
+    assert.deepEqual(at(`<article><img id=x src="/a.jpg"><p class="byline">Ola Nordmann</p></article>`), {})
+})
+
+test("What it says about another picture never goes along", () => {
+    const html = `<div class="gallery"><figure><img id=x src="/a.jpg"></figure>
+        <figure><img id=y src="/b.jpg"><figcaption>Den andre. Foto: Kari Nordmann</figcaption></figure></div>`
+    assert.deepEqual(said(run("https://news.example/a", html, "#x")), {})
+    assert.deepEqual(said(run("https://news.example/a", html, "#y")), { caption: "Den andre. Foto: Kari Nordmann" })
+    // Two sizes of the same one, or an empty one that waits, aren't another.
+    const same = `<figure><img id=x src="/photo-one-1_w1200.jpg"><img src="/photo-one-1_w300.jpg"><img src="/grey-placeholder.png"><figcaption>Den ene</figcaption></figure>`
+    assert.deepEqual(said(run("https://news.example/a", same, "#x")), { caption: "Den ene" })
+    const other = same.replace("one-1_w300", "one-2_w300")
+    assert.deepEqual(said(run("https://news.example/a", other, "#x")), {})
+})
+
+test("What the page tells search engines about the picture goes along", () => {
+    const html = `<script type="application/ld+json">{"@graph":[{"@type":"ImageObject","contentUrl":"https://news.example/a.jpg","creditText":"NTB",
+        "creator":{"@type":"Person","name":"Kari Nordmann"},"license":"https://creativecommons.org/licenses/by/4.0/","caption":"<b>Kongen</b> på slottet"},
+        {"@type":"ImageObject","url":"https://news.example/b.jpg","creditText":"AP"}]}</script><img id=x src="/a.jpg">`
+    assert.deepEqual(said(run("https://news.example/a", html, "#x")),
+        { credit: "NTB", author: "Kari Nordmann", rights: "https://creativecommons.org/licenses/by/4.0/", caption: "Kongen på slottet" })
+})
+
+test("Wikimedia's page about a file says who made it", () => {
+    const html = `<div class="fullImageLink"><a href="https://upload.wikimedia.org/wikipedia/commons/4/45/Cup.jpg"><img id=x src="https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/Cup.jpg/800px-Cup.jpg"></a></div>
+        <table><tr><td id="fileinfotpl_desc">Description</td><td><div class="description en">English: A cup of coffee.</div></td></tr>
+        <tr><td id="fileinfotpl_aut">Author</td><td>Julius Schorzman</td></tr></table>
+        <span class="licensetpl_short">CC BY-SA 2.0</span><span class="licensetpl_link">https://creativecommons.org/licenses/by-sa/2.0</span>`
+    assert.deepEqual(said(run("https://commons.wikimedia.org/wiki/File:Cup.jpg", html, "#x")),
+        { author: "Julius Schorzman", caption: "A cup of coffee.", rights: "CC BY-SA 2.0, https://creativecommons.org/licenses/by-sa/2.0" })
+})
+
+test("The link ends in a way that survives being read out of a text", () => {
+    const link = run("https://news.example/a", `<figure><img id=x src="/a.jpg"><figcaption>Bergen (arkiv).</figcaption></figure>`, "#x")
+    assert.match(link, /%28arkiv%29%2e$/)
+})
+
+test("A post is asked about at its site, and the rabbit's light doesn't wait for any of this", () => {
+    const figure = `<figure><img id=x src="/a.jpg"><figcaption>Kongen</figcaption></figure>`
+    assert.equal(run("https://www.instagram.com/p/AAA111/", figure, "#x"), "https://www.instagram.com/p/AAA111/")
+    const { document, location } = new JSDOM(figure, { url: "https://news.example/a" }).window
+    assert.deepEqual(said(resolve(sites, location, document, document.querySelector("#x"), { live: true }).link), {})
+})
+
+test("The whole page: what it says comes last, after the picture as shown", () => {
+    const html = `<figure><a href="/large.jpg"><img src="/small.jpg" width=300 height=200></a><figcaption>Foto: Kari Nordmann</figcaption></figure>
+        <img src="/b.jpg" width=300 height=200><img src="/c.jpg" width=300 height=200 alt="En hund på stranda">`
+    const { document, location } = new JSDOM(html, { url: "https://news.example/a" }).window
+    const at = "https://news.example/"
+    assert.deepEqual(resolve(sites, location, document, null, true).links, [
+        at + "large.jpg#" + at + "small.jpg#&grabbit-caption=Foto%3A%20Kari%20Nordmann", at + "b.jpg", at + "c.jpg##&grabbit-caption=En%20hund%20p%C3%A5%20stranda"])
+})

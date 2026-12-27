@@ -12,6 +12,8 @@ struct Grab: Codable, Hashable {
     var site: String?
     /// Who posted it, when the downloader could tell.
     var account: String?
+    /// Whose picture it is, when the page says: "Kari Nordmann / NTB".
+    var by: String?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
     static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
@@ -44,7 +46,7 @@ struct Grab: Codable, Hashable {
             ?? urls.first?.lastPathComponent ?? "Grab"
     }
 
-    /// A credit line for a caption: "Photo: @natgeo / Instagram".
+    /// A credit line for a caption: "Photo: @natgeo / Instagram", or "Photo: Kari Nordmann / NTB".
     var credit: String {
         let kinds = urls.map { $0.pathExtension.lowercased() }
         let videos = kinds.filter(Grab.videoExtensions.contains).count
@@ -54,13 +56,13 @@ struct Grab: Codable, Hashable {
             : videos == files.count ? (files.count > 1 ? "Videos" : "Video") : "Photos and video"
         // "X (Twitter)" is credited as X.
         let site = siteName?.replacingOccurrences(of: #"\s*\(.*\)$"#, with: "", options: .regularExpression)
-        let source = [handle, site].compactMap { $0 }.joined(separator: " / ")
+        let source = by?.nonEmpty ?? [handle, site].compactMap { $0 }.joined(separator: " / ")
         return source.isEmpty ? kind : "\(kind): \(source)"
     }
 
     /// What the search field looks through.
     var searchText: String {
-        ([siteName, account, handle, page] + urls.map(\.lastPathComponent)).compactMap { $0 }.joined(separator: " ")
+        ([siteName, account, handle, by, page] + urls.map(\.lastPathComponent)).compactMap { $0 }.joined(separator: " ")
     }
 }
 
@@ -105,9 +107,9 @@ final class History {
     /// Adds a grab at the top. The same files again move their entry to the top instead. So do more
     /// files that include them, when the rest of a post came through later, and fewer, when some of
     /// them were deleted in Finder.
-    func record(files: [String], page: String?, site: String?, account: String?, date: Date = Date()) {
+    func record(files: [String], page: String?, site: String?, account: String?, by: String? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
-        var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account)
+        var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
         let paths = Set(files)
         let samePost = { (old: Grab) in paths.isSuperset(of: old.files) || paths.isSubset(of: old.files) }
         if let old = grabs.first(where: samePost) {
@@ -116,6 +118,7 @@ final class History {
             grab.page = page ?? old.page
             grab.site = site ?? old.site
             grab.account = account ?? old.account
+            grab.by = by ?? old.by
         }
         grabs.insert(grab, at: 0)
         if grabs.count > History.limit { grabs.removeLast(grabs.count - History.limit) }

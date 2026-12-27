@@ -25,11 +25,17 @@ save = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(save)
 
 
+def AS_IT_CAME():
+    """The settings for tests that look at what was fetched: nothing is written in the files, or made of them."""
+    return {"details": False, "commonPictures": False}
+
+
 class Source(unittest.TestCase):
     def test_no_name_is_used_twice(self):
         """Python keeps the last of two functions with the same name, and says nothing. Two branches had one each."""
         tree = ast.parse((ROOT / "save.py").read_text())
         names = [node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+        names += [target.id for node in tree.body if isinstance(node, ast.Assign) for target in node.targets if isinstance(target, ast.Name)]
         self.assertEqual(sorted(names), sorted(set(names)))
 
 
@@ -140,7 +146,7 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in_link("https://www.threads.com/@natgeo/post/abc"), "natgeo")
         self.assertIsNone(save.account_in_link("https://www.linkedin.com/feed/update/urn:li:activity:1/"))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
-                mock.patch.object(save, "load_config", dict), \
+                mock.patch.object(save, "load_config", AS_IT_CAME), \
                 mock.patch.object(save, "build_commands",
                                   return_value=([(["/bin/sh", "-c", "mkdir -p p; printf a > p/1.jpg"], "p")], [])), \
                 mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
@@ -305,9 +311,9 @@ class Results(unittest.TestCase):
         answer = save.result(True, "Saved", ["/a.jpg"], page="https://example.com/p", site="example.com",
                              account="someone")
         self.assertEqual(answer, {"ok": True, "message": "Saved", "files": ["/a.jpg"], "reason": None,
-                                  "page": "https://example.com/p", "site": "example.com", "account": "someone"})
+                                  "page": "https://example.com/p", "site": "example.com", "account": "someone", "credit": None})
         # Older fields keep their meaning, and the new ones are always there.
-        self.assertEqual(set(save.result(False, "No")), {"ok", "message", "files", "reason", "page", "site", "account"})
+        self.assertEqual(set(save.result(False, "No")), {"ok", "message", "files", "reason", "page", "site", "account", "credit"})
 
     def test_a_settings_file_that_makes_no_sense(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "SUPPORT", Path(tmp)):
@@ -343,7 +349,7 @@ class Results(unittest.TestCase):
                 return [(["/bin/sh", "-c", "mkdir v; cp sound.wav v/1.wav"], "v")], []
             with self.subTest(ok=ok), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "build_commands", commands), \
-                    mock.patch.object(save, "load_config", dict), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), \
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
                 answer = save.download(post)
                 self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "sound"))
@@ -357,7 +363,7 @@ class Results(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             if not folder:
                 folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-            for name, what in {"ROOT": folder, "build_commands": commands, "load_config": dict, "needs_conversion": lambda p: False,
+            for name, what in {"ROOT": folder, "build_commands": commands, "load_config": AS_IT_CAME, "needs_conversion": lambda p: False,
                                "with_extras": lambda cmd, sub: cmd, **({"mime_type": kinds} if kinds else {})}.items():
                 stack.enter_context(mock.patch.object(save, name, what))
             answer = save.download(save.generic(link))
@@ -408,7 +414,7 @@ class Results(unittest.TestCase):
                 return [(["/bin/sh", "-c", script], "v")], []
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "build_commands", commands), \
-                    mock.patch.object(save, "load_config", dict), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), \
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
                 self.assertEqual(save.download(post)["reason"], reason)
 
@@ -561,7 +567,7 @@ class PartialPosts(unittest.TestCase):
             if count:
                 script += f"""printf '{{"count": {count}}}' > g/{n}.jpg.json; """
         commands = [(["/bin/sh", "-c", script + f"exit {code}"], "g")]
-        with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", dict), \
+        with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", AS_IT_CAME), \
                 mock.patch.object(save, "build_commands", return_value=(commands, [])), \
                 mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
                 mock.patch.object(save, "day", lambda: day):
@@ -661,6 +667,7 @@ class PicturePages(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "run_download", run), mock.patch.object(save, "mime_type", kind), \
+                mock.patch.object(save, "load_config", AS_IT_CAME), \
                 mock.patch.object(save, "page_picture", return_value=self.THUMB) as preview:
             answer = save.download(save.generic(self.THUMB if direct else page))
             if direct:
@@ -1028,7 +1035,7 @@ class PageAgain(unittest.TestCase):
         page = "#grabbit-from=https%3A%2F%2Fchat.example.com%2Froom%3Fid%3D1"
         link = "https://files.example.net/private/whole.png" + page
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
-                mock.patch.object(save, "load_config", dict):
+                mock.patch.object(save, "load_config", AS_IT_CAME):
             first, again = (save.main("url", (text + page).encode()) for _ in range(2))
             self.assertEqual((first["ok"], first["site"], first["page"]), (True, "chat.example.com", "https://chat.example.com/room?id=1"))
             saved = Path(first["files"][0])
@@ -1048,7 +1055,7 @@ class PageAgain(unittest.TestCase):
         text = lambda width, height, seed=1: "data:image/png;base64," + save.base64.b64encode(drawing(width, height, seed)).decode()
         since = lambda page, rest: "#grabbit-from=" + urllib.parse.quote(page, safe="") + rest
         video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", dict):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", AS_IT_CAME):
             grab = lambda link: save.main("url", link.encode())
             where = " to " + Path(tmp).name
             names = lambda out: [re.sub(r"^[\d-]{10}_", "", Path(f).name) for f in out["files"]]
@@ -1107,7 +1114,7 @@ class PageAgain(unittest.TestCase):
                     Path(cmd[-1]).write_bytes(drawing(800, 800))
                 return mock.Mock(returncode=0)
             real, download = subprocess.run, save.run_download
-            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", dict), \
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", AS_IT_CAME), \
                     mock.patch.object(save, "run_download", fetch), mock.patch.object(save, "is_local", lambda host: host == "router.local"), \
                     mock.patch.object(save, "probe", return_value="Video: h264, 800x800, 25 fps, 25 tbr"), \
                     mock.patch.object(save, "tool", lambda name: "/bin/" + name), mock.patch.object(save.subprocess, "run", run):
@@ -1220,7 +1227,7 @@ class PageAgain(unittest.TestCase):
 
         times = iter(range(1000))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
-                mock.patch.object(save, "load_config", lambda: {"cookiesFrom": "chrome"}), \
+                mock.patch.object(save, "load_config", lambda: {**AS_IT_CAME(), "cookiesFrom": "chrome"}), \
                 mock.patch.object(save, "has_cookies", lambda b: True), \
                 mock.patch.object(save, "cookie_args", return_value=["--cookies", "x"]), \
                 mock.patch.object(save, "cookies_changed", lambda b: next(times)), \
@@ -1343,7 +1350,7 @@ class ManyVideos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "content_type", lambda *a: "text/html"), \
                 mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
-                mock.patch.object(save, "load_config", lambda: {}), mock.patch.object(save, "folder_name", lambda: "Refs"), \
+                mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda: "Refs"), \
                 mock.patch.object(save, "needs_conversion", lambda p: False), mock.patch.object(save, "run_download", run):
             out = save.download(save.generic_post("https://news.example/story"))
         self.assertTrue(out["ok"])
@@ -1444,6 +1451,189 @@ def drawing(width, height, seed=1, part=(0, 0, 1, 1), turned=False, faint=False)
     return png(width, height, rows)
 
 
+class SaidAboutFiles(unittest.TestCase):
+    """What the page says about a picture or a film goes in the file, and nothing else in it changes."""
+    SAID = {"creator": ["Kari Nordmann"], "credit": "Kari Nordmann / NTB", "caption": "Æøå & <b> \"test\"", "page": "https://example.com/a?b=1&c=2"}
+
+    def about(self, caption="", **more):
+        found = save.described_by({"caption": caption, **more})
+        return found.get("creator", []), found.get("credit", ""), found.get("caption", "")
+
+    def test_who_took_it(self):
+        """Lines as they were on news sites in December 2026."""
+        for line, people, credit, caption in (
+                ("Hilary Swank i New York i 2025. Foto: Chris Pizzello / AP / NTB", ["Chris Pizzello"], "Chris Pizzello / AP / NTB", "Hilary Swank i New York i 2025."),
+                ("En vælger i Beograd. (Foto: © Andrej Isakovic, AFP/Ritzau Scanpix)", ["Andrej Isakovic"], "Andrej Isakovic, AFP/Ritzau Scanpix", "En vælger i Beograd."),
+                ("A training site in Sudan [File: Bernat Armangue/AP]", ["Bernat Armangue"], "Bernat Armangue/AP", "A training site in Sudan"),
+                ("At sea [Scott Sanfilippo/ScottsCruises.com via Reuters]", ["Scott Sanfilippo"], "Scott Sanfilippo/ScottsCruises.com via Reuters", "At sea"),
+                ("Joe Biden speaks. (AP Photo/Evan Vucci)", ["Evan Vucci"], "AP Photo/Evan Vucci", "Joe Biden speaks."),
+                ("A firefighter runs. REUTERS/Mike Blake", ["Mike Blake"], "REUTERS/Mike Blake", "A firefighter runs."),
+                ("Smoke rises. Photo by Kevin Dietsch/Getty Images", ["Kevin Dietsch"], "Kevin Dietsch/Getty Images", "Smoke rises."),
+                ("Slottet (Foto: Lise Åserud og Terje Pedersen / NTB)", ["Lise Åserud", "Terje Pedersen"], "Lise Åserud og Terje Pedersen / NTB", "Slottet"),
+                ("Konge: Harald (89). Foto: Håkon Mosvold Larsen / NTB", ["Håkon Mosvold Larsen"], "Håkon Mosvold Larsen / NTB", "Konge: Harald (89)."),
+                ("Foto: Foto: Privat", [], "Privat", ""), ("Image source, Getty Images", [], "Getty Images", ""),
+                ("Ferga. Foto: Ibestad kommune", [], "Ibestad kommune", "Ferga.")):
+            self.assertEqual(self.about(line), (people, credit, caption), line)
+
+    def test_nothing_is_guessed(self):
+        """Who is in it isn't who took it, and a word like video or image says a lot of things."""
+        for line in ("Bilde av Fride Sørensen (foto)", "Foto av Ola Nordmann på fjellet", "In this image, Donald Trump speaks to the press",
+                     "VIDEO: Politiet rykket ut med flere patruljer.", "Final Images of Mars Show Cratered Landscape", "Bergen (arkivfoto)",
+                     "Jens Stoltenberg (t.v.) og Jonas Gahr Støre (t.h.)", "Han tok et foto: en laks", "Prisveksten i år. Kilde: SSB"):
+            self.assertEqual(self.about(line), ([], "", line))
+        # Two pictures in one: nobody knows whose the file is.
+        self.assertEqual(self.about("Foto: Ole Nilsen / AP. Foto: Bo Olsen / AFP")[0], [])
+        self.assertEqual(self.about(credit="NTB", caption="Politiet. Foto: TT")[:2], ([], "TT"))  # The line people read.
+        self.assertEqual(self.about(author="(Foto: NTNU)", caption="Isroser."), ([], "NTNU", "Isroser."))
+        self.assertEqual(self.about(author="Lars Mæhlum", credit="Nusfjord"), (["Lars Mæhlum"], "Lars Mæhlum", ""))
+        self.assertEqual(self.about(credit="Getty Images", caption="Getty Images Villagers walk."), ([], "Getty Images", "Villagers walk."))
+
+    def test_the_link_brings_it(self):
+        link = ("https://example.com/a.jpg#grabbit-from=https%3A%2F%2Fexample.com%2Fp&grabbit-picture&grabbit-caption=Et%20sted%2E%20%26%20mer"
+                "&grabbit-credit=Foto%3A%20Kari%20Nordmann%20%2F%20NTB&grabbit-other=x")
+        post = save.generic(link)
+        self.assertEqual(post["about"], {"caption": "Et sted. & mer", "credit": "Foto: Kari Nordmann / NTB"})
+        self.assertEqual(post["key"], save.generic(link.split("&grabbit-caption")[0])["key"])  # So it's still known the next time.
+        self.assertEqual(save.said_as_sent(link), "&grabbit-caption=Et%20sted%2E%20%26%20mer&grabbit-credit=Foto%3A%20Kari%20Nordmann%20%2F%20NTB")
+        self.assertEqual(save.said_in("&grabbit-caption=" + "a%20" * 3000)["caption"][-1], "…")
+
+    def test_the_page_without_what_is_personal(self):
+        for page, named in (("https://ola:hei@example.com/a?id=4&utm_source=x&fbclid=1&access_token=2#top", "https://example.com/a?id=4"),
+                            ("https://example.com/a?sig=1&token=2", "https://example.com/a"), ("file:///Users/ola/a.html", ""), (None, "")):
+            self.assertEqual(save.page_to_name(page), named)
+
+    def written(self, name, data):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, name)
+            path.write_bytes(data)
+            save.write_in({path: self.SAID})
+            once = path.read_bytes()
+            save.write_in({path: self.SAID})
+            self.assertEqual(path.read_bytes(), once, "twice changes nothing")
+            self.assertEqual([p.name for p in Path(folder).iterdir()], [name])
+            return once
+
+    def test_png(self):
+        before = drawing(64, 48)
+        after = self.written("a.png", before)
+        at = after.index(b"iTXt") - 4
+        size = int.from_bytes(after[at:at + 4], "big") + 12
+        self.assertEqual(after[:at] + after[at + size:], before)
+        self.assertEqual(zlib.crc32(after[at + 4:at + size - 4]).to_bytes(4, "big"), after[at + size - 4:at + size])
+        packet = after[at:at + size].decode(errors="ignore")
+        for text in ("<rdf:li>Kari Nordmann</rdf:li>", "<photoshop:Credit>Kari Nordmann / NTB</photoshop:Credit>", "Æøå &amp; &lt;b&gt;", "?b=1&amp;c=2</dc:source>"):
+            self.assertIn(text, packet)
+
+    def jpeg(self, *segments):
+        """The parts of a JPEG that matter here."""
+        part = lambda kind, body: b"\xff" + bytes([kind]) + (len(body) + 2).to_bytes(2, "big") + body
+        return b"\xff\xd8" + part(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0") + b"".join(part(*s) for s in segments) + part(0xDA, b"\1\1\0\0\x3f\0") + b"pixels\xff\xd9"
+
+    def test_jpeg_keeps_what_it_says(self):
+        after = self.written("a.jpg", self.jpeg())
+        self.assertEqual(after[:20], self.jpeg()[:20])
+        self.assertTrue(after.endswith(self.jpeg()[20:]))
+        self.assertIn(b"Kari Nordmann / NTB", after)
+        own = (save.XMP_START + '<rdf:Description rdf:about="x"><dc:creator><rdf:Seq><rdf:li>Ola</rdf:li></rdf:Seq></dc:creator></rdf:Description>' + save.XMP_END).encode()
+        after = self.written("b.jpg", self.jpeg((0xE1, save.XAP + own)))
+        self.assertEqual((after.count(b"Kari Nordmann</rdf:li>"), after.count(b"Ola"), after.count(save.XAP)), (0, 1, 1))
+        self.assertIn(b"photoshop:Credit>Kari Nordmann / NTB", after)
+        # What news agencies write.
+        field = lambda number, text: b"\x1c\2" + bytes([number]) + len(text.encode()).to_bytes(2, "big") + text.encode()
+        block = field(80, "Åse Hansen") + field(110, "NTB")
+        after = self.written("c.jpg", self.jpeg((0xED, b"Photoshop 3.0\0" + b"8BIM\4\4\0\0" + len(block).to_bytes(4, "big") + block)))
+        self.assertIn("<rdf:li>Åse Hansen</rdf:li>".encode(), after)
+        self.assertIn(b"<photoshop:Credit>NTB</photoshop:Credit>", after)
+
+    def test_a_broken_file_is_kept_as_it_came(self):
+        for name, data in (("a.jpg", b"\xff\xd8\xff\xe1\xff"), ("b.png", drawing(64, 48)[:40]), ("c.webp", b"RIFF\4\0\0\0WEBP"), ("d.mp4", b"\0\0\0\x18ftypmp42" + bytes(40)),
+                           ("e.jpg", self.jpeg((0xE1, save.XAP + b"\xff\xfe not XMP")))):
+            self.assertEqual(self.written(name, data), data, name)
+
+    def test_the_picture_and_the_sound_of_a_film_stay(self):
+        box = lambda kind, body: (len(body) + 8).to_bytes(4, "big") + kind + body
+        film = box(b"ftyp", b"mp42\0\0\0\0mp42") + box(b"free", b"") + box(b"mdat", b"pictures and sound" * 9)
+        with mock.patch.dict(sys.modules, {"mutagen": None, "mutagen.mp4": None}):  # Without it, only what goes last.
+            after = self.written("a.mp4", film)
+        self.assertEqual(after[:len(film)], film)
+        self.assertEqual(after[len(film) + 4:len(film) + 24], b"uuid" + save.XMP_BOX)
+        self.assertEqual(int.from_bytes(after[len(film):len(film) + 4], "big"), len(after) - len(film))
+        self.assertIn(b"Kari Nordmann", after[len(film):])
+
+    @unittest.skipUnless(save.tool("ffmpeg") and Path("/usr/bin/sips").exists(), "needs ffmpeg")
+    def test_a_real_film(self):
+        """The pictures and the sound are the same, bit for bit, wherever the film keeps its list of them."""
+        with tempfile.TemporaryDirectory() as folder:
+            for flags in ([], ["-movflags", "+faststart"]):
+                path = Path(folder, "a.mp4")
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x240:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2",
+                                "-c:v", "libx264", "-c:a", "aac", *flags, str(path)], check=True)
+                streams = lambda: subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path), "-c", "copy", "-f", "md5", "-"],
+                                                 capture_output=True, text=True, check=True).stdout
+                before = streams()
+                save.write_in({path: self.SAID})
+                self.assertEqual(streams(), before)
+                self.assertIn(b"Kari Nordmann", path.read_bytes())
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_what_becomes_jpeg_and_png(self):
+        """WebP can't be made here, so AVIF stands in for it, where this Mac can make that."""
+        with tempfile.TemporaryDirectory() as folder:
+            source, picture = Path(folder, "a.png"), Path(folder, "b.avif")
+            source.write_bytes(drawing(320, 240))
+            subprocess.run(["/usr/bin/sips", "-s", "format", "avif", str(source), "--out", str(picture)], capture_output=True)
+            if not picture.exists():
+                self.skipTest("this Mac can't make AVIF")
+            made = save.everyday_pictures([source, picture])
+            self.assertEqual({p.name: q.name for p, q in made.items()}, {"b.avif": "b.jpg"})
+            self.assertEqual(save.mime_type(made[picture]), "image/jpeg")
+            self.assertEqual(save.picture_sizes([made[picture]])[made[picture]], [320, 240])
+
+    def test_a_picture_that_moves_or_can_not_be_read_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            moving, broken = Path(folder, "a.webp"), Path(folder, "b.webp")
+            moving.write_bytes(b"RIFF\x20\0\0\0WEBPVP8X\x0a\0\0\0\2" + bytes(9) + b"ANIM\6\0\0\0" + bytes(6))
+            broken.write_bytes(b"RIFF\x20\0\0\0WEBPVP8 " + bytes(30))
+            self.assertEqual(save.everyday_pictures([moving, broken]), {})
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["a.webp", "b.webp"])
+
+    def test_what_a_post_says(self):
+        for meta, found in (
+                ({"title": "Video by natgeo", "description": "A whale.", "upload_date": "20261220"}, {"caption": "A whale.", "date": "2026-12-20"}),
+                ({"content": "Earth & <b>moon</b>", "date": "2026-12-21 10:00:00"}, {"caption": "Earth & moon", "date": "2026-12-21"}),
+                ({"title": "1.3M views · 16K reactions | Tune in", "description": "Tune in today"}, {"caption": "Tune in today"}),
+                ({"title": "Me at the zoo", "description": "Elephants", "license": "CC BY"}, {"title": "Me at the zoo", "caption": "Elephants", "rights": "CC BY"}),
+                ({"title": "NASA - A crisp photo…", "description": "A crisp photo of Earth", "uploader": "NASA"}, {"caption": "A crisp photo of Earth"}),
+                ({"title": "a " * 90}, {"caption": ("a " * 90).strip()}), ({"title": 4, "description": None}, {})):
+            self.assertEqual(save.from_downloader(meta), found)
+
+    def test_a_post_is_credited_to_its_account(self):
+        post = {"site": {"name": "X (Twitter)", "key": "X"}, "source": "https://x.com/NASA/status/1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "a.jpg")
+            Path(tmp, "a.jpg.json").write_text(json.dumps({"content": "Earth"}))
+            known = save.known_about(post, tmp, "g", [path], "NASA")[path]
+        self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
+
+    def test_a_grab_with_everything_on(self):
+        data = drawing(320, 240)
+        link = "https://example.com/a.png#grabbit-from=https%3A%2F%2Fexample.com%2Fp&grabbit-caption=Sted%2E%20Foto%3A%20Kari%20Nordmann%20%2F%20NTB"
+
+        def run(cmd, tmp, deadline):
+            for at, word in enumerate(cmd):
+                if word == "-o":
+                    Path(cmd[at + 1]).write_bytes(data)
+            return 0, deadline, ""
+
+        for config, inside in (({}, True), ({"details": False}, False)):
+            with tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", lambda: config), \
+                    mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", lambda host: False):
+                out = save.save_post(link)
+                saved = Path(out["files"][0]).read_bytes()
+            self.assertEqual((b"Kari Nordmann" in saved, saved == data), (inside, not inside))
+            self.assertEqual(out["credit"], "Kari Nordmann / NTB")  # The history says so either way.
+
+
 class LargestVersion(unittest.TestCase):
     """The step that fetches guesses together with the picture on the page, and keeps the best that shows the same."""
     PAGE = "https://example.com/thumb/a.png?w=240"
@@ -1534,7 +1724,7 @@ class LargestVersion(unittest.TestCase):
                 return 28, deadline, "curl: (28) Connection timed out\n" * len(links)
             return (0 if all(link in files for link in links) else 56), deadline, "curl: (56) error: 404"
 
-        with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", dict), \
+        with mock.patch.object(save, "ROOT", self.folder), mock.patch.object(save, "load_config", AS_IT_CAME), \
                 mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", return_value=False):
             return save.save_post(self.PAGE + page)
 
@@ -1650,7 +1840,7 @@ class BestVideo(unittest.TestCase):
             return (0 if links[-1] in versions else 56), deadline, "" if links[-1] in versions else "curl: (56) error: 404"
 
         with tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), \
-                mock.patch.object(save, "load_config", lambda: config or {}), mock.patch.object(save, "run_download", run), \
+                mock.patch.object(save, "load_config", lambda: {**AS_IT_CAME(), **(config or {})}), mock.patch.object(save, "run_download", run), \
                 mock.patch.object(save, "is_local", lambda host: host == "router.local"), mock.patch.object(save, "probe", self.says), \
                 mock.patch.object(save, "tool", lambda name: "/bin/" + name):
             out = save.save_post(link)
@@ -1924,6 +2114,18 @@ class WholePage(unittest.TestCase):
         self.files = {link: self.picture(link.encode()) for link in links}
         out = self.grab(links[0], "https://[domain]/c.png", links[1], "https://[domain]/d#https://[domain]/d.png")
         self.assertEqual((out["ok"], out["reason"], len(out["files"])), (True, None, 2), out)
+
+    def test_what_the_page_says_goes_in_and_the_same_page_again_is_known(self):
+        a, b = "https://example.com/a.png", "https://example.com/b.png"
+        self.files = {a: self.picture(b"a"), b: self.picture(b"b")}
+        entries = [a + "##&grabbit-credit=Foto%3A%20Kari%20Nordmann%20%2F%20NTB", b]
+        out = self.grab(*entries)
+        first, second = (Path(f).read_bytes() for f in out["files"])
+        self.assertIn(b"Kari Nordmann", first)
+        self.assertNotIn(b"Kari Nordmann", second)
+        self.assertIn(b"https://www.example.com/birds</dc:source>", second)
+        again = self.grab(*entries)
+        self.assertEqual((again["reason"], len(again["files"])), ("already", 2))
 
     def test_wikimedia_gives_its_copies(self):
         base = "https://upload.wikimedia.org/wikipedia/commons"

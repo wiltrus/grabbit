@@ -1,0 +1,118 @@
+# Grabbit guide
+
+Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
+
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Uninstall](#uninstall)
+
+## Get it
+
+1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple M-series chip, otherwise **Intel**.
+2. Open the file, drag Grabbit onto **Applications**, then open Grabbit from Applications.
+3. If your Mac says it can’t verify Grabbit, click **Done**. If you trust the download, go to System Settings → Privacy & Security, click **Open Anyway** next to Grabbit and confirm.
+4. Follow the short welcome: choose a folder and connect your browser. You can skip the browser.
+
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/welcome-dark.png">
+<img src="images/welcome-light.png" width="360" alt="The welcome window: Meet Grabbit">
+</picture></p>
+
+**No browser setup?** Copy a picture or a public video link, click the rabbit in the menu bar and choose **Save from Clipboard**.
+
+## Rather drag than press keys?
+
+<p align="center"><img src="images/pull.gif" width="600" alt="The rabbit is pulled down from the menu bar and let go on a picture. It runs off with it, and leaves a note that says IOU 1 picture"></p>
+
+Pull the rabbit down from the menu bar. What it can take lights up under it. Let go, and the rabbit runs off with it. Changed your mind? Take it back up to the menu bar, or press Esc.
+
+You get the same file as with ⌃⌥S, in the same browsers. In Safari it takes the page in front.
+
+## What it saves
+
+Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
+
+On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Programmes on NRK TV are saved whole.
+
+Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the AVI and OGV files on Wikipedia and the Internet Archive.
+
+HEIC, TIFF and SVG work as well. Grab loads at once: they queue up by themselves, and the rabbit shows how far they are together.
+
+## Sounds
+
+Point at a sound effect in a list, or at its player. The sound is saved with its name, as WAV when the site has one. A page with a song and no video works too.
+
+## The picture a video shows
+
+Press **⌃⌥⇧S** (your shortcut with one more key), or choose rabbit → **Save Video Frame**. You get the picture the video shows right then, without the player's buttons, and the file name has the time. Pause first to get exactly the one you want.
+
+It is as large as the video plays, so pick a higher quality in the player for a sharper one. It works on live broadcasts, but not on DRM-protected video. It needs Aside or the browser extension.
+
+## All pictures on a page
+
+Rabbit → **Save All Pictures on Page…**. Grabbit counts the pictures and asks before it saves anything. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
+
+This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it down, always take just what you point at. Icons, avatars and videos are left out, and so are pictures the page hasn't loaded yet, so scroll down first on long pages. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
+
+## The rabbit tells you what happens
+
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="images/menubar-dark.png">
+<img src="images/menubar-light.png" width="548" alt="The menu-bar rabbit: idle, starting, downloading, saved, failed and other states">
+</picture></p>
+
+A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits.
+
+## Find your files
+
+- **Recent** in the menu shows the last five. **Show All in History** shows the last 500 grabs, newest first. Search by site, account, photographer or file name.
+- Drag a thumbnail into Finder, Premiere or Photoshop. Right-click to show the file in Finder, open the post or copy a credit line (*Photo: @fjordfilm / Instagram*, or *Photo: Kari Nordmann / NTB* when the page says).
+- Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files.
+- **Save To** in the menu switches between folders, for example one per project.
+- In History: arrows move, Return opens, Space shows Quick Look, Delete removes from the history (never the file, ⌘Z undoes it), ⌘F searches.
+
+## Browsers
+
+| Browser | What is saved | Setup |
+|---|---|---|
+| Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | What you point at | Once: rabbit → **Settings…** → **Set Up…** |
+| Firefox | What you point at | Rabbit → **Settings…** → **Set Up…** → **Firefox**. Again after each Firefox restart. |
+| Safari | The page in front | None. Your Mac asks once if Grabbit may read Safari's address. |
+| Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
+| Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
+
+The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
+
+## Settings
+
+Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
+
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** has the same one with one more key.
+- **Save to** and **File names:** where files go, and whether the name includes the account.
+- **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
+- **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
+- **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default.
+- **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
+- **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
+- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes.
+
+## Limits
+
+- Some websites turn every downloader away. Your browser usually gets the picture anyway. If not, copy it there and choose **Save from Clipboard**.
+- Pictures and videos for sale, as on Getty Images and Shutterstock, are saved as you see them, with the watermark.
+- Live streams can be saved when the broadcast is over.
+- Reddit pictures need **Use login**.
+- DRM-protected video and some streamed video can't be saved.
+- Close a cookie box first. Grabbit can't see what is behind it.
+- In Safari, or without the extension, open the post itself before pressing the shortcut.
+- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
+- For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
+- LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).
+
+## Uninstall
+
+Turn off **Start Grabbit when I log in** in Settings, quit Grabbit, move it to the Trash and remove the extension in your browser. To remove its settings too, run this in Terminal:
+
+```
+rm -rf "$HOME/Library/Application Support/Grabbit"
+rm -f "$HOME/Library/Application Support/"*/NativeMessagingHosts/no.wiltrus.grabbit.json \
+      "$HOME/Library/Application Support/"*/*/NativeMessagingHosts/no.wiltrus.grabbit.json
+```

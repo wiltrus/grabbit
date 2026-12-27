@@ -185,13 +185,17 @@ func checkStorage() throws {
     written.cookiesFrom = "firefox"
     check(written.counted, "a Mac is counted unless someone turns it off")
     written.counted = false
+    check(written.details && written.commonPictures, "what the page says is written in the file, and WebP becomes JPEG, unless someone turns it off")
+    (written.details, written.commonPictures) = (false, false)
     written.save()
     let keys = try JSONSerialization.jsonObject(with: Data(contentsOf: shared)) as? [String: Any]
     check(keys?["folder"] as? String == root.path && keys?["naming"] as? String == "account-date"
-          && keys?["quality"] as? String == "best" && keys?["cookiesFrom"] as? String == "firefox",
+          && keys?["quality"] as? String == "best" && keys?["cookiesFrom"] as? String == "firefox"
+          && keys?["details"] as? Bool == false && keys?["commonPictures"] as? Bool == false,
           "settings are saved under the names save.py reads")
     let read = Config(file: shared)
-    check(read.naming == "account-date" && read.quality == "best" && read.cookiesFrom == "firefox" && !read.counted,
+    check(read.naming == "account-date" && read.quality == "best" && read.cookiesFrom == "firefox" && !read.counted
+          && !read.details && !read.commonPictures,
           "settings come back after a restart")
 }
 try checkStorage()

@@ -13,6 +13,7 @@ Sites are described by the JSON files in sites/. See docs/adding-a-site.md.
 import atexit
 import base64
 import concurrent.futures
+import contextlib
 import datetime
 import errno
 import fcntl
@@ -37,9 +38,11 @@ import textwrap
 import time
 import traceback
 import unicodedata
+import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
 # GRABBIT_SUPPORT and GRABBIT_FOLDER replace the settings folder and the save folder, for tests
@@ -407,6 +410,7 @@ def generic(url, content_type=None):
         "shown": shown,
         "shows": shows,
         "referer": page,
+        "about": said_in(url.partition(FROM_PAGE)[2]),
         "streams": streams,
         "length": length,
         "video_url": page_about,
@@ -966,12 +970,12 @@ def youtube_ready():
 
 # ---------------------------------------------------------------- results
 
-def result(ok, message, files=(), reason=None, page=None, site=None, account=None):
+def result(ok, message, files=(), reason=None, page=None, site=None, account=None, credit=None):
     """The one line of JSON the app reads. page is the post or page the files came from, site its
     name ("Instagram", or the host on other sites), account who posted it when the downloader
-    said so. The app keeps them in its history."""
+    said so, credit whose picture it is when the page did. The app keeps them in its history."""
     return {"ok": ok, "message": message, "files": [str(f) for f in files], "reason": reason,
-            "page": page, "site": site, "account": account}
+            "page": page, "site": site, "account": account, "credit": credit}
 
 
 # ---------------------------------------------------------------- progress and accounts
@@ -1009,7 +1013,7 @@ PROGRESS_ARGS = ["--newline", "--progress-template", "download:" + PROGRESS + " 
                  "--progress-template", "postprocess:" + WORKING + " %(progress.status)s"]
 # Who posted it, as yt-dlp knows it. Written into the temporary folder before the download starts.
 ACCOUNT_FILE = "account.json"
-ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator})j", ACCOUNT_FILE]
+ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator,title,description,upload_date,license})j", ACCOUNT_FILE]
 
 
 def tell(kind, value=""):
@@ -1168,9 +1172,13 @@ def fingerprint(path):
     return digest.hexdigest()
 
 
-def note(path, *args):
-    """Runs xattr on a file's PARTIAL note: -w with a value, -p or -d. What -p printed, or None."""
-    run = subprocess.run(["/usr/bin/xattr", args[0], PARTIAL, *args[1:], str(path)],
+# A picture on a page that isn't quite as it came: the fingerprint it had then, to know it by the next time.
+ORIGINAL = "no.wiltrus.grabbit.original"
+
+
+def note(path, *args, name=PARTIAL):
+    """Runs xattr on one of a file's notes: -w with a value, -p or -d. What -p printed, or None."""
+    run = subprocess.run(["/usr/bin/xattr", args[0], name, *args[1:], str(path)],
                          capture_output=True, text=True, errors="replace")
     return run.stdout.strip() if run.returncode == 0 else None
 
@@ -1507,6 +1515,470 @@ def compatible_copy(path, target):
         "-preset", "fast", "-threads", "6", "-fps_mode", "passthrough",
         "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)
     ], check=True)
+
+
+# ---------------------------------------------------------------- what a file says about itself
+
+# Web sites take the photographer's name and the caption out of nearly every picture. The page still has them, so
+# they go back in: as XMP in pictures and films, which Photoshop, Bridge, Premiere and Finder read, and for films
+# also as the tags QuickTime and Finder know. What the file says itself always comes first, and nothing is guessed:
+# without a clear name for the photographer that field stays empty.
+TOLD = ("caption", "credit", "author", "rights")  # What capture.js adds, as &grabbit-<name>=<text>.
+MOST_SAID = 2000
+SPACES = re.compile(r"\s+")
+# XML has no room for these, and half a surrogate pair can't be written at all.
+UNWRITABLE = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def one_line(text, most=MOST_SAID):
+    text = SPACES.sub(" ", UNWRITABLE.sub("", text)).strip() if isinstance(text, str) else ""
+    return text if len(text) <= most else text[:most].rsplit(" ", 1)[0] + "…"
+
+
+def said_in(extras):
+    """What the page says about the file, from the end of its link. {} when it says nothing."""
+    parts = (part.partition("=") for part in extras.split(EXTRA)[1:])
+    return {name: text for name, _, value in parts if name in TOLD and (text := one_line(unquote(value)))}
+
+
+def said_as_sent(url):
+    """The same, as it came, for another link to the same thing."""
+    return "".join(EXTRA + part for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:] if part.partition("=")[0] in TOLD)
+
+
+# "Foto:", "Photograph by", "Image source,", "Credit…". Not "Foto av" or "Bilde av": that is who's in it. Words that
+# often say something else, like "Video: Se målet", count only when a known name follows.
+CREDIT = re.compile(
+    r"(?:^|(?<=[\s(\[.,;•|–—-]))(?:(?:(?P<sure>(?:\w*foto(?:gra(?:f|v|fi|fie|fía|fia|fer|fen))?|photo(?:graph(?:er|s|y)?|s)?|(?:image|photo|picture|bild) ?credits?|credits?|courtesy(?: of)?))"
+    r"|bild(?:e|er|rechte|quelle)?|images?|pictures?|illustra(?:sjon|tion|tör|tør|tor)|grafi[kc]k?s?|video|film|kilde|quelle|källa|(?:image |photo )?source|copyright)"
+    r"(?:\s*(?:[:/©]|\.{3}|…)|\s+by\s*:?(?=\s)|(?:(?<=source)|(?<=credit)),|(?<=courtesy of)(?=\s))|(?P<sign>©|\(c\)(?=\s)))[\s:©]*", re.I)
+# Who sells or passes on a picture, and words for not knowing. None of them took it.
+AGENCY = re.compile(
+    r"(?:the |via )?(?:ntb|getty(?: images)?|scanpix|ritzau(?: scanpix)?|afp(?: photo)?|ap(?: photo| images)?|(?:the )?associated press|reuters|epa(?:-efe)?|efe|tt|dpa|ansa|pa|lehtikuva"
+    r"|bettmann|nurphoto|sipa(?: usa)?|imago\w*|zuma\w*|anadolu(?: agency| ajansı)?|xinhua|tass|upi|picture[ -]alliance|bulls|gado|rex(?: features)?"
+    r"|unsplash|pexels|pixabay|shutterstock|i?stock|alamy|flickr|wikimedia(?: commons)?|wikipedia|instagram|facebook|x|twitter|tiktok|youtube|google(?: maps| street view)?"
+    r"|cnn|bbc|nrk|vg|dagbladet|aftenposten|nettavisen|bergens tidende|dr|svt|der spiegel|al jazeera|nasa|esa|datawrapper"
+    r"|handout|pool|arkiv|archive|file|privat[et]?|privé|ukjent|unknown|uvisst|okänd|ukendt|anonym\w*|skjermdump|skjermbilde|screenshot|faksimile|press[e]?|redaksjonen)", re.I)
+FIRM = re.compile(
+    r"\b(?:images|media|news|press\w*|agenc\w+|pictures|photos?|photography|foto|stock|muse\w+|universi\w+|h[øo]gskole\w*|kommune|fylke\w*|archives?|\w*arkiv\w*|a/?s|asa|ab|ltd|inc|llc"
+    r"|gmbh|group|politi\w*|police|department|ministry|institut\w*|foundation|newspapers?|studios?|films?|tech\w*|tv|hockey|club|klubb|fk|university|library|bibliotek\w*|lisens\w*|licen[sc]e\w*|\w+\.\w{2,3})\b"
+    r"|\d|[@#]", re.I)
+PARTICLE = re.compile(r"(?:d[aeiou]s?|del|della|den|der|van|von|zu|af|av|la|le|bin|ibn|al|el|y|ten|ter|st\.?)", re.I)
+LICENCE = re.compile(r"\b(?:CC[ -]BY(?:[ -](?:SA|NC|ND))*(?:[ -]\d\.\d)?|CC0(?: 1\.0)?|public domain)\b", re.I)
+MADE_OF = re.compile(r"\s*(?:/|,|;|\||•|\s[-–—]\s|\bvia\b)\s*", re.I)
+
+
+def photographers(credit):
+    """Whoever in a credit is a person: "Kirsty O'Connor / AFP / NTB" gives ["Kirsty O'Connor"]. [] when that isn't clear."""
+    for part in MADE_OF.split(re.sub(r"[(\[][^)\]]*[)\]]", " ", credit)):
+        people = [one_line(p).strip(" .:") for p in re.split(r"\s+(?:og|and|och|und|&)\s+", part)]
+        people = [p for p in people if p]
+        if people and all(is_person(p) for p in people):
+            return people
+    return []
+
+
+def is_person(name):
+    words = name.split()
+    named = [w for w in words if w[0].isupper() and re.fullmatch(r"[^\W\d_][\w'’.\-]*", w)]
+    return (2 <= len(words) <= 5 and len(named) >= 2 and not AGENCY.fullmatch(name) and not FIRM.search(name)
+            and all(w in named or PARTICLE.fullmatch(w) for w in words))
+
+
+def without_label(text):
+    """A credit without the "Foto:" in front, or the brackets around it."""
+    text = re.sub(r"^\d+:\d\d\W+", "", text)  # How long the film is.
+    text = re.sub(r"^\W*(?i:foto(?:graf)?|photo(?:graph(?:er)?)?) (?=[^\W\d_a-zæøå])", "", text)  # "Fotograf Ola Nordmann".
+    while True:
+        bare = text.strip(" .,;|•-–—")
+        if bare[:1] + bare[-1:] in ("()", "[]") and not re.search(r"[)\]].", bare):
+            bare = bare[1:-1]
+        found = CREDIT.match(bare)
+        bare = bare[found.end():] if found else bare
+        if bare == text:
+            return re.sub(r"^file: ", "", bare, flags=re.I)
+        text = bare
+
+
+def known_name(text):
+    """Whether text is nothing but who made something: a person, an agency, or both."""
+    parts = [p for p in MADE_OF.split(text.strip(" .)]")) if p]
+    return bool(parts) and len(text) < 100 and all(AGENCY.fullmatch(p) or is_person(p) for p in parts)
+
+
+def split_caption(caption):
+    """(the caption, the credit at the end or start of it, as it is written there). The credit is "" when it has none."""
+    bracket = re.search(r"\s*[(\[]([^()\[\]]*(?:\([^()]*\))?[^()\[\]]*)[)\]]\W*$", caption)
+    if bracket:
+        inside = bracket[1]
+        if CREDIT.match(inside) or any(AGENCY.fullmatch(p.strip()) for p in MADE_OF.split(re.sub("^file: ", "", inside, flags=re.I))):
+            if len(inside) <= 160 and not re.fullmatch(r"(?:file|archive|arkiv) (?:photo|picture|image|foto)|arkiv|file|archive", inside.strip(), re.I):
+                return caption[:bracket.start()].strip(), inside
+    labels = [m for m in CREDIT.finditer(caption) if m["sign"] or known_name(caption[m.end():])
+              or m["sure"] and (re.match(r"[^\W_a-zæøåäöü]|[@\[]", caption[m.end():]) or AGENCY.match(caption, m.end()))]
+    if labels:
+        # "Foto: Foto: Privat" is one, and so is "Foto: A / AP. Foto: B / AFP".
+        first = labels[-1]
+        for earlier in reversed(labels[:-1]):
+            if len(caption[earlier.end():first.start()]) > 60:
+                break
+            first = earlier
+        rest = caption[first.start():]
+        if len(rest) <= 160 and not re.search(r"[.!?]\s+\w+(?:\s+[a-zæøå]\w*){3}", rest):
+            return caption[:first.start()].strip(" ([-–—|•"), rest
+    if slash := re.search(r"\s(?:REUTERS|AFP|AP|EPA)/[A-Z][\w .'’-]{3,60}$", caption):
+        return caption[:slash.start()].strip(), slash[0].strip()
+    return caption, ""
+
+
+def described_by(said):
+    """What to write in a file, from what the page says about it: {creator: [names], credit, caption, rights}."""
+    caption, credit, author, rights = (said.get(name, "") for name in TOLD)
+    caption, written = split_caption(caption)
+    if LICENCE.search(credit) or re.match(r"lisens|licen[sc]e", credit, re.I):
+        rights, credit = rights or credit, ""
+    author = without_label(author)
+    if author and author.lower() not in credit.lower():
+        credit = author  # Any other words there are about the picture.
+    if written and not author:
+        credit = written  # The one people read, right under it.
+    several = len(CREDIT.findall(credit)) > 1 and not re.match(r"\W*(\w+)\W+\1\b", credit, re.I)
+    late = CREDIT.search(credit)
+    people = [] if several else photographers(without_label(credit[late.start():] if late else credit))
+    if not people and author and not AGENCY.fullmatch(author) and not FIRM.search(author) and len(author) < 60 and "/" not in author and not re.fullmatch("[A-ZÆØÅ]{2,6}", author):
+        people = [author]
+    credit = without_label(credit)
+    if len(credit) > 6:  # Pages often say it twice, in the caption as well.
+        caption = re.sub(rf"^{re.escape(credit)}\W*\s(?=[^\W\d_a-zæøå])|(?<=[.!?»”\"])\s*{re.escape(credit)}\W*$", "", caption) or caption
+    if licence := not rights and LICENCE.search(" ".join(said.values())):
+        rights = licence[0]
+    if without_label(caption).lower() == credit.lower() or len(caption) < 3:
+        caption = ""
+    found = {"creator": people, "credit": one_line(credit, 200), "caption": caption, "rights": rights}
+    return {name: value for name, value in found.items() if value}
+
+
+# The photographer's name and the rest of it, as XMP. https://developer.adobe.com/xmp/docs/XMPNamespaces/
+XAP = b"http://ns.adobe.com/xap/1.0/\0"
+XMP_BOX = bytes.fromhex("be7acfcb97a942e89c71999491e3afac")  # Where an mp4 has it.
+XMP_START = ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+             '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n')
+XMP_END = '</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end="w"?>'
+XMP_NAMES = ('xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" '
+             'xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/"')
+
+
+def xmp(said, old=b""):
+    """said as an XMP packet. old is the one the file has: all of that stays, and what it has already isn't
+    written again. None when there is nothing to add, or old can't be read."""
+    old = old.decode()
+    texts = lambda values, kind: f"<rdf:{kind}>" + "".join(
+        f'<rdf:li{" xml:lang=" + chr(34) + "x-default" + chr(34) if kind == "Alt" else ""}>{escape(v)}</rdf:li>' for v in values) + f"</rdf:{kind}>"
+    page, rights = said.get("page"), said.get("rights")
+    licence = re.search(r"https?://\S+", rights or "")
+    fields = {
+        "dc:creator": said.get("creator") and texts(said["creator"], "Seq"),
+        "photoshop:Credit": escape(said.get("credit", "")),
+        "dc:title": said.get("title") and texts([said["title"]], "Alt"),
+        "dc:description": said.get("caption") and texts([said["caption"]], "Alt"),
+        "dc:rights": rights and texts([rights], "Alt"),
+        "xmpRights:WebStatement": licence and escape(licence[0]),
+        "dc:date": said.get("date") and texts([said["date"]], "Seq"),
+        "dc:source": page and escape(page),
+        "photoshop:Source": page and escape(page),  # The one Photoshop and Preview show.
+    }
+    new = "\n".join(f"<{name}>{value}</{name}>" for name, value in fields.items()
+                    if value and not re.search(rf"[<\s]{name}[\s=>/]", old))
+    if not new:
+        return None
+    about = re.search(r"""rdf:about\s*=\s*(?:"([^"]*)"|'([^']*)')""", old)
+    new = f'<rdf:Description rdf:about="{(about[1] or about[2] or "") if about else ""}" {XMP_NAMES}>\n{new}\n</rdf:Description>\n'
+    if not old:
+        return (XMP_START + new + XMP_END).encode()
+    before, end, after = old.rpartition("</rdf:RDF>")
+    return (before + new + end + after).encode() if end else None
+
+
+def jpeg_with(data, said):
+    at, put, old = 2, 2, None
+    while data[at] == 0xFF and not (data[at + 1] in (0, 1, 0xD9, 0xDA) or 0xD0 <= data[at + 1] <= 0xD8):
+        end = at + 2 + int.from_bytes(data[at + 2:at + 4], "big")
+        if data[at + 1] == 0xE1 and data.startswith(XAP, at + 4):
+            old = (at, end)
+            break
+        if data[at + 1] == 0xE0 or data.startswith(b"Exif\0", at + 4):
+            put = end
+        at = end
+    start, end = old or (put, put)
+    packet = xmp(said, data[start + 4 + len(XAP):end] if old else b"")
+    if not packet or len(packet) + len(XAP) + 2 > 0xFFFF:
+        return None
+    return data[:start] + b"\xff\xe1" + (len(packet) + len(XAP) + 2).to_bytes(2, "big") + XAP + packet + data[end:]
+
+
+def png_with(data, said):
+    keyword, at, old = b"XML:com.adobe.xmp\0", 8, None
+    while at < len(data) and data[at + 4:at + 8] != b"IEND":
+        end = at + 12 + int.from_bytes(data[at:at + 4], "big")
+        if data[at + 4:at + 8] == b"iTXt" and data.startswith(keyword, at + 8):
+            old = (at, end)
+        at = end
+    if at >= len(data):
+        return None  # Not whole.
+    start, end = old or (33, 33)  # Right after the header, which is always as long.
+    before = b""
+    if old:
+        rest = data[start + 8 + len(keyword):end - 4]
+        if rest[0]:
+            return None  # Compressed.
+        before = rest[2:].split(b"\0", 2)[2]
+    packet = xmp(said, before)
+    if not packet:
+        return None
+    chunk = b"iTXt" + keyword + b"\0\0\0\0" + packet
+    return data[:start] + (len(chunk) - 4).to_bytes(4, "big") + chunk + zlib.crc32(chunk).to_bytes(4, "big") + data[end:]
+
+
+def webp_with(data, said):
+    chunks, at = [], 12
+    while at + 8 <= len(data):
+        size = int.from_bytes(data[at + 4:at + 8], "little")
+        chunks.append((data[at:at + 4], data[at + 8:at + 8 + size]))
+        at += 8 + size + size % 2
+    names = [name for name, _ in chunks]
+    packet = xmp(said, dict(chunks).get(b"XMP ", b""))
+    if not packet:
+        return None
+    if names[0] != b"VP8X":  # The simple kind has no room for it. This header has: what is in the file, and its size.
+        name, body = chunks[0]
+        if name == b"VP8L":
+            bits = int.from_bytes(body[1:5], "little")
+            wide, high, clear = bits & 0x3FFF, bits >> 14 & 0x3FFF, bits >> 28 & 1
+        else:
+            wide, high, clear = (int.from_bytes(body[6:8], "little") & 0x3FFF) - 1, (int.from_bytes(body[8:10], "little") & 0x3FFF) - 1, 0
+        chunks.insert(0, (b"VP8X", bytes([clear << 4, 0, 0, 0]) + wide.to_bytes(3, "little") + high.to_bytes(3, "little")))
+    chunks[0] = (b"VP8X", bytes([chunks[0][1][0] | 4]) + chunks[0][1][1:])
+    chunks = [c for c in chunks if c[0] != b"XMP "] + [(b"XMP ", packet)]
+    body = b"WEBP" + b"".join(name + len(b).to_bytes(4, "little") + b + b"\0" * (len(b) % 2) for name, b in chunks)
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+WRITERS = {"image/jpeg": jpeg_with, "image/png": png_with, "image/webp": webp_with}
+
+
+def film_with(path, said):
+    """Adds what is known to an mp4: as the tags QuickTime and Finder show, and as XMP for Premiere at the end of
+    it. The picture and the sound stay as they are."""
+    with contextlib.suppress(ImportError):
+        folder = str(vendor_with("yt_dlp") or "")
+        if folder and folder not in sys.path:
+            sys.path.append(folder)
+        from mutagen.mp4 import MP4
+        film = MP4(path)
+        tags = {"\xa9nam": said.get("title"), "\xa9ART": said.get("artist") or ", ".join(said.get("creator", [])) or said.get("credit"),
+                "desc": said.get("caption"), "\xa9day": said.get("date"), "\xa9cmt": said.get("page"), "cprt": said.get("rights")}
+        if film.tags is None:
+            film.add_tags()
+        for name, text in tags.items():
+            if text and name not in film.tags:
+                film.tags[name] = [text]
+        film.save()
+    parts = film_parts(path)
+    if parts and (b"uuid", XMP_BOX) not in parts and (packet := xmp(said)):
+        with open(path, "ab") as f:
+            f.write((len(packet) + 24).to_bytes(4, "big") + b"uuid" + XMP_BOX + packet)
+
+
+def film_parts(path):
+    """The parts an mp4 is made of: their names, each with the 16 bytes that come next. [] when they don't fill the
+    file exactly. Then something put at the end of it would end up in the last one."""
+    found, at = [], 0
+    with open(path, "rb") as f:
+        size = f.seek(0, 2)
+        while at < size:
+            f.seek(at)
+            head = f.read(32)
+            length = int.from_bytes(head[:4], "big")
+            if length == 1:
+                length = int.from_bytes(head[8:16], "big")
+            if length < 8 or at + length > size:
+                return []
+            found.append((head[4:8], head[8:24]))
+            at += length
+    return found
+
+
+def told_by(path):
+    """What a JPEG says about itself in the older way news agencies use (IPTC), which sips leaves out."""
+    data = path.read_bytes()
+    start = data.find(b"8BIM\x04\x04", 0, 1 << 20)
+    if data[:2] != b"\xff\xd8" or start < 0:
+        return {}
+    at = start + 6 + (data[start + 6] + 2 & ~1)  # A name, of an even length with the byte that counts it.
+    block, found, at = data[at + 4:at + 4 + int.from_bytes(data[at:at + 4], "big")], {}, 0
+    while block[at:at + 1] == b"\x1c" and at + 5 <= len(block):
+        size = int.from_bytes(block[at + 3:at + 5], "big")
+        if block[at + 1] == 2:
+            found.setdefault(block[at + 2], []).append(block[at + 5:at + 5 + size])
+        at += 5 + size
+    first = lambda number: one_line((found.get(number) or [b""])[0].decode("utf-8" if is_utf8(found) else "mac-roman"))
+    return {"creator": [x for x in [first(80)] if x], "credit": first(110), "caption": first(120), "rights": first(116), "title": first(5)}
+
+
+def is_utf8(found):
+    try:
+        b" ".join(x for values in found.values() for x in values).decode()
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+# What cameras and programs put in the field for the caption.
+NO_CAPTION = re.compile(r"olympus digital camera|sony dsc|<nil>|digital camera|dcim|default|screenshot|untitled|\S*|.*\.(?:jpe?g|png|webp|tiff?|psd)", re.I)
+
+
+def own_words(paths):
+    """What these pictures say about themselves: {path: {creator, credit, caption, rights, title}}."""
+    asked, found = {p.name: p for p in paths}, {}
+    for start in range(0, len(paths), 50):
+        text = subprocess.run(["/usr/bin/sips", "-g", "artist", "-g", "copyright", "-g", "description", *map(str, paths[start:start + 50])],
+                              capture_output=True, text=True, errors="replace").stdout
+        for part in re.split(r"^(?=/)", text, flags=re.M):
+            path = asked.get(os.path.basename(part.split("\n", 1)[0]))
+            if path:
+                said = {name: one_line(value) for name, value in re.findall(r"^  (artist|copyright|description): (.*(?:\n(?!  \w+: |/).*)*)", part, re.M)}
+                said = {name: value for name, value in said.items() if value != "<nil>"}
+                found[path] = {"creator": [said["artist"]] if said.get("artist") else [], "rights": said.get("copyright", ""), "caption": said.get("description", "")}
+    for path in paths:
+        old = told_by(path) if path.suffix.lower() in (".jpg", ".jpeg") else {}
+        both = {**found.get(path, {}), **{name: value for name, value in old.items() if value}}
+        if NO_CAPTION.fullmatch(both.get("caption", "")):
+            both["caption"] = ""
+        found[path] = {name: value for name, value in both.items() if value}
+    return found
+
+
+def write_in(files):
+    """Adds to each file what is known about it: {path: what described_by() gives, and where it is from}. Neither
+    the picture nor the sound changes, and whatever goes wrong here, the file is kept as it came."""
+    pictures = [p for p in files if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    try:
+        own = own_words(pictures)
+    except Exception:
+        own = {}
+    for path, said in files.items():
+        said = {**said, **own.get(path, {})}
+        named = own.get(path, {}).get("creator", [])
+        if named and "credit" not in own[path] and (account_tag(named[0]) or "?").lower() not in (account_tag(said.get("credit"), 200) or "").lower():
+            said.pop("credit", None)  # The page and the file don't say the same. Then the file knows best.
+        fresh = path.with_name(path.name + ".new")
+        try:
+            if path.suffix.lower() in (".mp4", ".m4v"):
+                film_with(path, said)
+            elif path in pictures and (writer := WRITERS.get(mime_type(path))) and (data := writer(path.read_bytes(), said)):
+                fresh.write_bytes(data)
+                os.replace(fresh, path)
+        except Exception:
+            fresh.unlink(missing_ok=True)
+
+
+# WebP and AVIF are what sites send browsers, to save time. Many programs can't open them, Premiere among them.
+WEB_PICTURES = (".webp", ".avif")
+
+
+def see_through(path):
+    """Whether any of a picture can be seen through. Many that could be are as solid as any photo."""
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".clear-") as folder:
+        target = Path(folder, "picture.bmp")
+        subprocess.run(["/usr/bin/sips", "-s", "format", "bmp", str(path), "--out", str(target)], capture_output=True)
+        data = target.read_bytes() if target.is_file() else b""
+    if data[:2] != b"BM" or struct.unpack_from("<H", data, 28)[0] != 32:
+        return True  # Nobody knows, and PNG keeps everything.
+    return min(data[struct.unpack_from("<I", data, 10)[0] + 3::4], default=0) < 240
+
+
+def everyday_pictures(paths):
+    """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
+    what came without loss. An animation stays as it is."""
+    paths, copies = [p for p in paths if p.suffix.lower() in WEB_PICTURES and not moves(p)], {}
+    clear = set()
+    for start in range(0, len(paths), 50):
+        text = subprocess.run(["/usr/bin/sips", "-g", "hasAlpha", *map(str, paths[start:start + 50])], capture_output=True, text=True, errors="replace").stdout
+        clear |= {os.path.basename(name) for name in re.findall(r"^(/.*)\n\s+hasAlpha: yes", text, re.M)}
+
+    def copy(path):
+        with open(path, "rb") as f:
+            png = b"VP8L" in f.read(64)
+        png = png or path.name in clear and see_through(path)
+        target = path.with_name(path.stem + (".png" if png else ".jpg"))
+        if os.path.lexists(target):
+            target = path.with_name(path.name + target.suffix)
+        kind = ["-s", "format", "png"] if png else ["-s", "format", "jpeg", "-s", "formatOptions", "95"]
+        run = subprocess.run(["/usr/bin/sips", *kind, str(path), "--out", str(target)], capture_output=True)
+        if run.returncode == 0 and target.is_file() and target.stat().st_size:
+            return target
+        target.unlink(missing_ok=True)
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for path, made in zip(paths, pool.map(copy, paths)):
+            if made:
+                copies[path] = made
+    return copies
+
+
+# What a link says that nobody else needs: where you came from, and keys that let you in.
+TRACKING = re.compile(r"(?:utm_\w+|fbclid|gclid|igsh\w*|mc_[ce]id|ref|ref_src|at_\w+|xtor|\w*token\w*|\w*session\w*|sid|auth\w*|key|api_?key|code|password|pwd|email|state)", re.I)
+
+
+def page_to_name(page):
+    """The page something was on, as it goes in the file. That can be passed on, so nothing personal goes with it."""
+    if not re.fullmatch(r"https?://\S+", page or ""):
+        return ""
+    u = urlsplit(page)
+    keep = [part for part in u.query.split("&") if part and not TRACKING.fullmatch(name := unquote(part.partition("=")[0])) and name.lower() not in SIGNATURES]
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}" + ("?" + "&".join(keep) if keep else "")
+
+
+def from_downloader(meta):
+    """What a downloader knows about a post, in the words used here."""
+    text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
+    title, caption = text("title"), text("description", "content", "caption", "closeup_description", "selftext", "body")
+    who = text("uploader", "channel")
+    title = title.removeprefix(who + " - ") if who else title
+    if re.match(r"(?:video|reel|post|photo|story|clip) by |(?:untitled|photos?|videos?)$|[\d.,]+[KM]? (?:views|reactions)\b", title, re.I):
+        title = ""  # The site's name for something without one.
+    if len(title) > 100 and not caption:
+        caption = title
+    if caption.startswith(title.rstrip(" .…")):
+        title = ""
+    when = re.match(r"(\d{4})-?(\d\d)-?(\d\d)", str(meta.get("upload_date") or meta.get("date") or meta.get("post_date") or ""))
+    found = {"title": title[:300], "caption": caption, "rights": text("license"), "date": "-".join(when.groups()) if when else ""}
+    return {name: value for name, value in found.items() if value}
+
+
+def known_about(post, tmp, sub, files, account):
+    """What is known about each file that came: {path: what write_in() takes}."""
+    said = described_by(post.get("about") or {})
+    site, known = post["site"], {}
+    if account and site.get("key") != "Web":
+        site_name = re.sub(r"\s*\(.*\)$", "", site["name"])  # "X (Twitter)".
+        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site_name == "Reddit" else "@") + account
+        said.setdefault("credit", f"{handle} / {site_name}")
+    if account and sub == "v":
+        said["artist"] = account
+    lines = []
+    if sub == "v":
+        with contextlib.suppress(OSError):
+            lines = (Path(tmp) / ACCOUNT_FILE).read_text(errors="replace").splitlines()
+    for i, path in enumerate(files):
+        meta = {}
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            meta = json.loads(path.with_name(path.name + ".json").read_text(errors="replace") if sub == "g"
+                              else lines[i if len(lines) == len(files) else -1])
+        meta = from_downloader(meta) if isinstance(meta, dict) else {}
+        known[path] = {**meta, **said, "page": page_to_name(post["source"])}
+    return known
 
 
 # The browsers whose login Grabbit can use, and where each keeps its cookies, under the home folder.
@@ -2709,9 +3181,11 @@ def download(post):
                 partial = gaps or failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
-                ready, original = [], False
+                ready, original, known = [], False, known_about(post, tmp, sub, files, account)
+                everyday = everyday_pictures(files) if config.get("commonPictures") is not False else {}
                 for i, p in enumerate(files, 1):
-                    downloaded = prints[p]
+                    downloaded, said = prints[p], known[p]
+                    p = everyday.get(p, p)
                     sound = OTHER_SOUNDS.get(p.suffix.lower())
                     converted = Path(tmp) / f"converted-{i}{sound or '.mp4'}"
                     if config.get("quality", "compatible") == "compatible" and (sound or needs_conversion(p)):
@@ -2722,6 +3196,8 @@ def download(post):
                             p = converted
                         except (subprocess.CalledProcessError, OSError):
                             original = True  # It did arrive, and other players may open it.
+                    if config.get("details") is not False:
+                        write_in({p: said})
                     if partial:
                         note(p, "-w", downloaded)
                     ready.append(p)
@@ -2738,6 +3214,7 @@ def download(post):
                                 break
                         publish(p, dest, source)
                         saved.append(dest)
+                    credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
                     if not partial:
                         for p, noted in notes.items():
                             if noted:
@@ -2749,12 +3226,12 @@ def download(post):
                     retry = ("The rest is private, gone or needs a login, so grabbing it again won't help."
                              if explain(errors, missing)[0] in PERMANENT else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
-                                  existing + saved, reason="partial", account=account, **about)
+                                  existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = ". A file couldn't be converted, so you got the original." if original else ""
                 first = place_on_page(tmp) if sub == "v" else ""
                 return result(True, f"Saved {total} from {name} to {folder_name()}{kept or first and '.'}{first}",
                               existing + saved, reason="first" if first else "original" if original else None,
-                              account=account, **about)
+                              account=account, credit=credit, **about)
     if cookie_problem:
         errors.insert(0, cookie_problem)
     if post.get("live"):
@@ -2858,6 +3335,8 @@ def save_post(url):
         # yt-dlp doesn't know TV 2, and waits for a server VGTV no longer has.
         first = page and asks_player(page)
         named = named_post(page) if first else None
+        if named:
+            named["about"] = post["about"]
         out = download_alone(named or post)
         if named:
             other = None
@@ -2870,6 +3349,7 @@ def save_post(url):
         else:
             other = None
         if other:
+            other["about"] = post["about"]
             second = download_alone(other)
             if second["ok"] or second["reason"] in ("live", "drm", "login"):
                 out, named = second, other
@@ -2877,7 +3357,7 @@ def save_post(url):
             out["ask"] = links
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"]:
-            link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture"
+            link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
             # In a frame it may have been no more than a picture all along.
             only = IN_FRAME in url and out["reason"] in ("unsupported", "nomedia")
@@ -3063,6 +3543,8 @@ def save_page(data):
         return result(False, "Grabbit couldn't read this page.", reason="invalid")
     about = {"page": page, "site": host or None}
     pictures = page_links(entries)
+    # What the page says about each comes last in its entry.
+    told = {(shown or link): extras for link, shown, extras in ((str(e).split("#", 2) + ["", ""])[:3] for e in entries) if extras}
     if not pictures:
         return result(False, "Found no pictures on this page.", reason="unsupported", **about)
     referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
@@ -3092,13 +3574,16 @@ def save_page(data):
         dest = page_folder(page, title, host)
         existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE) if dest.exists() else []
         have, new = {fingerprint(p) for p in existing}, []
+        if existing:
+            have.update(re.findall(r"\b[0-9a-f]{64}$", subprocess.run(["/usr/bin/xattr", "-p", ORIGINAL, *map(str, existing)], capture_output=True,
+                                                                     text=True, errors="replace").stdout, re.M))
         for i, path in sorted(arrived.items()):
             if path.name in small:
                 continue
             print_ = fingerprint(path)
             if print_ not in have:
                 have.add(print_)
-                new.append((pictures[i][-1], path))
+                new.append((pictures[i], path, print_))
         missed = len(pictures) - len(arrived)
         if not new and not existing:
             if arrived:
@@ -3106,17 +3591,25 @@ def save_page(data):
             reason, message = explain(errors, [])
             return result(False, message.replace("this post", "the pictures"), reason=reason, **about)
         numbers = [int(m[0]) for p in existing if (m := re.match(r"\d+", p.name))]
+        config = load_config()
+        everyday = everyday_pictures([p for _, p, _ in new]) if config.get("commonPictures") is not False else {}
+        new = [(links, everyday.get(p, p), print_) for links, p, print_ in new]
+        if config.get("details") is not False:
+            write_in({p: {**described_by(said_in(next((told[x] for x in links if x in told), ""))), "page": page_to_name(page)}
+                      for links, p, _ in new})
         saved = []
         with defer_stop(committing=True):
             if new and not dest.exists():
                 dest.mkdir()
                 subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
                                 plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(dest)], capture_output=True)
-            for number, (link, path) in enumerate(new, max(numbers, default=0) + 1):
+            for number, (links, path, print_) in enumerate(new, max(numbers, default=0) + 1):
                 # In the order of the page, and with the name the site gave it.
-                own = unquote(urlsplit(link).path).rsplit("/", 1)[-1]
-                own = account_tag(re.sub(r"^\d+px-", "", os.path.splitext(own)[0]))
+                own = unquote(urlsplit(links[-1]).path).rsplit("/", 1)[-1]
+                own = account_tag(re.sub(r"^\d+px-|(?:\.(?:jpe?g|png|webp|gif|avif))+$", "", own, flags=re.I))
                 target = dest / ("_".join(filter(None, (f"{number:03}", own))) + path.suffix)
+                if fingerprint(path) != print_:
+                    note(path, "-w", print_, name=ORIGINAL)
                 publish(path, target, page)
                 saved.append(target)
     where = f"{folder_name()}/{dest.name}"

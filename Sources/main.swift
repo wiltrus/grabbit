@@ -592,7 +592,8 @@ class Actions: NSObject {
             History.shared.record(files: files,
                                   page: answer["page"] as? String ?? link,
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
-                                  account: answer["account"] as? String)
+                                  account: answer["account"] as? String,
+                                  by: answer["credit"] as? String)
             Notifier.shared.saved(message, files: files, title: joke)
         } else {
             queue.failures.append(message)

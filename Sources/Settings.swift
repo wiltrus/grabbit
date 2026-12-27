@@ -40,6 +40,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
     private let loginSwitch = NSSwitch()
     private let countSwitch = NSSwitch()
+    private let detailsSwitch = NSSwitch()
+    private let picturesSwitch = NSSwitch()
     private let cookiesPopup = NSPopUpButton()
     private let browsersLabel = SettingsWindow.note(width: 330)
     private lazy var browserButton = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
@@ -113,7 +115,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         loginSwitch.action = #selector(loginChanged)
         countSwitch.target = self
         countSwitch.action = #selector(countChanged)
-        for control in [notifySwitch, loginSwitch, countSwitch] { control.controlSize = .small }
+        detailsSwitch.target = self
+        detailsSwitch.action = #selector(detailsChanged)
+        picturesSwitch.target = self
+        picturesSwitch.action = #selector(picturesChanged)
+        for control in [notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -132,6 +138,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             group([
                 row("File names", namingExample, [namingPopup]),
                 row("Video quality", qualityNote, [qualityPopup]),
+                row("Save WebP as JPEG or PNG", SettingsWindow.note("Many programs can’t open WebP.", width: 330), [picturesSwitch]),
+                row("Save caption and credit in the file", SettingsWindow.note("With a link to where it’s from.", width: 330), [detailsSwitch]),
             ]),
             group([
                 row("Browser", browsersLabel, [browserButton]),
@@ -155,6 +163,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         countSwitch.setAccessibilityLabel("Count this Mac")
+        detailsSwitch.setAccessibilityLabel("Save caption and credit in the file")
+        picturesSwitch.setAccessibilityLabel("Save WebP as JPEG or PNG")
         namingPopup.setAccessibilityLabel("File names")
         qualityPopup.setAccessibilityLabel("Video quality")
         cookiesPopup.setAccessibilityLabel("Use login")
@@ -243,6 +253,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showNotifyNote()
         loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
         countSwitch.state = config.counted ? .on : .off
+        detailsSwitch.state = config.details ? .on : .off
+        picturesSwitch.state = config.commonPictures ? .on : .off
         fit()
     }
 
@@ -389,6 +401,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.quality = qualityPopup.indexOfSelectedItem == 1 ? "best" : "compatible"
         Config.shared.save()
         showQualityNote()
+    }
+
+    @objc private func detailsChanged() {
+        Config.shared.details = detailsSwitch.state == .on
+        Config.shared.save()
+    }
+
+    @objc private func picturesChanged() {
+        Config.shared.commonPictures = picturesSwitch.state == .on
+        Config.shared.save()
     }
 
     @objc private func cookiesChanged() {
