@@ -4170,6 +4170,9 @@ def download(post):
                         commands.insert(at + 1, ([x for x in cmd if x != WHOLE], sub))
                     elif sub == "v":  # The next one must not go on from half a video.
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                        # yt-dlp knows some video servers by name, and looks for a page there (Screen9, on DN). This is the list itself.
+                        if post.get("streams") and cmd[-1] != post["video_url"] and re.search(r"^ERROR: \[(?!generic\])", err, re.M):
+                            commands.insert(at + 1, (cmd[:-1] + ["--ies", "generic", cmd[-1]], sub))
                     continue
             except subprocess.TimeoutExpired as e:
                 # When not even the quick way to YouTube got an answer, the other one won't either.
