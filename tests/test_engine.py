@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -3097,6 +3098,9 @@ class InternetArchive(unittest.TestCase):
                          [("https://archive.org/download/Item/A.mp4", "f"), ("https://archive.org/serve/Item/A_512kb.mp4", "f")])
 
 
+FETCH = save.fetch_pictures
+
+
 class WholePage(unittest.TestCase):
     """Save All Pictures on Page, with a stand-in for curl's part."""
 
@@ -3145,6 +3149,19 @@ class WholePage(unittest.TestCase):
         self.assertFalse(set(one["files"]) & set(two["files"]))
         # The same page again finds its own.
         self.assertEqual(self.grab(*second, page="https://www.example.com/other")["message"][:10], "Already in")
+
+    def test_a_camera_among_them_does_not_hold_up_the_rest(self):
+        """It sends one picture after the other for as long as someone looks. After three hours, nothing was saved."""
+        real, name = save.downloader, lambda tmp, n: shlex.quote(f"{tmp}/{n}")
+
+        def curl(cmd, tmp, out, errors):
+            return real(["/bin/sh", "-c", f"echo x > {name(tmp, 0)}; echo 0 {name(tmp, 0)} >&2; printf '\\r\\n--x\\r\\nContent-Type: image/jpeg' > {name(tmp, 1)}; sleep 30"], tmp, out, errors)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", curl):
+            began = time.monotonic()
+            came, _ = FETCH({"0": "https://a.example.com/1.jpg", "1": "https://b.example.com/live.mjpg"}, None, tmp, 0, 2)
+        self.assertEqual(came, ["0"])
+        self.assertLess(time.monotonic() - began, 5)
 
     def test_no_empty_folder_is_left(self):
         self.files = {"https://a.example.com/dot.png": self.picture(b"1", width=8)}

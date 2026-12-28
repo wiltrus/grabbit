@@ -4691,6 +4691,14 @@ def setting(value):
     return f'"{text}"'
 
 
+def from_camera(path):
+    """Whether this comes from a camera that sends one picture after the other, with a line of dashes in front of each. It
+    never ends, and the other pictures of the page would wait for it."""
+    with contextlib.suppress(OSError), open(path, "rb") as file:
+        return file.read(400).lstrip().startswith(b"--")
+    return False
+
+
 furthest = -1  # How many percent of a page's pictures the app has been told about.
 
 
@@ -4725,7 +4733,8 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             if percent > furthest:  # The next round can find that there are more of them. The bar doesn't go back.
                 furthest = percent
                 tell(PROGRESS, str(percent))
-            if ended:
+            left = links.keys() - set(map(os.path.basename, lines))
+            if ended or left and all(from_camera(Path(tmp) / name) for name in left):
                 break
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
