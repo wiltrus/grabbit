@@ -1583,17 +1583,17 @@ FAILURES = [
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
-     "Facebook hides this post from visitors who aren't logged in. In Grabbit's settings, pick the browser you're logged in with."),
+     "Facebook hides this post from visitors who aren't logged in. Pick the browser you're logged in with, under Use login in Grabbit's settings."),
     # Before "blocked": Reddit's own address for the post answered, and then gallery-dl was turned away.
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("blocked", r"blocked by network security",
-     "Reddit is turning Grabbit away. In Grabbit's settings, pick the browser you're logged in to Reddit with."),
+     "Reddit is turning Grabbit away. Pick the browser you're logged in to Reddit with, under Use login in Grabbit's settings."),
     # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
     ("hidden", r"The site only answered with its login page", "The post is gone, or only for those who are logged in."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age|log into an account",
-     "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
+     "This post needs a login. Pick the browser you're logged in with, under Use login in Grabbit's settings."),
     # 451 is what many American papers answer in Europe.
     ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),

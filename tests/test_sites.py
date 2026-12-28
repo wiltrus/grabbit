@@ -178,6 +178,14 @@ class Cookies(unittest.TestCase):
         self.assertGreater(len(choices), 10)
         self.assertEqual(sorted(choices), sorted(save.COOKIE_STORES))
 
+    def test_the_advice_names_the_setting(self):
+        """Settings has a row called Browser too, with a button that adds the extension. That is no help here."""
+        self.assertIn('row("Use login"', (ROOT / "Sources/Settings.swift").read_text())
+        advice = [message for _, _, message in save.FAILURES if "you're logged in" in message]
+        self.assertEqual(len(advice), 3)
+        for message in advice:
+            self.assertIn("under Use login in Grabbit's settings", message)
+
     def test_advice_when_a_browser_is_picked_already(self):
         ask = lambda config, reason="login": save.login_advice(reason, "Pick a browser.", config, "Instagram")
         self.assertEqual(ask({}), "Pick a browser.")
