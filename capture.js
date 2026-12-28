@@ -1675,7 +1675,7 @@ const pick = asked => {
             return /(?:^|[./])(?:cmp|(?:cookie-?)?consent|privacy-?(?:mgmt|manager|center))(?=[./]|$)|\b(?:trustarc|cookiebot|privacy-mgmt)\./i.test(hostname + pathname)
         } catch (e) { return false }
     }
-    const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law/i
+    const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law|cookie-?information|coi-?(?:banner|overlay)/i
     const ASKS = new RegExp(ASKER.source + "|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)(?![-_ ]?page)", "i")
     const COOKIES = /cookie|informasjonskaps|samtykke|consent/i
     const ANSWER = /(?<!\p{L})(?:(?:accept(?:er|era|eren)?|agree|allow|reject|decline|refuse[rz]?|got it|godta|aksepter|avvis|afvis|tillat|godkänn|tillåt)(?!\p{L})|avslå|samtykk|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut)|^ok(?!\p{L})/iu

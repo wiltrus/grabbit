@@ -1510,6 +1510,13 @@ test("One of a post: a site with only one in a post gives the link as it was", (
     assert.deepEqual(one("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "<video id=x poster='https://i.ytimg.com/a.jpg'></video>", { x: BIG }, "x"), { post: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })
 })
 
+test("A cookie box in the way: Cookie Information's is long, and says so only in its names", () => {
+    const news = "https://news.example.com/1", { window } = new JSDOM(`<div id=coiOverlay style="position: fixed"><div id=coi-banner-wrapper aria-modal=true>
+        <p id=x class=coi-banner__maintext>Vi bruker cookies</p><button>Godta alle</button><p>${"Informasjonskapsel fra en leverandør. ".repeat(200)}</p></div></div>`, { url: news })
+    const on = window.document.querySelector("#x")
+    assert.equal(resolve(sites, window.location, window.document, on), news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent")
+})
+
 test("One of a post: on a list of posts, a video that is in none of them gives no half a link", () => {
     const { window } = new JSDOM(`<video id=x poster="https://i.pinimg.com/a.jpg" width=300 height=500></video>`, { url: "https://www.pinterest.com/ideas/" })
     const x = window.document.querySelector("#x")
