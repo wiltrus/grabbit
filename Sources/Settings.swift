@@ -45,6 +45,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let countSwitch = NSSwitch()
     private let detailsSwitch = NSSwitch()
     private let picturesSwitch = NSSwitch()
+    private let postsSwitch = NSSwitch()
     private let cookiesPopup = NSPopUpButton()
     private let browsersLabel = SettingsWindow.note(width: 330)
     private lazy var browserButton = NSButton(title: "Set Up…", target: self, action: #selector(setupBrowser))
@@ -122,7 +123,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         detailsSwitch.action = #selector(detailsChanged)
         picturesSwitch.target = self
         picturesSwitch.action = #selector(picturesChanged)
-        for control in [notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch] { control.controlSize = .small }
+        postsSwitch.target = self
+        postsSwitch.action = #selector(postsChanged)
+        for control in [notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -141,6 +144,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             group([
                 row("File names", namingExample, [namingPopup]),
                 row("Video quality", qualityNote, [qualityPopup]),
+                row("Save every picture in a post", SettingsWindow.note("Off: only the one you point at.", width: 330), [postsSwitch]),
                 row("Save WebP as JPEG or PNG", SettingsWindow.note("Many programs can’t open WebP.", width: 330), [picturesSwitch]),
                 row("Save caption and credit in the file", SettingsWindow.note("With a link to where it’s from.", width: 330), [detailsSwitch]),
             ]),
@@ -168,6 +172,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         countSwitch.setAccessibilityLabel("Count this Mac")
         detailsSwitch.setAccessibilityLabel("Save caption and credit in the file")
         picturesSwitch.setAccessibilityLabel("Save WebP as JPEG or PNG")
+        postsSwitch.setAccessibilityLabel("Save every picture in a post")
         namingPopup.setAccessibilityLabel("File names")
         qualityPopup.setAccessibilityLabel("Video quality")
         cookiesPopup.setAccessibilityLabel("Use login")
@@ -280,6 +285,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         countSwitch.state = config.counted ? .on : .off
         detailsSwitch.state = config.details ? .on : .off
         picturesSwitch.state = config.commonPictures ? .on : .off
+        postsSwitch.state = config.wholePosts ? .on : .off
         fit()
     }
 
@@ -435,6 +441,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func picturesChanged() {
         Config.shared.commonPictures = picturesSwitch.state == .on
+        Config.shared.save()
+    }
+
+    @objc private func postsChanged() {
+        Config.shared.wholePosts = postsSwitch.state == .on
         Config.shared.save()
     }
 

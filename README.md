@@ -26,7 +26,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **Pictures**, at the largest size Grabbit can find. SVG, HEIC and TIFF too. WebP is saved as JPEG or PNG, which every program opens.
 - **Videos**, as H.264 MP4 that opens in Premiere and QuickTime.
 - **Sounds**, with their name, as WAV when the site has one.
-- **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation.
+- **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation. Or only the picture you point at, if you choose that in Settings.
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
 - **All pictures on a page**, from the menu.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.

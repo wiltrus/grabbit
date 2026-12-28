@@ -1053,11 +1053,11 @@ def progress_values(text):
     return [min(100.0, float(m)) for m in re.findall(PROGRESS + r"[ \t]+(\d+(?:\.\d+)?)", text)]
 
 
-def with_extras(cmd, sub, one=None):
+def with_extras(cmd, sub):
     """The downloader command with progress and account reporting added. yt-dlp (sub "v") prints
     its progress and the uploader. gallery-dl (sub "g") writes each file's metadata next to it."""
     if sub == "v" and cmd:
-        return cmd[:-1] + PROGRESS_ARGS + ACCOUNT_ARGS + (VIDEOS_ARGS if one else []) + cmd[-1:]
+        return cmd[:-1] + PROGRESS_ARGS + ACCOUNT_ARGS + cmd[-1:]
     if sub == "g" and cmd:
         return cmd[:-1] + ["--write-metadata"] + cmd[-1:]
     return cmd
@@ -3110,18 +3110,21 @@ def picked_in(tmp):
 
 
 def listed_by_gallery(text):
-    """The parts of a post in what gallery-dl -j wrote: [3, <link>, <what is known about it>] for each file."""
+    """The parts of a post in what gallery-dl -j wrote: [3, <link>, <what is known about it>] for each file. And what
+    went wrong, which it only writes there, as [-1, {"error", "message"}], and not to stderr."""
     try:
-        files = [x for x in json.loads(text) if x[0] == 3]
-    except (ValueError, LookupError, TypeError):
-        return []
+        said = json.loads(text)
+        files = [x for x in said if x[0] == 3]
+        errors = [f"[error] {x[1].get('error')}: {x[1].get('message')}" for x in said if x[0] == -1]
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return [], ""
     parts = []
     for _, link, meta in files:
         extension = "." + str(meta.get("extension") or "").lower()
         kind = "video" if link.startswith("ytdl:") else "audio" if extension in SOUND else media_kind("x" + extension)
         # Instagram has the still of a video there.
         parts.append(part_of([link.removeprefix("ytdl:")] + [x for x in meta.values() if isinstance(x, str) and x.startswith("https://")], kind))
-    return parts
+    return parts, "\n".join(errors)
 
 
 def one_by_gallery(cmd, one, tmp, deadline):
@@ -3131,7 +3134,8 @@ def one_by_gallery(cmd, one, tmp, deadline):
     for _ in range(2):
         code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *cmd[:-1], "-j", cmd[-1]],
                                            tmp, deadline)
-        parts = listed_by_gallery(file.read_text(errors="replace"))
+        parts, wrong = listed_by_gallery(file.read_text(errors="replace"))
+        err = "\n".join(filter(None, (err, wrong)))
         if parts or not flaky("g", err):
             break
     if not parts:
@@ -3154,9 +3158,11 @@ def one_by_ytdlp(files, one, tmp, sure):
         about = [json.loads(line) for line in (Path(tmp) / VIDEOS_FILE).read_text().splitlines()]
     except (OSError, ValueError):
         about = []
-    own = names_in([one["shown"]]) if one["shown"] else set()
-    found = [file for file, x in zip(files, about) if own & names_in([str(x.get("thumbnail"))])] if len(about) == len(files) else []
-    return found[0] if len(found) == 1 else None
+    if len(files) == 1 or len(about) != len(files):
+        return None
+    # Its place isn't known here, only the still.
+    at = which([part_of([str(x.get("thumbnail"))], "video") for x in about], {**one, "place": 0})
+    return None if at is None else files[at]
 
 
 def shown_alone(post, out):
@@ -3420,9 +3426,9 @@ def download(post):
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         only_sound = post.get("only_sound")
         wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
-        cant_tell = result(False, CANT_TELL, reason="which", **about)
+        cant_tell = lambda: result(False, CANT_TELL, reason="which", **about)
         if one and one["video"] and facebook and len({sub for _, sub in commands}) > 1:
-            return cant_tell  # Its pictures and its videos are fetched apart, and nothing says which video it is.
+            return cant_tell()  # Its pictures and its videos are fetched apart, and nothing says which video it is.
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             # Whatever answered before this, this one gets its own time to start.
@@ -3431,16 +3437,18 @@ def download(post):
                 if one and sub == "g":
                     cmd, picked, err, deadline = one_by_gallery(cmd, one, tmp, deadline)
                     if picked is None:
-                        return cant_tell
+                        return cant_tell()
                     if picked != ALL and picked["here"]:
                         return already([numbered[picked["number"]]])
                     if cmd is None:
                         errors.append(err)
                         continue
+                if one and sub == "v":
+                    cmd = cmd[:-1] + VIDEOS_ARGS + cmd[-1:]
                 if http2 and sub in ("s", "f"):
                     cmd = over_http2(cmd)
                 for attempt in range(3):
-                    code, deadline, err = run_download(with_extras(cmd, sub, one), tmp, deadline)
+                    code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
                     if sub in ("s", "f") and http2 is None and turned_away(cmd, err):
                         again = run_download(over_http2(cmd), tmp, time.monotonic() + IDLE_SECONDS)
                         http2 = any(p.stat().st_size for p in (Path(tmp) / sub).glob(SHOWN))
@@ -3562,12 +3570,12 @@ def download(post):
                 continue
             picked = picked_in(tmp) if one and sub in ("g", "p") else None
             if one and sub == "p" and not code and not files:
-                return already([numbered[picked["number"]]]) if picked else cant_tell
+                return already([numbered[picked["number"]]]) if picked else cant_tell()
             if one and sub == "v" and files:
                 video = one_by_ytdlp(files, one, tmp, commands[0][1] == "v")
                 if not video:
                     if one["shown"]:
-                        return cant_tell
+                        return cant_tell()
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 files, picked = [video], {"number": one["place"] or 1, "names": [], "of": 1 if len(files) == 1 else 0}

@@ -31,6 +31,16 @@ test("the page script finds the open post", () => {
         "https://www.pinterest.com/pin/190066046753121545/")
 })
 
+test("the page script says which picture of a post the pointer is on", () => {
+    const post = "https://mastodon.social/@Gargron/117836567239385294", src = "https://files.mastodon.social/a/42fe06f0e16a1403.jpeg"
+    const dom = new JSDOM(`<img src="${src}">`, { url: post, runScripts: "outside-only" }), img = dom.window.document.querySelector("img")
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600, right: 600, bottom: 600 })
+    dom.window.document.elementFromPoint = () => img
+    dom.window.document.elementsFromPoint = () => [img]
+    dom.window.eval(core + "\n" + sites + "\nwindow.__result = grabbitPick(GRABBIT_SITES, undefined, null, { x: 5, y: 5 })")
+    assert.equal(dom.window.__result, post + "#grabbit-from=" + encodeURIComponent(post) + "&grabbit-one&grabbit-image=" + encodeURIComponent(src))
+})
+
 test("the page script returns nothing on pages it doesn't know", () => {
     assert.equal(pick("https://example.com/", "<body></body>"), "")
 })

@@ -1310,3 +1310,89 @@ test("What the pointer was on, for the log: names and sizes, never words", () =>
     try { assert.equal(seen(true), "0x0 div#cover < figure.lead.wide < body < html") } finally { delete globalThis.grabbitAt }
     assert.equal(seen(false), "the pointer wasn't on the page")
 })
+
+// Only the one the pointer is on, for when "Save every picture in a post" is off: the end of the link says which.
+function one(url, html, boxes, id, styles = {}) {
+    const page = layered(`<base href="${url}">` + html, boxes, {}, null), { document } = page, view = document.defaultView
+    const computed = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo || !styles[e.id] ? computed(e, pseudo) : { ...computed(e), ...styles[e.id] }
+    for (const e of document.querySelectorAll("img")) Object.defineProperty(e, "currentSrc", { value: e.src })
+    const location = new URL(url)
+    const link = task => resolve(sites, location, document, document.getElementById(id), task)
+    const [post, said = ""] = link({ one: true }).split("#")
+    // Without {one} the link is as it always was.
+    assert.equal(link(), post)
+    if (!said) return { post }
+    const from = "grabbit-from=" + encodeURIComponent(post) + "&"
+    assert.ok(said.startsWith(from), said)
+    const get = name => new RegExp(`&grabbit-${name}(?:=([^&]*))?(?=&|$)`).exec("&" + said.slice(from.length))
+    return { post, place: get("one")[1] ?? "", video: !!get("video"), image: decodeURIComponent(get("image")?.[1] ?? "") }
+}
+const BIG = [0, 0, 600, 600]
+
+test("One of a post: the picture under the pointer on every site with several", () => {
+    const found = new Set()
+    for (const [url, html, post, image] of [
+        ["https://bsky.app/profile/a.com/post/3n5dq3lamd22r", "<img id=x src='https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:a/bafkreieuzqwhh'>", "https://bsky.app/profile/a.com/post/3n5dq3lamd22r"],
+        ["https://www.threads.com/@nasa/post/DgqUeutEh_9", "<img id=x src='https://scontent.cdninstagram.com/v/9517_18132_494_n.jpg?stp=a'>", "https://www.threads.com/@nasa/post/DgqUeutEh_9"],
+        ["https://mastodon.social/@Gargron/117836567239385294", "<img id=x src='https://files.mastodon.social/a/small/42fe06f0e16a1403.jpeg'>", "https://mastodon.social/@Gargron/117836567239385294"],
+        ["https://www.artstation.com/artwork/V8G8Wn", "<img id=x src='https://cdna.artstation.com/p/assets/images/images/105/035/107/large/a.jpg'>", "https://www.artstation.com/artwork/V8G8Wn"],
+        ["https://www.behance.net/gallery/260159335/Title", "<img id=x src='https://mir-s3-cdn-cf.behance.net/project_modules/1400/8d718c260159335.6b252e7055de8.png'>", "https://www.behance.net/gallery/260159335"],
+        ["https://www.pinterest.com/pin/12345/", "<img id=x src='https://i.pinimg.com/736x/9d/bf/cd/9dbfcddbe56af32c187ebd71a9f328ca.jpg'>", "https://www.pinterest.com/pin/12345/"],
+        ["https://www.reddit.com/r/a/comments/abc123/t/", "<img id=x src='https://preview.redd.it/two-cats-v0-h7d02mvn5x9e1.png?width=1080'>", "https://www.reddit.com/comments/abc123/"],
+        ["https://www.tiktok.com/@nasa/photo/7720719284049022221", "<img id=x src='https://p16-common-sign.tiktokcdn-eu.com/tos/7a05f100e43047a48fa66e10ba2d93b1~tplv-photomode-image.jpeg'>", null],
+        ["https://www.linkedin.com/feed/update/urn:li:activity:7539091194685865985/", "<img id=x src='https://media.licdn.com/dms/image/v2/D4E10AQE6MLDZiuJysA/image-shrink_1280/B4EaKA7fmxKkAk-/0/1'>", null],
+        ["https://www.facebook.com/NASA/posts/1711555837006452", "<img id=x src='https://scontent.fosl3-2.fna.fbcdn.net/v/933003923_2352634711977303_2851_n.png'>", null],
+    ]) {
+        const got = one(url, html, { x: BIG }, "x")
+        assert.ok(got.post && (!post || got.post === post), url + " " + got.post)
+        assert.deepEqual([got.place, got.video], ["", false], url)
+        assert.equal(got.image, /src='([^']*)/.exec(html)[1], url)
+        found.add(new URL(url).hostname)
+    }
+    assert.equal(found.size, 10)
+})
+
+test("One of a post: Instagram says the place in the address, or by how far the picture is moved", () => {
+    const post = "https://www.instagram.com/p/DgqSvVqn29N/"
+    const slide = (n, x) => `<li id=l${n} style="transform: translateX(${x}px)"><img id=p${n} src="https://scontent.cdninstagram.com/v/9487_1867_77${n}_n.jpg"></li>`
+    // At number 7 of 10, with the ones next to it in the page.
+    const html = `<article><ul>${slide(6, 3000)}${slide(7, 3600)}${slide(8, 4200)}</ul><button id=next></button><a href="/p/DgqSvVqn29N/">1 h</a></article>`
+    const boxes = { l6: [-600, 0, 600, 600], p6: [-600, 0, 600, 600], l7: BIG, p7: BIG, l8: [600, 0, 600, 600], p8: [600, 0, 600, 600], next: [560, 280, 30, 30] }
+    const image = "https://scontent.cdninstagram.com/v/9487_1867_777_n.jpg"
+    for (const url of [post, "https://www.instagram.com/"]) assert.deepEqual(one(url, html, boxes, "p7"), { post, place: "7", video: false, image }, url)
+    assert.deepEqual(one(post, html, boxes, "next"), { post, place: "7", video: false, image })  // The arrow is on top of it.
+    assert.equal(one(post + "?img_index=7", html, boxes, "p7").place, "7")
+    assert.equal(one(post + "?img_index=2", "<div id=x></div>", { x: BIG }, "x").place, "2")
+    // On its way from one to the next: then only the picture tells.
+    assert.equal(one(post, html.replace("3600px", "3400px"), boxes, "p7").place, "")
+})
+
+test("One of a post: X puts the picture behind one that can be seen through, and links to its number", () => {
+    const src = "https://pbs.twimg.com/media/DGghkJwVYAA8UFT?format=jpg&name=small", tweet = "https://x.com/a/status/894001459754180609"
+    const html = `<article data-testid=tweet><a href="/a/status/894001459754180609/photo/2"><div id=box><div id=behind></div><img id=x src="${src}"></div></a>
+        <a href="/a/status/894001459754180609"><time>1h</time></a></article>`
+    const got = one("https://x.com/home", html, { box: BIG, behind: BIG, x: BIG }, "x", { x: { opacity: "0" }, behind: { backgroundImage: `url("${src}")` } })
+    assert.deepEqual(got, { post: tweet, place: "2", video: false, image: src })
+})
+
+test("One of a post: a video, by its still", () => {
+    const url = "https://mastodon.social/@Gargron/117836567239385294"
+    const got = one(url, `<video id=x poster="https://files.mastodon.social/cache/99887766554433.png" src="blob:https://mastodon.social/1"></video>`, { x: BIG }, "x")
+    assert.deepEqual(got, { post: url, place: "", video: true, image: "https://files.mastodon.social/cache/99887766554433.png" })
+    // What only the page has is no use to save.py.
+    assert.deepEqual(one(url, `<video id=x src="blob:https://mastodon.social/1"></video>`, { x: BIG }, "x"), { post: url, place: "", video: true, image: "" })
+})
+
+test("One of a post: on the words it is the only picture that shows, and otherwise the whole post", () => {
+    const url = "https://www.threads.com/@nasa/post/DgqUeutEh_9", img = n => `<img id=p${n} src="https://scontent.cdninstagram.com/${n}.jpg">`
+    const boxes = { box: [0, 0, 600, 700], words: [0, 620, 600, 40], face: [0, 660, 40, 40], p1: BIG }
+    const html = `<div id=box>${img(1)}<img id=face src="https://scontent.cdninstagram.com/face.jpg"><p id=words>Words</p></div>`
+    assert.equal(one(url, html, boxes, "words").image, "https://scontent.cdninstagram.com/1.jpg")
+    assert.deepEqual(one(url, html.replace("<p ", img(2) + "<p "), { ...boxes, p1: [0, 0, 300, 600], p2: [300, 0, 300, 600] }, "words"), { post: url })
+    assert.deepEqual(one(url, "<p id=words>Words</p>", { words: BIG }, "words"), { post: url })
+})
+
+test("One of a post: a site with only one in a post gives the link as it was", () => {
+    assert.deepEqual(one("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "<video id=x poster='https://i.ytimg.com/a.jpg'></video>", { x: BIG }, "x"), { post: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })
+})

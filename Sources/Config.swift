@@ -79,6 +79,8 @@ final class Config {
     var commonPictures = true
     /// Write the caption, the photographer and the link in pictures and videos, as far as the page or post has them.
     var details = true
+    /// Save every picture and video of a post. Off: only the one that was pointed at.
+    var wholePosts = true
     var notifications = true
     /// Be one of the Macs in the number of those that use Grabbit. See Count.swift.
     var counted = true
@@ -105,6 +107,7 @@ final class Config {
         quality = json["quality"] as? String ?? quality
         commonPictures = json["commonPictures"] as? Bool ?? commonPictures
         details = json["details"] as? Bool ?? details
+        wholePosts = json["wholePosts"] as? Bool ?? wholePosts
         notifications = json["notifications"] as? Bool ?? notifications
         counted = json["counted"] as? Bool ?? counted
         cookiesFrom = json["cookiesFrom"] as? String ?? ""
@@ -147,6 +150,7 @@ final class Config {
         json["quality"] = quality
         json["commonPictures"] = commonPictures
         json["details"] = details
+        json["wholePosts"] = wholePosts
         json["notifications"] = notifications
         json["counted"] = counted
         json["cookiesFrom"] = cookiesFrom
