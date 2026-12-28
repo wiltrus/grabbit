@@ -73,6 +73,8 @@ final class Config {
     /// (2026-12-21_@natgeo_Instagram_C0ffee_01.jpg) or "account-date" (@natgeo_2026-12-21_…).
     var naming = "date"
     var shortcut = Shortcut.standard
+    /// The ones for a video's picture and its sound, which follow it. Off when another app needs the keys.
+    var momentShortcut = true, soundShortcut = true
     /// "compatible": H.264 up to 1080p, opens everywhere. "best": whatever the site offers.
     var quality = "compatible"
     /// WebP and AVIF pictures become JPEG or PNG, which every program opens.
@@ -102,6 +104,8 @@ final class Config {
            let keyCode = UInt32(exactly: code), let flags = UInt32(exactly: modifiers) {
             shortcut = Shortcut(keyCode: keyCode, modifiers: flags, label: label)
         }
+        momentShortcut = json["momentShortcut"] as? Bool ?? momentShortcut
+        soundShortcut = json["soundShortcut"] as? Bool ?? soundShortcut
         quality = json["quality"] as? String ?? quality
         commonPictures = json["commonPictures"] as? Bool ?? commonPictures
         details = json["details"] as? Bool ?? details
@@ -144,6 +148,8 @@ final class Config {
         }
         if let folder { json["folder"] = folder.path }
         json["shortcut"] = ["keyCode": Int(shortcut.keyCode), "modifiers": Int(shortcut.modifiers), "label": shortcut.label]
+        json["momentShortcut"] = momentShortcut
+        json["soundShortcut"] = soundShortcut
         json["quality"] = quality
         json["commonPictures"] = commonPictures
         json["details"] = details

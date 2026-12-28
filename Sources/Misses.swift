@@ -36,6 +36,14 @@ enum Misses {
         return parts.string
     }
 
+    /// The last one, if it was in the last few minutes. For a bug report, when someone wants it there.
+    static func recent(_ minutes: Double = 10, now: Date = Date()) -> String? {
+        let text = desk.sync { try? String(contentsOf: file, encoding: .utf8) }
+        guard let line = text?.split(separator: "\n").last, let date = clock.date(from: String(line.prefix(19))),
+              (0...minutes * 60).contains(now.timeIntervalSince(date)) else { return nil }
+        return String(line)
+    }
+
     /// Writes the line and forgets the oldest ones.
     static func add(_ line: String) {
         let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""

@@ -35,6 +35,7 @@ scripts/news.sh                              # the films in the window after an 
 | `save.py` | The download engine |
 | `capture.js` | Finds the post under the pointer, also while the rabbit is pulled down. Shared by Aside and the extension |
 | `sites/` | One file per site, see [adding a site](adding-a-site.md) |
+| `.github/ISSUE_TEMPLATE/` | The forms behind Help in the menu. `Sources/Help.swift` fills them in, and the names have to match (`tests/test_help.py`). An email address for those without GitHub goes there too, in `Help.email` |
 | `scripts/` | Build, release and notarization |
 
 ## Releases

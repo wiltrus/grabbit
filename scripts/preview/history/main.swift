@@ -5,9 +5,10 @@
 //
 //   preview <output folder> <sample folder> [video file]
 //
-// Writes welcome-*.png, news-*.png, menubar-*.png, history-*.png and settings-*.png in light and dark, and
-// menus.txt. Never shows a window.
+// Writes welcome-*.png, news-*.png, menubar-*.png, menu-*.png, history-*.png and settings-*.png in light and dark,
+// report-*.png, and menus.txt. Never shows a window.
 import AppKit
+import Carbon
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 3 else {
@@ -63,8 +64,9 @@ func replaceGlass(in view: NSView) {
 }
 
 /// Draws a window with its title bar and toolbar, in light and dark.
-func snap(_ window: NSWindow, _ name: String) {
-    for dark in [false, true] {
+/// An alert has its own background, which stays white offscreen, so it's only drawn in light.
+func snap(_ window: NSWindow, _ name: String, alert: Bool = false) {
+    for dark in alert ? [false] : [false, true] {
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView?.layoutSubtreeIfNeeded()
         wait(0.4)
@@ -277,6 +279,49 @@ for (label, setting) in [("Save WebP as JPEG or PNG", \Config.commonPictures), (
     check(atFirst == .on && !Config.shared[keyPath: setting], "“\(label)” is on until someone turns it off")
     control?.performClick(nil)
     check(Config.shared[keyPath: setting], "and can be turned on again")
+}
+
+// The two shortcuts for videos can be left to other apps, one at a time. Tried on keys nobody uses.
+do {
+    let config = Config.shared, usual = config.shortcut
+    config.shortcut = Shortcut(keyCode: UInt32(kVK_F20), modifiers: UInt32(controlKey | optionKey), label: "F20")
+    settings.onChange = { Hotkey.registerOthers() }
+    settings.refresh()
+    settings.onChange()
+    let more = config.shortcut.withOneMore!, sound = config.shortcut.forSound!
+    check(Hotkey.moment.held == more && Hotkey.sound.held == sound, "both are on until someone turns them off")
+    check(Hotkey.grab.register(more) == OSStatus(eventHotKeyExistsErr), "and then the keys are taken")
+    let first = toggle("Shortcut for the picture a video shows", in: settings.window!.contentView)
+    let second = toggle("Shortcut for the sound of a video", in: settings.window!.contentView)
+    first?.performClick(nil)
+    check(!config.momentShortcut && config.soundShortcut && Hotkey.moment.held == nil && Hotkey.sound.held == sound, "one can be turned off alone")
+    check(Hotkey.grab.register(more) == noErr, "and its keys are free right away")
+    Hotkey.grab.release()
+    first?.performClick(nil)
+    second?.performClick(nil)
+    check(config.momentShortcut && !config.soundShortcut && Hotkey.moment.held == more && Hotkey.sound.held == nil, "and the other one")
+    config.shortcut = Shortcut(keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey), label: "F19")
+    settings.onChange()
+    settings.refresh()
+    check(Hotkey.moment.held == config.shortcut.withOneMore && Hotkey.sound.held == nil && second?.state == .off, "they follow the main one, and stay off")
+    check(shows("⌃⇧⌘F19 saves the picture a video shows", in: settings.window!.contentView)
+          && shows("⌃⌥⌘F19 saves only the sound of a video", in: settings.window!.contentView), "Settings names their keys")
+    config.shortcut = Shortcut(keyCode: UInt32(kVK_F20), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), label: "F20")
+    settings.refresh()
+    check(first?.isEnabled == false && shows("No keys left for the picture a video shows", in: settings.window!.contentView), "and says when there are none left")
+    Hotkey.releaseOthers()
+    config.shortcut = usual
+    settings.refresh()
+    snap(settings.window!, "settings-shortcut-off")
+    let entry = NSMenuItem()
+    Menus.setKeys(entry, config.shortcut.forSound)
+    let with = entry.keyEquivalent
+    Menus.setKeys(entry, nil)
+    check(with == "s" && entry.keyEquivalent.isEmpty, "the menu shows no keys for one that is off")
+    second?.performClick(nil)
+    check(config.soundShortcut, "and it can be turned on again")
+    Hotkey.releaseOthers()
+    settings.onChange = {}
 }
 let pageGrab = Grab(id: "1", date: Date(), files: ["/a.jpg"], page: "https://www.vg.no/a", site: "vg.no", by: "Kari Nordmann / NTB")
 check(pageGrab.credit == "Photo: Kari Nordmann / NTB", "the credit is the page's own, when it has one")
@@ -538,6 +583,69 @@ Menus.fillSaveTo(saveTo, folders: folders, current: samples, target: target,
 let recent = NSMenu()
 Menus.fillRecent(recent, grabs: Array(history.grabs.prefix(5)), target: target,
                  reveal: #selector(Target.reveal), showAll: #selector(Target.all))
+let help = NSMenu(title: "Help")
+Menus.fillHelp(help, target: target, news: #selector(Target.open), guide: #selector(Target.open), bug: #selector(Target.open), idea: #selector(Target.open))
+check(help.items.first?.isEnabled == false && help.items.dropFirst(2).allSatisfy { $0.action != nil && $0.target != nil }, "everything under Help but the version can be clicked")
+/// About how a menu looks. macOS draws the real one, and only on screen.
+func draw(_ menu: NSMenu, _ name: String) {
+    for dark in [false, true] {
+        let size = NSSize(width: 250, height: menu.items.reduce(12) { $0 + ($1.isSeparatorItem ? 11 : 24) })
+        let picture = NSImage(size: size, flipped: true) { _ in
+            NSColor(white: dark ? 0.17 : 0.96, alpha: 1).setFill()
+            NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: 12, yRadius: 12).fill()
+            var y: CGFloat = 6
+            for item in menu.items {
+                if item.isSeparatorItem {
+                    NSColor(white: 0.5, alpha: 0.35).setFill()
+                    NSRect(x: 16, y: y + 5, width: size.width - 32, height: 1).fill()
+                    y += 11
+                    continue
+                }
+                let style: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 0),
+                    .foregroundColor: NSColor(white: dark ? 1 : 0, alpha: item.action != nil || item.hasSubmenu ? 0.85 : 0.3)]
+                (item.title as NSString).draw(at: NSPoint(x: 16, y: y + 4), withAttributes: style)
+                let flags: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+                let keys = item.keyEquivalent.isEmpty ? "" : flags.filter { item.keyEquivalentModifierMask.contains($0.0) }.map(\.1).joined() + item.keyEquivalent.uppercased()
+                (keys as NSString).draw(at: NSPoint(x: size.width - 16 - (keys as NSString).size(withAttributes: style).width, y: y + 4), withAttributes: style)
+                y += 24
+            }
+            return true
+        }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        picture.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        write(rep, "\(name)-\(dark ? "dark" : "light").png")
+    }
+}
+draw(help, "menu-help")
+let videos = NSMenu()
+for (title, keys) in [("Save Video Frame", Shortcut.standard.withOneMore), ("Save Sound Only", nil)] {
+    Menus.setKeys(videos.addItem(withTitle: title, action: #selector(Target.open), keyEquivalent: ""), keys)
+}
+draw(videos, "menu-sound-shortcut-off")
+
+// The question before a bug report, with and without something in the log.
+let missed = Misses.line("shortcut", "nothing", app: "Chrome", page: "https://news.example.com/article/the-storm-reached-the-coast?key=1", seen: "640x360 div")
+for (question, name) in [(Help.Question(miss: missed), "report-missed"), (Help.Question(), "report"), (Help.Question(miss: missed, email: "someone@example.com"), "report-email")] {
+    question.alert.icon = Rabbit.logo()
+    question.alert.layout()
+    snap(question.alert.window, name, alert: true)
+}
+let endless = Help.Question(miss: Help.shareable(String(repeating: "https://news.example.com/a ", count: 200)))
+endless.alert.layout()
+check(endless.alert.window.frame.height < 600, "a long line scrolls: \(endless.alert.window.frame.height)")
+let asked = Help.Question(miss: missed)
+let tick = button("Include this from Grabbit’s log on your Mac:", in: asked.alert.accessoryView)
+check(asked.included == nil && tick?.state == .off, "the log stays out of a report")
+check(shows(missed, in: asked.alert.accessoryView), "it shows what it says, word for word")
+tick?.performClick(nil)
+check(asked.included == missed, "and is there when someone says yes")
+check(Help.Question().included == nil && Help.Question().alert.accessoryView == nil, "nobody is asked about nothing")
+
 func describe(_ menu: NSMenu) -> String {
     menu.items.map { item in
         if item.isSeparatorItem { return "  ----" }
@@ -557,6 +665,9 @@ Save To
 
 Recent
 \(describe(recent))
+
+Help
+\(describe(help))
 
 \(pruned)
 

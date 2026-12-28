@@ -1,0 +1,15 @@
+name: Suggest an idea
+description: Something you wish Grabbit could do
+labels: [enhancement]
+assignees: [wiltrus]
+body:
+  - type: markdown
+    attributes:
+      value: "**Everyone can read this page.** Leave out private links, passwords and anything else that isn't for strangers."
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What do you want to do, and what do you do today instead? If it's about a website, tell us which one.
+    validations:
+      required: true

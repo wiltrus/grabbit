@@ -495,7 +495,7 @@ class Actions: NSObject {
             if answer == .alertFirstButtonReturn { enqueue(input, mode: "page", link: page.address) } else { show("Nothing saved.", .note("×")) }
         }
     }
-    /// The question about a whole page is open.
+    /// The question about a whole page is open, or the one about a report.
     private(set) var asking = false
 
     // MARK: Cancel
@@ -542,6 +542,46 @@ class Actions: NSObject {
         Config.shared.save()
         SettingsWindow.shared.reload()
         show("Saving to \(folder.lastPathComponent)", .note("→"))
+    }
+
+    // MARK: Help
+
+    @objc func showNews() { NewsWindow.shared.show(News.since(nil), asked: true) }
+    @objc func openGuide() { NSWorkspace.shared.open(Help.guide) }
+    @objc func reportBug() { help(bug: true) }
+    @objc func suggestIdea() {
+        // Nothing to ask about. Whoever isn't logged in hears it from GitHub.
+        if Help.email.isEmpty { NSWorkspace.shared.open(Help.idea) } else { help(bug: false) }
+    }
+
+    /// Asks where to write, and what to take along. Nothing leaves this Mac before the form is sent.
+    private func help(bug: Bool) {
+        guard !asking else { NSSound.beep(); return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let usual = URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+        var report = Help.Report(browser: Help.browser([front?.bundleURL, usual]))
+        let question = Help.Question(bug: bug, miss: bug ? Misses.recent().map { Help.shareable($0) } : nil)
+        asking = true
+        app.activate(ignoringOtherApps: true)
+        ask(question.alert) { [self] answer in
+            asking = false
+            report.miss = question.included
+            let text = bug ? report.text : ""
+            switch answer {
+            case .alertFirstButtonReturn:
+                NSWorkspace.shared.open(bug ? report.link : Help.idea)
+            case .alertSecondButtonReturn:
+                if !Help.email.isEmpty, let mail = Help.mail(bug ? "Grabbit: a bug" : "Grabbit: an idea", text),
+                   NSWorkspace.shared.open(mail) { return }
+                // Also when there is no app for email.
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(Help.email.isEmpty ? text : Help.email + "\n\n" + text, forType: .string)
+                show(Help.email.isEmpty ? "Report copied." : "No email app opened, so the address is copied.", .note("✓"))
+                front?.activate()
+            default:
+                front?.activate()
+            }
+        }
     }
 
     /// Saves the copied link, or the copied picture when there is no link.
@@ -704,20 +744,12 @@ let momentItem = add("Save Video Frame", #selector(Actions.saveMoment))
 let soundItem = add("Save Sound Only", #selector(Actions.saveSound))
 _ = add("Save All Pictures on Page…", #selector(Actions.savePage))
 
-/// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. When macOS says no
-/// to one of them, the menu is still there, without the keys. It doesn't say when another app has the same.
+/// When macOS says no to one of them, or it's turned off, the menu is still there, without the keys.
 func registerOthers() {
-    let shortcut = Config.shared.shortcut
-    // Both let go first. The new one for the picture can be what the sound had.
-    releaseOthers()
-    for (hotkey, keys, entry) in [(Hotkey.moment, shortcut.withOneMore, momentItem), (Hotkey.sound, shortcut.forSound, soundItem)] {
-        let free = keys.map { hotkey.register($0) == noErr } ?? false
-        // Only a letter or a number looks right here. The others are told about in Settings.
-        entry.keyEquivalent = free && keys?.label.count == 1 ? keys!.label.lowercased() : ""
-        entry.keyEquivalentModifierMask = keys?.flags ?? []
-    }
+    Hotkey.registerOthers()
+    Menus.setKeys(momentItem, Hotkey.moment.held)
+    Menus.setKeys(soundItem, Hotkey.sound.held)
 }
-func releaseOthers() { [Hotkey.moment, Hotkey.sound].forEach { $0.release() } }
 
 /// Fills the Save To and Recent submenus each time one opens.
 final class SubmenuFiller: NSObject, NSMenuDelegate {
@@ -757,6 +789,10 @@ addSubmenu(submenus.saveTo)
 menu.addItem(.separator())
 _ = add("Settings…", #selector(Actions.openSettings), key: ",")
 let updateItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(Updater.performUpdate), keyEquivalent: "")
+let helpMenu = NSMenu(title: "Help")
+Menus.fillHelp(helpMenu, target: actions, news: #selector(Actions.showNews), guide: #selector(Actions.openGuide),
+               bug: #selector(Actions.reportBug), idea: #selector(Actions.suggestIdea))
+addSubmenu(helpMenu)
 menu.addItem(.separator())
 _ = add("Quit Grabbit", #selector(Actions.quit), key: "q")
 refreshStatus()
@@ -766,7 +802,7 @@ refreshStatus()
 let settings = SettingsWindow.shared
 settings.tryShortcut = { shortcut in
     // Someone can want one of those for this.
-    releaseOthers()
+    Hotkey.releaseOthers()
     let status = Hotkey.grab.register(shortcut)
     if status == noErr { return nil }
     registerOthers()

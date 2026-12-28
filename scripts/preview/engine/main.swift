@@ -185,6 +185,8 @@ func checkStorage() throws {
     written.cookiesFrom = "firefox"
     check(written.counted, "a Mac is counted unless someone turns it off")
     written.counted = false
+    check(written.momentShortcut && written.soundShortcut && config.momentShortcut && config.soundShortcut, "the shortcuts for videos are on, also with settings from before they could be turned off")
+    written.soundShortcut = false
     check(written.details && written.commonPictures, "what the page says is written in the file, and WebP becomes JPEG, unless someone turns it off")
     (written.details, written.commonPictures) = (false, false)
     written.save()
@@ -195,7 +197,7 @@ func checkStorage() throws {
           "settings are saved under the names save.py reads")
     let read = Config(file: shared)
     check(read.naming == "account-date" && read.quality == "best" && read.cookiesFrom == "firefox" && !read.counted
-          && !read.details && !read.commonPictures,
+          && !read.details && !read.commonPictures && read.momentShortcut && !read.soundShortcut,
           "settings come back after a restart")
 }
 try checkStorage()

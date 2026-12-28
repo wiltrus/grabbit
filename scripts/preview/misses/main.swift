@@ -1,4 +1,4 @@
-// Checks the log of the grabs that didn't work, and what a mark on a link turns into.
+// Checks the log of the grabs that didn't work, what a bug report takes from it, and what a mark on a link turns into.
 import Foundation
 
 func check(_ right: Bool, _ what: String) {
@@ -21,6 +21,46 @@ let lines = (try? String(contentsOf: Misses.file, encoding: .utf8))?.split(separ
 check(lines.count == Misses.limit && lines.first == "line 6" && lines.last == "line \(Misses.limit + 5)", "the oldest are forgotten")
 let mode = (try? FileManager.default.attributesOfItem(atPath: Misses.file.path))?[.posixPermissions] as? Int
 check(mode == 0o600, "only for this user")
+
+// What a bug report takes from it.
+check(Misses.recent() == nil, "a log it can't read says nothing")
+Misses.add(Misses.line("shortcut", "busy", now: now.addingTimeInterval(-3600)))
+check(Misses.recent() == nil, "an hour ago is long ago")
+Misses.add(Misses.line("shortcut", "busy", now: now.addingTimeInterval(3600)))
+check(Misses.recent() == nil, "and a clock that was wrong isn't now")
+Misses.add(Misses.line("shortcut", "nothing", page: "https://a.example/1", now: now))
+check(Misses.recent()?.hasSuffix("| shortcut | nothing | https://a.example/1") == true, "the last one, just now")
+let shared = [
+    "Couldn't read /Users/kari/My films/a b.mov: no space | 0.2 s": "Couldn't read (a file) | 0.2 s",
+    "In ~/Desktop/x or file:///Volumes/T7/y": "In (a file)",
+    "https://me:pw@a.example/p/1?key=secret#frag, and http://b.example/Users/tmp/2#x=1 end": "https://a.example/p/1 and http://b.example/Users/tmp/2 end",
+    "https://a.example/p;session=1 Is it gone? Yes; try again.": "https://a.example/p Is it gone? Yes; try again.",
+    "Kari Nordmann at https://a.example/kari/karins": "(name) at https://a.example/(name)/karins",
+]
+for (line, clean) in shared {
+    let got = Help.shareable(line, names: ["kari", "Kari Nordmann", ""])
+    check(got == clean, "shared as: \(got)")
+}
+
+func query(_ link: URL) -> [String: String] {
+    Dictionary(uniqueKeysWithValues: (URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+}
+let odd = "æøå & # + % = ? \" 日本 👩‍👩‍👧\nline 2"
+let report = Help.Report(version: "0.9.0", macos: "26.1", mac: "Intel", browser: odd, miss: odd + " `@someone`")
+check(query(report.link) == ["template": "bug.yml", "version": "0.9.0", "macos": "26.1", "mac": "Intel", "browser": odd, "log": "```\n\(odd) '@someone'\n```"]
+      && report.link.absoluteString.contains("%2B") && !report.link.absoluteString.contains("+"), "every letter comes through: \(report.link)")
+let plain = query(Help.Report(version: "0.9.0", macos: "26.1", mac: "Intel").link)
+check(plain.keys.sorted() == ["mac", "macos", "template", "version"], "nothing but versions without a yes")
+let form = (try? String(contentsOfFile: ".github/ISSUE_TEMPLATE/bug.yml", encoding: .utf8)) ?? ""
+check(query(report.link).keys.filter { $0 != "template" }.allSatisfy { form.contains("    id: \($0)\n") }, "the form has all of the fields")
+for unit in ["a", "æ", "👩‍👩‍👧", "% "] {
+    let long = Help.shareable(String(repeating: unit, count: 4000), names: [])
+    let link = Help.Report(browser: String(repeating: "x", count: 60), miss: long).link.absoluteString
+    check(link.count <= Help.longest && link.count > 2500 && long.hasSuffix("…") && long.dropLast().allSatisfy { unit.contains($0) }, "a long line is cut for GitHub: \(link.count)")
+}
+check(Help.mail("A bug", "one & two\nthree", to: "a@b.example")?.absoluteString == "mailto:a@b.example?subject=A%20bug&body=one%20%26%20two%0D%0Athree", "an email")
+check(!Help.macos.isEmpty && !Help.mac.isEmpty && Help.browser([nil, URL(fileURLWithPath: "/System/Applications/Calculator.app")]).isEmpty, "only a browser is a browser")
+check(Help.browser([URL(fileURLWithPath: "/Applications/Safari.app")]).hasPrefix("Safari "), "with its version: \(Help.browser([URL(fileURLWithPath: "/Applications/Safari.app")]))")
 
 if case .asksFirst("https://news.example.com/1") = BrowserBridge.found("https://news.example.com/1#grabbit-from=x&grabbit-consent", grab: "") {
     check(true, "a cookie box")
