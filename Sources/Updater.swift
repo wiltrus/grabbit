@@ -99,6 +99,14 @@ enum UpdateFiles {
         guard process.terminationStatus == 0 else { throw Failure(errorMessage) }
     }
 
+    /// The macOS a later Grabbit asks for, when this Mac hasn't got it. Swapped in, that one wouldn't open, and people would
+    /// get the old one back with a message that doesn't say why.
+    static func tooNew(_ info: [String: Any]?, here: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> String? {
+        guard let needs = info?["LSMinimumSystemVersion"] as? String else { return nil }
+        let parts = needs.split(separator: ".").map { Int($0) ?? 0 } + [0, 0, 0]
+        return (here.majorVersion, here.minorVersion, here.patchVersion) < (parts[0], parts[1], parts[2]) ? needs : nil
+    }
+
     static func stage(_ dmg: URL, version: String, in staging: URL) async throws {
         let mount = dmg.deletingLastPathComponent().appendingPathComponent("volume")
         let disk = "/usr/bin/hdiutil"
@@ -115,6 +123,7 @@ enum UpdateFiles {
               version.compare(current, options: .numeric) == .orderedDescending else {
             throw Failure("The disk image doesn't contain the expected version of Grabbit.")
         }
+        if let needs = tooNew(bundle.infoDictionary) { throw Failure("Grabbit \(version) needs macOS \(needs) or later.") }
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", source.path],
                 "Grabbit failed the signature check.")
         try FileManager.default.copyItem(at: source, to: staging.appendingPathComponent("Grabbit.app"))
