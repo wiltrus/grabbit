@@ -3606,6 +3606,8 @@ POINTED = re.compile(r"&grabbit-one(?:=(\d{1,3}))?(?=&|$)")
 ALONE = "no.wiltrus.grabbit.one"
 PICKED = "one.json"  # What pick() found out, for download().
 ALL = "all"
+# Grabbit 0.9.0 numbered the files of these by name, and that isn't always the order they have in the post.
+ONCE_BY_NAME = {"ArtStation", "FB", "IG", "Pinterest"}
 CANT_TELL = "Grabbit couldn't tell which one of the post that is. Open the post itself, and point at it there."
 
 
@@ -3716,6 +3718,16 @@ def listed_by_gallery(text):
         # Instagram has the still of a video there.
         parts.append(part_of([link.removeprefix("ytdl:")] + [x for x in meta.values() if isinstance(x, str) and x.startswith("https://")], kind))
     return parts, "\n".join(errors)
+
+
+def named_in_order(text):
+    """Whether the files in such a list have the same order by the name gallery-dl gives them. See ONCE_BY_NAME."""
+    try:
+        files = [x[2] for x in json.loads(text) if x[0] == 3]
+        names = [str(((x.get("asset") or x).get("id"), x.get("media_id") or x.get("page_id"))) for x in files]
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return True  # A later gallery-dl, which tells it in another way.
+    return names == sorted(names)
 
 
 def one_by_gallery(cmd, one, tmp, deadline):
@@ -4065,6 +4077,7 @@ def download(post):
         if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
             return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
+        by_name = False
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
                 cmd = cmd()
@@ -4075,9 +4088,12 @@ def download(post):
                     cmd, picked, err, deadline = one_by_gallery(cmd, one, tmp, deadline)
                     if picked is None:
                         return cant_tell()
-                    if picked != ALL and picked["here"]:
+                    by_name = (whole and picked != ALL and post["site"].get("key") in ONCE_BY_NAME
+                               and not named_in_order((Path(tmp) / "list.json").read_text(errors="replace")))
+                    if picked != ALL and picked["here"] and (not by_name or alone[numbered[picked["number"]]]):
                         return already([numbered[picked["number"]]])
-                    if cmd and picked == ALL and whole:
+                    # With all of them here, this one is too, whatever its number is.
+                    if cmd and whole and (picked == ALL or by_name and sum(not x for x in alone.values()) >= picked["of"]):
                         return already(existing)
                     if cmd is None:
                         errors.append(err)
@@ -4290,7 +4306,7 @@ def download(post):
                 for p, downloaded in zip(ready, map(prints.get, files)):
                     if partial or apart:
                         note(p, "-w", downloaded)
-                    if apart:
+                    if apart or picked and by_name:
                         note(p, "-w", " ".join(picked["names"]) or "-", name=ALONE)
                     if post.get("moment"):
                         note(p, "-w", post["moment"], name=ORIGINAL)

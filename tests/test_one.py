@@ -348,6 +348,28 @@ mkdir -p g; '''
             said = [self.grab(at(self.post, n, files[n - 1]), files=files, mode="sound")["message"] for n in (2, 2, 3)]
         self.assertEqual((said, len(self.names())), (["Saved the sound from Instagram to Refs"] + ["Already in Refs"] * 2, 1))
 
+    def test_a_post_from_before_the_order_was_right(self):
+        """0.9.0 numbered these by name. Then file four can be picture one, and doesn't say that picture four is here."""
+        self.post, _, _ = SITES["artstation"]
+        files = [f"https://cdna.artstation.com/p/assets/images/images/078/{n}00/{n}00/large/a-picture-{n}00{n}00{n}00.jpg" for n in (4, 1, 3, 2)]
+        ids = [104, 101, 103, 102]
+        listed = lambda ids: [[3, x, {"num": n, "extension": "jpg", "asset": {"id": i}}] for n, (x, i) in enumerate(zip(files, ids), 1)]
+        # What was thrown away, what is pointed at, and which files that gives: all of them, a new one, and only that one.
+        for ids, gone, at_, message, shows in ((ids, None, 4, "Already in Refs", 4), (ids, 4, 4, "Saved 1 from ArtStation to Refs", 1),
+                                               (sorted(ids), 2, 4, "Already in Refs", 1), (sorted(ids), 2, 2, "Saved 1 from ArtStation to Refs", 1)):
+            with self.subTest(ids=ids, gone=gone, at=at_):
+                for number, i in enumerate(sorted(ids), 1):
+                    if ids.index(i) + 1 != gone:
+                        (self.folder / f"2026-12-20_{save.parse(self.post)['key']}_{number:02}.jpg").write_text(f"file {ids.index(i) + 1}")
+                grab = lambda: self.grab(at(self.post, at_, files[at_ - 1]), commands=[(self.stand_in(files, listed(ids)), "g")])
+                answer = grab()
+                self.assertEqual((answer["message"], len(answer["files"])), (message, shows))
+                self.assertIn(f"file {at_}", [Path(f).read_text() for f in answer["files"]])
+                here = len(list(self.folder.iterdir()))
+                self.assertEqual((grab()["message"], len(list(self.folder.iterdir()))), ("Already in Refs", here))
+                for path in self.folder.iterdir():
+                    path.unlink()
+
     def test_a_link_without_a_number_is_the_post(self):
         self.grab(self.post)
         self.assertEqual(len(self.names()), 10)
