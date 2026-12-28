@@ -121,11 +121,11 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 ## When something doesn't work
 
-Rabbit → **Help** has this guide, what is new, **Report a Bug…** and **Suggest an Idea…**. The last two open a form on GitHub. For a bug, the versions of Grabbit, macOS and your browser and the type of Mac are filled in. Everyone can read the form once you send it, so leave out private links and passwords. Nothing is sent before you do it there, and it takes a free GitHub account. Without one, choose **Copy Report** and get someone who has one to send it.
+Rabbit → **Help** has this guide, what is new, **Report a Bug…** and **Suggest an Idea…**. The last two open a form on GitHub. For a bug, the versions of Grabbit, macOS and your browser and the type of Mac are filled in. Everyone can read the form once you send it, so leave out private links and passwords. Nothing is sent before you do it there, and it takes a free GitHub account. Without one, choose **Report a Bug…** and then **Copy Report**, and get someone who has one to send it.
 
 If a grab failed in the last ten minutes, Grabbit asks if you want to include what its log says about it, and shows you the text. It's left out unless you tick the box.
 
-Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
+Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), what the pointer was on, and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
 
 ## Uninstall
 
