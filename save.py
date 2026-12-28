@@ -125,10 +125,25 @@ def load_sites():
     sites = []
     for name, path in sorted(files.items()):
         try:
-            sites.append(json.loads(path.read_text()))
-        except (OSError, ValueError):
+            site = json.loads(path.read_text())
+            check_site(site)
+            sites.append(site)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error):
             print(f"Skipped broken site file {name}", file=sys.stderr)
     return sites
+
+
+def check_site(site):
+    """Raises an error if something every link is compared with is missing or can't be read. One such file would
+    otherwise stop them all, also those to other sites."""
+    if not isinstance(site["name"] + site["key"], str) or not isinstance(site.get("download", {}), dict):
+        raise TypeError
+    for rule in site["rules"]:
+        re.compile(rule["host"]), re.compile(rule["url"])
+        if not isinstance(rule["canonical"] + rule["id"], str):
+            raise TypeError
+    for link in [*site.get("short", []), *site.get("many", [])]:
+        re.compile(link["host"]), re.compile(link["url"])
 
 
 SITES = load_sites()
@@ -1211,6 +1226,29 @@ def note(path, *args, name=PARTIAL):
     return run.stdout.strip() if run.returncode == 0 else None
 
 
+# And a film in pieces this one: which list of pieces it came from.
+STREAM = "no.wiltrus.grabbit.stream"
+
+
+def stream_mark(link):
+    """A few characters that tell a list of pieces from another. Only its path counts, without the keys to it that
+    some servers put there: those are new each time."""
+    path = "/".join(x for x in urlsplit(link).path.split("/") if "=" not in x and len(x) < 60)
+    return hashlib.sha256(path.encode()).hexdigest()[:12]
+
+
+def another_stream(post, existing):
+    """The mark of the video that is grabbed, when it isn't one of these, which came from the same page and are as
+    long. None when it is one of them, or when that can't be told."""
+    known = {note(p, "-p", name=STREAM) for p in existing}
+    if None in known or not post["length"]:
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        links, whole, _ = matching_streams(post["streams"], post["length"], post["media"], folder)
+    mark = whole and not links[0].startswith("/") and stream_mark(links[0])
+    return mark if mark and mark not in known else None
+
+
 def expected_files(tmp, sub):
     """How many files the post has, when the downloader that ran said so. 0 when it didn't."""
     if sub == "p":
@@ -1271,10 +1309,12 @@ FAILURES = [
      "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
     ("ratelimit", r"\b503\b|service (?:temporarily )?unavailable",
      "The site has too much to do right now. Try again in a few minutes."),
-    ("missing", r"\b404\b|not found|no longer available|has been removed|does not exist|deleted|unavailable",
+    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable",
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
+    ("ratelimit", r"error:? 50[024]\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
+     "The site has trouble right now. Try again in a few minutes."),
     ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
                 r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
@@ -1335,6 +1375,7 @@ def login_advice(reason, message, config, site):
 # ---------------------------------------------------------------- downloading
 
 def publish(path, dest, url=None):
+    """Gives a finished file its place. False if there is another one with that name, which is never replaced."""
     if url:
         subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
                         plistlib.dumps([url], fmt=plistlib.FMT_BINARY).hex(), str(path)])
@@ -1343,12 +1384,14 @@ def publish(path, dest, url=None):
     try:
         os.link(path, dest)  # Never replaces a file that is already there.
     except FileExistsError:
-        pass
+        return False
     except OSError:
         # exFAT and FAT drives and most network shares have no hard links. Move the file instead.
         # The temporary folder is inside the save folder, so this is a rename on the same drive.
-        if not os.path.lexists(dest):
-            os.rename(path, dest)
+        if os.path.lexists(dest):
+            return False
+        os.rename(path, dest)
+    return True
 
 
 @contextmanager
@@ -1514,13 +1557,24 @@ def needs_conversion(path):
     if path.suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
         return False
     try:
-        return video_codec(path) in CONVERTED
+        codec = video_codec(path)
+        return codec in CONVERTED or bool(codec) and path.suffix.lower() == ".mkv"  # QuickTime can't open any of those.
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
 
 # Sounds that QuickTime or Premiere can't open, and what is made of them. Nothing is lost from FLAC to WAV.
 OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
+
+
+def other_sound(path):
+    """What a sound that QuickTime or Premiere can't open becomes, or None. A film without a picture is a sound too."""
+    if path.suffix.lower() in (".webm", ".mkv"):
+        try:
+            return ".m4a" if not video_codec(path) and sound_in(path) else None
+        except FileNotFoundError:
+            return None
+    return OTHER_SOUNDS.get(path.suffix.lower())
 
 
 def compatible_sound(path, target, more=()):
@@ -1559,10 +1613,16 @@ def just_sound(path, folder, number):
 def compatible_copy(path, target):
     # CRF 0 produces very large High 4:4:4 Predictive streams. Keep fine detail with
     # CRF 14 and use 8-bit 4:2:0 and AAC for QuickTime and Premiere.
-    audio = re.findall(r"Stream #.*?: Audio: (\w+)", probe(path))
+    told = probe(path)
+    audio = re.findall(r"Stream #.*?: Audio: (\w+)", told)
     audio_args = ["-c:a", "copy"] if all(c == "aac" for c in audio) else ["-c:a", "aac", "-b:a", "320k"]
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
+    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told):  # Only what it comes in has to be another.
+        subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
+                        *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
+                        "-movflags", "+faststart", str(target)], check=True)
+        return
     subprocess.run([
         "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", "-i", str(path),
         "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p",
@@ -2430,7 +2490,7 @@ def join_parts(texts, referer, folder):
     first = {}
     for link, text in texts.items():
         start = re.search(r"""#EXT-X-MAP:[^\n]*URI="([^"]+)""", text)
-        piece = re.search(r"#EXTINF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
+        piece = re.search(r"#EXTINF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
         if piece and "#EXT-X-KEY" not in text:
             first[link] = [full_link(m[1], link) for m in (start, piece) if m]
     pieces = fetch_all(list(dict.fromkeys(x for links in first.values() for x in links)), referer)
@@ -2474,7 +2534,7 @@ def matching_streams(links, length, referer, folder):
     first = {}  # A list of playlists says nothing about length, so the first one in it is read.
     for link, text in texts.items():
         if "#EXT-X-STREAM-INF" in text:
-            inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\s+(?:#[^\n]*\s+)*([^#\s]\S*)", text)
+            inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
             if inside:
                 first[link] = full_link(inside[1], link)
     more = read_playlists(sorted(set(first.values()) - set(texts)), referer)
@@ -2929,6 +2989,7 @@ def build_commands(post, tmp, config):
     streams = []
     if "stream" in methods:
         streams, whole, post["live"] = matching_streams(post["streams"], post["length"], post["media"], tmp)
+        post["stream"] = streams[0] if whole and not streams[0].startswith("/") else None
         if not whole:
             methods = [m for m in methods if m != "stream"] + ["stream"]
     for method in methods:
@@ -3007,6 +3068,24 @@ def build_commands(post, tmp, config):
 WHOLE = "--abort-on-unavailable-fragments"
 LOST_PIECE = r"fragment \d+ not found"
 GAP = "Skipping fragment"
+
+
+# What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
+# it calls films from some cameras application/octet-stream.
+NO_FILM = re.compile(r"text/.+|application/(?:json|xml|pdf|zip|gzip)|inode/x-empty")
+
+
+def place_in_post(folder):
+    """What to sort the files of a post by. gallery-dl names those from some sites by number, which isn't the order
+    they have in the post. That is in what it wrote about each, when it knows."""
+    places = {}
+    for path in folder.glob(SHOWN + ".json"):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            places[path.stem] = json.loads(path.read_text(errors="replace")).get("num")
+    numbers = list(places.values())
+    if not all(type(n) is int for n in numbers) or len(set(numbers)) < len(numbers):
+        places = {}  # Several posts in one, each with its own count.
+    return lambda path: (places.get(path.name, math.inf), path.name)
 
 
 def another_post(tmp, number):
@@ -3109,6 +3188,12 @@ def download(post):
     key, source, name = post["key"], post["source"], post["site"]["name"]
     about = {"page": source, "site": name}
     existing = already_saved(ROOT, key, titled=bool(post.get("only_sound")))
+    # The page and the time in it can be the same for two videos.
+    if post.get("moment"):
+        existing = [p for p in existing if post["moment"] in (note(p, "-p", name=ORIGINAL), fingerprint(p))]
+    elif existing and post.get("streams") and (another := another_stream(post, existing)):
+        key += "_" + another
+        existing = already_saved(ROOT, key, titled=bool(post.get("only_sound")))
     notes = {p: note(p, "-p") for p in existing}
     if existing and not any(notes.values()):
         return result(True, f"Already in {folder_name()}", existing, **about)
@@ -3195,8 +3280,14 @@ def download(post):
             except subprocess.TimeoutExpired as e:
                 if sub in "ms":
                     continue
-                errors.append((e.stderr or b"").decode(errors="replace"))
-                return result(False, SILENT, reason="timeout", **about)
+                code, err = 1, (e.stderr or b"").decode(errors="replace")
+                errors.append(err)
+                # What had come of a post is kept, as when the rest of it fails.
+                if sub != "g" or not any(p.suffix.lower() in wanted and p.stat().st_size for p in (Path(tmp) / "g").glob(SHOWN)):
+                    reason, message = explain(errors, missing)
+                    if reason != "ratelimit":  # The site asked for a pause, and gallery-dl would wait for as long as that.
+                        reason, message = "timeout", SILENT
+                    return result(False, message, reason=reason, **about)
             except OSError:
                 continue
             if sub == "f":
@@ -3226,8 +3317,16 @@ def download(post):
                             break
                         if any(found.parent.glob(SHOWN)):
                             break
-            files = sorted(p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file() and p.stat().st_size > 0
-                           and (p.suffix.lower() in wanted or only_sound and sub == "v"))
+            files = sorted((p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file() and p.stat().st_size > 0
+                            and (p.suffix.lower() in wanted or only_sound and sub == "v")), key=place_in_post(Path(tmp) / sub))
+            if sub == "v" and (pages := [p for p in files if NO_FILM.fullmatch(mime_type(p))]):
+                # yt-dlp takes what a server answers for the film, also when that is a page that says it's gone.
+                files = [p for p in files if p not in pages]
+                for p in pages:
+                    p.unlink()
+                if not files:
+                    errors.append("Unsupported URL")
+                    continue
             if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
@@ -3273,7 +3372,7 @@ def download(post):
                 for i, p in enumerate(files, 1):
                     downloaded, said = prints[p], known[p]
                     p = everyday.get(p, p)
-                    sound = OTHER_SOUNDS.get(p.suffix.lower())
+                    sound = other_sound(p) if config.get("quality", "compatible") == "compatible" else None
                     converted = Path(tmp) / f"converted-{i}{sound or '.mp4'}"
                     if config.get("quality", "compatible") == "compatible" and (sound or needs_conversion(p)):
                         tell(STAGE, "convert")
@@ -3287,6 +3386,10 @@ def download(post):
                         write_in({p: said})
                     if partial:
                         note(p, "-w", downloaded)
+                    if post.get("moment"):
+                        note(p, "-w", post["moment"], name=ORIGINAL)
+                    if post.get("stream") == cmd[-1]:
+                        note(p, "-w", stream_mark(cmd[-1]), name=STREAM)
                     ready.append(p)
                     titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
                 saved = []
@@ -3298,9 +3401,8 @@ def download(post):
                             number += 1
                             stem = file_stem(f"{title}_{key}" if title else key, number, account, naming)
                             dest = ROOT / (stem + p.suffix.lower())
-                            if not os.path.lexists(dest):
+                            if not os.path.lexists(dest) and publish(p, dest, source) is not False:
                                 break
-                        publish(p, dest, source)
                         saved.append(dest)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
                     if not partial:
@@ -3311,8 +3413,9 @@ def download(post):
                     count = f"{total} of {expected}" if expected else str(total)
                     missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
                     # A video that is private or gone stays missing, so say so instead of asking for a retry.
-                    retry = ("The rest is private, gone or needs a login, so grabbing it again won't help."
-                             if explain(errors, missing)[0] in PERMANENT else "Grab it again to try the rest.")
+                    why = explain(errors, missing)[0]
+                    retry = ("The rest is private, gone or needs a login, so grabbing it again won't help." if why in PERMANENT
+                             else NO_ROOM if why == "full" else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = ". A file couldn't be converted, so you got the original." if original else ""
@@ -3611,18 +3714,21 @@ def too_small(paths):
 
 
 def page_folder(page, title, host):
-    """The folder for a page's pictures. The same page again the same day gets the same one, and another
-    page with the same name gets its own."""
+    """The folder for a page's pictures, and whether it's new. The same page again the same day gets the same one, and
+    another page with the same name gets its own. It is made at once, since that page can be on its way too."""
     name = "_".join(filter(None, (day(), account_tag(host), account_tag(title))))
     for number in range(1, 1000):
         folder = ROOT / (name if number == 1 else f"{name}_{number}")
-        if not os.path.lexists(folder):
-            return folder
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir()
+            subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
+                            plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(folder)], capture_output=True)
+            return folder, True
         raw = subprocess.run(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(folder)],
                              capture_output=True, text=True).stdout
         try:
             if folder.is_dir() and plistlib.loads(bytes.fromhex(raw)) == [page]:
-                return folder
+                return folder, False
         except (ValueError, plistlib.InvalidFileException):
             pass
     raise OSError("too many folders")
@@ -3646,7 +3752,8 @@ def save_page(data):
     referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
     sweep()
     SUPPORT.mkdir(parents=True, exist_ok=True)
-    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
+    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp, \
+            contextlib.ExitStack() as after:
         arrived, errors = {}, []
         came, asked = larger_pictures(pictures, referer, tmp)
         for i, path in came.items():
@@ -3667,8 +3774,11 @@ def save_page(data):
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
         small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
-        dest = page_folder(page, title, host)
-        existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE) if dest.exists() else []
+        with defer_stop():
+            dest, made = page_folder(page, title, host)
+            if made:  # Goes away again if nothing gets into it.
+                after.callback(lambda: os.path.lexists(dest) and not any(dest.iterdir()) and dest.rmdir())
+        existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE)
         have, new = {fingerprint(p) for p in existing}, []
         if existing:
             have.update(re.findall(r"\b[0-9a-f]{64}$", subprocess.run(["/usr/bin/xattr", "-p", ORIGINAL, *map(str, existing)], capture_output=True,
@@ -3695,10 +3805,6 @@ def save_page(data):
                       for links, p, _ in new})
         saved = []
         with defer_stop(committing=True):
-            if new and not dest.exists():
-                dest.mkdir()
-                subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
-                                plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(dest)], capture_output=True)
             for number, (links, path, print_) in enumerate(new, max(numbers, default=0) + 1):
                 # In the order of the page, and with the name the site gave it.
                 own = unquote(urlsplit(links[-1]).path).rsplit("/", 1)[-1]
@@ -3710,6 +3816,8 @@ def save_page(data):
                 saved.append(target)
     where = f"{folder_name()}/{dest.name}"
     lost = f" {missed} didn't come through." if missed else ""
+    if missed and explain(errors, [])[0] == "full":
+        lost += " " + NO_ROOM
     if not saved:
         return result(True, f"Already in {where}.{lost}", existing, reason="partial" if missed else "already", **about)
     text = f"Saved {len(saved)}{' more' if existing else ''} picture{'' if len(saved) == 1 else 's'} from {host} to {where}"
@@ -3744,10 +3852,11 @@ def save_handed(link):
 
 def clock(seconds, units=False):
     """How far into a video something is: 1:23, or 1m23s45 for a file name."""
-    whole = int(seconds)
+    small = int(seconds * 100 + 0.5)
+    whole = small // 100 if units else int(seconds)
     hours, minutes, rest = whole // 3600, whole // 60 % 60, whole % 60
     if units:
-        return (f"{hours}h{minutes:02}m" if hours else f"{minutes}m") + f"{rest:02}s{int(seconds * 100 + 0.5) % 100:02}"
+        return (f"{hours}h{minutes:02}m" if hours else f"{minutes}m") + f"{rest:02}s{small % 100:02}"
     return f"{hours}:{minutes:02}:{rest:02}" if hours else f"{minutes}:{rest:02}"
 
 
@@ -3767,7 +3876,7 @@ def save_moment(data, page, at, about=""):
         if not width or mime_type(file) not in EXTENSIONS:
             return result(False, "Could not read the picture from this video.", reason="failed")
         out = download_alone({"site": {"name": name, "key": "Web"}, "key": f"{key}_{clock(at, True)}", "source": source, "media": source,
-                              "video_url": source, "methods": ["handed"], "handed": str(file)})
+                              "video_url": source, "methods": ["handed"], "handed": str(file), "moment": fingerprint(file)})
     if out["ok"] and not out["message"].startswith("Already in"):
         out["message"] = f"Saved the picture at {clock(at)} from {name} to {folder_name()}. {width} × {height}."
         if "&grabbit-auto" in about and min(width, height) < 720:
@@ -3803,9 +3912,12 @@ def moment_from_file(url, at, about=""):
             # The browser shows the last picture before that time, and ffmpeg gives the first one after it.
             each = re.search(r"([\d.]+) fps", probe(video) or "")
             each = 1 / float(each[1]) if each and float(each[1]) > 1 else 0.04
-            for start in (at - each + 0.002, at - 0.5, 0):
-                subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{max(0, start):.3f}", "-i", str(video),
-                                "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
+            # When the sound goes on after the picture, the browser keeps the last one.
+            starts = [["-ss", f"{max(0, start):.3f}"] for start in (at - each + 0.002, at - 0.5)] + [["-sseof", "-3"], ["-ss", "0"]]
+            for start in starts:
+                subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", *start, "-i", str(video),
+                                *(["-update", "1"] if start[0] == "-sseof" else ["-frames:v", "1"]),
+                                "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
                 if picture.exists() and picture.stat().st_size:
                     return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])
@@ -3908,9 +4020,15 @@ def update():
     def pip(*packages):
         # pip compiles the copies it installs, so they start as fast as the ones inside the app.
         # -B: pip itself must not write bytecode into the app.
-        return subprocess.run([sys.executable, "-IB", "-m", "pip", "install", "--upgrade", "--quiet",
-                               "--disable-pip-version-check", "--target", str(fresh), *packages],
-                              capture_output=True, text=True, timeout=max(1, deadline - time.monotonic()))
+        run = None
+        # Those who use pip themselves can have told it to install in other ways, which stops this. But where it gets the
+        # packages from can be in the same settings, so those come first.
+        for env in (None, {**{k: v for k, v in os.environ.items() if not k.startswith("PIP_")}, "PIP_CONFIG_FILE": os.devnull}):
+            if run is None or run.returncode:
+                run = subprocess.run([sys.executable, "-IB", "-m", "pip", "install", "--upgrade", "--quiet",
+                                      "--disable-pip-version-check", "--target", str(fresh), *packages], env=env,
+                                     capture_output=True, text=True, timeout=max(1, deadline - time.monotonic()))
+        return run
 
     try:
         run = pip("yt-dlp", "mutagen", "certifi", "gallery-dl")

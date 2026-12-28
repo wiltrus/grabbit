@@ -592,6 +592,38 @@ class PartialPosts(unittest.TestCase):
         self.assertEqual(sorted(p.stem[-2:] for p in self.folder.iterdir()), ["01", "02", "03", "04", "05"])
         self.assertTrue(self.grab([1], count=5)["message"].startswith("Already in"))
 
+    def test_the_files_have_the_order_of_the_post(self):
+        """Facebook's and Instagram's are named by a number that isn't their place."""
+        def grab(folder, about):
+            script = "mkdir -p g; " + "".join(f"printf 'picture {name}' > g/{name}.jpg; " + (f"printf '%s' '{json.dumps(x)}' > g/{name}.jpg.json; " if x else "")
+                                              for name, x in about.items())
+            with mock.patch.object(save, "ROOT", folder), mock.patch.object(save, "load_config", AS_IT_CAME), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                return [Path(f).read_text().removeprefix("picture ") for f in save.download(self.post)["files"]]
+
+        for about, order in (({"1002": {"num": 1}, "999": {"num": 2}, "1001": {"num": 3}}, ["1002", "999", "1001"]),
+                             ({f"a_{n:02}": {"num": n} for n in range(1, 102)}, [f"a_{n:02}" for n in range(1, 102)]),
+                             ({"b": {"num": 1}, "a": {"num": 1}}, ["a", "b"]),  # Two posts in one.
+                             ({"b": {"num": 1}, "a": {"id": 1}}, ["a", "b"]), ({"b": None, "a": None}, ["a", "b"])):
+            with self.subTest(first=list(about)[:3]), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(grab(Path(tmp), about), order)
+
+    def test_what_had_come_is_kept_when_the_rest_never_does(self):
+        """A site that asks for a pause gets one from gallery-dl, and nothing more comes."""
+        pause = "echo '[twitter][info] Waiting for 10 minutes until 11:25:19 (rate limit)' >&2; exec sleep 30"
+        eight = "mkdir -p g; " + "".join(f"""printf 'picture {n}' > g/{n}.jpg; printf '{{"count": 10, "num": {n}}}' > g/{n}.jpg.json; """ for n in range(1, 9))
+        for script, reason, said in ((eight + pause, "partial", "Saved 8 of 10 from Instagram to Refs. Grab it again to try the rest."),
+                                     (pause, "ratelimit", "The site is limiting requests. Try again in a few minutes."),
+                                     ("exec sleep 30", "timeout", save.SILENT)):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda: "Refs"), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
+                    mock.patch.multiple(save, START_SECONDS=1, IDLE_SECONDS=1):
+                answer = save.download(self.post)
+                self.assertEqual((answer["reason"], answer["message"], len(list(Path(tmp).iterdir()))), (reason, said, 8 if "8" in said else 0))
+
     def test_a_missing_part_does_not_ask_for_another_try(self):
         gone = self.grab([1, 2, 3], count=4, code=4,
                          error="[youtube] abc: Video unavailable. This video is no longer available")
@@ -840,6 +872,43 @@ class Streams(unittest.TestCase):
                 self.assertEqual(bool(save.video_named_by("https://tv.vg.no/video/422266")), found)
 
 
+class OddPlaylists(unittest.TestCase):
+    def test_a_line_that_goes_on_and_on_is_read_at_once(self):
+        """Written to keep Grabbit busy, or by accident: each "# " used to double the time."""
+        long = "# " * 60
+        start = time.monotonic()
+        for text in (f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{long}", f"#EXTM3U\n#EXTINF:9,\n{long}\n#EXT-X-ENDLIST"):
+            with mock.patch.object(save, "read_playlists", lambda links, referer: {x: text for x in links}), \
+                    mock.patch.object(save, "fetch_all", lambda links, referer: {}):
+                save.matching_streams(["https://a.example/1.m3u8"], 9, "https://a.example/", tempfile.gettempdir())
+        self.assertLess(time.monotonic() - start, 1)
+
+    def test_the_first_list_is_found_past_the_remarks(self):
+        asked = []
+        def read(links, referer):
+            asked.extend(links)
+            return {x: "#EXTM3U\r\n#EXT-X-STREAM-INF:BANDWIDTH=1\r\n# a remark\r\n\r\nlow/1.m3u8\r\n" if "all" in x else "" for x in links}
+        with mock.patch.object(save, "read_playlists", read):
+            save.matching_streams(["https://a.example/all.m3u8"], 9, "https://a.example/", tempfile.gettempdir())
+        self.assertIn("https://a.example/low/1.m3u8", asked)
+
+
+class SiteFiles(unittest.TestCase):
+    def test_a_broken_one_of_ones_own_does_not_stop_the_others(self):
+        good = {"name": "My site", "key": "Mine", "rules": [{"host": "mine\\.example", "url": "/(\\d+)", "id": "$1", "canonical": "https://mine.example/$1"}]}
+        rule = good["rules"][0]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "SUPPORT", Path(tmp)):
+            before = len(save.load_sites())
+            (Path(tmp) / "sites").mkdir()
+            for bad in ([], "text", {}, {"name": "x", "key": "X"}, {**good, "key": None}, {**good, "rules": [{**rule, "host": "("}]}, {**good, "download": []},
+                        {**good, "rules": [{k: v for k, v in rule.items() if k != "canonical"}]}, {**good, "short": [{"host": "x"}]}):
+                (Path(tmp) / "sites/mine.json").write_text(json.dumps(bad))
+                with self.subTest(bad=bad), contextlib.redirect_stderr(None):
+                    self.assertEqual(len(save.load_sites()), before)
+            (Path(tmp) / "sites/mine.json").write_text(json.dumps(good))
+            self.assertEqual(len(save.load_sites()), before + 1)
+
+
 class FolderName(unittest.TestCase):
     def test_folders_of_the_same_name_are_told_apart(self):
         with mock.patch.object(save, "ROOT", Path("/work/salmon/Images")):
@@ -890,7 +959,7 @@ class PageAgain(unittest.TestCase):
         self.assertGreater(save.START_SECONDS, 2 * save.ANSWER_SECONDS)
 
     def test_the_video_downloader_runs_again_after_a_401_from_the_page(self):
-        script = "echo x >> runs; [ $(wc -l < runs) = 2 ] && mkdir v && echo a > v/1.mp4 && exit 0; " \
+        script = "echo x >> runs; [ $(wc -l < runs) = 2 ] && mkdir v && printf '\\0film' > v/1.mp4 && exit 0; " \
                  "echo 'ERROR: [vimeo] 1: Unable to download webpage: HTTP Error 401: Unauthorized' >&2; exit 1"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "v")], [])), \
@@ -1087,8 +1156,16 @@ class PageAgain(unittest.TestCase):
             self.assertFalse(grab("data:image/png;base64,AAAA" + since(video, "&grabbit-at=1.00"))["ok"])
             self.assertEqual(len(list(Path(tmp).iterdir())), 7)
 
+    def test_two_videos_on_a_page_that_are_as_far(self):
+        since = "#grabbit-from=" + urllib.parse.quote("https://example.com/two", safe="") + "&grabbit-at=0.00"
+        one, two = (f"data:image/png;base64,{save.base64.b64encode(drawing(320, 240, seed)).decode()}{since}".encode() for seed in (1, 2))
+        for config in (AS_IT_CAME, dict):  # With and without the words in the file, which change it.
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", config):
+                names = [[Path(f).stem[-10:] for f in save.main("url", data)["files"]] for data in (one, two, one, two)]
+                self.assertEqual(names, [["0m00s00_01"], ["0m00s00_02"], ["0m00s00_01"], ["0m00s00_02"]])
+
     def test_how_far_into_a_video(self):
-        for seconds, said, name in ((0, "0:00", "0m00s00"), (9.99, "0:09", "0m09s99"), (83.46, "1:23", "1m23s46"),
+        for seconds, said, name in ((0, "0:00", "0m00s00"), (9.99, "0:09", "0m09s99"), (1.996, "0:01", "0m02s00"), (83.46, "1:23", "1m23s46"),
                                     (59.05, "0:59", "0m59s05"), (3600, "1:00:00", "1h00m00s00"), (36125.1, "10:02:05", "10h02m05s10")):
             self.assertEqual((save.clock(seconds), save.clock(seconds, True)), (said, name))
 
@@ -1133,6 +1210,29 @@ class PageAgain(unittest.TestCase):
         self.assertEqual((gone["ok"], gone["reason"], gone.get("ask")), (False, "missing", None))
         self.assertFalse(grab("https://router.local/film.mp4")["ok"])
         self.assertEqual(asked, [])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_the_last_picture_when_the_sound_goes_on(self):
+        """The browser keeps showing it. The first one is something else."""
+        with tempfile.TemporaryDirectory() as tmp:
+            film, saved = Path(tmp, "film.mp4"), Path(tmp, "saved")
+            saved.mkdir()
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240:r=25:d=2", "-f", "lavfi", "-i", "color=blue:s=320x240:r=25:d=2",
+                            "-f", "lavfi", "-i", "sine=d=6", "-filter_complex", "[0][1]concat", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(film)], check=True)
+            link = "https://cdn.example.net/film.mp4#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-at="
+            real = save.run_download
+            for at, blue in (("1.00", False), ("3.00", True), ("5.90", True)):
+                def fetch(cmd, folder, deadline):
+                    if "-o" not in cmd:
+                        return real(cmd, folder, deadline)
+                    Path(cmd[cmd.index("-o") + 1]).write_bytes(film.read_bytes())
+                    return 0, deadline, ""
+                with mock.patch.object(save, "ROOT", saved), mock.patch.object(save, "load_config", AS_IT_CAME), \
+                        mock.patch.object(save, "run_download", fetch), mock.patch.object(save, "is_local", lambda host: False):
+                    out = save.main("url", (link + at).encode())
+                dot = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", out["files"][0], "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                     capture_output=True, check=True).stdout
+                self.assertEqual(dot[2] > dot[0], blue, at)
 
     def test_the_browser_is_asked_for_what_a_site_refused(self):
         page = "#grabbit-from=https%3A%2F%2Fwork.example.com%2Fboard"
@@ -1342,7 +1442,7 @@ class ManyVideos(unittest.TestCase):
         def run(cmd, tmp, deadline):
             self.assertIn(save.PLACE_FILE, cmd)
             (Path(tmp) / "v").mkdir()
-            (Path(tmp) / "v/1.mp4").write_bytes(b"video")
+            (Path(tmp) / "v/1.mp4").write_bytes(b"\0video")
             if place:
                 (Path(tmp) / save.PLACE_FILE).write_text(place + "\n")
             return 0, deadline, ""
@@ -1365,6 +1465,75 @@ class ManyVideos(unittest.TestCase):
             self.assertEqual(self.grab(place), ("Saved 1 from news.example to Refs", None))
 
 
+class WhatCame(unittest.TestCase):
+    """What a server gives is looked at before Grabbit says that it saved a film."""
+    PAGE = "#grabbit-from=" + urllib.parse.quote("https://films.example/spots", safe="")
+
+    def grab(self, root, files, link="https://films.example/story", config=AS_IT_CAME, **more):
+        """files: what yt-dlp leaves, as {name: ffmpeg arguments or bytes}."""
+        def run(cmd, tmp, deadline):
+            (Path(tmp) / "v").mkdir(exist_ok=True)
+            for name, made in files.items() if "yt-dlp" in cmd else ():
+                if isinstance(made, bytes):
+                    (Path(tmp) / "v" / name).write_bytes(made)
+                else:
+                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, str(Path(tmp) / "v" / name)], check=True)
+            return 0 if "yt-dlp" in cmd else 22, deadline, ""
+
+        with mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", config), \
+                mock.patch.object(save, "folder_name", lambda: "Refs"), mock.patch.object(save, "content_type", lambda *a: "text/html"), \
+                mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), mock.patch.object(save, "is_local", lambda host: False), \
+                mock.patch.object(save, "run_download", run), mock.patch.multiple(save, EXTRA=save.EXTRA, **more):
+            return save.download(save.generic_post(link))
+
+    def test_a_page_is_no_film(self):
+        """A film that is gone or behind a login: many servers answer 200 with a page."""
+        for data in (b"<!doctype html><title>Log in</title>", b'{"error": "expired"}', b"Not here any more."):
+            for name in ("00001.mp4", "00001.mp3"):
+                with self.subTest(data=data, name=name), tempfile.TemporaryDirectory() as tmp:
+                    answer = self.grab(tmp, {name: data})
+                    self.assertEqual((answer["ok"], answer["reason"], list(Path(tmp).iterdir())), (False, "unsupported", []))
+        # But macOS doesn't know the films of every camera.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(self.grab(tmp, {"00001.mp4": b"\0\0\0\x20ftypXAVC\0\0\2\0" + bytes(200)})["ok"])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_what_quicktime_cannot_open_is_put_in_something_it_can(self):
+        picture, sound = ["-f", "lavfi", "-i", "testsrc=s=320x240:r=25:d=1"], ["-f", "lavfi", "-i", "sine=d=1"]
+        film = picture + sound + ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        whole = lambda path: subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "h264", "-"],
+                                            capture_output=True, check=True).stdout
+        for name, made, ending, codecs in (("1.mkv", film + ["-c:a", "aac"], ".mp4", ("h264", "aac")), ("1.mkv", film + ["-c:a", "libopus"], ".mp4", ("h264", "aac")),
+                                           ("1.webm", sound + ["-c:a", "libopus"], ".m4a", ("", "aac")), ("1.mkv", sound + ["-c:a", "aac"], ".m4a", ("", "aac"))):
+            with self.subTest(name=name, made=made[-1]), tempfile.TemporaryDirectory() as tmp:
+                saved, = map(Path, self.grab(tmp, {name: made})["files"])
+                self.assertEqual((saved.suffix, save.video_codec(saved), save.sound_in(saved)[0]), (ending, *codecs))
+                if codecs[0]:  # The picture is the same, frame by frame.
+                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/{name}"], check=True)
+                    self.assertEqual(whole(saved), whole(f"{tmp}/{name}"))
+        with tempfile.TemporaryDirectory() as tmp:  # "Best available" is whatever came.
+            self.assertEqual(Path(self.grab(tmp, {"1.mkv": film}, config=lambda: {**AS_IT_CAME(), "quality": "best"})["files"][0]).suffix, ".mkv")
+
+    def test_two_videos_that_are_as_long(self):
+        """The page and the length are the same for both. Which list of pieces they came from isn't."""
+        def grab(root, *lists):
+            link = "https://films.example/spots" + self.PAGE + "&grabbit-length=15.00" + "".join(
+                "&grabbit-stream=" + urllib.parse.quote("https://cdn.example/" + x, safe="") for x in lists)
+            answer = self.grab(root, {"1.mp4": b"\0film"}, link, video_codec=lambda path: "h264", read_playlists=lambda links, referer: {
+                x: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8" if "all" in x else "#EXTM3U\n#EXTINF:15,\n1.ts\n#EXT-X-ENDLIST" for x in links})
+            return answer["message"][:10], answer["files"]
+
+        with tempfile.TemporaryDirectory() as root:
+            red, blue = grab(root, "red/all.m3u8?key=1"), grab(root, "blue/all.m3u8?key=2", "red/all.m3u8?key=2")
+            self.assertEqual((red[0], blue[0]), ("Saved 1 fr", "Saved 1 fr"))
+            self.assertNotEqual(red[1], blue[1])
+            for lists, first in ((["red/all.m3u8?key=3"], red), (["blue/all.m3u8", "red/all.m3u8"], blue), (["exp=9~hmac=ab/red/all.m3u8"], red)):
+                self.assertEqual(grab(root, *lists), ("Already in", first[1]))
+            # One from before Grabbit wrote that down could be either.
+            save.note(red[1][0], "-d", name=save.STREAM)
+            self.assertEqual(grab(root, "green/all.m3u8"), ("Already in", red[1]))
+
+
 class ToolUpdate(unittest.TestCase):
     """update() with a stand-in for pip."""
 
@@ -1382,7 +1551,7 @@ class ToolUpdate(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def pip(self, cmd, code=0, works=True, **kwargs):
+    def pip(self, cmd, code=0, works=True, env=None, **kwargs):
         if "pip" not in cmd:  # Whether the new tools start.
             return self.run(cmd, **kwargs)
         self.assertGreater(kwargs["timeout"], 0)
@@ -1401,6 +1570,14 @@ class ToolUpdate(unittest.TestCase):
             self.assertTrue(save.update()["ok"])
         self.assertNotIn("yt-dlp-ejs", self.installed[0])
         self.assertEqual(self.installed[1], ["yt-dlp-ejs==0.9.1"])
+        self.assertFalse((self.support / "vendor/old").exists())
+
+    def test_settings_of_ones_own_for_pip_do_not_stop_it(self):
+        """require-virtualenv = true is common, and would stop every update without a word."""
+        def pip(cmd, env=None, **kw):
+            return self.pip(cmd, code=0 if "pip" not in cmd or env and env["PIP_CONFIG_FILE"] == "/dev/null" else 3, **kw)
+        with mock.patch.object(subprocess, "run", pip):
+            self.assertTrue(save.update()["ok"])
         self.assertFalse((self.support / "vendor/old").exists())
 
     def test_failed_install_keeps_the_working_copy(self):
@@ -2277,6 +2454,36 @@ class WholePage(unittest.TestCase):
 
     def grab(self, *links, page="https://www.example.com/birds", title="Birds"):
         return save.main("page", json.dumps({"page": page, "title": title, "links": links}).encode())
+
+    def test_two_pages_with_the_same_name_on_their_way_at_once(self):
+        """Each says how many it saved, so each needs a folder of its own, from before the pictures are worked on."""
+        first, second = [f"https://a.example.com/{n}.png" for n in range(4)], [f"https://b.example.com/{n}.png" for n in range(4)]
+        self.files = {link: self.picture(link.encode()) for link in first + second}
+        meanwhile, real = [], save.everyday_pictures
+
+        def work(paths):
+            if not meanwhile:
+                meanwhile.append(None)
+                meanwhile[0] = self.grab(*second, page="https://www.example.com/other")
+            return real(paths)
+
+        with mock.patch.object(save, "everyday_pictures", work):
+            one, two = self.grab(*first), meanwhile[0]
+        self.assertEqual([(x["ok"], len({f for f in x["files"] if Path(f).is_file()})) for x in (one, two)], [(True, 4), (True, 4)])
+        self.assertFalse(set(one["files"]) & set(two["files"]))
+        # The same page again finds its own.
+        self.assertEqual(self.grab(*second, page="https://www.example.com/other")["message"][:10], "Already in")
+
+    def test_no_empty_folder_is_left(self):
+        self.files = {"https://a.example.com/dot.png": self.picture(b"1", width=8)}
+        for links in (["https://a.example.com/gone.png"], ["https://a.example.com/dot.png"]):
+            self.assertFalse(self.grab(*links)["ok"])
+            self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_full_disk_is_said(self):
+        self.files = {"https://a.example.com/1.png": self.picture(b"1")}
+        with mock.patch.object(save, "fetch_pictures", lambda *a: (self.fetch(*a)[0], "curl: (23) Failure writing output to destination, passed 1370 returned 0")):
+            self.assertIn("1 didn't come through. There isn't room", self.grab("https://a.example.com/1.png", "https://a.example.com/2.png")["message"])
 
     def test_all_in_one_folder_in_order(self):
         a, b = "https://example.com/a.png", "https://example.com/b.png"
