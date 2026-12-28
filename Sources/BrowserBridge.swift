@@ -117,7 +117,38 @@ enum BrowserBridge {
     /// The browsers whose helper has answered the last ping, and the version of the extension there.
     private static var there: [String: String] = [:]
     private static var observing = false
-    static let center = DistributedNotificationCenter.default()
+    static let center = SignedCenter { accepts($1, $2, $3) }
+
+    // MARK: Who may answer
+
+    /// The browsers whose helper signs its answers, and those where it doesn't: a browser that was open during an
+    /// update goes on with the old helper until the extension has been reloaded.
+    private static var signing: Set<String> = [], old: Set<String> = []
+    /// Set to this version once no such helper is left. After that nothing unsigned counts.
+    private static let allSign = "helpersSignSince"
+
+    /// Whether an answer counts. Any program can post one, with a link of its own.
+    static func accepts(_ name: String, _ info: [AnyHashable: Any], _ seal: SignedCenter.Seal) -> Bool {
+        let browser = info["browser"] as? String
+        switch seal {
+        case .right:
+            if let browser { signing.insert(browser); old.remove(browser) }
+            return true
+        case .wrong: return false
+        case .missing:
+            let strict = UserDefaults.standard.string(forKey: allSign) == UpdateFiles.current
+            guard name == "no.wiltrus.grabbit.pong", let browser else { return !strict && (browser.map(old.contains) ?? !old.isEmpty) }
+            if !strict, !signing.contains(browser) { old.insert(browser); return true }
+            guard info["extension"] as? String != UpdateFiles.current else { return false }
+            // It was too busy to answer when Grabbit started, and still has to be told.
+            if strict { tellToReload() }
+            return true
+        }
+    }
+
+    static var tellToReload = { post("reload", ["version": UpdateFiles.current]) }
+
+    static func noneLeft() { if old.isEmpty { UserDefaults.standard.set(UpdateFiles.current, forKey: allSign) } }
 
     private static func observe() {
         guard !observing else { return }
@@ -392,12 +423,12 @@ enum BrowserBridge {
     /// calls back with the browsers that didn't, because their extension is too old to know how.
     static func refreshExtensions(to version: String, done: @escaping ([String]) -> Void) {
         connections { before in
-            guard before.values.contains(where: { $0 != version }) else { return done([]) }
+            guard before.values.contains(where: { $0 != version }) else { noneLeft(); return done([]) }
             center.postNotificationName(.init("no.wiltrus.grabbit.reload"), object: nil, userInfo: ["version": version],
                                         deliverImmediately: true)
             // Time to start again and say hello.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                connections { after in done(outdated(after, version)) }
+                connections { after in noneLeft(); done(outdated(after, version)) }
             }
         }
     }

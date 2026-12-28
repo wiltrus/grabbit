@@ -855,6 +855,7 @@ DispatchQueue.main.async {
     Updater.shared.start()
     Count.shared.start()
 }
+BrowserBridge.center.renewKey()
 // Keep the browser extension and its helper in step with this version of the app.
 BrowserBridge.copyExtension()
 BrowserBridge.installHosts()

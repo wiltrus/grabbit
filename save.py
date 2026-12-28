@@ -21,7 +21,7 @@ import fcntl
 import functools
 import hashlib
 import html
-import ipaddress
+import importlib.util
 import json
 import math
 import os
@@ -46,6 +46,10 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
+# Keeps the downloaders away from the local network. In a file of its own, since it also runs inside them.
+spec = importlib.util.spec_from_file_location("grabbit_guard", HERE / "guard.py")
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
 # GRABBIT_SUPPORT and GRABBIT_FOLDER replace the settings folder and the save folder, for tests
 # that must not touch the real ones (scripts/live-check.py).
 SUPPORT = Path(os.environ.get("GRABBIT_SUPPORT") or Path.home() / "Library/Application Support/Grabbit")
@@ -286,14 +290,6 @@ def referrer(page, *links):
     return page if all(link.startswith(site[0] + "/") for link in links) else site[0] + "/"
 
 
-# This Mac and the local network. A page decides which link Grabbit gets, so without this check it
-# could make Grabbit fetch from a router or a local server. Not 100.64/10 or 198.18/15: VPNs and
-# proxies (Tailscale, Surge, Clash) give public sites addresses there.
-LOCAL_NETWORKS = [ipaddress.ip_network(n) for n in (
-    "0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
-    "::/128", "::1/128", "fc00::/7", "fe80::/10")]
-
-
 def is_local(host):
     """True if the host is this Mac or on the local network, by name, by address, or by what the
     name resolves to. A name that doesn't resolve isn't local: the download fails on its own."""
@@ -312,12 +308,7 @@ def is_local(host):
         found |= {info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
     except (OSError, UnicodeError, ValueError):
         pass
-    for text in found:
-        address = ipaddress.ip_address(text.split("%")[0])
-        address = getattr(address, "ipv4_mapped", None) or address
-        if any(address in network for network in LOCAL_NETWORKS):
-            return True
-    return False
+    return any(map(guard.local_network, found))
 
 
 def shown_picture(url):
@@ -973,10 +964,19 @@ def vendor_with(package):
     return updated if whole and package_version(updated, package) > package_version(own, package) else own
 
 
+def guarded(code):
+    """How yt-dlp and gallery-dl are started: the guard first, and then with what is in the folder that comes after."""
+    return f"""
+import sys
+space = {{"__name__": "grabbit_guard"}}
+exec(open({str(HERE / "guard.py")!r}, encoding="utf-8").read(), space)
+space["install"]()
+sys.path.insert(0, sys.argv.pop(1))
+{code}"""
+
+
 def package_in(folder, package):
-    return [sys.executable, "-IB", "-c",
-            f"import sys; sys.path.insert(0, sys.argv.pop(1)); from {package} import main; sys.exit(main())",
-            str(folder)]
+    return [sys.executable, "-IB", "-c", guarded(f"from {package} import main\nsys.exit(main())"), str(folder)]
 
 
 def package_command(package, program):
@@ -996,9 +996,8 @@ def package_command(package, program):
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
 TOGETHER = f"""
-import copy, sys
+import copy
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0, sys.argv.pop(1))
 from gallery_dl import extractor, job, main
 
 class Together(job.DownloadJob):
@@ -1065,7 +1064,7 @@ def together(cmd):
     """The same gallery-dl command, with the files of the post fetched at the same time."""
     folder = vendor_with("gallery_dl")
     plain = package_in(folder, "gallery_dl") if folder else None
-    return [*cmd[:3], TOGETHER, *cmd[4:]] if plain and cmd[:5] == plain else cmd
+    return [*cmd[:3], guarded(TOGETHER), *cmd[4:]] if plain and cmd[:5] == plain else cmd
 
 
 def ytdlp_command():
@@ -1423,6 +1422,8 @@ FAILURES = [
      "The site is limiting requests. Try again in a few minutes."),
     ("ratelimit", r"error:? 50[024]\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
      "The site has trouble right now. Try again in a few minutes."),
+    ("local", r"from this Mac or your local network",
+     "Grabbit only saves from the web, not from this Mac or your local network."),
     ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
                 r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),

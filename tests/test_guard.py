@@ -1,0 +1,256 @@
+"""Nothing a page asks for may reach this Mac or the local network, whichever program fetches it.
+yt-dlp and gallery-dl are only here when the tests run with the Python inside Grabbit, or with GRABBIT_VENDOR."""
+import http.server
+import importlib.util
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("save_guard", ROOT / "save.py")
+save = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(save)
+guard = save.guard
+
+# The tools inside an installed Grabbit. Its firewall rules are for that copy.
+APP = Path.home() / "Applications/Grabbit.app/Contents/Resources"
+VENDOR = Path(os.environ.get("GRABBIT_VENDOR") or APP / "vendor")
+TOOLS = (VENDOR / "yt_dlp").is_dir() and sys.version_info >= (3, 11)
+FFMPEG = APP / "bin/ffmpeg"
+PIECE = b"\x47" + b"\0" * 187  # What starts a piece of a stream.
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    """Answers with the pages of its server. As a proxy it is asked for whole addresses, and answers for them all."""
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        self.server.asked.append(self.path)
+        kind, body = self.server.pages.get(re.sub(r"^http://[^/]+", "", self.path), ("", b""))
+        self.send_response(302 if kind == "to" else 200 if kind else 404)
+        if kind == "to":
+            self.send_header("Location", body.decode())
+        self.send_header("Content-Type", kind or "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(body)
+
+    do_HEAD = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+class Guarded(unittest.TestCase):
+    def site(self, pages=None, certificate=None):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        server.daemon_threads = True
+        server.handle_error = lambda *args: None  # Whoever is refused hangs up.
+        server.pages, server.asked, server.port = pages or {}, [], server.server_address[1]
+        if certificate:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.router = self.site({"/secret.jpg": ("image/jpeg", b"\xff\xd8secret"), "/piece.ts": ("video/mp2t", PIECE * 50)})
+        self.inside = f"http://127.0.0.1:{self.router.port}"
+
+
+class Addresses(unittest.TestCase):
+    def test_local(self):
+        for address in ("127.0.0.1", "127.9.9.9", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "0.0.0.0", "::1", "::",
+                        "fe80::1%en0", "fd00::1", "::ffff:192.168.1.1", "64:ff9b::192.168.1.1", "64:ff9b::7f00:1"):
+            self.assertTrue(guard.local_network(address), address)
+
+    def test_what_vpns_and_ipv6_only_networks_use(self):
+        for address in ("1.1.1.1", "100.100.1.1", "198.18.0.7", "2606:4700::1111", "64:ff9b::1.1.1.1", "::ffff:1.1.1.1", "172.32.0.1"):
+            self.assertIsNone(guard.local_network(address), address)
+
+    def translating(self, *addresses):
+        guard.translated.cache_clear()
+        self.addCleanup(guard.translated.cache_clear)
+        found = [(0, 0, 0, "", (a, 443)) for a in addresses]
+        patch = mock.patch.object(guard, "look_up", return_value=found)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_network_that_gives_public_names_local_addresses(self):
+        self.translating("10.9.9.9")
+        guard.check("10.1.2.3", by_name=True)
+        for address, by_name in (("10.1.2.3", False), ("192.168.1.1", True), ("127.0.0.1", True)):
+            with self.assertRaises(ConnectionRefusedError):
+                guard.check(address, by_name)
+
+    def test_a_filter_that_blocks_the_name_opens_nothing(self):
+        self.translating("0.0.0.0")
+        with self.assertRaises(ConnectionRefusedError) as caught:
+            guard.check("0.0.0.0", by_name=True)
+        self.assertEqual(save.explain([str(caught.exception)], [])[0], "network")  # As before.
+
+    def test_what_is_said(self):
+        with self.assertRaises(ConnectionRefusedError) as caught:
+            guard.check("192.168.1.1", by_name=False)
+        self.assertEqual(save.explain([f"ERROR: Unable to download webpage: {caught.exception}"], [])[0], "local")
+
+
+class Curl(Guarded):
+    def certificate(self, name):
+        key, cert, both = (self.folder / f"{name}.{kind}" for kind in ("key", "crt", "pem"))
+        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={name}",
+                        "-addext", f"subjectAltName=DNS:{name}", "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+        both.write_bytes(key.read_bytes() + cert.read_bytes())
+        return both
+
+    def test_a_site_that_sends_curl_on_to_the_local_network(self):
+        """Nothing in Grabbit looks at each step for curl. What it is told does the same: only https, and only with
+        a certificate for that name."""
+        secure = self.site(self.router.pages, self.certificate("router.example"))
+        to = {"/http.jpg": self.inside, "/name.jpg": f"http://localhost:{self.router.port}", "/https.jpg": f"https://127.0.0.1:{secure.port}"}
+        cert = self.certificate("site.example")
+        public = self.site({**{path: ("to", f"{where}/secret.jpg".encode()) for path, where in to.items()},
+                            "/web.jpg": ("to", b"https://site.example/real.jpg"), "/real.jpg": ("image/jpeg", b"\xff\xd8public")}, cert)
+
+        def fetch(path):
+            # The site is on this Mac too, but curl only knows it by its name.
+            cmd = save.file_command("https://site.example" + path, "https://site.example/page", self.folder / "out")
+            cmd[2:2] = ["--cacert", str(cert.with_suffix(".crt")), "--connect-to", f"site.example:443:127.0.0.1:{public.port}"]
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+
+        run = fetch("/web.jpg")
+        self.assertEqual((run.returncode, run.stderr), (0, ""))
+        self.assertEqual((self.folder / "out").read_bytes(), b"\xff\xd8public")
+        (self.folder / "out").unlink()
+        for path in to:
+            with self.subTest(path):
+                self.assertNotEqual(fetch(path).returncode, 0)
+                self.assertIn(path, public.asked)
+                self.assertEqual(self.router.asked + secure.asked, [])
+                self.assertFalse((self.folder / "out").exists())
+
+    def test_every_curl_in_save_py_is_told_so(self):
+        text = (ROOT / "save.py").read_text()
+        for at in [m.start() for m in re.finditer(r'"/usr/bin/curl", "-q"', text)]:
+            call = text[at:at + 700]
+            follows = re.search(r'"-\w*L\w*"', call[:120])
+            with self.subTest(call[:80]):
+                self.assertTrue("WEB_ONLY" in call or "as_browser(" in call or '"--proto", "=https"' in call or not follows)
+
+
+class Filter(Guarded):
+    """The proxy ffmpeg goes through. curl speaks the same way to one."""
+    def curl(self, *links):
+        return subprocess.run(["/usr/bin/curl", "-q", "-fsS", *links], env={"http_proxy": guard.proxy(), "https_proxy": guard.proxy()},
+                              capture_output=True, timeout=20)
+
+    def test_the_local_network(self):
+        for link in (self.inside + "/secret.jpg", f"http://localhost:{self.router.port}/secret.jpg", self.inside.replace("http", "https") + "/"):
+            with self.subTest(link):
+                self.assertNotEqual(self.curl(link).returncode, 0)
+                self.assertEqual(self.router.asked, [])
+
+    def test_the_web(self):
+        other = self.site({"/b": ("text/plain", b"b")})
+        with mock.patch.object(guard, "check"):  # The local servers stand in for some on the web.
+            # The second must not be asked on the first one's connection.
+            out = self.curl(self.inside + "/secret.jpg", f"http://127.0.0.1:{other.port}/b", self.inside + "/secret.jpg").stdout
+        self.assertEqual(out, b"\xff\xd8secretb\xff\xd8secret")
+        self.assertEqual(other.asked, ["/b"])  # As a server is asked, not as a proxy.
+
+
+@unittest.skipUnless(TOOLS, "needs yt-dlp and gallery-dl")
+class Downloaders(Guarded):
+    """The first site is on the web, seen from the downloaders: a proxy answers for it. That proxy is on this Mac, as
+    they often are, so these also show that one still works."""
+    def setUp(self):
+        super().setUp()
+        lists = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n%s#EXTINF:4,\n%s/piece.ts\n#EXT-X-ENDLIST\n"
+        self.web = self.site({
+            "/to.mp4": ("to", (self.inside + "/secret.jpg").encode()),
+            "/list.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", self.inside)).encode()),
+            "/locked.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", self.inside)).encode()),
+            "/good.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", "http://8.8.8.8")).encode()),
+            "/piece.ts": ("video/mp2t", PIECE * 50),
+            "/picture.jpg": ("image/jpeg", b"\xff\xd8public"),
+            "/to.jpg": ("to", (self.inside + "/secret.jpg").encode()),
+        })
+
+    def run_one(self, package, *args, no_proxy="127.0.0.1", **more):
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.folder), "http_proxy": f"http://127.0.0.1:{self.web.port}", "no_proxy": no_proxy, **more}
+        return subprocess.run(save.package_in(VENDOR, package) + list(args), cwd=self.folder, env=env, capture_output=True, text=True, timeout=60)
+
+    def ytdlp(self, link, *args, **more):
+        return self.run_one("yt_dlp", "--ignore-config", "-R", "0", "--fragment-retries", "0", "--abort-on-unavailable-fragments",
+                            "-o", "v.%(ext)s", *args, link, **more)
+
+    def gallery(self, link, **more):
+        return self.run_one("gallery_dl", "--config-ignore", "-R", "0", "-D", str(self.folder / "g"), link, **more)
+
+    def refused(self, run):
+        self.assertEqual(self.router.asked, [])
+        self.assertIn(guard.REFUSED, run.stdout + run.stderr)
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_ytdlp(self):
+        for link in (self.inside + "/secret.jpg", f"http://localhost:{self.router.port}/secret.jpg",
+                     "http://8.8.8.8/to.mp4", "http://8.8.8.8/list.m3u8"):
+            with self.subTest(link):
+                self.refused(self.ytdlp(link, no_proxy="127.0.0.1,localhost"))
+
+    def test_ytdlp_through_a_proxy(self):
+        for link in (self.inside + "/secret.jpg", "http://8.8.8.8/to.mp4", "http://8.8.8.8/list.m3u8"):
+            with self.subTest(link):
+                self.refused(self.ytdlp(link, no_proxy=""))
+        self.assertFalse([x for x in self.web.asked if "127.0.0.1" in x])
+
+    def test_gallery_dl(self):
+        for link, no_proxy in ((self.inside + "/secret.jpg", "127.0.0.1"), ("http://8.8.8.8/to.jpg", "127.0.0.1"),
+                               (self.inside + "/secret.jpg", ""), ("http://8.8.8.8/to.jpg", "")):
+            with self.subTest(link, no_proxy=no_proxy):
+                self.refused(self.gallery(link, no_proxy=no_proxy))
+
+    def test_the_web_still_works(self):
+        self.assertEqual(self.ytdlp("http://8.8.8.8/good.m3u8", "--fixup", "never").returncode, 0)
+        self.assertEqual((self.folder / "v.mp4").read_bytes(), PIECE * 50)
+        self.assertEqual(self.gallery("http://8.8.8.8/picture.jpg").returncode, 0)
+        self.assertEqual([p.read_bytes() for p in (self.folder / "g").glob("*")], [b"\xff\xd8public"])
+
+    @unittest.skipUnless(FFMPEG.is_file(), "needs ffmpeg")
+    def test_ffmpeg_inside_ytdlp(self):
+        """The one that fetches a playlist itself. Here on its own, since the list it starts with must be on the web."""
+        code = ("import sys, subprocess; space = {}; exec(open(sys.argv[1]).read(), space); space['install'](); "
+                "sys.exit(subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL).wait())")
+        def ffmpeg(link):
+            return subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py"), str(FFMPEG), "-v", "error", "-i", link,
+                                   "-c", "copy", "-f", "null", "-"], env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+        for link in (self.inside + "/piece.ts", self.inside.replace("http", "https") + "/piece.ts", self.inside.replace("http", "tcp")):
+            with self.subTest(link):
+                self.assertNotEqual(ffmpeg(link).returncode, 0)
+                self.assertEqual(self.router.asked, [])
+
+    def test_it_takes_no_time(self):
+        code = ("import http.client, subprocess, urllib.request, ipaddress, re, sys, time; a = time.perf_counter(); "
+                "space = {}; exec(open(sys.argv[1]).read(), space); space['install'](); print(time.perf_counter() - a)")
+        took = min(float(subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py")], capture_output=True, text=True).stdout)
+                   for _ in range(5))
+        self.assertLess(took, 0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()

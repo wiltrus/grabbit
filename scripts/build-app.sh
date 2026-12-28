@@ -39,7 +39,7 @@ echo "▸ Compiling for ${ARCHES[*]}"
 app_parts=() host_parts=()
 for arch in $ARCHES; do
     swiftc -O -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch"
-    swiftc -O -target "$arch-apple-macos13" Host/main.swift -o "$BUILD/obj/grabbit-host-$arch"
+    swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch"
     app_parts+=("$BUILD/obj/Grabbit-$arch") host_parts+=("$BUILD/obj/grabbit-host-$arch")
 done
 lipo -create -output "$APP/Contents/MacOS/Grabbit" $app_parts
@@ -47,7 +47,7 @@ lipo -create -output "$APP/Contents/MacOS/grabbit-host" $host_parts
 
 echo "▸ Resources"
 RES=$APP/Contents/Resources
-cp save.py capture.js LICENSE THIRD_PARTY_NOTICES.md "$RES/"
+cp save.py guard.py capture.js LICENSE THIRD_PARTY_NOTICES.md "$RES/"
 cp -R sites "$RES/sites"
 cp -R assets/news "$RES/news"  # The films about what is new, made by scripts/news.sh.
 /usr/bin/python3 -I scripts/build-extension.py "$RES/extension" >/dev/null

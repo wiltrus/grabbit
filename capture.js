@@ -314,7 +314,8 @@ const pick = asked => {
             }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
-                    if (e.shadowRoot) look(e.shadowRoot)
+                    const within = shadowOf(e)
+                    if (within) look(within)
                     // YouTube's advertisements play in the same player as the video.
                     if (e.tagName !== "VIDEO" || isAd(e.currentSrc) || e.closest(".ad-showing")) continue
                     // One that waits to be started shows its poster, and isn't a video yet to whoever looks at it.
@@ -551,6 +552,13 @@ const pick = asked => {
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
+            const own = ownImage(img), instead = drawnOn(img), name = link => link.split(/[?#]/)[0].split("/").pop()
+            // The style sheet can show another one in its place. Often it's the same in a smaller size, as on CNN, or only
+            // something that turns while the page waits with the real one.
+            return instead && !(own && (name(own) === name(instead) || img.hasAttribute("data-src") || img.hasAttribute("data-srcset"))) ? instead : own
+        }
+
+        function ownImage(img) {
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
@@ -827,20 +835,42 @@ const pick = asked => {
             return [named, ...words].some(text => PLAY.test(text || ""))
         }
 
-        function backgroundOf(element) {
+        function styleOf(element) {
             const view = document.defaultView
-            const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
-            const image = /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
+            return view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
+        }
+
+        function backgroundOf(element) {
+            const style = styleOf(element)
+            const image = () => /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
+            const found = tooSmall(element) ? "" : drawnOn(element, style) || inStyle(image())
+            if (!found || !isPlay(element, found)) return found
+            arrow = arrow || found
+            return ""
+        }
+
+        // The picture that a style sheet puts in place of what is in an element, or in the box before or after it. With
+        // words next to it, it's a sign that belongs to them.
+        function drawnBy(style) {
+            const content = style?.content || ""
+            return /^(?:url|(?:-webkit-)?image-set)\(/.test(content)
+                && !/\)\s*(?:url\(|"|[a-z-]+\()/.test(content.replace(/"(?:[^"\\]|\\.)*"/g, '""')) ? content : ""
+        }
+
+        // An icon that is hidden has no size, so it has to be known.
+        function drawnOn(element, style = styleOf(element)) {
+            const image = drawnBy(style), box = image && element.getBoundingClientRect?.()
+            return box && Math.min(box.width, box.height) >= 64 ? inStyle(image) : ""
+        }
+
+        function inStyle(image) {
             const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(image)
-            if (!m || tooSmall(element)) return ""
+            if (!m) return ""
             // image-set() holds the same picture for screens with more and more dots.
             const set = [...image.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*([\d.]+)(?:dppx|x)/g)].sort((a, b) => b[3] - a[3])
             const link = set[0]?.[2] || m[2]
             // Icons and patterns are often written into the style sheet too, but they are short.
-            const found = asPicture(withPage(link)) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
-            if (!found || !isPlay(element, found)) return found
-            arrow = arrow || found
-            return ""
+            return asPicture(withPage(link)) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
         }
 
         // Many pages put it on the empty box before or after what is in an element, to shade or move it on its own.
@@ -848,9 +878,13 @@ const pick = asked => {
         function onEmpty(element) {
             const view = document.defaultView, r = element.getBoundingClientRect?.()
             if (!view?.getComputedStyle || !r?.width) return ""
-            return ["::before", "::after"].map(name => view.getComputedStyle(element, name)).find(style =>
-                /url\(/.test(style.backgroundImage) && style.content !== "none" && style.opacity !== "0" && fills(style)
-                && parseFloat(style.width) * parseFloat(style.height) * 2 > r.width * r.height)?.backgroundImage
+            const boxes = ["::before", "::after"].map(name => view.getComputedStyle(element, name))
+            const most = style => parseFloat(style.width) * parseFloat(style.height) * 2 > r.width * r.height
+            // In a line of text the browser doesn't tell how large it is, and then it is nearly always an icon.
+            const drawn = boxes.find(style => drawnBy(style) && style.opacity !== "0" && style.display !== "none" && style.visibility !== "hidden"
+                && most(style) && Math.min(parseFloat(style.width), parseFloat(style.height)) >= 64)
+            if (drawn && inStyle(drawn.content)) return drawn.content
+            return boxes.find(style => /url\(/.test(style.backgroundImage) && style.content !== "none" && style.opacity !== "0" && fills(style) && most(style))?.backgroundImage
         }
 
         // One picture, and not a pattern.
@@ -946,7 +980,8 @@ const pick = asked => {
         function stack(x, y, root = document, seen = new Set()) {
             for (const e of root.elementsFromPoint?.(x, y) || []) {
                 if (seen.has(e)) continue
-                if (e.shadowRoot && e.shadowRoot !== root && !seen.has(e.shadowRoot)) stack(x, y, e.shadowRoot, seen.add(e.shadowRoot))
+                const within = shadowOf(e)
+                if (within && within !== root && !seen.has(within)) stack(x, y, within, seen.add(within))
                 seen.add(e)
             }
             return [...seen].filter(e => e.tagName)
@@ -1090,7 +1125,7 @@ const pick = asked => {
         // The videos in an element, also inside players built from web components.
         function videosIn(root) {
             return [...root.querySelectorAll("*")].flatMap(e =>
-                e.tagName === "VIDEO" ? [e] : e.shadowRoot ? videosIn(e.shadowRoot) : [])
+                e.tagName === "VIDEO" ? [e] : shadowOf(e) ? videosIn(shadowOf(e)) : [])
         }
 
         // A video that plays where a picture is: its still, left on the page behind or in front of it, or
@@ -1278,8 +1313,8 @@ const pick = asked => {
         // component itself. Goes to the element inside, and tries each component on the way out.
         function anywhere(element, pageAllowed) {
             const outer = element
-            for (let inner = element; inner && inner.shadowRoot;) {
-                inner = inside(inner.shadowRoot)
+            for (let inner = element, root; (root = shadowOf(inner));) {
+                inner = inside(root)
                 if (inner) element = inner
             }
             while (element) {
@@ -1295,7 +1330,7 @@ const pick = asked => {
 
         // What the pointer is on, inside the web components there.
         function innermost(element) {
-            for (let inner; (inner = element?.shadowRoot && inside(element.shadowRoot));) element = inner
+            for (let inner; (inner = shadowOf(element) && inside(shadowOf(element)));) element = inner
             return element
         }
 
@@ -1317,7 +1352,7 @@ const pick = asked => {
             const box = element.getBoundingClientRect()
             const x = box.left + box.width / 2, y = box.top + box.height / 2
             for (const e of around(element, 5)) {
-                const found = [...(e.shadowRoot ? videosIn(e.shadowRoot) : []), ...videosIn(e)].filter(v => {
+                const found = [...(shadowOf(e) ? videosIn(shadowOf(e)) : []), ...videosIn(e)].filter(v => {
                     const r = v.getBoundingClientRect()
                     return r.width * r.height * 2 >= box.width * box.height && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && !barOver(v, element)
                 })
@@ -1426,7 +1461,8 @@ const pick = asked => {
             }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
-                    if (e.shadowRoot) look(e.shadowRoot)
+                    const within = shadowOf(e)
+                    if (within) look(within)
                     if (e.tagName === "IMG") {
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
@@ -1504,6 +1540,16 @@ const pick = asked => {
         const about = told ? saidAbout(shown, own) : ""
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
+    }
+
+    // What is inside a web component. A page can close it to other scripts, but the browser opens it for extensions. Aside
+    // and the page's own world don't have that. Firefox would open its own video player too, so only for the elements of a page.
+    function shadowOf(e) {
+        if (!e || e.shadowRoot) return e?.shadowRoot
+        if (!e.localName?.includes("-")) return null
+        try {
+            return (typeof chrome === "object" && chrome.dom?.openOrClosedShadowRoot?.(e)) || e.openOrClosedShadowRoot || null
+        } catch { return null }
     }
 
     // What the pointer is on. Pages without a doctype only match links with a bare :hover, so it needs company. The checkbox
@@ -1699,7 +1745,8 @@ const pick = asked => {
                 const all = []
                 const look = root => {
                     for (const e of root.querySelectorAll("*")) {
-                        if (e.shadowRoot) look(e.shadowRoot)
+                        const within = shadowOf(e)
+                        if (within) look(within)
                         if (!/^(?:VIDEO|IMG)$/.test(e.tagName)) continue
                         const r = e.getBoundingClientRect(), over = r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom && !barOver(e, element)
                         if (!target && !over && e.tagName === "IMG") continue
@@ -1780,7 +1827,7 @@ const pick = asked => {
         // last: it was let go here. Then it's what the shortcut takes, whether it was lit or not.
         function look(on, last) {
             const now = performance.now()
-            if (on === element && !on?.shadowRoot && now - lookedAt < 400 && (thing || !last)) {
+            if (on === element && !shadowOf(on) && now - lookedAt < 400 && (thing || !last)) {
                 if (thing) thing.box = boxOf(thing)
                 return
             }
@@ -1838,7 +1885,7 @@ const pick = asked => {
         }
         function deepest(x, y) {
             let on = document.elementFromPoint(x, y)
-            for (let e = on; e && (e = e.shadowRoot?.elementFromPoint(x, y)) && e !== on;) on = e
+            for (let e = on; e && (e = shadowOf(e)?.elementFromPoint(x, y)) && e !== on;) on = e
             return on
         }
 
@@ -1916,7 +1963,7 @@ const pick = asked => {
         function frameOf(root, source) {
             for (const e of root.querySelectorAll("iframe, frame, object, embed")) if (e.contentWindow === source) return e
             for (const e of root.querySelectorAll("*")) {
-                const found = e.shadowRoot && frameOf(e.shadowRoot, source)
+                const found = shadowOf(e) && frameOf(shadowOf(e), source)
                 if (found) return found
             }
             return null

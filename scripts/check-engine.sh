@@ -11,3 +11,10 @@ build/obj/engine-check /usr/bin/python3 "$PWD/scripts/preview/engine/fake_save.p
 # The log of what didn't work.
 swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) scripts/preview/misses/main.swift -o build/obj/misses-check
 build/obj/misses-check
+
+# What the app and grabbit-host say to each other. The home folder is an empty one, with a key of its own.
+swiftc -target "$(uname -m)-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o build/obj/host-check
+swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) scripts/preview/signed/main.swift -o build/obj/signed-check
+SIGNED_HOME=$PWD/build/obj/signed-home
+rm -rf "$SIGNED_HOME"; mkdir -p "$SIGNED_HOME"
+CFFIXED_USER_HOME=$SIGNED_HOME build/obj/signed-check "$PWD/build/obj/host-check"

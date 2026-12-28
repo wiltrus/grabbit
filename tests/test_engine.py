@@ -1496,7 +1496,7 @@ def main():
             (package / "__init__.py").write_text(self.GALLERY)
             (package / "job.py").write_text("from gallery_dl import DownloadJob\n")
             began = time.monotonic()
-            run = subprocess.run([sys.executable, "-IB", "-c", save.TOGETHER, str(package.parent), repr(files), link], cwd=Path(tmp, "out"),
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(save.TOGETHER), str(package.parent), repr(files), link], cwd=Path(tmp, "out"),
                                  capture_output=True, text=True)
             return run, {p.name: p.read_text() for p in Path(tmp, "out").iterdir()}, time.monotonic() - began
 
@@ -1528,7 +1528,7 @@ def main():
             self.assertIs(save.together(plain), plain)
         with mock.patch.object(save, "vendor_with", lambda package: Path("/v")):
             cmd = [*save.gallery_command(), "--config-ignore", "https://x.com/a"]
-            self.assertEqual(save.together(cmd), [*cmd[:3], save.TOGETHER, *cmd[4:]])
+            self.assertEqual(save.together(cmd), [*cmd[:3], save.guarded(save.TOGETHER), *cmd[4:]])
             self.assertEqual(save.together(plain), plain)
 
     def commands(self, link, config=None, **more):
