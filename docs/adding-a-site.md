@@ -36,7 +36,8 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 |---|---|
 | `name` | Shown in messages, like "Saved 1 from Behance". |
 | `key` | Prefix of saved file names (`2026-12-21_Behance_123_01.jpg`). Also how Grabbit knows it already has a post. |
-| `download.methods` | Downloaders to try, in order: `gallery` (gallery-dl), `video` (yt-dlp), `direct` (plain file). Default: `gallery`, then `video`. |
+| `download.methods` | Downloaders to try, in order: `gallery` (gallery-dl), `video` (yt-dlp), `direct` (plain file), `page` (what the post's own page says, see below). Default: `gallery`, then `video`. |
+| `download.page` | For the method `page`: which of the readers in `save.py` knows that page (`PAGES` there). A new reader is the one thing here that takes code. |
 | `download.sound` | `true` to also save sound, when a post holds no picture or video. |
 | `download.videoArgs` | Extra yt-dlp arguments, for example a `--referer`. |
 | `download.compatibleArgs` | Extra yt-dlp arguments used when Settings has "Compatible" quality. |
@@ -81,6 +82,7 @@ Some sites need one of these too:
 |---|---|
 | `home` | For blogs with an address of their own. An entry like in `links`, for the element that says what the blog is called on the site. Its links are then read as if they were on that host (used for Tumblr). |
 | `frame` | A regex for the address of a frame with a video from another site. Its first group is the link to the video, which is saved instead of the post. |
+| `mediaPattern` | A regex for the site's own files. If the picture or video under the pointer matches, that file is saved, with the post as its source (used for Dribbble). |
 | `larger` | A regex for pictures that are larger than what `save.py` gets to see. If the browser shows one, it goes along as `&grabbit-image=` (used for Flickr). |
 
 ## Any other site
@@ -115,6 +117,8 @@ A found file gets the page added as `#grabbit-from=<page>`, and after it what el
 | `&grabbit-length=`, `&grabbit-stream=` | A video in pieces, see below. |
 | `&grabbit-at=<seconds>` | **Save Video Frame**: how far into the video the picture is. With `&grabbit-live` it is the time of day, `&grabbit-auto` means the player picks the quality, `&grabbit-late=<seconds>` that the page was busy and answered that long after the shortcut. |
 | `&grabbit-locked` | The browser holds the key to the video (DRM). `save.py` gives the page a chance, since some players ask for a key they never use, and says that the video is locked if nothing is there. **Save Video Frame** says so at once. |
+| `&grabbit-caption=`, `&grabbit-credit=`, `&grabbit-author=`, `&grabbit-rights=` | What the page says about the picture. `save.py` writes it in the file. |
+| `&grabbit-consent` | A box that asks about cookies is in the way. The app says so, and saves nothing. |
 | `&grabbit-heavy=<MB>` | Only the page has the file, and it is too large for the browser to hand over. `save.py` looks for it on the page, and says why if it isn't there. |
 | `&grabbit-one=<number>` | The one of the post's pictures that is under the pointer, and its place if the page tells. The picture itself is in `&grabbit-image`, and `&grabbit-video` means it is a video. `save.py` only cares when **Save every picture in a post** is off. It lists the post, finds the picture by a name in its address that none of the others has, or else by its place, and downloads that one. If neither tells, it saves the picture under the pointer as from any other page. |
 | `&grabbit-frame`, `&grabbit-more` | For the extension, which then looks further: inside the frame under the pointer, or once more as part of the page, where it can read what the player keeps. |
