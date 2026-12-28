@@ -968,6 +968,7 @@ class MoreSites(unittest.TestCase):
             "https://live.staticflickr.com/65535/557_75ee_w.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://live.staticflickr.com/65535/557_75ee.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://i.imgur.com/abc_d.webp?maxwidth=520": "https://i.imgur.com/abc.jpg",
+            "https://images-assets.nasa.gov/image/PIA12235/PIA12235~thumb.jpg": "https://images-assets.nasa.gov/image/PIA12235/PIA12235~orig.jpg",
             "https://miro.medium.com/v2/resize:fit:700/format:webp/1*a.png": "https://miro.medium.com/v2/1*a.png",
             "https://res.cloudinary.com/x/image/upload/f_auto,w_300/t_Big/v17/Dir/a.jpg":
                 "https://res.cloudinary.com/x/image/upload/v17/Dir/a.jpg",

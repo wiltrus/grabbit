@@ -527,6 +527,7 @@ SIZED_BY_PATH = [
     (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
     (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
     (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
+    (r"images-assets\.nasa\.gov", r"^(/image/.+)~(?:thumb|small|medium|large)(\.\w+)$", r"\1~orig\2"),
     (r"assets\.awwwards\.com", r"^/awards/media/cache/[^/]+/", "/awards/"),
     (r"media\d*\.giphy\.com", r"^(/media/.+)/[^/]+\.webp$", r"\1/giphy.gif"),  # Few programs open moving WebP.
     (r"media\d*\.tenor\.com", r"^((?:/m)?/[\w-]{11})AA[AP]\w{2}/([^/.]+)\.\w+$", r"\1AAAAC/\2.gif"),
