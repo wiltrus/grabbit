@@ -1591,3 +1591,11 @@ test("Any site: a box that says it shuts off the page isn't the video behind it,
     assert.equal(boxed("aria-modal=true"), "")
     assert.match(boxed(""), /film\.mp4/, "without that, it's a caption")
 })
+
+test("A cookie box in the way: Tumblr's is a frame without an address, in something with a name", () => {
+    const page = "https://www.tumblr.com/explore/trending", { window } = new JSDOM(`<div id=cmp-app-container><div><div class=cmp-components-modal__screen-overlay style="position: fixed">
+        <div class=cmp-components-modal__frame><iframe id=x></iframe></div></div></div></div><div class=cmp-image style="position: fixed"><p id=y>Words</p></div>`, { url: page })
+    const at = id => resolve(sites, window.location, window.document, window.document.getElementById(id))
+    assert.equal(at("x"), page + "#grabbit-from=" + encodeURIComponent(page) + "&grabbit-consent")
+    assert.equal(at("y"), "", "many sites use cmp- for anything")
+})
