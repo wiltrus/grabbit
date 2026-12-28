@@ -409,6 +409,9 @@ class Results(unittest.TestCase):
         answer, texts, _ = self.shell((gap, "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], texts), (True, "partial", ["half\n"]))
         self.assertIn("Some of the video didn't come through.", answer["message"])
+        said = "Unable to download video: [Errno 2] No such file or directory: 'v/1.part-Frag2'"
+        answer, *_ = self.shell((gap.replace("fragment 3 not found, unable to continue", said), "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"]), (True, "partial"))
         # It only took its time.
         answer, texts, _ = self.shell((first + "mv v/1.part v/1.mp4", "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], answer["message"][:7]), (True, None, "Saved 1"))
@@ -1596,14 +1599,14 @@ def request(self, url, **more):
 facebook.FacebookExtractor.request = request
 """
 
-    def facebook(self, link, gone="", owner='"owner":{"__typename":"User","name":"NASA"'):
+    def facebook(self, link, gone="", owner='"owner":{"__typename":"User","name":"NASA"', more=()):
         """What gallery-dl finds there, what it asked for, and how long it took."""
         vendor = Path(sys.executable).parents[3] / "vendor"
         if not (vendor / "gallery_dl").is_dir():
             self.skipTest("only with the Python and the gallery-dl inside Grabbit")
         with tempfile.TemporaryDirectory() as tmp:
             began = time.monotonic()
-            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.FACEBOOK + save.TOGETHER), str(vendor), "--config-ignore", "-j", link],
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.FACEBOOK + save.TOGETHER), str(vendor), "--config-ignore", "-j", *more, link],
                                  capture_output=True, text=True, env={"HOME": tmp, "ASKED": tmp + "/asked", "GONE": gone, "OWNER": owner})
             took = time.monotonic() - began
             asked = [x.removeprefix("https://www.facebook.com") for x in Path(tmp, "asked").read_text().splitlines()]
@@ -1624,6 +1627,11 @@ facebook.FacebookExtractor.request = request
         # When Facebook wants a login, that is said after the four that were on their way, and not after forty.
         found, asked, _ = self.facebook(link + "&photos=" + ",".join(map(str, range(1, 40))), gone="all")
         self.assertEqual((found, len(asked) <= 7), ([], True), asked)
+
+    def test_one_picture_of_a_facebook_post_leaves_the_pages_after_it(self):
+        link = "https://www.facebook.com/media/set/?set=pcb.5&photos=" + ",".join(map(str, range(1, 40)))
+        found, asked, _ = self.facebook(link, more=["--range", "2"])
+        self.assertEqual((found, sorted(re.findall(r"fbid=(\d+)", " ".join(asked))), len(asked)), ([("https://a.example/2.jpg", 2)], ["1", "2", "3"], 4))
 
     def test_one_picture_on_facebook_takes_one_page(self):
         link = "https://www.facebook.com/photo/?fbid=4"
@@ -1784,6 +1792,17 @@ for player in eval(sys.argv[1]):
             self.assertEqual(solve("five", "five"), [right + " read", right + " kept"])
             # Not for others: it takes time to read all that yt-dlp has about YouTube.
             self.assertEqual(solve("five", link="https://vimeo.com/76979871"), [right + " read"])
+
+    def test_a_later_yt_dlp_that_keeps_the_player_in_another_way(self):
+        """The weekly update can bring one. Then the player is read each time, and the puzzle is still solved."""
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "yt_dlp").is_dir():
+            self.skipTest("only with the Python and the yt-dlp inside Grabbit")
+        later = "from yt_dlp.cache import Cache\nCache._get_cache_fn = lambda self, section, key: ''\n"
+        with tempfile.TemporaryDirectory() as home:
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(later + save.READ_ONCE + self.PUZZLE), str(vendor), "['one', 'one']",
+                                  "https://www.youtube.com/watch?v=jNQXAC9IVRw"], capture_output=True, text=True, env={"HOME": home})
+        self.assertEqual(run.stdout.splitlines(), ["[{'a': 'b'}] read"] * 2, run.stderr)
 
     def test_what_the_quick_way_says_does_not_count(self):
         """It has no login and few videos for children. The usual way answers for both, and is only made ready when it's needed."""

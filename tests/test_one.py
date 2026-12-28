@@ -265,6 +265,14 @@ mkdir -p g; '''
             answer = self.grab(at(self.post, 2, self.pictures[1]))
         self.assertEqual((answer["ok"], self.names()), (True, {"02.jpg": "file 2"}))
 
+    def test_a_slow_site_gets_as_long_the_second_time(self):
+        """The post is asked for twice: which files it has, and then for the one. Both can take a while to answer."""
+        slow = self.stand_in(self.pictures)
+        slow[2] = "sleep 1; " + slow[2]
+        with mock.patch.multiple(save, START_SECONDS=3, IDLE_SECONDS=.5):
+            answer = self.grab(at(self.post, 2, self.pictures[1]), commands=[(slow, "g")])
+        self.assertEqual((answer["reason"], self.names()), (None, {"02.jpg": "file 2"}))
+
     def test_two_and_then_eight_and_then_all(self):
         second = self.grab(at(self.post, 2, self.pictures[1]))
         self.assertEqual((second["message"], second["reason"]), ("Saved 1 from Instagram to Refs", None))
@@ -328,6 +336,40 @@ mkdir -p g; '''
         self.grab(self.post + "?img_index=3", ON)
         self.assertEqual(len(self.names()), 10)
 
+    def test_a_number_the_post_does_not_go_to(self):
+        """Then it is about all of it, and that isn't saved once more when it's here."""
+        said = [self.grab(self.post + "?img_index=12")["message"] for _ in range(2)]
+        self.assertEqual((said, len(self.names())), (["Saved 10 from Instagram to Refs", "Already in Refs"], 10))
+
+    def test_the_song_of_a_post_is_saved_once(self):
+        """The only sound there is, so it is saved whichever of the pictures is pointed at."""
+        files = [*self.pictures[:3], "https://scontent.cdninstagram.com/v/t39/a_song_from_the_radio.m4a"]
+        with mock.patch.object(save, "sound_in", return_value=True), mock.patch.object(save, "just_sound", lambda path, *_: path):
+            said = [self.grab(at(self.post, n, files[n - 1]), files=files, mode="sound")["message"] for n in (2, 2, 3)]
+        self.assertEqual((said, len(self.names())), (["Saved the sound from Instagram to Refs"] + ["Already in Refs"] * 2, 1))
+
+    def test_a_post_from_before_the_order_was_right(self):
+        """0.9.0 numbered these by name. Then file four can be picture one, and doesn't say that picture four is here."""
+        self.post, _, _ = SITES["artstation"]
+        files = [f"https://cdna.artstation.com/p/assets/images/images/078/{n}00/{n}00/large/a-picture-{n}00{n}00{n}00.jpg" for n in (4, 1, 3, 2)]
+        ids = [104, 101, 103, 102]
+        listed = lambda ids: [[3, x, {"num": n, "extension": "jpg", "asset": {"id": i}}] for n, (x, i) in enumerate(zip(files, ids), 1)]
+        # What was thrown away, what is pointed at, and which files that gives: all of them, a new one, and only that one.
+        for ids, gone, at_, message, shows in ((ids, None, 4, "Already in Refs", 4), (ids, 4, 4, "Saved 1 from ArtStation to Refs", 1),
+                                               (sorted(ids), 2, 4, "Already in Refs", 1), (sorted(ids), 2, 2, "Saved 1 from ArtStation to Refs", 1)):
+            with self.subTest(ids=ids, gone=gone, at=at_):
+                for number, i in enumerate(sorted(ids), 1):
+                    if ids.index(i) + 1 != gone:
+                        (self.folder / f"2026-12-20_{save.parse(self.post)['key']}_{number:02}.jpg").write_text(f"file {ids.index(i) + 1}")
+                grab = lambda: self.grab(at(self.post, at_, files[at_ - 1]), commands=[(self.stand_in(files, listed(ids)), "g")])
+                answer = grab()
+                self.assertEqual((answer["message"], len(answer["files"])), (message, shows))
+                self.assertIn(f"file {at_}", [Path(f).read_text() for f in answer["files"]])
+                here = len(list(self.folder.iterdir()))
+                self.assertEqual((grab()["message"], len(list(self.folder.iterdir()))), ("Already in Refs", here))
+                for path in self.folder.iterdir():
+                    path.unlink()
+
     def test_a_link_without_a_number_is_the_post(self):
         self.grab(self.post)
         self.assertEqual(len(self.names()), 10)
@@ -371,6 +413,16 @@ mkdir -p g; '''
         self.assertEqual((answer["reason"], answer["message"]), ("nosound", save.NO_SOUND))
         self.assertEqual(self.names(), {})
 
+    def test_only_the_sound_of_a_picture_next_to_saved_ones(self):
+        """The sounds are numbered by the videos, so number two isn't about picture two."""
+        for n in (1, 2):
+            (self.folder / f"2026-12-28_IG_DgqSvVqn29N_Sound_{n:02}.m4a").write_text(f"sound {n}")
+        files = self.pictures[:2] + [f"https://scontent.cdninstagram.com/o1/v/t2/f2/m86/A{n}QOh7hjCy3nXw5vHsZ{n}.mp4" for n in (1, 2)]
+        answer = self.grab(at(self.post, 2, files[1]), files=files, mode="sound")
+        self.assertEqual((answer["reason"], answer["message"]), ("nosound", save.NO_SOUND))
+        answer = self.grab(at(self.post, 4, files[3], video=True), files=files, mode="sound")
+        self.assertEqual((answer["message"], [Path(f).name[-6:] for f in answer["files"]]), ("Already in Refs", ["02.m4a"]))
+
     def test_when_nobody_can_tell_it_is_the_picture_itself(self):
         """The picture under the pointer, and neither another one nor the whole post."""
         alone, save_generic = [], save.generic
@@ -398,6 +450,17 @@ mkdir -p g; '''
         wrong = [[-1, {"error": "HttpError", "message": "'401 Unauthorized' for 'https://www.instagram.com/api/v1/media/1/info/'"}]]
         answer = self.grab(at(self.post, 2, self.pictures[1]), answer=wrong)
         self.assertEqual((answer["ok"], answer["reason"]), (False, "login"))
+
+    def test_a_page_gallery_dl_cannot_read_is_asked_for_again(self):
+        """Facebook sends one now and then. When all of a post is wanted, it is tried again too."""
+        for n, error, times in ((2, "IndexError", 3), (3, "NotFoundError", 1)):
+            crash = json.dumps([[-1, {"error": error, "message": "list index out of range"}]])
+            files = self.stand_in(self.pictures)
+            files[2] = f"[ -e {self.asked} ] || {{ echo first > {self.asked}; echo '{crash}'; exit; }}; " + files[2]
+            with self.subTest(error):
+                answer = self.grab(at(self.post, n, self.pictures[n - 1]), commands=[(files, "g")])
+                self.assertEqual((answer["ok"], len(self.asked.read_text().splitlines())), (times > 1, times))
+            self.asked.unlink()
 
     def test_a_partly_saved_post(self):
         """Some came yesterday and some didn't. Which place those have isn't known, so nothing is guessed from the names."""

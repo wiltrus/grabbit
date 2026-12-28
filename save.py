@@ -1029,9 +1029,13 @@ def read_once():
 
     def solved(self, requests):
         # Another version can read the player in another way, so each has a folder of its own.
-        self._CACHE_SECTION, self._ENABLE_PREPROCESSED_PLAYER_CACHE = "grabbit-" + version, True
-        kept = {{pathlib.Path(place(self.ie.cache, self._CACHE_SECTION, "player:" + x.input.player_url, "json")) for x in requests}}
-        old = [x for x in kept if x.is_file()]
+        section = "grabbit-" + version
+        try:
+            kept = {{pathlib.Path(place(self.ie.cache, section, "player:" + x.input.player_url, "json")) for x in requests}}
+            old = [x for x in kept if x.is_file()]
+        except Exception:
+            return solve(self, requests)  # A later yt-dlp here too. It reads the player each time.
+        self._CACHE_SECTION, self._ENABLE_PREPROCESSED_PLAYER_CACHE = section, True
         try:
             answers = list(solve(self, requests))
             if old and any(x.error for x in answers):
@@ -1182,6 +1186,8 @@ if "facebook.com/" in sys.argv[-1]:
     from gallery_dl.extractor.facebook import FacebookExtractor as facebook, FacebookSetExtractor as several, FacebookPhotoExtractor as single, Message
     read_set, read_photo, photos, coming = facebook.parse_set_page, facebook.photo_page_request_wrapper, ThreadPoolExecutor(4), {{}}
     all_of_them, only_one, refused = several.items, single.items, []
+    # When only number three is wanted, gallery-dl stops at number four.
+    most = int(sys.argv[sys.argv.index("--range") + 1]) + 1 if "--range" in sys.argv else 40
 
     def read_early(self, url):
         if refused:  # Then it doesn't help to ask for more.
@@ -1193,7 +1199,7 @@ if "facebook.com/" in sys.argv[-1]:
             raise
 
     def ahead(self, ids, post):
-        for url in [f"{{self.root}}/photo/?fbid={{photo}}&set={{post}}" for photo in dict.fromkeys(ids)][:40]:
+        for url in [f"{{self.root}}/photo/?fbid={{photo}}&set={{post}}" for photo in dict.fromkeys(ids)][:most]:
             coming[url] = coming.get(url) or photos.submit(read_early, self, url)
 
     def items(self):
@@ -3602,6 +3608,8 @@ POINTED = re.compile(r"&grabbit-one(?:=(\d{1,3}))?(?=&|$)")
 ALONE = "no.wiltrus.grabbit.one"
 PICKED = "one.json"  # What pick() found out, for download().
 ALL = "all"
+# Grabbit 0.9.0 numbered the files of these by name, and that isn't always the order they have in the post.
+ONCE_BY_NAME = {"ArtStation", "FB", "IG", "Pinterest"}
 CANT_TELL = "Grabbit couldn't tell which one of the post that is. Open the post itself, and point at it there."
 
 
@@ -3679,7 +3687,7 @@ def pick(parts, one, tmp):
     if one.get("sound"):
         if not videos and len(shown) < len(parts):
             return ALL
-        number = videos.index(shown[at]) + 1 if shown[at] in videos else at + 1
+        number = videos.index(shown[at]) + 1 if shown[at] in videos else 0  # A picture has none, and isn't here either.
     else:
         number = at + 1
     others = set().union(*(parts[i]["names"] for i in shown if i != shown[at]))
@@ -3712,6 +3720,16 @@ def listed_by_gallery(text):
         # Instagram has the still of a video there.
         parts.append(part_of([link.removeprefix("ytdl:")] + [x for x in meta.values() if isinstance(x, str) and x.startswith("https://")], kind))
     return parts, "\n".join(errors)
+
+
+def named_in_order(text):
+    """Whether the files in such a list have the same order by the name gallery-dl gives them. See ONCE_BY_NAME."""
+    try:
+        files = [x[2] for x in json.loads(text) if x[0] == 3]
+        names = [str(((x.get("asset") or x).get("id"), x.get("media_id") or x.get("page_id"))) for x in files]
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return True  # A later gallery-dl, which tells it in another way.
+    return names == sorted(names)
 
 
 def one_by_gallery(cmd, one, tmp, deadline):
@@ -3889,7 +3907,8 @@ def unasked(cmd):
 
 # yt-dlp otherwise leaves out the pieces of a video that don't come, and calls that a success.
 WHOLE = "--abort-on-unavailable-fragments"
-LOST_PIECE = r"fragment \d+ not found"
+# With several at once, yt-dlp can instead look for the file of one it's done with, and say that.
+LOST_PIECE = r"fragment \d+ not found|No such file or directory: '[^'\n]*-Frag\d+'"
 GAP = "Skipping fragment"
 
 
@@ -3984,8 +4003,9 @@ def pass_check(config, source, again):
     return answer
 
 
-# What Python says when a later gallery-dl, from the weekly update, isn't made the way TOGETHER expects.
-OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import)Error\b"
+# What Python says when a later gallery-dl, from the weekly update, isn't made the way TOGETHER expects. And when a page
+# isn't what gallery-dl expects: with -j it only says which of these it was, and not that it's an unexpected error.
+OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import|Index|Key|Value|JSONDecode)Error\b"
 
 
 CUT_OFF = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
@@ -4061,6 +4081,7 @@ def download(post):
         if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
             return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
+        by_name = False
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
                 cmd = cmd()
@@ -4071,11 +4092,18 @@ def download(post):
                     cmd, picked, err, deadline = one_by_gallery(cmd, one, tmp, deadline)
                     if picked is None:
                         return cant_tell()
-                    if picked != ALL and picked["here"]:
+                    by_name = (whole and picked != ALL and post["site"].get("key") in ONCE_BY_NAME
+                               and not named_in_order((Path(tmp) / "list.json").read_text(errors="replace")))
+                    if picked != ALL and picked["here"] and (not by_name or alone[numbered[picked["number"]]]):
                         return already([numbered[picked["number"]]])
+                    # With all of them here, this one is too, whatever its number is.
+                    if cmd and whole and (picked == ALL or by_name and sum(not x for x in alone.values()) >= picked["of"]):
+                        return already(existing)
                     if cmd is None:
                         errors.append(err)
                         continue
+                    # Now it asks for the post once more, and that takes as long as the first time.
+                    deadline = max(deadline, time.monotonic() + START_SECONDS)
                 if one and sub == "v":
                     cmd = cmd[:-1] + VIDEOS_ARGS + cmd[-1:]
                 if http2 and sub in ("s", "f"):
@@ -4282,7 +4310,7 @@ def download(post):
                 for p, downloaded in zip(ready, map(prints.get, files)):
                     if partial or apart:
                         note(p, "-w", downloaded)
-                    if apart:
+                    if apart or picked and by_name:
                         note(p, "-w", " ".join(picked["names"]) or "-", name=ALONE)
                     if post.get("moment"):
                         note(p, "-w", post["moment"], name=ORIGINAL)
