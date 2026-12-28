@@ -1573,7 +1573,8 @@ const pick = asked => {
             const media = [pointed.closest("img"), ...underneath(pointed)].find(e => e?.tagName === "IMG" && new RegExp(site.capture.larger).test(e.currentSrc))
             if (media) found += from + "&grabbit-image=" + encodeURIComponent(media.currentSrc)
         }
-        const shown = !post && taken || pointed
+        // A web component can be without a size of its own, and then it's what is in it.
+        const shown = !post && taken || (!post && pointed && !size(pointed) ? innermost(pointed) : pointed)
         let part = null
         try { part = task?.one && site?.several && post && found === post && pointed ? partAt() : null } catch (e) {}
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
@@ -1607,6 +1608,8 @@ const pick = asked => {
     // of a label counts as well when the pointer is somewhere on the label, and can come after the picture there.
     function hoveredIn(root) {
         const all = [...root.querySelectorAll(":hover:not(x-none)")], last = all.pop()
+        // A <dialog> can shut off the rest of the page. When it's in a web component, the page doesn't say that the pointer is on that.
+        if (!last) return [...root.querySelectorAll("*")].find(e => shadowOf(e) && hoveredIn(shadowOf(e)))
         const other = last?.labels?.length ? all.filter(e => !e.contains(last)).pop() : null
         return other && [...last.labels].some(label => label.contains(other)) ? other : last
     }

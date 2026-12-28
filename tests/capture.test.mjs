@@ -1510,6 +1510,20 @@ test("One of a post: a site with only one in a post gives the link as it was", (
     assert.deepEqual(one("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "<video id=x poster='https://i.ytimg.com/a.jpg'></video>", { x: BIG }, "x"), { post: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })
 })
 
+test("What the pointer is on: a box that shuts off the page, inside web components", () => {
+    const { window } = new JSDOM("<p>Text</p><x-page></x-page>", { url: "https://example.com/" }), { document } = window
+    const hoveredIn = new Function(core + "; return hoveredIn")(), outer = document.querySelector("x-page")
+    outer.attachShadow({ mode: "open" }).innerHTML = "<x-box></x-box>"
+    const within = outer.shadowRoot.querySelector("x-box").attachShadow({ mode: "open" })
+    within.innerHTML = "<dialog open><img src='/large.jpg' width=600 height=400></dialog>"
+    assert.ok(!hoveredIn(document), "the pointer isn't on the page")
+    // The browser says so only inside the last one of them.
+    const find = within.querySelectorAll.bind(within)
+    within.querySelectorAll = what => what.startsWith(":hover") ? find("dialog, img") : find(what)
+    assert.equal(hoveredIn(document), outer)
+    assert.match(resolve(sites, window.location, document, outer), /^https:\/\/example\.com\/large\.jpg#/)
+})
+
 test("A cookie box in the way: Cookie Information's is long, and says so only in its names", () => {
     const news = "https://news.example.com/1", { window } = new JSDOM(`<div id=coiOverlay style="position: fixed"><div id=coi-banner-wrapper aria-modal=true>
         <p id=x class=coi-banner__maintext>Vi bruker cookies</p><button>Godta alle</button><p>${"Informasjonskapsel fra en leverandør. ".repeat(200)}</p></div></div>`, { url: news })
