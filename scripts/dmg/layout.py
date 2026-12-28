@@ -10,7 +10,8 @@ from ds_store import DSStore
 from mac_alias import Alias
 
 volume = Path(sys.argv[1])
-icons = {"Grabbit.app": (150, 185), "Applications": (440, 185), "How to open Grabbit.txt": (662, 185)}
+icons = {"Grabbit.app": (150, 177), "Applications": (440, 177), "How to open Grabbit.txt": (662, 177),
+         "Privacy & Security": (337, 408)}
 missing = [name for name in icons if not (volume / name).exists()]
 if missing:
     sys.exit(f"Not on the disk image: {missing}")

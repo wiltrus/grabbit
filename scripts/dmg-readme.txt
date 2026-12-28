@@ -4,12 +4,14 @@ Install Grabbit
 2. Open Applications in Finder and double-click Grabbit.
 3. Your Mac stops it the first time, because Apple hasn’t checked
    Grabbit. If you trust the download:
-   - Click Done. Not Move to Trash.
-   - Open System Settings > Privacy & Security. Scroll down to
-     Security and click Open Anyway next to Grabbit. The button is
-     there for about an hour after you tried to open it.
-   - Click Open Anyway once more and type your Mac password.
-   On macOS 13 and 14, click Cancel first and Open last.
+   - Click Done (Cancel on macOS 13 and 14), even if Move to Trash is
+     the blue one. If Grabbit lands in the Trash, drag it over again.
+   - Double-click Privacy & Security in this window. Or open System
+     Settings and find it in the list on the left.
+   - Scroll all the way down and click Open Anyway next to Grabbit.
+     The button is there for about an hour after you tried to open it.
+   - Click Open Anyway (Open on macOS 13 and 14) once more and type
+     your Mac password.
 4. Choose where to save your files. You can skip browser setup for now.
 
 Your first grab

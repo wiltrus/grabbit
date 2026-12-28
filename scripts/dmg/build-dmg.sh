@@ -25,6 +25,9 @@ tiffutil -cathidpicheck "$work/1x.tiff" "$work/2x.tiff" -out "$work/stage/.backg
 
 cp -R "$app" "$work/stage/Grabbit.app"
 ln -s /Applications "$work/stage/Applications"
+# Opens that page in System Settings, where Open Anyway is. A link to macOS's own file is opened without a question,
+# which a file from the internet isn't.
+ln -s /System/Library/PreferencePanes/Security.prefPane "$work/stage/Privacy & Security"
 cp "$here/../dmg-readme.txt" "$work/stage/How to open Grabbit.txt"
 
 # Finder's layout file points at the picture on the image itself, so it's written while the image is mounted.
