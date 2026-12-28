@@ -224,6 +224,17 @@ class Downloaders(Guarded):
             with self.subTest(link, no_proxy=no_proxy):
                 self.refused(self.gallery(link, no_proxy=no_proxy))
 
+    def test_a_proxy_that_is_somewhere_else_each_time(self):
+        code = ("import socket, sys; space = {}; exec(open(sys.argv[1]).read(), space); turns = iter(('127.0.0.1', *['10.9.9.9'] * 9)); "
+                "space['look_up'] = lambda host, port, *_: [(2, 1, 6, '', (next(turns) if host.lower() == 'proxy.office' else '8.8.8.8' if host == 'www.apple.com' else '127.0.0.1', port))]; "
+                "space['install'](); socket.create_connection((sys.argv[2], int(sys.argv[3])), 5)")
+        inside = self.site()
+        for host, port, let_through in (("Proxy.office", self.web.port, True), ("Proxy.office", inside.port, False), ("other.example", inside.port, False)):
+            run = subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py"), host, str(port)], capture_output=True, text=True,
+                                 env={"https_proxy": f"http://Proxy.office:{self.web.port}"}, timeout=20)
+            with self.subTest(host, port=port):
+                self.assertEqual(guard.REFUSED not in run.stderr, let_through, run.stderr)
+
     def test_the_web_still_works(self):
         self.assertEqual(self.ytdlp("http://8.8.8.8/good.m3u8", "--fixup", "never").returncode, 0)
         self.assertEqual((self.folder / "v.mp4").read_bytes(), PIECE * 50)
