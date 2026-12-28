@@ -196,10 +196,6 @@ func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String
 
 let asideCLI = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/aside")
 private let asideSilent = "Aside isn't answering. Quit it, open it again, and try once more."
-private func hiddenWindow(aside: Bool) -> String {
-    "Grabbit can't see this window. " + (aside ? "Private windows in Aside are out of its reach."
-        : "If it’s private, allow Grabbit there: the browser’s extensions page, Details on Grabbit.")
-}
 
 class Actions: NSObject {
     var capturing = false
@@ -400,7 +396,7 @@ class Actions: NSObject {
             let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."
             fail("unreadable", Quips.say("unreadable", why), tip: why)
         case .hidden:
-            fail("hidden window", Quips.say("unreadable", hiddenWindow(aside: aside)),
+            fail("hidden window", Quips.say("unreadable", BrowserBridge.hiddenWindow(aside: aside)),
                 tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
             Misses.note(pulled ? "rabbit" : part.rawValue, "no extension", app: name)
@@ -448,7 +444,7 @@ class Actions: NSObject {
             switch outcome {
             case .page(let page): self.confirm(page, from: browser)
             case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page.")
-            case .hidden: fail("unreadable", hiddenWindow(aside: name == "Aside"))
+            case .hidden: fail("unreadable", BrowserBridge.hiddenWindow(aside: name == "Aside"))
             case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings and click Set Up next to Browser.")
             case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
             }

@@ -90,7 +90,7 @@ enum BrowserBridge {
         case asksFirst(page: String)
         /// The page can't be read (for example the browser's own pages).
         case unreadable
-        /// The window in front is one the extension can't see, such as a private window.
+        /// The window in front is one the extension can't see: a private one, or one of another profile.
         case hidden
         /// No extension answered and the address couldn't be read either.
         case noAnswer
@@ -98,6 +98,13 @@ enum BrowserBridge {
         case busy(String?)
         /// No extension in this browser, and the user hasn't been offered to add it from here before.
         case needsExtension
+    }
+
+    /// What to do about a window the extension can't see. It doesn't know which of the two it is.
+    static func hiddenWindow(aside: Bool) -> String {
+        "Grabbit can't see this window. " + (aside ? "Private windows in Aside are out of its reach."
+            : "If it’s private, allow Grabbit there: the browser’s extensions page, Details on Grabbit. "
+                + "If it’s another profile, add the extension there too: Settings, Set Up next to Browser.")
     }
 
     // MARK: Asking the extension

@@ -463,6 +463,19 @@ check(shows("Not bad for a first try!", in: welcome.window!.contentView) && show
 snap(welcome.window!, "welcome-5-some")
 welcome.window?.close()
 wait(0.2)
+// Set Up in Settings, with the extension in another profile of the same browser.
+func holds(_ kind: NSView.Type, in view: NSView?) -> Bool { view?.isKind(of: kind) == true || view?.subviews.contains { holds(kind, in: $0) } == true }
+connect([])
+welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true)] }
+welcome.prepare(history: first, onlySetup: true)
+welcome.begin(.init(name: "Chrome", icon: chrome))
+connect(["Chrome"])
+wait(0.6)
+check(shows("Chrome is connected", in: welcome.window!.contentView) && holds(DragTile.self, in: welcome.window!.contentView), "the folder is there for another profile too")
+snap(welcome.window!, "welcome-setup-connected")
+welcome.window?.close()
+wait(0.2)
+check(BrowserBridge.hiddenWindow(aside: false).contains("another profile"), "a window the extension can't see can be another profile's")
 
 // What is new after an update. The version on the shelf doesn't matter here, only that the newest thing looks right.
 do {

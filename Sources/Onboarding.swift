@@ -433,19 +433,23 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let keys = Onboarding.spoken(Config.shared.shortcut)
         let keep = browser.family == .firefox ? "Firefox forgets the extension when it quits. Set it up again from Settings."
             : "Leave \(Onboarding.chromeWords(browser).mode) on. Without it, \(browser.name) turns the extension off."
+        // Each profile has its own extensions, and here it takes only one of them to be connected.
+        let other = !onlySetup || browser.family == .firefox ? [] : [
+            line(nil, "Another profile? Open its extensions page, turn on **\(Onboarding.chromeWords(browser).mode)** there and drag this folder onto it.",
+                 DragTile(file: BrowserBridge.setupItem(browser.family), name: "Grabbit extension"))]
         return column("\(browser.name) is connected",
-                      (onlySetup ? "Point at a picture or video and press \(keys).\n" : "") + keep)
+                      (onlySetup ? "Point at a picture or video and press \(keys).\n" : "") + keep, other)
     }
 
     /// A numbered instruction on a panel, with what it's about to the right.
-    private func line(_ number: Int, _ text: String, _ trailing: NSView?) -> NSView {
-        let circle = NumberView(number)
+    private func line(_ number: Int?, _ text: String, _ trailing: NSView?) -> NSView {
+        let circle = number.map(NumberView.init)
         let label = NSTextField.wrapping("", .systemFont(ofSize: 13), width: 230)
         label.attributedStringValue = Onboarding.bold(text, .systemFont(ofSize: 13), .labelColor)
         label.setContentHuggingPriority(.init(1), for: .horizontal)
         label.setContentCompressionResistancePriority(.init(200), for: .horizontal)
         trailing?.setContentHuggingPriority(.required, for: .horizontal)
-        let line = NSStackView(.horizontal, spacing: 12, alignment: .centerY, [circle, label] + [trailing].compactMap { $0 })
+        let line = NSStackView(.horizontal, spacing: 12, alignment: .centerY, [circle, label, trailing].compactMap { $0 })
         line.distribution = .fill
         line.translatesAutoresizingMaskIntoConstraints = false
         let plate = PlateView()
