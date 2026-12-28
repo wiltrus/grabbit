@@ -16,7 +16,7 @@ enum PageScript {
         let place = family == .chromium ? Lookout.window(of: bundleID).map(spot) : nil
         DispatchQueue.global(qos: .userInitiated).async {
             let outcome = script(place: place, moment: moment)
-                .flatMap { run($0, in: app.processIdentifier, family, within: seconds) }.flatMap { read($0, moment: moment) }
+                .flatMap { run($0, in: app.processIdentifier, family, within: seconds) }.flatMap { read($0, family, moment: moment) }
             DispatchQueue.main.async { done(outcome) }
         }
     }
@@ -51,13 +51,13 @@ enum PageScript {
     }
 
     /// What grabbitAlone() answered.
-    static func read(_ text: String, moment: Bool) -> BrowserBridge.Outcome? {
+    static func read(_ text: String, _ family: BrowserBridge.Family, moment: Bool) -> BrowserBridge.Outcome? {
         guard let answer = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let found = answer["link"] as? String else { return nil }
         // Only the link. In Safari the page could have put anything there.
         if let link = BrowserBridge.link(in: ["link": found]) { return BrowserBridge.found(link, grab: "") }
-        // The video can be in a player that only the extension can look into.
-        return moment ? nil : .nothing(page: answer["page"] as? String, seen: answer["seen"] as? String)
+        // The video can be in a player that only the extension can look into. And Safari still gives the page that is open.
+        return moment || family == .safari ? nil : .nothing(page: answer["page"] as? String, seen: answer["seen"] as? String)
     }
 
     /// tell active tab of front window to execute javascript …, or in Safari: do JavaScript … in current tab of front window

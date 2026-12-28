@@ -198,7 +198,7 @@ let asideCLI = FileManager.default.homeDirectoryForCurrentUser.appendingPathComp
 private let asideSilent = "Aside isn't answering. Quit it, open it again, and try once more."
 private func hiddenWindow(aside: Bool) -> String {
     "Grabbit can't see this window. " + (aside ? "Private windows in Aside are out of its reach."
-        : "If it's private, allow Grabbit there: the browser’s extensions page, Details on Grabbit.")
+        : "If it’s private, allow Grabbit there: the browser’s extensions page, Details on Grabbit.")
 }
 
 class Actions: NSObject {
