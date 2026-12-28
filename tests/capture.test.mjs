@@ -1136,6 +1136,20 @@ test("What it says under a picture goes along: the words, and who took it", () =
     assert.deepEqual(at(`<article><img id=x src="/a.jpg"><p class="byline">Ola Nordmann</p></article>`), {})
 })
 
+test("The grey picture that waits in front of the real one is never the one", () => {
+    // bbc.com has both in the same box, and takes the grey one away when the real one has loaded.
+    const html = `<div><img id=grey src="/web/grey-placeholder.png"><img id=photo src="/480/kongen.jpg"></div>
+        <div><img id=alone src="/wall-placeholder.png"><img id=beside src="/480/slottet.jpg"></div>`
+    const { dom, at } = placed(html, { grey: [0, 0, 640, 360], photo: [0, 0, 640, 360], alone: [0, 400, 300, 200], beside: [320, 400, 300, 200] })
+    const photo = "https://example.com/480/kongen.jpg", alone = "https://example.com/wall-placeholder.png"
+    assert.equal(at("grey").split("#")[0], photo)
+    assert.equal(at("photo").split("#")[0], photo)
+    // Its name says nothing when no other picture is in the same place.
+    assert.equal(at("alone").split("#")[0], alone)
+    const all = resolve(sites, dom.window.location, dom.window.document, null, true).links.map(link => link.split("#")[0])
+    assert.deepEqual(all, [photo, alone, "https://example.com/480/slottet.jpg"])
+})
+
 test("What it says about another picture never goes along", () => {
     const html = `<div class="gallery"><figure><img id=x src="/a.jpg"></figure>
         <figure><img id=y src="/b.jpg"><figcaption>Den andre. Foto: Kari Nordmann</figcaption></figure></div>`

@@ -357,6 +357,17 @@ const pick = asked => {
             return img.naturalWidth > 0 && img.naturalWidth <= 16 && img.naturalHeight <= 16
         }
 
+        // The picture that a grey one by that name keeps the place for. Some pages have it in front until the real one has loaded.
+        function standsFor(img, link) {
+            if (!/placeholder[^/]*$/i.test(link.split(/[?#]/)[0]) || !img.parentElement) return null
+            const box = img.getBoundingClientRect()
+            return [...img.parentElement.querySelectorAll("img")].find(e => {
+                const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+                return e !== img && r.width > 1 && r.width * 2 > box.width && box.left < x && x < box.left + box.width
+                    && box.top < y && y < box.top + box.height && bestImage(e)
+            })
+        }
+
         function isShowing(e) {
             if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
             // Some leave a thousandth of it, so that the browser gets it ready.
@@ -1173,6 +1184,8 @@ const pick = asked => {
             if (behind) return behind
             // One that doesn't show, like the next slide, can lie on top of the one that does.
             arrow = picture && (isPlay(img, picture) || !isShowing(img)) ? picture : ""
+            const meant = picture && !arrow && standsFor(img, picture)
+            if (meant) return take(meant, bestImage(meant))
             if (picture && !arrow) return picture
             const object = element.closest("object, embed")
             const file = object ? mediaLink(object.getAttribute("data") || object.getAttribute("src")) : ""
@@ -1404,7 +1417,7 @@ const pick = asked => {
                         const picture = bestImage(e)
                         // The large set of links wins, unless all there is, is the empty one.
                         const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture
-                        if (best) add(full || best, best, e)
+                        if (best && !standsFor(e, best)) add(full || best, best, e)
                     } else if (!/^(?:SCRIPT|STYLE|HEAD|META|LINK|SOURCE|VIDEO|AUDIO|IFRAME)$/i.test(e.tagName) && e.namespaceURI !== SVG) {
                         // Behind a line of text it is an icon, however long the line.
                         const box = e.getBoundingClientRect ? e.getBoundingClientRect() : {}
@@ -1430,8 +1443,8 @@ const pick = asked => {
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         if (task?.moment) return moment(task)
         if (isAd(location.href)) return ""  // Inside the advertising player's own frame.
-        // Inside the frame of a cookie box. The page around it says so.
-        if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return ""
+        // Inside the frame of a cookie box. The page around it says so as well, when it knows that the pointer is there.
+        if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
@@ -1971,11 +1984,11 @@ const pick = asked => {
     const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, place && { at: place }) : ""
     // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
     // when there is no video there.
-    const own = got ? got.own : playsHere(document, link)
+    const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
     const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
     const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
     const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
-    return { depth, over: Boolean(hovered), link: still ? "" : link, still: shown.startsWith("https:") ? shown : "" }
+    return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "", ...(asks && { asks }) }
     // </pick>
 }
 
@@ -1985,6 +1998,10 @@ const pick = asked => {
 function grabbitInside(answers, page) {
     const found = answers.filter(r => r && r.depth && r.link)
     const over = found.filter(r => r.over).sort((a, b) => b.depth - a.depth)[0]
+    // The box about cookies is another site's, and the page itself may not have heard that the pointer went in there.
+    if (!over && page.startsWith("https:") && answers.some(r => r?.over && r.asks)) {
+        return page.split("#")[0] + "#grabbit-from=" + encodeURIComponent(page.split("#")[0]) + "&grabbit-consent"
+    }
     const link = (over || found.find(r => !r.over))?.link || ""
     return !link || link.startsWith("data:") || link.includes("#grabbit-from=") ? link
         : link + "#grabbit-from=" + encodeURIComponent(page.split("#")[0])

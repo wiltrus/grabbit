@@ -360,6 +360,21 @@ test("a picture in a frame is taken, unless it can be the still of a player ther
     assert.equal(pick(`<a id=one href="https://cdn.example.com/song.mp3">Song</a><button>Play</button>`, small).link, "https://cdn.example.com/song.mp3" + from)
 })
 
+test("a cookie box from another site is told about, also when the page doesn't know that the pointer is on it", () => {
+    const { window, document } = page(`<body><div id=one style="position: fixed"><p>We value your privacy</p><button>I agree</button></div></body>`, { one: [0, 0, 1000, 800] }, "https://cmp.example.net/index.html?message=1")
+    const plainly = document.querySelectorAll.bind(document)
+    document.querySelectorAll = what => plainly(what.startsWith(":hover") ? "#one" : what)
+    Object.defineProperty(window, "parent", { value: {}, configurable: true })
+    const inside = window.eval(`((SITES, outside, at, window) => {${part("core")}${part("pick")}})`)([], "", undefined, { parent: { get parent() { return this } } })
+    assert.deepEqual(plain(inside), { depth: 1, over: true, link: "", still: "", asks: true })
+    const grabbitInside = new Function(part("inside") + "; return grabbitInside")(), news = "https://news.example.com/1"
+    const says = news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent", film = { depth: 1, over: false, link: "https://player.example.org/film.mp4#grabbit-from=x" }
+    assert.equal(grabbitInside([null, inside], news + "#top"), says)
+    assert.equal(grabbitInside([film, inside], news), says, "never the film beside it")
+    assert.equal(grabbitInside([film, { ...inside, over: false }], news), film.link, "the pointer is somewhere else")
+    assert.equal(grabbitInside([inside], "http://news.example.com/1"), "")
+})
+
 test("the still of a frame goes along with its address, from the innermost one", () => {
     const grabbitStill = new Function(part("inside") + "; return grabbitStill")(), link = "https://frame.example.net/embed/7#grabbit-from=x&grabbit-frame"
     const seen = (depth, still, over = true) => ({ depth, over, still, link: "" }), image = "&grabbit-image=https%3A%2F%2Fcdn.example.com%2F"
