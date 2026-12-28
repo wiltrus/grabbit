@@ -500,6 +500,26 @@ welcome.window?.close()
 wait(0.2)
 check(BrowserBridge.hiddenWindow(aside: false).contains("another profile"), "a window the extension can't see can be another profile's")
 
+// The names of the browsers, the longest too.
+func inside(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(inside) }
+connect([])
+var cut: Set<String> = []
+for browser in BrowserBridge.browsers.values where browser.family != .safari {
+    welcome.browsersToSetUp = { [.init(name: browser.name, icon: globe, family: browser.family, isDefault: true)] }
+    welcome.prepare(history: first)
+    for _ in 0..<3 {
+        welcome.goNext()
+        let root = welcome.window!.contentView!
+        root.layoutSubtreeIfNeeded()
+        let all = inside(root).filter { !$0.isHiddenOrHasHiddenAncestor }
+        if all.contains(where: { $0 is NSTextField && !root.bounds.contains($0.convert($0.bounds, to: root)) })
+            || button("Back", in: root)!.frame.intersects(all.first { $0 is StepDots }!.frame) { cut.insert(browser.name) }
+    }
+    welcome.window?.close()
+}
+wait(0.2)
+check(cut.isEmpty, "every browser's name fits in the welcome \(cut.sorted())")
+
 // What is new after an update. The version on the shelf doesn't matter here, only that the newest thing looks right.
 do {
     let made = ["1.0", "0.9.2", "0.9", "0.8.10", "0.8.2"].map { News(version: $0, title: $0, text: "", film: "", still: 0) }

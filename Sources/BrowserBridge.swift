@@ -66,8 +66,9 @@ enum BrowserBridge {
         // Aside isn't here on purpose: it needs no extension, and main.swift asks it directly.
         // All Firefox editions share ~/Library/Application Support/Firefox and Mozilla's host folder.
         "org.mozilla.firefox": Browser(name: "Firefox", family: .firefox, profile: nil, urlScript: nil),
-        "org.mozilla.firefoxdeveloperedition": Browser(name: "Firefox Developer Edition", family: .firefox,
-                                                       profile: nil, urlScript: nil),
+        // Its whole name is wider than the welcome.
+        "org.mozilla.firefoxdeveloperedition": Browser(name: "Firefox Developer", family: .firefox, profile: nil,
+                                                       urlScript: nil),
         "org.mozilla.nightly": Browser(name: "Firefox Nightly", family: .firefox, profile: nil, urlScript: nil),
         "com.apple.Safari": Browser(name: "Safari", family: .safari, profile: nil, urlScript: safari),
         "com.apple.SafariTechnologyPreview": Browser(name: "Safari", family: .safari, profile: nil, urlScript: safari),
