@@ -76,7 +76,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://gith
 
 - DRM-protected video can't be saved, and live streams only when the broadcast is over.
 - Pictures and videos for sale are saved as you see them, with the watermark.
-- Some posts need you to be logged in, like photos on Instagram. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
+- Some posts need you to be logged in, like photos on Instagram and posts on Reddit. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
 - The browser extension only talks to Grabbit on your Mac, and reads a page only when you ask it to take something.
 - Grabbit is for collecting references you're allowed to keep. Respect copyright and each site's terms, and don't republish other people's work without permission. You are responsible for what you download.
 
