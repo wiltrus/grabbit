@@ -1618,6 +1618,8 @@ class SaidAboutFiles(unittest.TestCase):
                 ({"title": "1.3M views · 16K reactions | Tune in", "description": "Tune in today"}, {"caption": "Tune in today"}),
                 ({"title": "Me at the zoo", "description": "Elephants", "license": "CC BY"}, {"title": "Me at the zoo", "caption": "Elephants", "rights": "CC BY"}),
                 ({"title": "NASA - A crisp photo…", "description": "A crisp photo of Earth", "uploader": "NASA"}, {"caption": "A crisp photo of Earth"}),
+                ({"text": "Late to the lake", "description": "A dog in the water", "date": "2026-12-23 18:00:22"}, {"caption": "Late to the lake", "date": "2026-12-23"}),
+                ({"text": "", "description": "A dog in the water"}, {"caption": "A dog in the water"}),
                 ({"title": "a " * 90}, {"caption": ("a " * 90).strip()}), ({"title": 4, "description": None}, {})):
             self.assertEqual(save.from_downloader(meta), found)
 
@@ -1628,6 +1630,18 @@ class SaidAboutFiles(unittest.TestCase):
             Path(tmp, "a.jpg.json").write_text(json.dumps({"content": "Earth"}))
             known = save.known_about(post, tmp, "g", [path], "NASA")[path]
         self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
+
+    def test_the_picture_of_a_link_on_bluesky_has_the_words_of_the_post(self):
+        post = {"site": {"name": "Bluesky", "key": "Bluesky"}, "source": "https://bsky.app/profile/a.com/post/1"}
+        record = {"text": "Late to the lake", "createdAt": "2026-12-23T18:00:22Z"}
+        for page, words in ((json.dumps({"thread": {"post": {"record": record}}}), {"caption": "Late to the lake", "date": "2026-12-23"}),
+                            ('{"thread": {"post": []}}', {}), ("<html>", {}), (None, {})):
+            with self.subTest(page=page), tempfile.TemporaryDirectory() as tmp:
+                if page:
+                    Path(tmp, "p-page.html").write_text(page)
+                path = Path(tmp, "p", "001.jpg")
+                self.assertEqual(save.known_about(post, tmp, "p", [path], "a.com")[path],
+                                 {**words, "credit": "@a.com / Bluesky", "page": post["source"]})
 
     def test_a_grab_with_everything_on(self):
         data = drawing(320, 240)

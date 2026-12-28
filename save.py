@@ -2012,7 +2012,8 @@ def page_to_name(page):
 def from_downloader(meta):
     """What a downloader knows about a post, in the words used here."""
     text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
-    title, caption = text("title"), text("description", "content", "caption", "closeup_description", "selftext", "body")
+    # Only Bluesky has "text", which is the post. The description there is what a picture shows, for those who can't see it.
+    title, caption = text("title"), text("text", "description", "content", "caption", "closeup_description", "selftext", "body")
     who = text("uploader", "channel")
     title = title.removeprefix(who + " - ") if who else title
     if re.match(r"(?:video|reel|post|photo|story|clip) by |(?:untitled|photos?|videos?)$|[\d.,]+[KM]? (?:views|reactions)\b", title, re.I):
@@ -2040,6 +2041,10 @@ def known_about(post, tmp, sub, files, account):
     if sub == "v":
         with contextlib.suppress(OSError):
             lines = (Path(tmp) / ACCOUNT_FILE).read_text(errors="replace").splitlines()
+    elif sub == "p" and site.get("key") == "Bluesky":  # What page_main() read there is the post itself.
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            record = json.loads((Path(tmp) / "p-page.html").read_text(errors="replace"))["thread"]["post"]["record"]
+            lines = [json.dumps({"text": record["text"], "date": record.get("createdAt")})]
     for i, path in enumerate(files):
         meta = {}
         with contextlib.suppress(OSError, ValueError, IndexError):
