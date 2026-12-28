@@ -4048,8 +4048,8 @@ def download(post):
     already = lambda files: result(True, f"Already in {folder_name()}", files, **about)
     one, whole = post.get("one"), bool(existing) and not any(notes.values())
     if one:
-        own = names_in([one["shown"]]) if one["shown"] else set()
-        if there := [p for p, names in alone.items() if own & set((names or "").split())]:
+        called = lambda names: [p for p, own in alone.items() if set(names) & set((own or "").split())]
+        if there := called(names_in([one["shown"]]) if one["shown"] else ()):
             return already(there)
         # Only these are known to have the number they have in the post.
         numbered = {number_of(p): p for p in existing if whole or alone[p]}
@@ -4092,6 +4092,8 @@ def download(post):
                     cmd, picked, err, deadline = one_by_gallery(cmd, one, tmp, deadline)
                     if picked is None:
                         return cant_tell()
+                    if picked != ALL and (there := called(picked["names"])):  # Also when it has another number here.
+                        return already(there)
                     by_name = (whole and picked != ALL and post["site"].get("key") in ONCE_BY_NAME
                                and not named_in_order((Path(tmp) / "list.json").read_text(errors="replace")))
                     if picked != ALL and picked["here"] and (not by_name or alone[numbered[picked["number"]]]):

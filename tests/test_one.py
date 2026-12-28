@@ -367,6 +367,9 @@ mkdir -p g; '''
                 self.assertIn(f"file {at_}", [Path(f).read_text() for f in answer["files"]])
                 here = len(list(self.folder.iterdir()))
                 self.assertEqual((grab()["message"], len(list(self.folder.iterdir()))), ("Already in Refs", here))
+                if gone:  # A video, or a link, can have only the number. The one that came is known by its name.
+                    by_number = self.grab(at(self.post, at_), commands=[(self.stand_in(files, listed(ids)), "g")])
+                    self.assertEqual((by_number["message"], len(list(self.folder.iterdir()))), ("Already in Refs", here))
                 for path in self.folder.iterdir():
                     path.unlink()
 
