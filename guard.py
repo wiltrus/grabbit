@@ -38,6 +38,9 @@ REFUSED = "Grabbit doesn't fetch from this Mac or your local network"
 
 look_up = socket.getaddrinfo
 named = {}  # Addresses that came from looking up a name, and weren't in the link itself, with those names.
+# How many seconds an IPv6 address gets to answer when the server has an IPv4 address too: the first, and those after one
+# that didn't. YouTube has eight.
+PATIENCE = 3, .3
 
 
 @functools.lru_cache(4096)
@@ -110,12 +113,18 @@ def install():
     """Checks every connection this Python process makes from now on, and gives ffmpeg the proxy below."""
     import http.client
     import subprocess
+    # IPv6 addresses of servers that have an IPv4 address too, and those of them that never answered.
+    spare, silent = set(), set()
 
     def getaddrinfo(host, *args, **kwargs):
         found = look_up(host, *args, **kwargs)
         for info in found:
             if info[4][0] != host:
                 named.setdefault(info[4][0], set()).add(str(host).lower())
+        if len({info[0] for info in found}) > 1:
+            spare.update(info[4][0] for info in found if info[0] == socket.AF_INET6)
+            if silent:
+                found = sorted(found, key=lambda info: info[0] == socket.AF_INET6)
         return found
 
     def checked(address, family):
@@ -132,7 +141,21 @@ def install():
     internet = (socket.AF_INET, socket.AF_INET6)
 
     def guarded(self, address):
-        return connect(self, checked(address, self.family) if self.family in internet else address)
+        if self.family not in internet:
+            return connect(self, address)
+        address, wait, most = checked(address, self.family), self.gettimeout(), PATIENCE[bool(silent)]
+        if address[0] not in spare or wait is not None and wait <= most:
+            return connect(self, address)
+        # Some VPNs and routers take IPv6 and send it nowhere. A browser goes on with IPv4 after a moment. The downloaders
+        # wait as long as they do for an answer, for every server, and then nothing comes through in time.
+        self.settimeout(most)
+        try:
+            return connect(self, address)
+        except socket.timeout:
+            silent.add(address[0])
+            raise
+        finally:
+            self.settimeout(wait)
 
     def guarded_ex(self, address):
         try:

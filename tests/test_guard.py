@@ -114,6 +114,27 @@ class Addresses(unittest.TestCase):
             guard.check("0.0.0.0", by_name=True)
         self.assertEqual(save.explain([str(caught.exception)], [])[0], "network")  # As before.
 
+    def test_ipv6_that_goes_nowhere(self):
+        """Some VPNs take it and never answer. Only the first address waits for that, and not for as long as for an answer."""
+        code = ("import socket, sys\n"
+                "def connect(self, address):\n"
+                "    print(self.family.name, address[0], self.gettimeout())\n"
+                "    if self.family == socket.AF_INET6: raise socket.timeout('timed out')\n"
+                "socket.socket.connect = connect\n"
+                "space = {}; exec(open(sys.argv[1]).read(), space)\n"
+                "six = lambda number: (socket.AF_INET6, 1, 6, '', (f'2001:4860::{number}', 443, 0, 0))\n"
+                "space['look_up'] = lambda host, *_: [six(3)] if host == 'only.six' else [six(1), six(2), (socket.AF_INET, 1, 6, '', ('8.8.8.8', 443))]\n"
+                "space['install']()\n"
+                "print('still', socket.create_connection(('one.example', 443), 12).gettimeout())\n"
+                "socket.create_connection(('two.example', 443), 12)\n"
+                "try: socket.create_connection(('only.six', 443), 12)\n"
+                "except socket.timeout: print('gives up')\n")
+        run = subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py")], capture_output=True, text=True, timeout=20)
+        self.assertEqual(run.stdout.splitlines(), [
+            "AF_INET6 2001:4860::1 3.0", "AF_INET6 2001:4860::2 0.3", "AF_INET 8.8.8.8 12.0", "still 12.0",
+            "AF_INET 8.8.8.8 12.0",
+            "AF_INET6 2001:4860::3 12.0", "gives up"], run.stderr)
+
     def test_what_is_said(self):
         with self.assertRaises(ConnectionRefusedError) as caught:
             guard.check("192.168.1.1", by_name=False)
