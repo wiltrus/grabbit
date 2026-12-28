@@ -347,9 +347,12 @@ class Codec(unittest.TestCase):
             self.assertTrue(save.needs_conversion(Path(old)))
         for audio, expected in (("opus", "aac"), ("aac", "copy")):
             # The chip first. When it says no, libx264 does it, and only what that says counts.
-            for answers, encoders in (([0], ["h264_videotoolbox"]), ([187, 0], ["h264_videotoolbox", "libx264"])):
-                with self.subTest(audio=audio, answers=answers), mock.patch.object(save.subprocess, "run") as run:
-                    told = mock.Mock(stderr=f"  Stream #0:1: Audio: {audio}, 48000 Hz")
+            # With a small picture, libx264 is as quick, and makes a smaller file.
+            for answers, encoders, size in (([0], ["h264_videotoolbox"], "1080x1920"), ([187, 0], ["h264_videotoolbox", "libx264"], "1280x720"),
+                                            ([0], ["libx264"], "854x480")):
+                with self.subTest(audio=audio, answers=answers, size=size), mock.patch.object(save.subprocess, "run") as run:
+                    told = mock.Mock(stderr="  Stream #0:0: Video: vp9 (Profile 0) (vp09 / 0x39307076), yuv420p(tv, bt709), "
+                                            f"{size}, 25 fps\n  Stream #0:1: Audio: {audio}, 48000 Hz")
                     run.side_effect = [told, *(mock.Mock(returncode=n) for n in answers)]
                     save.compatible_copy("clip.webm", "clip.mp4")
                     tries = run.call_args_list[1:]

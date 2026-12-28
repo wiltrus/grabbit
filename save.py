@@ -1825,7 +1825,9 @@ def just_sound(path, folder, number):
 # point, and files of about the same size). An Intel Mac can't be told how good, and the chip can say no to a film:
 # too large, too small, or no chip at all in a virtual machine. Then libx264 does it. CRF 0 would give very large files
 # that few programs open. 14 keeps the fine detail.
-ENCODERS = (["h264_videotoolbox", "-q:v", "80", "-g", "250"], ["libx264", "-crf", "14", "-preset", "fast", "-threads", "6"])
+ENCODERS = (["h264_videotoolbox", "-q:v", "78", "-g", "250"], ["libx264", "-crf", "14", "-preset", "fast", "-threads", "6"])
+# With a small picture the chip isn't quicker, and needs up to twice the space. This many points is a little over 480p.
+SMALL_FILM = 500_000
 
 
 def compatible_copy(path, target):
@@ -1840,7 +1842,8 @@ def compatible_copy(path, target):
                         *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
                         "-movflags", "+faststart", str(target)], check=True)
         return
-    for encoder in ENCODERS:
+    size = re.search(r"Video: [^\n]*?\b(\d{2,5})x(\d{2,5})\b", told)
+    for encoder in ENCODERS[1:] if size and int(size[1]) * int(size[2]) < SMALL_FILM else ENCODERS:
         last = encoder is ENCODERS[-1]
         run = subprocess.run([
             "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", "-i", str(path),
