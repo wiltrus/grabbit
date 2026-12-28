@@ -1527,6 +1527,7 @@ class WhatCame(unittest.TestCase):
     def test_what_ytdlp_says(self):
         self.assertEqual(save.explain(["ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available."], [])[0], "missing")
         self.assertEqual(save.explain(["ERROR: [bbc] c3n0019vj08do: Unable to extract playlist data; please report this issue"], [])[0], "unsupported")
+        self.assertEqual(save.explain(["ERROR: [Tumblr] 837046255090810881: No video could be found in this post"], [])[0], "unsupported")
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_what_quicktime_cannot_open_is_put_in_something_it_can(self):

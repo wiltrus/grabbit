@@ -1323,7 +1323,7 @@ FAILURES = [
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
-    ("unsupported", r"Unsupported URL|Unable to extract playlist data", "Found nothing to save here. Point at a picture or a video."),
+    ("unsupported", r"Unsupported URL|Unable to extract playlist data|No video could be found", "Found nothing to save here. Point at a picture or a video."),
 ]
 
 
