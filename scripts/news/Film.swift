@@ -65,6 +65,52 @@ enum Film {
         context.restoreGState()
     }
 
+    /// A picture with a white edge, around its middle.
+    static func print(_ image: CGImage, at middle: CGPoint, _ size: CGSize, edge: CGFloat = 4, turn: CGFloat = 0, dark: CGFloat = 0.18) {
+        let card = CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2, width: size.width, height: size.height)
+        around(middle, turn: turn) {
+            shadow(10, 3, dark) { fill(card, 6, .white) }
+            draw(image, in: card.insetBy(dx: edge, dy: edge), round: 3)
+        }
+    }
+
+    /// The rabbit, with its feet on a point.
+    static func rabbit(_ height: CGFloat, on feet: CGPoint, turn: CGFloat = 0, flat: CGFloat = 0) {
+        let width = height * CGFloat(rabbit.width) / CGFloat(rabbit.height)
+        around(feet, turn: turn, wide: 1 + flat * 0.6, tall: 1 - flat) {
+            draw(rabbit, in: CGRect(x: feet.x - width / 2, y: feet.y - height, width: width, height: height))
+        }
+    }
+
+    /// The pointer, with its tip on a point.
+    static func arrow(at tip: CGPoint, size: CGFloat = 1.12) {
+        let shape = NSBezierPath()
+        for (n, (x, y)) in [(0, 0), (0, 16), (4, 12.3), (6.7, 18.5), (9.6, 17.3), (6.9, 11.2), (12.5, 11.2)].enumerated() {
+            let point = NSPoint(x: tip.x + CGFloat(x) * size, y: tip.y + CGFloat(y) * size)
+            n == 0 ? shape.move(to: point) : shape.line(to: point)
+        }
+        shape.close()
+        shape.lineJoinStyle = .round
+        shape.lineWidth = 2.6
+        NSColor.white.setStroke()
+        shape.stroke()
+        ink.setFill()
+        shape.fill()
+    }
+
+    /// Keys in a row, around a middle. down is how far they are pressed, from 0 to 1.
+    static func keys(_ names: [String], middle: CGPoint, down: CGFloat) {
+        let side: CGFloat = 27, gap: CGFloat = 6, font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+        for (n, name) in names.enumerated() {
+            let x = middle.x - (CGFloat(names.count) * (side + gap) - gap) / 2 + CGFloat(n) * (side + gap)
+            let key = CGRect(x: x, y: middle.y - side / 2 + 3 * down, width: side, height: side)
+            fill(key.offsetBy(dx: 0, dy: 3 * (1 - down)), 7, NSColor(white: 0.72, alpha: 1))
+            fill(key, 7, down > 0.5 ? ink : .white)
+            let size = NSAttributedString(string: name, attributes: [.font: font]).size()
+            write(name, font, down > 0.5 ? .white : ink, at: CGPoint(x: key.midX, y: key.midY - size.height / 2), centered: true)
+        }
+    }
+
     static func clear(_ alpha: CGFloat, _ draw: () -> Void) {
         guard alpha > 0 else { return }
         let context = NSGraphicsContext.current!.cgContext

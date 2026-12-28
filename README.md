@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **Sounds**, with their name, as WAV when the site has one.
 - **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation. Or only the picture you point at, if you choose that in Settings.
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
+- **Only the sound of a video**, when you press ⌃⌥⌘S. The title is in the file name.
 - **All pictures on a page**, from the menu.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
 

@@ -13,6 +13,12 @@ struct News {
 
     /// The newest first. Only what someone would want to try. An update without any of it gets a notification.
     static let all = [
+        News(version: "0.10.0", title: "All in one trip",
+             text: "The pictures of a post come at the same time now,\nand most videos are ready a good deal sooner.", film: "trip", still: 1.38),
+        News(version: "0.10.0", title: "Only the sound",
+             text: "Point at a video and press ⌃⌥⌘S.\nYou get the sound, and the picture stays behind.", film: "sound", still: 3),
+        News(version: "0.10.0", title: "Just the one you want",
+             text: "Turn off “Save every picture in a post” in Settings,\nand only the one you point at comes along.", film: "one", still: 2.65),
         News(version: "0.9.0", title: "The credit comes along",
              text: "The photographer, the caption and a link to the page\nare saved inside the file, when the page has them.", film: "credit", still: 3.6),
         News(version: "0.9.0", title: "No more WebP",
