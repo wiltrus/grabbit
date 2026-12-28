@@ -1,5 +1,34 @@
 import AppKit
 
+/// How long what Grabbit said stays at the top of the menu. Why something failed waits there until someone has opened
+/// the menu, since it may not be said anywhere else. And nothing goes away while someone is reading it.
+struct TopLine {
+    private(set) var said = 0
+    private var seen = 0, reading = false, waits = false
+
+    /// Something new. The number is for `timeUp`.
+    mutating func say() -> Int {
+        said += 1
+        waits = false
+        return said
+    }
+
+    /// It has been there for as long as it needs to. True when it can go now.
+    mutating func timeUp(_ number: Int, keep: Bool) -> Bool {
+        waits = reading || keep && seen < number
+        return !waits
+    }
+
+    mutating func opened() { (seen, reading) = (said, true) }
+
+    /// True when what waited has been read, and can go.
+    mutating func closed() -> Bool {
+        (seen, reading) = (said, false)
+        defer { waits = false }
+        return waits
+    }
+}
+
 /// The words in the menu-bar menu, and its Save To and Recent submenus, rebuilt each time one opens.
 enum Menus {
     /// The top line of the menu. A long message wraps, so it never makes the whole menu wide.

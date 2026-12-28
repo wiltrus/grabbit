@@ -543,9 +543,14 @@ final class Stage {
     }
 
     private static func bubble(_ text: String, quiet: Bool, arrow: Bool = false) -> (NSSize, () -> Void) {
+        let middle = NSMutableParagraphStyle()
+        middle.alignment = .center
         let words = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: arrow ? 12.5 : 13, weight: .semibold),
-                                                                  .foregroundColor: quiet ? NSColor(srgbRed: 0.835, green: 0.835, blue: 0.847, alpha: 1) : .white])
-        let box = words.size(), peak: CGFloat = arrow ? 5 : 0, rim: CGFloat = 1.5
+                                                                  .foregroundColor: quiet ? NSColor(srgbRed: 0.835, green: 0.835, blue: 0.847, alpha: 1) : .white,
+                                                                  .paragraphStyle: middle])
+        // Why something failed can be a few sentences. The rest are short, and stay on one line.
+        let box = words.boundingRect(with: NSSize(width: 360, height: 1000), options: .usesLineFragmentOrigin).size
+        let peak: CGFloat = arrow ? 5 : 0, rim: CGFloat = 1.5
         let size = NSSize(width: ceil(box.width) + 22 + rim * 2, height: ceil(box.height) + 12 + rim * 2 + peak)
         return (size, {
             let plate = NSRect(x: rim, y: rim, width: size.width - rim * 2, height: size.height - rim * 2 - peak)
@@ -560,7 +565,7 @@ final class Stage {
             shape.stroke()
             (quiet ? NSColor(srgbRed: 0.227, green: 0.227, blue: 0.235, alpha: 1) : NSColor(white: 0.067, alpha: 1)).setFill()
             shape.fill()
-            words.draw(at: NSPoint(x: rim + 11, y: rim + 6))
+            words.draw(with: NSRect(x: rim + 11, y: rim + 6, width: ceil(box.width), height: ceil(box.height)), options: .usesLineFragmentOrigin)
         })
     }
 

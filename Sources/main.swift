@@ -53,7 +53,7 @@ if Runtime.bundled && (readOnly || location.pathComponents.contains("AppTransloc
 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 let menu = NSMenu()  // Opened by Pull.swift, since the rabbit can also be pulled out.
 let resources = Bundle.main.resourcePath!
-var revision = 0
+var topLine = TopLine()
 var updateProgress: String?
 let statusLine = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
 
@@ -89,9 +89,7 @@ func showProgress() {
 /// Shows a message in the menu and a mark on the icon.
 /// keep: it stays in the menu until it has been read, as failures do.
 func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
-    revision += 1
-    let id = revision
-    unread = false
+    let id = topLine.say()
     status = message
     refreshStatus()
     item.button?.toolTip = message
@@ -99,6 +97,7 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
     if [.saved, .failed, .note("!")].contains(mark) {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        Notifier.shared.unheard(message)
         // Two in a row should both move.
         rabbit.show(.none)
     }
@@ -109,26 +108,19 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
     markHeldUntil = Date().addingTimeInterval(1.2)
     if !actions.jobs.isEmpty {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            if revision == id && !actions.jobs.isEmpty { rabbit.show(busyMark()) }
+            if topLine.said == id && !actions.jobs.isEmpty { rabbit.show(busyMark()) }
         }
     }
     // Long enough to open the menu and read why it didn't work.
     DispatchQueue.main.asyncAfter(deadline: .now() + (mark == .failed ? 10 : 5)) {
-        if revision == id && actions.jobs.isEmpty {
+        if topLine.said == id && actions.jobs.isEmpty {
             rabbit.show(.none)
-            // Why it failed stays at the top of the menu until someone has opened it. With notifications
-            // off, it isn't said anywhere else.
-            if (keep || mark == .failed) && seen < id { unread = true } else { clearStatus() }
+            if topLine.timeUp(id, keep: keep || mark == .failed) { clearStatus() }
         }
     }
 }
 
-/// The last message that was on the menu while it was open, and whether a failure still waits to be read.
-var seen = 0
-var unread = false
-
 func clearStatus() {
-    unread = false
     item.button?.toolTip = nil
     item.button?.setAccessibilityValue(nil)
     status = nil
@@ -401,7 +393,7 @@ class Actions: NSObject {
             fail("cookie box", Quips.say("consent", "A cookie box is in the way. Answer it first, then try again."),
                 tip: "A cookie box is in the way. Answer it first.", page: page)
         case .unreadable:
-            let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."
+            let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page. Try on another one."
             fail("unreadable", Quips.say("unreadable", why), tip: why)
         case .hidden:
             fail("hidden window", Quips.say("unreadable", BrowserBridge.hiddenWindow(aside: aside)),
@@ -452,7 +444,7 @@ class Actions: NSObject {
             let name = BrowserBridge.browser(id)?.name ?? "Aside"
             switch outcome {
             case .page(let page): self.confirm(page, from: browser)
-            case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page.")
+            case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page. Try on another one.")
             case .hidden: fail("unreadable", BrowserBridge.hiddenWindow(aside: name == "Aside"))
             case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings and click Set Up next to Browser.")
             case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
@@ -775,12 +767,11 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ opened: NSMenu) {
-        if opened === statusLine.menu { seen = revision }
+        if opened === statusLine.menu { topLine.opened() }
     }
 
-    /// The failure has been read.
     func menuDidClose(_ closed: NSMenu) {
-        if closed === statusLine.menu, unread { clearStatus() }
+        if closed === statusLine.menu, topLine.closed() { clearStatus() }
     }
 }
 let submenus = SubmenuFiller()
@@ -888,6 +879,8 @@ pull.answered = { browser, outcome in
     actions.received(outcome, from: browser, pulled: true)
 }
 pull.lost = actions.droppedOutside
+// The welcome window says it itself while it's open.
+Notifier.shared.instead = { if Onboarding.shared.window == nil { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(.moment) } }
 Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }

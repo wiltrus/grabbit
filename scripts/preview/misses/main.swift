@@ -95,6 +95,35 @@ check(UpdateFiles.clear(left), "and it can be gone already")
 check(UpdateFiles.clear(other, now: now.addingTimeInterval(2 * 86400)) && there(other), "nothing else is removed")
 
 check((try? UpdateFiles.swap(folder.appendingPathComponent("Moved.app"), staging: left)) == nil, "nor is Grabbit updated where it no longer is")
+let ventura = OperatingSystemVersion(majorVersion: 13, minorVersion: 7, patchVersion: 8)
+check(UpdateFiles.tooNew(["LSMinimumSystemVersion": "14.0"], here: ventura) == "14.0" && UpdateFiles.tooNew(["LSMinimumSystemVersion": "13.8"], here: ventura) == "13.8",
+      "a later Grabbit that needs a later macOS says so, and isn't put in place")
+check(["13.0", "13", "13.7.8", "12.4"].allSatisfy { UpdateFiles.tooNew(["LSMinimumSystemVersion": $0], here: ventura) == nil } && UpdateFiles.tooNew(nil) == nil,
+      "and one that this Mac can run is")
+
+// What stays at the top of the menu, and for how long.
+var top = TopLine()
+var number = top.say()
+check(top.timeUp(number, keep: false), "what was saved goes away by itself")
+number = top.say()
+check(!top.timeUp(number, keep: true), "why something failed waits to be read")
+top.opened()
+check(top.closed(), "and goes when it has been")
+number = top.say()
+top.opened()
+check(!top.timeUp(number, keep: true), "nothing goes away while someone is reading it")
+check(top.closed() && !top.closed(), "but afterwards, once")
+number = top.say()
+top.opened()
+check(!top.closed() && top.timeUp(number, keep: true), "read in time, it's gone when its time is up")
+top.opened()
+number = top.say()
+check(!top.timeUp(number, keep: false) && top.closed(), "something new while the menu is open stays there as well")
+number = top.say()
+_ = top.timeUp(number, keep: true)
+_ = top.say()
+top.opened()
+check(!top.closed(), "and what comes after it isn't taken for read")
 
 // A browser without the extension, that ran its script. See PageScript.
 let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, .chromium, moment: moment) }

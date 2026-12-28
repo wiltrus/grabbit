@@ -57,6 +57,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
              category: "", info: ["browser": browsers.first ?? ""])
     }
 
+    /// How to say something without a notification.
+    var instead: (String) -> Void = { _ in }
+
+    /// Until someone has answered whether Grabbit may send notifications, macOS shows none of them. Its question is easy
+    /// to miss, and then the first grab that doesn't work would only be a small ! in the menu bar.
+    func unheard(_ message: String) {
+        guard Config.shared.notifications else { return }
+        center.getNotificationSettings { [self] settings in
+            guard settings.authorizationStatus == .notDetermined else { return }
+            DispatchQueue.main.async { self.instead(message) }
+        }
+    }
+
     /// True when the user, or macOS, has turned Grabbit's notifications off in System Settings.
     func blocked(_ done: @escaping (Bool) -> Void) {
         center.getNotificationSettings { settings in
