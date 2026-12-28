@@ -404,7 +404,8 @@ test("the browser only gives files from the sites of what was found", async () =
     const page = "https://www.shop.co.uk/sofa", from = "#grabbit-from=" + encodeURIComponent(page)
     chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
     chrome.api.tabs = { query: async () => [{ id: 2, url: page }] }
-    chrome.api.scripting = { executeScript: async () => [{ result: "https://cdn.example.com/_next/image?url=https%3A%2F%2Fpics.example.net%2Fa.jpg&w=640" + from }] }
+    let said = ""
+    chrome.api.scripting = { executeScript: async () => [{ result: "https://cdn.example.com/_next/image?url=https%3A%2F%2Fpics.example.net%2Fa.jpg&w=640" + from + said }] }
     const ask = async links => {
         await chrome.hear[0]({ type: "grab", id: "a" })
         asked.length = 0
@@ -414,6 +415,9 @@ test("the browser only gives files from the sites of what was found", async () =
     const hosts = ["cdn.example.com", "big.example.com", "pics.example.net", "img.shop.co.uk", "bank.test", "other.co.uk", "example.com.bank.test", "127.0.0.1"]
     assert.deepEqual(await ask(hosts.map(host => `https://${host}/passport`)), hosts.slice(0, 4))
     assert.deepEqual(await ask(["http://cdn.example.com/a", "file:///etc/passwd", "nonsense"]), [])
+    // What the page says about the picture can have a percent sign in it.
+    said = "&grabbit-image=" + encodeURIComponent("https://shown.example.org/b.jpg") + "&grabbit-caption=" + encodeURIComponent("Sofa, 100% wool")
+    assert.deepEqual(await ask([...hosts, "shown.example.org"].map(host => `https://${host}/passport`)), [...hosts.slice(0, 4), "shown.example.org"])
 })
 
 test("the window with the keyboard says at once that it is looking", async () => {
