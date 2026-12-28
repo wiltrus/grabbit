@@ -522,16 +522,21 @@ enum BrowserBridge {
         guard let bundled = Bundle.main.resourceURL?.appendingPathComponent(resource), exists(bundled) else { return }
         // A folder is compared by the files that matter, a single file (the .xpi) by itself.
         let isFolder = (try? bundled.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-        let files = isFolder ? ["manifest.json", "background.js", "popup.js", "popup.html", "generated/core.js",
+        let parts = isFolder ? ["manifest.json", "background.js", "popup.js", "popup.html", "generated/core.js",
                                 "generated/sites.js"] : [""]
-        let same = files.allSatisfy { file in
+        let same = parts.allSatisfy { file in
             let read = { (url: URL) in try? Data(contentsOf: file.isEmpty ? url : url.appendingPathComponent(file)) }
             return read(bundled) == read(target)
         }
         if same && exists(target) { return }
-        try? FileManager.default.removeItem(at: target)
-        try? FileManager.default.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
-        try? FileManager.default.copyItem(at: bundled, to: target)
+        // The old one stays until all of the new one is there, or a full disk would leave the browser with nothing.
+        let files = FileManager.default, new = Config.supportFolder.appendingPathComponent(".new-" + target.lastPathComponent)
+        try? files.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
+        try? files.removeItem(at: new)
+        defer { try? files.removeItem(at: new) }
+        guard (try? files.copyItem(at: bundled, to: new)) != nil else { return }
+        try? files.removeItem(at: target)
+        try? files.moveItem(at: new, to: target)
     }
 
     /// Puts the extension where the browser can load it. false if this copy of Grabbit is incomplete.
