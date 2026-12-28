@@ -149,8 +149,7 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
                on queue: DispatchQueue = .global(qos: .userInitiated),
                job: EngineJob? = nil, progress: ((EngineProgress) -> Void)? = nil,
                done: @escaping ([String: Any]?) -> Void) {
-    guard let python = Runtime.python else { done(nil); return }
-    runScript(python: python, script: resources + "/save.py", mode, input: input, timeout: timeout,
+    runScript(python: Runtime.python, script: resources + "/save.py", mode, input: input, timeout: timeout,
               on: queue, job: job, progress: progress, done: done)
 }
 
