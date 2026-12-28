@@ -1651,3 +1651,12 @@ test("Any site: a layer on a picture, with its middle below the window", () => {
     const all = { all: [0, 0, 1000, 2100], p1: [-1000, 0, 3000, 690], p2: [-1000, 705, 3000, 690], p3: [-1000, 1410, 3000, 690] }
     assert.equal(at(`<section id=all>${[1, 2, 3].map(picture).join("")}</section>`, all, "all"), "")
 })
+
+test("One of a post: what is far down in a long feed isn't asked whether it shows, which takes long", () => {
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", img = n => `<article><img id=p${n} src="https://cdn.bsky.app/img/${n}.jpg"><div id=layer${n}></div></article>`
+    const { document } = layered(`<main>${img(1)}${img(2)}</main>`, { p1: BIG, layer1: BIG, p2: [0, 5000, 600, 600], layer2: [0, 5000, 600, 600] })
+    let asked = 0
+    document.querySelector("#p2").checkVisibility = () => Boolean(++asked)
+    assert.match(resolve(sites, new URL(url), document, document.querySelector("#layer1"), { one: true }), /grabbit-image=https%3A%2F%2Fcdn\.bsky\.app%2Fimg%2F1\.jpg/)
+    assert.equal(asked, 0)
+})

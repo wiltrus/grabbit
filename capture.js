@@ -151,13 +151,14 @@ const pick = asked => {
         }
         // Whether there is another one next to it in that box.
         function besides(found, box, counts) {
-            const a = seen(found)
-            return around(found, 12).some(near => [...near.querySelectorAll("img, video")].some(e => {
-                if (e === found || !counts(e)) return false
+            const a = seen(found), all = around(found, 12).pop()?.querySelectorAll("img, video") || []
+            const inBox = b => Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
+            return [...all].some(e => {
+                // Where it is comes first: whether it shows takes long to find out, and a feed can have thousands.
+                if (e === found || !inBox(e.getBoundingClientRect()) || !counts(e)) return false
                 const b = seen(e)
-                return Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
-                    && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
-            }))
+                return inBox(b) && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
+            })
         }
         // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
         // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
