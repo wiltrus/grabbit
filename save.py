@@ -1672,7 +1672,7 @@ def run_download(cmd, tmp, deadline):
         cmd = cmd[:2] + ["-D", str(answer)] + cmd[2:]
     sizes = dict(download_sizes(tmp))  # A previous attempt's files aren't progress.
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
-        read, partial, shown, working, gap = 0, b"", None, False, ""
+        read, partial, shown, working, gap = 0, b"", -1, False, ""
 
         def output():
             errors.seek(0)
@@ -1682,7 +1682,8 @@ def run_download(cmd, tmp, deadline):
             return text + (skipped[0].decode(errors="replace") if skipped else "") + gap
 
         def progress():
-            # Only whole lines, and only when the whole percent changes, so the app isn't flooded.
+            # Only whole lines, and only when the whole percent goes up, so the app isn't flooded. It goes back when the
+            # sound comes after the picture, and when yt-dlp guesses how large a video in pieces is.
             # pread, not seek and read: the downloader writes through the same file offset.
             nonlocal read, partial, shown, working, gap
             chunk = os.pread(out.fileno(), 1 << 20, read)
@@ -1696,7 +1697,7 @@ def run_download(cmd, tmp, deadline):
             # Most files are there within a second.
             known = [arrived(answer, file)] if file and time.monotonic() - began > 1 else progress_values(text)
             for value in known:
-                if value is not None and int(value) != shown:
+                if value is not None and int(value) > shown:
                     shown = int(value)
                     tell(PROGRESS, f"{value:.1f}")
 
