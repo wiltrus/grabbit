@@ -359,14 +359,14 @@ final class Lookout {
 
     private func hear(_ told: [String: Any], _ page: Page) {
         if let error = told["error"] as? String {
-            let frame = (told["window"] as? [Double]).flatMap { $0.count == 4 && $0[2] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
+            let frame = (told["window"] as? [Double]).flatMap { Lookout.isBox($0) && $0[2] > 0 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil }
             return heard(page, error == BrowserBridge.noAccess ? .noAccess : .unreadable(frame))
         }
         if let known = told["known"] as? Bool { return heard(page, .window(known: known)) }
         if told["here"] != nil { return heard(page, .here) }
         if told["out"] != nil { return heard(page, .out) }
         guard let at = told["at"] as? [Double], at.count == 2, let screen = told["screen"] as? [Double], screen.count == 2,
-              let ratio = told["ratio"] as? Double, ratio > 0 else { return }
+              let ratio = told["ratio"] as? Double, ratio > 0, ratio < 100, Lookout.isPlace(at + screen) else { return }
         let final = told["dropped"] as? Bool == true || told["free"] as? Bool == true
         guard let thing = told["thing"] as? [String: Any], let key = thing["key"] as? String, let box = thing["box"] as? [Double], Lookout.isBox(box),
               let (corner, size) = corner(page, CGPoint(x: at[0], y: at[1]), CGPoint(x: screen[0], y: screen[1]), ratio, (told["time"] as? Double).map { $0 / 1000 })
@@ -380,7 +380,9 @@ final class Lookout {
     static func kind(_ told: Any?) -> String {
         ["picture", "video", "sound", "post"].first { $0 == told as? String } ?? "picture"
     }
-    static func isBox(_ told: [Double]) -> Bool { told.count == 4 && told.allSatisfy { abs($0) < 1e6 } && told[2] >= 0 && told[3] >= 0 }
+    /// It can make up numbers as well, and no window can be put at those.
+    static func isPlace(_ told: [Double]) -> Bool { told.allSatisfy { abs($0) < 1e6 } }
+    static func isBox(_ told: [Double]) -> Bool { told.count == 4 && isPlace(told) && told[2] >= 0 && told[3] >= 0 }
 
     /// Where the page begins on the screen, and how large its dots are there. at is where the pointer was in the page,
     /// and screen is where that was on the screen. Some browsers make that up, and then Grabbit's own pointer has to do.
@@ -419,7 +421,7 @@ final class Lookout {
         guard text.hasPrefix("rgb") else { return nil }
         let parts = text.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
         guard parts.count >= 3 else { return nil }
-        return CGColor(srgbRed: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: 1)
+        return CGColor(srgbRed: min(parts[0], 255) / 255, green: min(parts[1], 255) / 255, blue: min(parts[2], 255) / 255, alpha: 1)
     }
 
     private static func picture(_ data: Data) -> CGImage? {

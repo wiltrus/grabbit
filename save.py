@@ -2824,6 +2824,9 @@ def is_live(text):
     return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^>]*\stype=["']dynamic""", text))
 
 
+MOST_TEXT = 64 << 20  # The most Grabbit reads of a page or a list. curl's limit is for what is sent, and that can be packed.
+
+
 def fetch_all(links, referer):
     """What each link holds, b"" for those that can't be read. All are fetched at once."""
     links = [x for x in links if urlsplit(x).scheme == "https" and not is_local(urlsplit(x).hostname)]
@@ -2840,7 +2843,10 @@ def fetch_all(links, referer):
                 pass
         for i, link in enumerate(links):
             file = Path(folder, str(i))
-            found[link] = file.read_bytes() if file.exists() else b""
+            found[link] = b""
+            if file.exists():
+                with file.open("rb") as f:
+                    found[link] = f.read(MOST_TEXT)
     return found
 
 
@@ -2945,11 +2951,15 @@ def named_in_page(text, url):
 
 def read_page(url, extra=()):
     try:
-        return subprocess.run(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M"
-                               ] + agent(url) + WEB_ONLY + PAGE_HEADERS + [*extra, url],
-                              capture_output=True, timeout=15).stdout.decode(errors="replace")
-    except (OSError, subprocess.SubprocessError):
+        run = subprocess.Popen(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M"
+                                ] + agent(url) + WEB_ONLY + PAGE_HEADERS + [*extra, url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
         return ""
+    with run:
+        try:
+            return run.stdout.read(MOST_TEXT).decode(errors="replace")
+        finally:  # It has said it all, or it would go on, or the save was cancelled.
+            run.kill()
 
 
 def asks_player(url):

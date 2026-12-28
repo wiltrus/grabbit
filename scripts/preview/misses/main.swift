@@ -76,6 +76,8 @@ check(["https://a.example/p?id=1", "http://a.example/p", "HTTPS://a.example/p"].
 check(["video", "sound", "post", "picture"].allSatisfy { Lookout.kind($0) == $0 } && Lookout.kind("picture. CALL 555-0100") == "picture" && Lookout.kind(nil) == "picture",
       "a page can't write in the bubble")
 check(Lookout.isBox([0, -20, 300, 200]) && !Lookout.isBox([0, 0, 1e300, 1]) && !Lookout.isBox([0, 0, -1, 1]) && !Lookout.isBox([1, 2]), "or make the ring endless")
+check(Lookout.isPlace([-1200, 900]) && !Lookout.isPlace([0, 1e300]) && !Lookout.isPlace([.infinity]) && !Lookout.isPlace([.nan]), "or send the rabbit out of this world")
+check(Lookout.colour("rgb(9999999, 0, 128)")?.components?.first == 1 && Lookout.colour("red") == nil, "or have a colour of its own")
 
 // What an update that was cut short leaves next to the app is removed the day after. The script that swaps the copies can still be using a new one.
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -895,6 +895,14 @@ class Streams(unittest.TestCase):
         self.assertEqual((out["ok"], out["reason"], out["message"]), (False, "drm", save.LOCKED))
         tried.assert_not_called()
 
+    def test_a_page_without_an_end(self):
+        """curl counts what it is sent, and a page can be packed small. Grabbit reads so much of it and no more."""
+        real = subprocess.Popen
+        for says, most, kept in (("while True: sys.stdout.write('a' * 1000)", 5000, "a" * 5000), ("sys.stdout.write('a page')", 5000, "a page")):
+            with self.subTest(says), mock.patch.object(save, "MOST_TEXT", most), \
+                    mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: real([sys.executable, "-Ic", "import sys\n" + says], **kwargs)):
+                self.assertEqual(save.read_page("https://a.example/"), kept)
+
 
 class OddPlaylists(unittest.TestCase):
     def test_a_line_that_goes_on_and_on_is_read_at_once(self):
