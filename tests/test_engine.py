@@ -1016,6 +1016,15 @@ class PageAgain(unittest.TestCase):
                 answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
                 self.assertEqual((answer["ok"], answer["reason"]), (ok, None if ok else "wrongpost"))
 
+    def test_a_facebook_post_with_several_videos_says_so(self):
+        for more, message in ((save.MORE_FILMS, ". This is the first of several videos in the post."), ("", "")):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", "mkdir v && printf '\\0film' > v/1.mp4", "link"], "v")], [])), \
+                    mock.patch.multiple(save, with_extras=lambda cmd, sub: cmd, load_config=AS_IT_CAME, cookie_args=lambda *a: [], needs_conversion=lambda path: False), \
+                    mock.patch.object(save, "facebook_post", return_value=("111", "", "https://www.facebook.com/watch/?v=8" + more)):
+                answer = save.download(save.parse("https://www.facebook.com/NASA/posts/111"))
+                self.assertEqual((answer["ok"], answer["message"]), (True, f"Saved 1 from Facebook to {Path(tmp).name}{message}"))
+
     def test_the_right_facebook_post_on_the_second_try(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as counter:
             script = f"echo x >> {counter}/runs; n=$(wc -l < {counter}/runs); mkdir g; echo a > g/1.jpg; " \

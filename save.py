@@ -4305,6 +4305,8 @@ def download(post):
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = ". A file couldn't be converted, so you got the original." if original else ""
                 first = place_on_page(tmp) if sub == "v" else ""
+                if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
+                    first = " This is the first of several videos in the post."
                 count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
                 return result(True, f"Saved {count} from {name} to {folder_name()}{kept or first and '.'}{first}",
                               existing + saved, reason="first" if first else "original" if original else None,
