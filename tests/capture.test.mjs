@@ -1425,8 +1425,9 @@ test("What the pointer was on, for the log: names and sizes, never words", () =>
 })
 
 // Only the one the pointer is on, for when "Save every picture in a post" is off: the end of the link says which.
-function one(url, html, boxes, id, styles = {}) {
+function one(url, html, boxes, id, styles = {}, hidden = []) {
     const page = layered(`<base href="${url}">` + html, boxes, {}, null), { document } = page, view = document.defaultView
+    for (const id of hidden) document.getElementById(id).checkVisibility = () => false
     const computed = view.getComputedStyle.bind(view)
     view.getComputedStyle = (e, pseudo) => pseudo || !styles[e.id] ? computed(e, pseudo) : { ...computed(e), ...styles[e.id] }
     for (const e of document.querySelectorAll("img")) Object.defineProperty(e, "currentSrc", { value: e.src })
@@ -1541,6 +1542,14 @@ test("Any site: the slides that a carousel has cut off aren't under the link of 
     assert.equal(card(0, 250), "")
 })
 
+test("Any site: words and what has no box cut no picture off, whatever the style sheet says", () => {
+    for (const [display, link] of [["inline", ""], ["contents", ""], ["block", "/story"]]) {
+        const page = layered(`<div><a id=wrap href="/story" style="overflow-x: hidden; display: ${display}"><img id=photo src="/photo.jpg" style="pointer-events: none"></a><span id=layer></span></div>`,
+            { wrap: [0, 300, 400, 0], photo: [0, 0, 400, 300], layer: [0, 0, 400, 300] })
+        assert.equal(page.at("layer"), link ? "" : "https://example.com/photo.jpg", display)
+    }
+})
+
 test("Any site: of pictures in the same place that don't react to the pointer, the one the style sheet puts on top", () => {
     const place = "position: absolute; pointer-events: none; z-index: ", box = [0, 0, 600, 300]
     const on = (...order) => layered(`<div id=box>${order.map((z, n) => `<div style="${place}${z}"><img id=p${n} src="/${n}.jpg" style="pointer-events: none"></div>`).join("")}</div>`, { box, p0: box, p1: box, p2: box }).at("box")
@@ -1570,6 +1579,15 @@ test("One of a post: several under one layer, and only the browser knows where o
     // The arrow is on one of them. And one that is cut off isn't there.
     assert.equal(one(url, html, boxes, "next").image, "https://cdn.bsky.app/img/2.jpg")
     assert.equal(one(url, html, { ...boxes, row: [0, 0, 600, 300], layer: [0, 0, 600, 300] }, "layer").image, "https://cdn.bsky.app/img/1.jpg")
+})
+
+test("One of a post: a picture the page is about to show, and not the neighbour that shows already", () => {
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", img = n => `<img id=p${n} src="https://cdn.bsky.app/img/${n}.jpg">`
+    const boxes = { p1: [0, 0, 600, 300], p2: [600, 0, 600, 300] }, both = `<article>${img(1)}${img(2)}</article>`
+    assert.equal(one(url, both, boxes, "p2", {}, ["p2"]).image, "https://cdn.bsky.app/img/2.jpg")
+    assert.equal(one(url, both.replace("</a", "<div id=over></div></a"), { ...boxes, over: boxes.p2 }, "over", {}, ["p2"]).image, "https://cdn.bsky.app/img/2.jpg")
+    // Something that shows in the same place goes first, like the slide a carousel is at.
+    assert.equal(one(url, both, { ...boxes, p2: boxes.p1 }, "p2", {}, ["p2"]).image, "https://cdn.bsky.app/img/1.jpg")
 })
 
 test("One of a post: the place of the picture itself goes before the one in the page's address", () => {

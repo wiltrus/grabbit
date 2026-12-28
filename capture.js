@@ -144,7 +144,9 @@ const pick = asked => {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
             const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
             const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
-            return found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e)) ? null : found || onlyLarge(element)
+            if (found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e))) return null
+            // One that the page is about to show is there already, and the others that show are its neighbours.
+            return found || [own, ...under].find(large) || onlyLarge(element)
         }
         // Whether there is another one next to it in that box.
         function besides(found, box, counts) {
@@ -1050,7 +1052,8 @@ const pick = asked => {
                 const style = view.getComputedStyle(a)
                 if (position === "absolute" && style.position === "static") continue  // It isn't placed in that one.
                 position = style.position
-                if (!/hidden|clip|auto|scroll/.test(style.overflowX)) continue
+                // Words, and what has no box of its own, cut nothing off, whatever the style sheet says.
+                if (!/hidden|clip|auto|scroll/.test(style.overflowX) || /^(?:inline|contents)$/.test(style.display)) continue
                 const own = a.getBoundingClientRect()
                 box.left = Math.max(box.left, own.left); box.right = Math.min(box.right, own.left + own.width)
                 box.top = Math.max(box.top, own.top); box.bottom = Math.min(box.bottom, own.top + own.height)
