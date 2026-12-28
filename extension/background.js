@@ -140,6 +140,8 @@ async function findLink(tabId, page, pulled = false, alone = false) {
     }
     let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
     if (typeof link !== "string") link = ""
+    // It was let go on the page itself, and there is nothing there. A frame that the rabbit passed can think it's still in it.
+    if (!link && pulled && await run(() => globalThis.grabbitGot?.here, [])) return ""
     if (!link || link.includes(IN_FRAME)) {
         const outside = link, all = await askFrames(tabId, outside, pulled, sites).catch(() => [])
         const answers = all.map((frame) => frame.result), inside = grabbitInside(answers, page)

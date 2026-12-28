@@ -2034,6 +2034,8 @@ const pick = asked => {
                 try { link = on ? resolve(SITES, location, document, on, { at: { x, y }, one: true }) : "" } catch (e) {}
                 return kept = { link, own: playsHere(document, link) }
             }
+            // On the page itself, and not on a frame in it.
+            got.here = ![on, inside].some(e => /^(?:i?frame|object|embed)$/i.test(e?.tagName))
             // null when it's gone, or out of the window.
             got.place = () => {
                 const now = inside?.isConnected ? inside.getBoundingClientRect() : null
@@ -2221,16 +2223,19 @@ const pick = asked => {
     const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
     const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
     const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
-    return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "", ...(asks && { asks }) }
+    return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
+        ...(asks && { asks }), ...(got && { got: true }) }
     // </pick>
 }
 
 // <inside>
-// The answer from the innermost frame with the pointer in it. A post there, like a Vimeo video, may
-// only play on the page it was made for, so that goes along.
+// The frame that the pointer is in comes first: the innermost one, and before that one where the rabbit was let go. One
+// that it only passed may think it's still there, since Firefox doesn't tell it.
+function grabbitNearest(a, b) { return Boolean(b.got) - Boolean(a.got) || b.depth - a.depth }
+// The answer from that frame. A post there, like a Vimeo video, may only play on the page it was made for, so that goes along.
 function grabbitInside(answers, page) {
     const found = answers.filter(r => r && r.depth && r.link)
-    const over = found.filter(r => r.over).sort((a, b) => b.depth - a.depth)[0]
+    const over = found.filter(r => r.over).sort(grabbitNearest)[0]
     // The box about cookies is another site's, and the page itself may not have heard that the pointer went in there.
     if (!over && page.startsWith("https:") && answers.some(r => r?.over && r.asks)) {
         return page.split("#")[0] + "#grabbit-from=" + encodeURIComponent(page.split("#")[0]) + "&grabbit-consent"
@@ -2241,7 +2246,7 @@ function grabbitInside(answers, page) {
 }
 // None of them had a better answer than the frame's own address. This is what it showed there.
 function grabbitStill(answers, link) {
-    const still = answers.filter(r => r?.over && r.still).sort((a, b) => b.depth - a.depth)[0]?.still
+    const still = answers.filter(r => r?.over && r.still).sort(grabbitNearest)[0]?.still
     return still && !link.includes("&grabbit-image=") ? link + "&grabbit-image=" + encodeURIComponent(still) : link
 }
 // Save Video Frame: which of the frames has the video that was meant. Each has told about its own.

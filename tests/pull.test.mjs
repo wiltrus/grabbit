@@ -214,6 +214,7 @@ test("a page in a frame tells the page around it", async () => {
     assert.equal(told.length, count)
     tell({ thing, dropped: true })
     assert.equal(last().dropped, true)
+    assert.equal(window.grabbitGot.here, false)
     // Let go there before the browser knew: the frame is asked first, and answers for itself.
     window.pull("b")
     window.grabbitPlace([100 + 103 + 15, 280 + 53 + 30], [100, 200, 1000, 880], 1)
@@ -360,6 +361,15 @@ test("a picture in a frame is taken, unless it can be the still of a player ther
     assert.equal(pick(`<a id=one href="https://cdn.example.com/song.mp3">Song</a><button>Play</button>`, small).link, "https://cdn.example.com/song.mp3" + from)
 })
 
+test("of the frames that say the rabbit is in them, the one it was let go in counts", () => {
+    const { grabbitInside, grabbitStill } = new Function(part("inside") + "; return { grabbitInside, grabbitStill }")(), page = "https://news.example.com/1"
+    const one = (depth, name, more) => ({ depth, over: true, link: `https://${name}.example.net/a.jpg#grabbit-from=x`, still: `https://${name}.example.net/b.jpg`, ...more })
+    const got = { got: true }, name = answers => [grabbitInside(answers, page), grabbitStill(answers, "#")].map(text => /(\w+)\.example/.exec(decodeURIComponent(text))[1])
+    assert.deepEqual(name([one(1, "outer"), one(2, "inner")]), ["inner", "inner"])
+    assert.deepEqual(name([one(2, "passed"), one(1, "right", got)]), ["right", "right"])
+    assert.deepEqual(name([one(1, "outer", got), one(3, "passed"), one(2, "inner", got)]), ["inner", "inner"])
+})
+
 test("a cookie box from another site is told about, also when the page doesn't know that the pointer is on it", () => {
     const { window, document } = page(`<body><div id=one style="position: fixed"><p>We value your privacy</p><button>I agree</button></div></body>`, { one: [0, 0, 1000, 800] }, "https://cmp.example.net/index.html?message=1")
     const plainly = document.querySelectorAll.bind(document)
@@ -448,6 +458,7 @@ test("what it was let go on is saved, also when the page has moved on", async ()
     // Let go on words: nothing is saved, whatever comes there.
     window.pull("d")
     drag("drop", 200, 410)
+    assert.equal(window.grabbitGot.here, true)
     await sleep(5)
     boxes.one = [20, 300, 400, 300]
     assert.equal(pick(true), "")
@@ -688,6 +699,22 @@ test("the player is asked about the thing that was let go on, wherever that is n
     assert.equal(await grab("3", { x: 1, y: 40 }, other), film + "&grabbit-more")
     assert.equal(await grab("4", null, better), film + "&grabbit-more")
     assert.deepEqual(asked, [["ISOLATED", true]])
+})
+
+test("let go on words, a frame that the rabbit passed doesn't answer for the page", async () => {
+    // Firefox doesn't tell the frame that the pointer has left it.
+    const { sent, ran, state, ask } = browser(), inside = "https://frame.example.net/one.jpg#grabbit-from=x"
+    state.answer = (world, at) => ran.at(-1).all ? { depth: 1, over: true, link: inside } : ""
+    await ask({ type: "pull", id: "a" })
+    for (const [here, link] of [[true, ""], [false, inside], [undefined, inside]]) {
+        ran.length = 0
+        state.page = { grabbitGot: Object.assign(() => ({}), { here }) }
+        await ask({ type: "grab", id: "g" + here, pull: "a", tab: 11 })
+        assert.deepEqual([sent.at(-1).link, ran.some(one => one.all)], [link, !here], "on the page itself: " + here)
+    }
+    // The shortcut goes by the pointer, and there each frame knows.
+    await ask({ type: "grab", id: "h" })
+    assert.equal(sent.at(-1).link, inside)
 })
 
 // MARK: Aside
