@@ -29,9 +29,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// title is the rabbit's joke, if there is one. The body always says plainly what happened.
     func failed(_ message: String, link: String?, title: String? = nil) {
         var info: [String: Any] = [:]
-        if let link { info["link"] = link }
+        if Notifier.page(link) != nil { info["link"] = link }
         // Without a link there's no post to open, so no button for it.
-        post(title: title ?? "No luck this time", body: message, category: link == nil ? "failed-no-link" : "failed", info: info)
+        post(title: title ?? "No luck this time", body: message, category: info.isEmpty ? "failed-no-link" : "failed", info: info)
+    }
+
+    /// What Open Post opens. In Safari the page could have put anything there, like an app on this Mac or a network drive.
+    static func page(_ link: String?) -> URL? {
+        link.flatMap { URL(string: $0) }.flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
     }
 
     func ready(_ version: String) {
@@ -86,7 +91,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             DispatchQueue.main.async { BrowserBridge.openExtensionsPage(browser) }
         } else if let files = info["files"] as? [String], !files.isEmpty {
             NSWorkspace.shared.activateFileViewerSelecting(files.map { URL(fileURLWithPath: $0) })
-        } else if let link = info["link"] as? String, let url = URL(string: link) {
+        } else if let url = Notifier.page(info["link"] as? String) {
             NSWorkspace.shared.open(url)
         }
         done()

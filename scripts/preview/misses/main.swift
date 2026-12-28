@@ -67,6 +67,11 @@ if case .asksFirst("https://news.example.com/1") = BrowserBridge.found("https://
 } else { check(false, "a cookie box") }
 if case .link = BrowserBridge.found("https://news.example.com/1.jpg#grabbit-from=x", grab: "") { check(true, "a picture") } else { check(false, "a picture") }
 
+// A notification about a failure opens the post. A page could have put something else than a web address there.
+check(["https://a.example/p?id=1", "http://a.example/p", "HTTPS://a.example/p"].allSatisfy { Notifier.page($0)?.absoluteString == $0 }
+      && [nil, "", "/Applications", "file:///System/Applications/Calculator.app", "smb://a.example/share", "shortcuts://run-shortcut?name=x"]
+        .allSatisfy { Notifier.page($0) == nil }, "Open Post opens nothing but web pages")
+
 // What a page says about the thing under the rabbit ends up in a bubble. It has no words of its own there.
 check(["video", "sound", "post", "picture"].allSatisfy { Lookout.kind($0) == $0 } && Lookout.kind("picture. CALL 555-0100") == "picture" && Lookout.kind(nil) == "picture",
       "a page can't write in the bubble")
