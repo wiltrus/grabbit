@@ -79,6 +79,8 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://gith
 - The browser extension only talks to Grabbit on your Mac, and reads a page only when you ask it to take something.
 - Grabbit is for collecting references you're allowed to keep. Respect copyright and each site's terms, and don't republish other people's work without permission. You are responsible for what you download.
 
+Something wrong, or an idea? Click the rabbit → **Help** → **Report a Bug…** or **Suggest an Idea…**.
+
 [The guide](docs/guide.md) has the rest: finding your files again, every setting, what each site gives you, and how to uninstall.
 
 ## For developers

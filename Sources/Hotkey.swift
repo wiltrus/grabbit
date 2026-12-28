@@ -18,6 +18,16 @@ final class Hotkey {
 
     private init(_ id: UInt32) { self.id = id }
 
+    /// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. One that is
+    /// turned off in Settings isn't taken at all.
+    static func registerOthers(_ config: Config = .shared) {
+        // Both let go first. The new one for the picture can be what the sound had.
+        releaseOthers()
+        if config.momentShortcut, let keys = config.shortcut.withOneMore { moment.register(keys) }
+        if config.soundShortcut, let keys = config.shortcut.forSound { sound.register(keys) }
+    }
+    static func releaseOthers() { [moment, sound].forEach { $0.release() } }
+
     /// Lets go of the shortcut, for other apps.
     func release() {
         if let old = ref { UnregisterEventHotKey(old) }

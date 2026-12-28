@@ -1,0 +1,6 @@
+# Only the two forms, so every report is assigned to someone who hears about it.
+blank_issues_enabled: false
+contact_links:
+  - name: The guide
+    url: https://github.com/wiltrus/grabbit/blob/main/docs/guide.md
+    about: What each site gives you, every setting, and what can't be saved.

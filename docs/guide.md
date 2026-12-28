@@ -2,7 +2,7 @@
 
 Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
 
-[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Uninstall](#uninstall)
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
 
 ## Get it
 
@@ -46,9 +46,11 @@ Press **⌃⌥⇧S** (your shortcut with one more key), or choose rabbit → **S
 
 It is as large as the video plays, so pick a higher quality in the player for a sharper one. It works on live broadcasts, but not on DRM-protected video. It needs Aside or the browser extension.
 
+Does another app use the same keys? Turn them off in **Settings…**. The choice in the menu is still there.
+
 ## Only the sound of a video
 
-Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound Only** works too.
+Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound Only** works too. These keys can also be turned off in **Settings…**.
 
 The sound is in stereo and exactly as the site has it when that is AAC or MP3, which opens everywhere. Anything else becomes AAC, or WAV when nothing was compressed. The file name has the title, or the start of the caption when there is none, and ends in `_Sound_01`: `2026-12-28_Me_at_the_zoo_YT_jNQXAC9IVRw_Sound_01.m4a`. So you can save the video as well.
 
@@ -91,7 +93,7 @@ The browser extension only talks to Grabbit on your Mac. It reads a page when yo
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key.
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
@@ -115,7 +117,11 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 ## When something doesn't work
 
-Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It is never sent anywhere. Look through it before you paste lines from it in an issue.
+Rabbit → **Help** has this guide, what is new, **Report a Bug…** and **Suggest an Idea…**. The last two open a form on GitHub. For a bug, the versions of Grabbit, macOS and your browser and the type of Mac are filled in. Everyone can read the form once you send it, so leave out private links and passwords. Nothing is sent before you do it there, and it takes a free GitHub account. Without one, choose **Copy Report** and get someone who has one to send it.
+
+If a grab failed in the last ten minutes, Grabbit asks if you want to include what its log says about it, and shows you the text. It's left out unless you tick the box.
+
+Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
 
 ## Uninstall
 

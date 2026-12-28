@@ -1,0 +1,43 @@
+# Grabbit fills in the fields with an id in Sources/Help.swift. The names must be the same in both.
+name: Report a bug
+description: Something in Grabbit doesn't work as it should
+labels: [bug]
+assignees: [wiltrus]
+body:
+  - type: markdown
+    attributes:
+      value: "**Everyone can read this page.** Leave out private links, passwords and anything else that isn't for strangers."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you get? If it was on a public page, a link to it helps a lot. So does a screenshot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Grabbit version
+      description: In the rabbit's menu, under Help.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: In the Apple menu, under About This Mac.
+  - type: input
+    id: mac
+    attributes:
+      label: Type of Mac
+      placeholder: Apple silicon or Intel
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: The one it happened in. Change it if Grabbit guessed wrong.
+  - type: textarea
+    id: log
+    attributes:
+      label: From Grabbit's log
+      description: Only filled in if you said yes to it in Grabbit. It can name the page you were on. Empty is fine.

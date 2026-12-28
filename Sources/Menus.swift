@@ -22,6 +22,21 @@ enum Menus {
         item.view = view
     }
 
+    /// Shows the keys an item has, or none.
+    static func setKeys(_ item: NSMenuItem, _ shortcut: Shortcut?) {
+        // Only a letter or a number looks right here. The others are told about in Settings.
+        item.keyEquivalent = shortcut?.label.count == 1 ? shortcut!.label.lowercased() : ""
+        item.keyEquivalentModifierMask = shortcut?.flags ?? []
+    }
+
+    static func fillHelp(_ menu: NSMenu, target: AnyObject, news: Selector, guide: Selector, bug: Selector, idea: Selector) {
+        menu.addItem(withTitle: "Grabbit " + UpdateFiles.current, action: nil, keyEquivalent: "").isEnabled = false
+        menu.addItem(.separator())
+        for (title, action) in [("What’s New…", news), ("Grabbit Guide", guide), ("Report a Bug…", bug), ("Suggest an Idea…", idea)] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = target
+        }
+    }
+
     static func wrapped(_ message: String, font: NSFont, width: CGFloat) -> [String] {
         var lines: [String] = []
         for word in message.split(separator: " ") {

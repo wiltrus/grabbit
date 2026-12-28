@@ -27,6 +27,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let shortcutButton = NSButton()
     private lazy var resetButton = NSButton(title: "Reset", target: self, action: #selector(resetShortcut))
     private let shortcutNote = SettingsWindow.note()
+    private let momentName = NSTextField.label("", .systemFont(ofSize: 13)), soundName = NSTextField.label("", .systemFont(ofSize: 13))
+    private let momentSwitch = NSSwitch(), soundSwitch = NSSwitch()
     private let folderLabel = SettingsWindow.note()
     private let qualityPopup = NSPopUpButton()
     private let qualityNote = SettingsWindow.note()
@@ -122,7 +124,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         detailsSwitch.action = #selector(detailsChanged)
         picturesSwitch.target = self
         picturesSwitch.action = #selector(picturesChanged)
-        for control in [notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch] { control.controlSize = .small }
+        for control in [momentSwitch, soundSwitch] {
+            control.target = self
+            control.action = #selector(othersChanged)
+        }
+        for control in [momentSwitch, soundSwitch, notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -136,6 +142,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let groups = NSStackView(.vertical, spacing: 12, alignment: .leading, [
             group([
                 row("Shortcut", shortcutNote, [resetButton, shortcutButton]),
+                row(momentName, nil, [momentSwitch]),
+                row(soundName, nil, [soundSwitch]),
                 row("Save to", folderLabel, [choose]),
             ]),
             group([
@@ -163,6 +171,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         groups.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
         groups.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
         notifyButton.setAccessibilityLabel("Open notification settings")
+        momentSwitch.setAccessibilityLabel("Shortcut for the picture a video shows")
+        soundSwitch.setAccessibilityLabel("Shortcut for the sound of a video")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         countSwitch.setAccessibilityLabel("Count this Mac")
@@ -205,7 +215,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     /// A setting: its name, one quiet line about it, and the control to the right.
     private func row(_ title: String, _ note: NSTextField?, _ controls: [NSView]) -> NSView {
-        let name = NSTextField.label(title, .systemFont(ofSize: 13))
+        row(NSTextField.label(title, .systemFont(ofSize: 13)), note, controls)
+    }
+
+    private func row(_ name: NSTextField, _ note: NSTextField?, _ controls: [NSView]) -> NSView {
         let text = NSStackView(.vertical, spacing: 2, alignment: .leading, [name] + [note].compactMap { $0 })
         text.setHuggingPriority(.init(1), for: .horizontal)
         let control = NSStackView(.horizontal, spacing: 8, alignment: .centerY, controls)
@@ -262,9 +275,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let config = Config.shared
         stopRecording()
         shortcutButton.title = config.shortcut.display
-        shortcutNote.stringValue = "Click the keys to change them."
-            + (config.shortcut.withOneMore.map { " \($0.display) saves the picture a video shows." } ?? "")
-            + (config.shortcut.forSound.map { " \($0.display) saves only its sound." } ?? "")
+        shortcutNote.stringValue = "Click the keys to change them. The two below follow. Turn one off if another app needs it."
+        // They have a key more, and there is none left when all four are in use.
+        for (name, control, keys, what, on) in [
+            (momentName, momentSwitch, config.shortcut.withOneMore, "the picture a video shows", config.momentShortcut),
+            (soundName, soundSwitch, config.shortcut.forSound, "only the sound of a video", config.soundShortcut),
+        ] {
+            name.stringValue = keys.map { "\($0.display) saves \(what)" } ?? "No keys left for \(what)"
+            control.state = on && keys != nil ? .on : .off
+            control.isEnabled = keys != nil
+        }
         resetButton.isHidden = config.shortcut == .standard
         folderLabel.stringValue = (config.saveFolder.path as NSString).abbreviatingWithTildeInPath
         qualityPopup.selectItem(at: config.quality == "best" ? 1 : 0)
@@ -358,6 +378,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.shortcut = shortcut
         Config.shared.save()
         refresh()
+        onChange()
+    }
+
+    /// Lets go of the keys right away, or takes them back.
+    @objc private func othersChanged(_ control: NSSwitch) {
+        if control === momentSwitch { Config.shared.momentShortcut = control.state == .on }
+        else { Config.shared.soundShortcut = control.state == .on }
+        Config.shared.save()
         onChange()
     }
 
