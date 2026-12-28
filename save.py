@@ -3070,6 +3070,7 @@ def reddit_media(text, url):
 
 
 FACEBOOK_POST = re.compile(r"/posts/(pfbid\w+|\d+)$")
+MORE_FILMS = "&more"  # At the end of a link to the first of a post's videos, for download(). Facebook doesn't mind.
 
 
 def facebook_story(text, source):
@@ -3138,7 +3139,7 @@ def facebook_post(source, jar):
         number, pictures, videos = told or facebook_story(text, source)
         if pictures is None:
             continue
-        video = "https://www.facebook.com/watch/?v=" + videos[0] if videos else ""
+        video = "https://www.facebook.com/watch/?v=" + videos[0] + (MORE_FILMS if len(videos) > 1 else "") if videos else ""
         if len(pictures) == 1:
             return number, "https://www.facebook.com/photo/?fbid=" + pictures[0], video
         if pictures and number:
@@ -3918,7 +3919,7 @@ def download(post):
         only_sound = post.get("only_sound")
         wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
         cant_tell = lambda: result(False, CANT_TELL, reason="which", **about)
-        if one and one["video"] and facebook and len({sub for _, sub in commands}) > 1:
+        if one and one["video"] and facebook and (len({sub for _, sub in commands}) > 1 or links.get("v", "").endswith(MORE_FILMS)):
             return cant_tell()  # Its pictures and its videos are fetched apart, and nothing says which video it is.
         # A post that yt-dlp is asked about first is one video, and that is here.
         if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:

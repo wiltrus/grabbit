@@ -1055,6 +1055,7 @@ class PageAgain(unittest.TestCase):
         for text, landed, links in (
                 (page(media("GenericAttachmentMedia", 3)), source, ("", "")),  # A link to another site.
                 (page(media("Video", 8)), source, ("", www + "/watch/?v=8")),
+                (page(media("Video", 8), media("Video", 9)), source, ("", www + "/watch/?v=8" + save.MORE_FILMS)),
                 (page(media("Photo", 7)), source, (www + "/photo/?fbid=7", "")),
                 (page(media("Photo", 7), media("Photo", 6)), source, (www + "/media/set/?set=pcb.111&photos=7,6", "")),
                 (sends_on(www + "/NASA/videos/a-title/8/?a=1&amp;b=2"), source, ("", www + "/watch/?v=8")),

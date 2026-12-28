@@ -344,6 +344,16 @@ mkdir -p g; '''
         self.grab(at(post, None, shown[2], video=True), files=files[:1] + ["https://video.twimg.com/ext_tw_video/1577855447914409984/a.mp4"])
         self.assertEqual([p.name[-6:] for p in self.folder.iterdir()], ["02.mp4"])
 
+    def test_one_of_several_videos_on_facebook(self):
+        """yt-dlp gets the first one, and that needn't be it."""
+        post = "https://www.facebook.com/NASA/posts/111"
+        video = (["/bin/sh", "-c", f"echo x >> {self.asked}; mkdir -p v; printf '\\000\\001' > v/1.mp4", "yt-dlp", post], "v")
+        for more, reason in ((save.MORE_FILMS, "which"), ("", None)):
+            with self.subTest(more), mock.patch.object(save, "facebook_post", return_value=("111", "", "https://www.facebook.com/watch/?v=8" + more)), \
+                    mock.patch.object(save, "cookie_args", return_value=[]):
+                self.assertEqual(self.grab(at(post, video=True), commands=[video])["reason"], reason)
+                self.assertEqual(self.asked.exists(), not reason)
+
     def test_only_the_sound_of_a_picture(self):
         """The video next to it has sound, but nobody pointed at that one."""
         video = (["/bin/sh", "-c", "mkdir -p v; echo film > v/1.mp4", "yt-dlp", self.post], "v")
