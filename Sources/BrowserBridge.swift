@@ -137,6 +137,8 @@ enum BrowserBridge {
             return true
         case .wrong: return false
         case .missing:
+            // Without a key nobody can sign, as when the disk was full. grabbit-host does the same.
+            guard center.hasKey else { return true }
             let strict = UserDefaults.standard.string(forKey: allSign) == UpdateFiles.current
             guard name == "no.wiltrus.grabbit.pong", let browser else { return !strict && (browser.map(old.contains) ?? !old.isEmpty) }
             if !strict, !signing.contains(browser) { old.insert(browser); return true }
