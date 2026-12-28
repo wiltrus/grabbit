@@ -48,6 +48,11 @@ class Bundle(unittest.TestCase):
         for command in (save.ytdlp_command(), save.gallery_command(), save.together(save.gallery_command())):
             self.assertIn(str(self.app / "guard.py"), command[3])
 
+    def test_what_gallery_dl_keeps_goes_when_grabbit_does(self):
+        self.make_vendor(self.app, "2026.12.12")
+        for command in (save.gallery_command(), save.together(save.gallery_command())):
+            self.assertEqual(command[command.index("-o") + 1], f"cache.file={self.support / 'gallery-dl.sqlite3'}")
+
     def test_local_runtime_with_bundled_and_updated_downloader(self):
         self.make_vendor(self.app, "2026.12.12")
         for folder, version in ((self.app, "2026.12.12"), (self.support, "2027.1.2")):

@@ -450,6 +450,15 @@ do {
     for one in News.all {
         check(FileManager.default.fileExists(atPath: "assets/news/\(one.film).mp4"), "there is a film for “\(one.title)”")
     }
+    do {
+        let config = Config.shared, usual = config.shortcut
+        let told = { News.all.first { $0.film == "sound" }!.text }
+        config.shortcut = Shortcut(keyCode: UInt32(kVK_ANSI_G), modifiers: UInt32(controlKey | optionKey), label: "G")
+        check(told().contains("press ⌃⌥⌘G."), "the news has the keys someone chose")
+        config.soundShortcut = false
+        check(told().contains("Save Sound Only") && !told().contains("⌘"), "and the menu when they are turned off")
+        (config.shortcut, config.soundShortcut) = (usual, true)
+    }
     let shelf = NewsWindow.shared
     (shelf.films, shelf.still) = (URL(fileURLWithPath: "assets/news"), true)
     shelf.prepare([News.all[0]])

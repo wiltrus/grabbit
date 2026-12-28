@@ -12,11 +12,11 @@ struct News {
     let still: Double
 
     /// The newest first. Only what someone would want to try. An update without any of it gets a notification.
-    static let all = [
+    static var all: [News] { [
         News(version: "0.10.0", title: "All in one trip",
              text: "The pictures of a post come at the same time now,\nand most videos are ready a good deal sooner.", film: "trip", still: 1.38),
         News(version: "0.10.0", title: "Only the sound",
-             text: "Point at a video and press ⌃⌥⌘S.\nYou get the sound, and the picture stays behind.", film: "sound", still: 3),
+             text: sound + "\nYou get the sound, and the picture stays behind.", film: "sound", still: 3),
         News(version: "0.10.0", title: "Just the one you want",
              text: "Turn off “Save every picture in a post” in Settings,\nand only the one you point at comes along.", film: "one", still: 2.65),
         News(version: "0.9.0", title: "The credit comes along",
@@ -25,7 +25,14 @@ struct News {
              text: "Pictures are saved as JPEG or PNG,\nso they open in every program.", film: "webp", still: 3.6),
         News(version: "0.8.0", title: "Pull the rabbit down",
              text: "Drag it from the menu bar onto a picture or a video,\nlet go, and it runs off with the loot.", film: "pull", still: 3.1),
-    ]
+    ] }
+
+    /// The keys follow the shortcut someone chose, and can be turned off.
+    private static var sound: String {
+        let config = Config.shared
+        guard config.soundShortcut, let keys = config.shortcut.forSound else { return "Open a video and choose Save Sound Only in the menu." }
+        return "Point at a video and press \(keys.display)."
+    }
 
     /// What came after the old version, up to this one. More than three is a lecture.
     static func since(_ old: String?, now: String = UpdateFiles.current, of all: [News] = News.all) -> [News] {

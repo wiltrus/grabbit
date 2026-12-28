@@ -1230,7 +1230,9 @@ sys.exit(main())
 
 
 def gallery_command():
-    return package_command("gallery_dl", "gallery-dl")
+    cmd = package_command("gallery_dl", "gallery-dl")
+    # In Grabbit's own folder, so that it goes when Grabbit does.
+    return cmd and [*cmd, "-o", f"cache.file={SUPPORT / 'gallery-dl.sqlite3'}"]
 
 
 def together(cmd):
@@ -4933,13 +4935,14 @@ def update():
     def pip(*packages):
         # pip compiles the copies it installs, so they start as fast as the ones inside the app.
         # -B: pip itself must not write bytecode into the app.
+        # Its cache is in ~/Library/Caches, grows with every new version, and would stay when Grabbit goes.
         run = None
         # Those who use pip themselves can have told it to install in other ways, which stops this. But where it gets the
         # packages from can be in the same settings, so those come first.
         for env in (None, {**{k: v for k, v in os.environ.items() if not k.startswith("PIP_")}, "PIP_CONFIG_FILE": os.devnull}):
             if run is None or run.returncode:
                 run = subprocess.run([sys.executable, "-IB", "-m", "pip", "install", "--upgrade", "--quiet",
-                                      "--disable-pip-version-check", "--target", str(fresh), *packages], env=env,
+                                      "--disable-pip-version-check", "--no-cache-dir", "--target", str(fresh), *packages], env=env,
                                      capture_output=True, text=True, timeout=max(1, deadline - time.monotonic()))
         return run
 

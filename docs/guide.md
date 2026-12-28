@@ -2,7 +2,7 @@
 
 Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
 
-[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
 
 ## Get it
 
@@ -97,18 +97,21 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
-- **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
+- **Save WebP as JPEG or PNG:** a lot of sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default.
+- **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
+- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
+- **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
-- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes.
+- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes. **Check for Updates** and **Update** do it right away.
 
 ## Limits
 
 - Some websites turn every downloader away. Your browser usually gets the picture anyway. If not, copy it there and choose **Save from Clipboard**.
 - Pictures and videos for sale, as on Getty Images and Shutterstock, are saved as you see them, with the watermark.
 - Live streams can be saved when the broadcast is over.
-- Reddit pictures need **Use login**.
+- Reddit needs **Use login**, for pictures and videos.
 - DRM-protected video and some streamed video can't be saved.
 - Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
@@ -118,11 +121,11 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 ## When something doesn't work
 
-Rabbit → **Help** has this guide, what is new, **Report a Bug…** and **Suggest an Idea…**. The last two open a form on GitHub. For a bug, the versions of Grabbit, macOS and your browser and the type of Mac are filled in. Everyone can read the form once you send it, so leave out private links and passwords. Nothing is sent before you do it there, and it takes a free GitHub account. Without one, choose **Copy Report** and get someone who has one to send it.
+Rabbit → **Help** has this guide, what is new, **Report a Bug…** and **Suggest an Idea…**. The last two open a form on GitHub. For a bug, the versions of Grabbit, macOS and your browser and the type of Mac are filled in. Everyone can read the form once you send it, so leave out private links and passwords. Nothing is sent before you do it there, and it takes a free GitHub account. Without one, choose **Report a Bug…** and then **Copy Report**, and get someone who has one to send it.
 
 If a grab failed in the last ten minutes, Grabbit asks if you want to include what its log says about it, and shows you the text. It's left out unless you tick the box.
 
-Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
+Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), what the pointer was on, and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
 
 ## Uninstall
 
