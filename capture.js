@@ -2031,6 +2031,25 @@ function grabbitSeen(put) {
         .filter(e => e !== on && /^(?:img|video|canvas|iframe|svg)$/.test(e.localName)).slice(0, 3)
     return size(on) + " " + around.join(" < ") + (under.length ? ", over " + under.map(e => size(e) + " " + name(e)).join(" and ") : "")
 }
+// Without the extension: Grabbit has the browser run this in the page, and gets one text back. See Sources/PageScript.swift.
+// Only this page can be asked then, never another site's player in it. And the browser doesn't tell the page that the
+// pointer went in there. So its place on the screen says which player that is. The player's address is often enough.
+// where: [the pointer, the window, the screen's dots to a point], or null for a browser that does tell.
+function grabbitAlone(SITES, where, moment) {
+    const page = location.href.slice(0, 4096)
+    if (moment) return JSON.stringify({ page, link: grabbitPick(SITES, { moment: "take", from: page.split("#")[0], asked: Date.now() }) })
+    let at = null
+    if (where) {
+        const [[x, y], [left, top, width, height], dots] = where, scale = devicePixelRatio / dots, side = width - innerWidth * scale
+        const place = { x: (x - left - side / 2) / scale, y: (y - top - height + side / 2) / scale + innerHeight }
+        let on = document.elementFromPoint(place.x, place.y)
+        for (let inner; (inner = on?.shadowRoot?.elementFromPoint(place.x, place.y)) && inner !== on;) on = inner
+        // With a panel beside the page there is no telling on which side it is.
+        if (side < 30 && on?.localName === "iframe" && !on.matches(":hover")) at = place
+    }
+    const link = grabbitPick(SITES, null, null, at)
+    return JSON.stringify({ page, link, seen: link ? "" : grabbitSeen() })
+}
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.

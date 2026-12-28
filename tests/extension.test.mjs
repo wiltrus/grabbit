@@ -415,3 +415,45 @@ test("the page script for all pictures gives a list, the shortcut's gives one li
     assert.equal(dom.window.__result.links.length, 2)
     assert.equal(pick("https://example.com/", html), "")
 })
+
+// Without the extension, see Sources/PageScript.swift. The pointer is at 150, 100 in the page.
+function alone(html, { hover = null, under = null, outerWidth = 1024, moment = false, where } = {}) {
+    const { window } = new JSDOM(html, { url: "https://example.com/a", runScripts: "outside-only" }), { document } = window
+    const all = document.querySelectorAll.bind(document), on = hover && document.querySelector(hover), asked = []
+    document.querySelectorAll = (what) => what === ":hover:not(x-none)" ? on ? [on] : [] : all(what)
+    document.elementFromPoint = (x, y) => { asked.push([x, y]); return under && document.querySelector(under) }
+    document.elementsFromPoint = () => []
+    for (const frame of all("iframe")) frame.getBoundingClientRect = () => ({ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 })
+    // The page is 1024 by 768 at 20, 30 on the screen, below 80 of the window's own.
+    const place = JSON.stringify(where === undefined ? [[170, 210], [20, 30, outerWidth, 848], 1] : where)
+    window.eval(`window.__result = (() => {\n${core}\n${sites}\nreturn grabbitAlone(GRABBIT_SITES, ${place}, ${moment})\n})()`)
+    return { ...JSON.parse(window.__result), asked }
+}
+const PICTURE = '<img src="https://example.com/cat.jpg" width=400 height=300>', PLAYER = '<iframe src="https://player.vimeo.com/video/76979871"></iframe>'
+
+test("without the extension, the page gives the same link", () => {
+    const { link, page } = alone(PICTURE, { hover: "img", under: "img" })
+    assert.match(link, /^https:\/\/example\.com\/cat\.jpg#grabbit-from=/)
+    assert.equal(page, "https://example.com/a")
+})
+
+test("without the extension, a player the pointer went into is found by its place", () => {
+    // The page still thinks that the pointer is on the picture.
+    const { link, asked } = alone(PICTURE + PLAYER, { hover: "img", under: "iframe" })
+    assert.deepEqual(asked[0], [150, 100])
+    assert.match(link, /^https:\/\/vimeo\.com\/76979871#/)
+})
+
+test("without the extension, the place is left alone when it isn't certain", () => {
+    // A panel beside the page, and a browser that tells the page itself.
+    for (const more of [{ outerWidth: 1324 }, { where: null }]) {
+        assert.match(alone(PICTURE + PLAYER, { hover: "img", under: "iframe", ...more }).link, /cat\.jpg/)
+    }
+})
+
+test("without the extension, nothing under the pointer is said to be nothing", () => {
+    const { link, seen } = alone("<p>Hello</p>")
+    assert.equal(link, "")
+    assert.match(seen, /pointer/)
+    assert.equal(alone("<p>Hello</p>", { moment: true }).link, "")
+})
