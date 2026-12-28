@@ -1056,7 +1056,7 @@ class PageAgain(unittest.TestCase):
                 (page(media("GenericAttachmentMedia", 3)), source, ("", "")),  # A link to another site.
                 (page(media("Video", 8)), source, ("", www + "/watch/?v=8")),
                 (page(media("Photo", 7)), source, (www + "/photo/?fbid=7", "")),
-                (page(media("Photo", 7), media("Photo", 6)), source, (www + "/media/set/?set=pcb.111", "")),
+                (page(media("Photo", 7), media("Photo", 6)), source, (www + "/media/set/?set=pcb.111&photos=7,6", "")),
                 (sends_on(www + "/NASA/videos/a-title/8/?a=1&amp;b=2"), source, ("", www + "/watch/?v=8")),
                 ("<html>", www + "/reel/8/", ("", www + "/reel/8")),
                 ("<html>", source, (None, "")), ("<html>", www + "/login/?next=x", (None, ""))):
@@ -1521,6 +1521,55 @@ def main():
         self.assertEqual(save.explain([run.stderr], [])[0], "full")
         run, came, _ = self.together([], link="https://example.com")  # Nothing to fetch.
         self.assertEqual((run.returncode, came), (0, {}), run.stderr)
+
+    # Facebook, as far as the real gallery-dl looks. It writes down what was asked for, and turns away what is in GONE.
+    FACEBOOK = """
+import os, sys, time, types
+from gallery_dl.extractor import facebook
+def request(self, url, **more):
+    with open(os.environ["ASKED"], "a") as f: f.write(url + "\\n")
+    time.sleep(0.2)
+    photo = url.partition("fbid=")[2].partition("&")[0]
+    if photo and photo + "\\n" in os.environ["GONE"] and open(os.environ["ASKED"]).read().count(url) == 1: url = self.root + "/login/"
+    n = int(photo or 0)
+    text = '"mediaSetToken":"pcb.5"{"__typename":"Photo","id":"1"' + "".join(f'photo\\\\/?fbid={x}' for x in (1, 2, 3)) if not photo else (
+        f'"__isNode":"Photo","id":"{n}" "url":"https:\\\\/\\\\/www.facebook.com\\\\/photo\\\\/?fbid={n}&set=pcb.5" ,"image":{{"uri":"https://a.example/{n}.jpg","'
+        + os.environ["OWNER"] + f' "nextMediaAfterNodeId":{{"__typename":"Photo","id":"{n % 6 + 1}"')
+    return types.SimpleNamespace(url=url, text=text, content=text.encode())
+facebook.FacebookExtractor.request = request
+"""
+
+    def facebook(self, link, gone="", owner='"owner":{"__typename":"User","name":"NASA"'):
+        """What gallery-dl finds there, what it asked for, and how long it took."""
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "gallery_dl").is_dir():
+            self.skipTest("only with the Python and the gallery-dl inside Grabbit")
+        with tempfile.TemporaryDirectory() as tmp:
+            began = time.monotonic()
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.FACEBOOK + save.TOGETHER), str(vendor), "--config-ignore", "-j", link],
+                                 capture_output=True, text=True, env={"HOME": tmp, "ASKED": tmp + "/asked", "GONE": gone, "OWNER": owner})
+            took = time.monotonic() - began
+            asked = [x.removeprefix("https://www.facebook.com") for x in Path(tmp, "asked").read_text().splitlines()]
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return [(x[1], x[2]["num"]) for x in json.loads(run.stdout) if x[0] == 3], asked, took
+
+    def test_the_pages_of_a_facebook_post_come_together(self):
+        every = [(f"https://a.example/{n}.jpg", n) for n in range(1, 7)]
+        link = "https://www.facebook.com/media/set/?set=pcb.5"
+        # The post told of four, the page with all of them shows three, and the last two only have each other's number.
+        found, asked, took = self.facebook(link + "&photos=1,2,3,4")
+        self.assertEqual((found, len(asked), len(set(asked))), (every, 7, 7))
+        self.assertLess(took, 1.5)
+        self.assertEqual(self.facebook(link)[0], every)
+        # One that is turned away is asked for once more, on its own, and the ones after it aren't asked for in vain.
+        found, asked, _ = self.facebook(link + "&photos=1,2,3,4,5,6", gone="2\n")
+        self.assertEqual((found, asked.count("/photo/?fbid=2&set=pcb.5")), (every, 2))
+
+    def test_one_picture_on_facebook_takes_one_page(self):
+        link = "https://www.facebook.com/photo/?fbid=4"
+        self.assertEqual(self.facebook(link)[:2], ([("https://a.example/4.jpg", 1)], ["/photo/?fbid=4&set="]))
+        found, asked, _ = self.facebook(link, owner="")  # It doesn't say whose it is.
+        self.assertEqual((found, asked[-1]), ([("https://a.example/4.jpg", 1)], "/media/set/?set=pcb.5"))
 
     def test_only_what_grabbit_knows_is_fetched_together(self):
         plain = ["gallery-dl", "https://x.com/a"]

@@ -1035,23 +1035,47 @@ if site in extractor.modules:
     extractor.modules.insert(0, site)
 
 if "facebook.com/" in sys.argv[-1]:
-    # Each picture has a page of its own, which names the next one. The post's own page names them all.
+    # Each picture has a page of its own, which names the next one. They come together as well: those facebook_post() saw
+    # in the post, at the end of the link, and those on the page with all of them.
     import re
-    from gallery_dl.extractor.facebook import FacebookExtractor as facebook
+    from gallery_dl.extractor.facebook import FacebookExtractor as facebook, FacebookSetExtractor as several, FacebookPhotoExtractor as single, Message
     read_set, read_photo, photos, coming = facebook.parse_set_page, facebook.photo_page_request_wrapper, ThreadPoolExecutor(4), {{}}
+    all_of_them, only_one = several.items, single.items
+
+    def ahead(self, ids, post):
+        for url in [f"{{self.root}}/photo/?fbid={{photo}}&set={{post}}" for photo in dict.fromkeys(ids)][:40]:
+            coming[url] = coming.get(url) or photos.submit(read_photo, self, url)
+
+    def items(self):
+        told = re.search(r"&photos=([\\d,]+)$", sys.argv[-1])
+        if told and self.groups[0]:
+            ahead(self, told[1].split(","), self.groups[0])
+        return all_of_them(self)
 
     def parse_set_page(self, text):
         found = read_set(self, text)
-        for photo in list(dict.fromkeys(re.findall(r"photo\\\\/\\?fbid=(\\d+)", text)))[:40]:
-            url = f"{{self.root}}/photo/?fbid={{photo}}&set={{found['set_id']}}"
-            coming[url] = photos.submit(read_photo, self, url)
+        if not getattr(self, "alone", False):
+            ahead(self, re.findall(r"photo\\\\/\\?fbid=(\\d+)", text), found["set_id"])
         return found
 
     def photo_page(self, url, **more):
         page = coming.pop(url, None)
-        return read_photo(self, url, **more) if not page or page.exception() else page.result()
+        if page and not page.exception():
+            return page.result()
+        while page and coming:  # Facebook has had enough. This one is asked for again, and the others when it's their turn.
+            coming.popitem()[1].cancel()
+        return read_photo(self, url, **more)
 
-    facebook.parse_set_page, facebook.photo_page_request_wrapper = parse_set_page, photo_page
+    def picture(self):
+        # The page with all of them is only asked for when this one doesn't say who posted it.
+        self.alone = True
+        photo = self.parse_photo_page(read_photo(self, f"{{self.root}}/photo/?fbid={{self.groups[0]}}&set=").text)
+        if not (photo["url"] and photo["username"] and photo["set_id"]):
+            return only_one(self)
+        photo["num"] = 1
+        return iter([(Message.Directory, "", photo), (Message.Url, photo["url"], photo)])
+
+    facebook.parse_set_page, facebook.photo_page_request_wrapper, several.items, single.items = parse_set_page, photo_page, items, picture
 
 sys.exit(main())
 """
@@ -3052,7 +3076,7 @@ def facebook_post(source, jar):
         if len(pictures) == 1:
             return number, "https://www.facebook.com/photo/?fbid=" + pictures[0], video
         if pictures and number:
-            return number, "https://www.facebook.com/media/set/?set=pcb." + number, video
+            return number, f"https://www.facebook.com/media/set/?set=pcb.{number}&photos=" + ",".join(pictures), video
         return number, "" if not pictures else None, video
     return number, None, ""
 
@@ -3489,7 +3513,7 @@ def one_by_gallery(cmd, one, tmp, deadline):
     them, and what pick() said, an error and the new deadline)."""
     file = Path(tmp) / "list.json"
     for _ in range(2):
-        code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *cmd[:-1], "-j", cmd[-1]],
+        code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *together(cmd)[:-1], "-j", cmd[-1]],
                                            tmp, deadline)
         parts, wrong = listed_by_gallery(file.read_text(errors="replace"))
         err = "\n".join(filter(None, (err, wrong)))
