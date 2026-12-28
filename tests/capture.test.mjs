@@ -931,6 +931,20 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     assert.ok(!link.includes("&grabbit-more"))
 })
 
+test("Any site: on a page that names many videos, the list that was loaded still comes along", () => {
+    // A front page can name all the films in a row. Only 16 lists go along, and the one that plays must be one of them.
+    const others = Array.from({ length: 40 }, (_, i) => `https://cdn.example.com/other-${i}.m3u8`)
+    const row = `<div id=player><video id=x src="blob:https://example.com/1"></video></div><script type="application/json">${JSON.stringify(others)}</script>`
+    const mine = "https://cdn.example.com/mine.m3u8", quality = "https://cdn.example.com/mine/720.m3u8"
+    const page = playing(row, { x: BOX }, [mine, quality])
+    assert.deepEqual(page.streams(page.at("x")), [quality, mine, ...others.slice(0, 14)])
+    // What the player says it plays comes first, also when the page names it far down.
+    const full = [mine, ...Array.from({ length: 249 }, (_, i) => `https://cdn.example.com/${i}.js`)]
+    const script = `document.getElementById("player").player = { source: "${others[30]}" }`
+    const told = playing(row, { x: BOX }, full, script)
+    assert.deepEqual(told.streams(told.at("x")), [others[30], mine, ...others.slice(0, 14)])
+})
+
 test("Any site: a locked video says that it is locked, and brings no lists", () => {
     const film = `<video id=x src="blob:https://example.com/1"></video>`, lists = ["https://cdn.example.com/a.mpd"], locked = { ...BOX, key: {} }
     const link = PAGE + FROM + "&grabbit-locked"

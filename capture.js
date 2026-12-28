@@ -700,14 +700,16 @@ const pick = asked => {
             const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
                 .replace(/\\u0026|&amp;/gi, "&")
             for (const m of text.matchAll(/https:\/\/[^\s"'<>\\]{1,2000}?\.(?:m3u8|mpd)\b[^\s"'<>\\]*/gi)) add(m[0])
-            const named = [...lists].slice(0, 12)
+            const named = [...lists]
             const unsure = full || !named.length
-            // The player itself knows what it plays. The extension's script can't see it, and runs once more
-            // as part of the page when it sees &grabbit-more.
+            // The player itself knows what it plays, so that comes first. The extension's script can't see it, and
+            // runs once more as part of the page when it sees &grabbit-more.
+            lists.clear()
             if (unsure && video) for (const url of askPlayer(video)) add(url)
-            const all = [...new Set([...[...lists].slice(named.length), ...named])].slice(0, 16)
+            // Then what was loaded, and last what the page only names: a front page can name all its films, and only 16 go along.
+            for (const url of named) lists.add(url)
             return from + "&grabbit-length=" + seconds.toFixed(2)
-                + all.map(url => "&grabbit-stream=" + encodeURIComponent(url)).join("") + (unsure ? "&grabbit-more" : "")
+                + [...lists].slice(0, 16).map(url => "&grabbit-stream=" + encodeURIComponent(url)).join("") + (unsure ? "&grabbit-more" : "")
         }
 
         // Addresses of streams in what a player keeps on its own elements, or in the page's variables that
