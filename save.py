@@ -1020,7 +1020,7 @@ def package_command(package, program):
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
 TOGETHER = f"""
-import copy
+import copy, os
 from concurrent.futures import ThreadPoolExecutor
 from gallery_dl import extractor, job, main
 
@@ -1036,6 +1036,7 @@ class Together(job.DownloadJob):
         if name in self.names:  # The same song in every part of a story. gallery-dl sees by the name that it has come.
             return self.again.append((url, kwdict))
         self.names.add(name)
+        os.makedirs(self.pathfmt.realdirectory, exist_ok=True)  # gallery-dl loses a file when two of them make the folder.
         one = copy.copy(self)
         one.pathfmt, one.downloaders = copy.copy(self.pathfmt), {{}}
         self.sent.append((one, self.pool.submit(super(Together, one).handle_url, url, kwdict)))

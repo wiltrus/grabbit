@@ -1468,19 +1468,21 @@ class Quick(unittest.TestCase):
     GALLERY = """
 import os, sys, time, types
 class PathFormat:
+    realdirectory = "post/"
     def build_filename(self, kwdict): return kwdict["name"]
 class DownloadJob:
     def __init__(self):
         self.pathfmt, self.downloaders, self.status = PathFormat(), {}, 0
         self.extractor = types.SimpleNamespace(log=types.SimpleNamespace(error=lambda text, *more: print(text % more, file=sys.stderr)))
     def handle_url(self, url, kwdict):
-        self.pathfmt.name = kwdict["name"]
+        self.pathfmt.name = self.pathfmt.realdirectory + kwdict["name"]
         if os.path.exists(self.pathfmt.name): return print("skipped", url)
         time.sleep(kwdict.get("wait", 0.3))
         if url == "gone": self.status |= 4; return
         if url == "full": raise OSError(28, "No space left on device")
+        if not os.path.isdir(self.pathfmt.realdirectory): time.sleep(0.1); os.makedirs(self.pathfmt.realdirectory)  # As the real one.
         with open(self.pathfmt.name, "x") as f: f.write(url)
-    def handle_finalize(self): print("finished", sorted(x for x in os.listdir(".") if x[0] != "."))
+    def handle_finalize(self): print("finished", sorted(os.listdir("post")) if os.path.isdir("post") else [])
 class extractor: modules = ["artstation", "twitter", "vimeo"]
 def main():
     from gallery_dl import job
@@ -1498,7 +1500,7 @@ def main():
             began = time.monotonic()
             run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(save.TOGETHER), str(package.parent), repr(files), link], cwd=Path(tmp, "out"),
                                  capture_output=True, text=True)
-            return run, {p.name: p.read_text() for p in Path(tmp, "out").iterdir()}, time.monotonic() - began
+            return run, {p.name: p.read_text() for p in Path(tmp, "out").glob("post/*")}, time.monotonic() - began
 
     def test_the_files_of_a_post_come_together(self):
         files = [(f"https://example.com/{i}", {"name": f"{i}.jpg"}) for i in range(8)]
