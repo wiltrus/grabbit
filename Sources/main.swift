@@ -9,12 +9,6 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--swap" {
     exit(renamex_np(CommandLine.arguments[2], CommandLine.arguments[3], UInt32(RENAME_SWAP)) == 0 ? 0 : 1)
 }
 
-// Only one Grabbit at a time. A second copy would fight over the menu bar and the shortcut.
-if let id = Bundle.main.bundleIdentifier,
-   NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != .current }) {
-    exit(0)
-}
-
 // Writing to save.py's input after it has quit (say, Python failed to start) would otherwise kill
 // Grabbit with SIGPIPE. Ignored, the write fails with an error that runEngine already handles.
 signal(SIGPIPE, SIG_IGN)
@@ -24,6 +18,21 @@ UserDefaults.standard.register(defaults: ["NSMenuEnableActionImages": false])
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+
+// Only one Grabbit at a time. A second copy would fight over the menu bar and the shortcut.
+if let id = Bundle.main.bundleIdentifier,
+   let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
+    // A new version that was opened from somewhere else. Without a word, it would look broken.
+    if let place = other.bundleURL, place.standardizedFileURL != Bundle.main.bundleURL.standardizedFileURL {
+        let version = Bundle(url: place)?.infoDictionary?["CFBundleShortVersionString"] as? String
+        let alert = NSAlert()
+        alert.messageText = "Grabbit \(version.map { $0 + " " } ?? "")is already running"
+        alert.informativeText = "Quit it from the rabbit's menu first, then open this one."
+        app.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+    exit(0)
+}
 
 // Set up browser helpers and login only from a location that survives ejecting the DMG. Someone who
 // already uses Grabbit from Downloads can go on: an update must not lock them out.
@@ -422,7 +431,7 @@ class Actions: NSObject {
     /// The menu's Save All Pictures on Page. Never reached from the shortcut, and never downloads
     /// anything before the user has seen how many there are and said yes.
     @objc func savePage() {
-        guard !capturing else { NSSound.beep(); return }
+        guard !capturing, !asking else { NSSound.beep(); return }
         let browser = NSWorkspace.shared.frontmostApplication
         let id = browser?.bundleIdentifier ?? ""
         func fail(_ reason: String, _ message: String) {
@@ -478,11 +487,16 @@ class Actions: NSObject {
             "page": page.address, "title": page.title, "links": page.links]) else { return }
         show("Found \(page.links.count == 1 ? "1 picture" : "\(page.links.count) pictures")", .note("?"))
         let alert = page.question(folder: Config.shared.saveFolder.lastPathComponent)
+        asking = true
         app.activate(ignoringOtherApps: true)
-        let yes = alert.runModal() == .alertFirstButtonReturn
-        browser?.activate()  // Back to the page.
-        if yes { enqueue(input, mode: "page", link: page.address) } else { show("Nothing saved.", .note("×")) }
+        ask(alert) { [self] answer in
+            asking = false
+            browser?.activate()  // Back to the page.
+            if answer == .alertFirstButtonReturn { enqueue(input, mode: "page", link: page.address) } else { show("Nothing saved.", .note("×")) }
+        }
     }
+    /// The question about a whole page is open.
+    private(set) var asking = false
 
     // MARK: Cancel
 
@@ -610,13 +624,15 @@ class Actions: NSObject {
             show("Download cancelled.", .note("×"))
             return
         }
+        // Where the picture was, not the picture itself, which has just said no.
+        let page = answer?["page"] as? String ?? pageBehind(link)
         guard let answer else {
-            let message = Runtime.bundled ? Runtime.reinstall : "Grabbit couldn't run. Try reopening it."
+            let message = Runtime.stopped
             let joke = Quips.line("crash")
-            Misses.note("download", "crash", page: link, message: message)
+            Misses.note("download", "crash", page: page, message: message)
             queue.failures.append(message)
             show([joke, message].compactMap { $0 }.joined(separator: " "), .failed)
-            Notifier.shared.failed(message, link: link, title: joke)
+            Notifier.shared.failed(message, link: page, title: joke)
             NSSound.beep()
             return
         }
@@ -629,15 +645,15 @@ class Actions: NSObject {
              !ok ? .failed : ["partial", "first", "still"].contains(reason) ? .note("!") : .saved)
         if ok {
             History.shared.record(files: files,
-                                  page: answer["page"] as? String ?? link,
+                                  page: page,
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
                                   account: answer["account"] as? String,
                                   by: answer["credit"] as? String)
             Notifier.shared.saved(message, files: files, title: joke)
         } else {
-            Misses.note("download", reason ?? "failed", page: answer["page"] as? String ?? link, message: message)
+            Misses.note("download", reason ?? "failed", page: page, message: message)
             queue.failures.append(message)
-            Notifier.shared.failed(message, link: link, title: joke)
+            Notifier.shared.failed(message, link: page, title: joke)
             NSSound.beep()
         }
     }
@@ -688,8 +704,8 @@ let momentItem = add("Save Video Frame", #selector(Actions.saveMoment))
 let soundItem = add("Save Sound Only", #selector(Actions.saveSound))
 _ = add("Save All Pictures on Page…", #selector(Actions.savePage))
 
-/// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. When another app
-/// has one of them, the menu is still there, without the keys.
+/// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. When macOS says no
+/// to one of them, the menu is still there, without the keys. It doesn't say when another app has the same.
 func registerOthers() {
     let shortcut = Config.shared.shortcut
     // Both let go first. The new one for the picture can be what the sound had.
@@ -755,10 +771,11 @@ settings.tryShortcut = { shortcut in
     if status == noErr { return nil }
     registerOthers()
     return status == OSStatus(eventHotKeyExistsErr)
-        ? "\(shortcut.display) is already used by another app or by macOS. Pick another."
+        ? "\(shortcut.display) is already used. Pick another."
         : "That shortcut can't be used (error \(status))."
 }
 settings.onChange = { refreshStatus(); registerOthers() }
+Config.shared.onFailure = { show("Couldn't save the settings. Is the disk full?", .failed) }
 settings.notificationsBlocked = Notifier.shared.blocked
 settings.runDoctor = { done in runEngine("doctor", timeout: 60, on: .global()) { done(($0?["checks"] as? [[String: Any]]) ?? []) } }
 settings.onUpdateTools = { done in
@@ -797,7 +814,8 @@ DispatchQueue.main.async {
             refreshStatus()
         }
     }
-    Updater.shared.busy = { !actions.jobs.isEmpty }
+    // A grab is a download only when the browser has answered.
+    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking }
     Updater.shared.start()
     Count.shared.start()
 }
@@ -858,9 +876,8 @@ if Onboarding.isNeeded {
 // Keep the download tools fresh. Sites change often, and so do the downloaders.
 func updateIfStale() {
     let stamp = Config.supportFolder.appendingPathComponent("last-update")
-    let age = (try? FileManager.default.attributesOfItem(atPath: stamp.path)[.modificationDate] as? Date)
-        .flatMap { $0 }.map { Date().timeIntervalSince($0) } ?? .infinity
-    if age > 7 * 24 * 3600 { runEngine("update", timeout: 600, on: updater) { _ in } }
+    let last = (try? FileManager.default.attributesOfItem(atPath: stamp.path))?[.modificationDate] as? Date
+    if Runtime.isStale(last) { runEngine("update", timeout: 600, on: updater) { _ in } }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 30) { updateIfStale() }
 Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { _ in updateIfStale() }

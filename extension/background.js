@@ -20,6 +20,8 @@ const NO_ACCESS = "no-host-permission"
 const NOT_IN_FRONT = "not-in-front"
 // The page didn't answer in time. The app has its address, and doesn't have to ask macOS for it.
 const BUSY = "busy"
+// This is the window with the keyboard, and it is looking. Another profile may have answered already that it isn't there.
+const WORKING = "working"
 let port = null
 let retryDelay = 1000
 let state = { connected: false, error: "Connecting to Grabbit…" }
@@ -222,6 +224,7 @@ async function onHostMessage(message) {
             return
         }
         reply.focused = Boolean(win.focused)
+        if (reply.focused && !pulled) port?.postMessage({ ...reply, error: WORKING })
         const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await Promise.all((await ext.tabs.query({ active: true, windowId: win.id })).map(meant))
         if (tab) {
             reply.page = (tab.url || "").slice(0, 4096)
@@ -234,7 +237,7 @@ async function onHostMessage(message) {
             // The app waits for 6 seconds.
             const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled))
             if (link === null) reply.error = BUSY
-            else if (link) { reply.link = link; answered = message.id }
+            else if (link) { reply.link = link; remember(message.id, link, reply.page) }
             else if (message.type === "grab") reply.seen = await within(400, sight(tab.id, pulled)).catch(() => "") || ""
         }
     } catch (e) {
@@ -253,12 +256,33 @@ function inBase64(bytes) {
 
 // A site can keep a picture for those who are logged in, and turn Grabbit away. The browser has the login, so it
 // fetches the one file the pointer was on, and hands it over: the first of the links that is a file.
-let answered = ""
+// Any program on the Mac can ask, so it's only for what was just found here, once, and only from the sites it is on.
+const answered = new Map()
+function remember(grab, link, page) {
+    let text = link.startsWith("data:") ? "" : link
+    try { text += " " + decodeURIComponent(decodeURIComponent(link)) } catch {}
+    const sites = [page, ...text.match(/https:\/\/[^\s"'<>&#/?]+/g) ?? []].map(siteOf).filter(Boolean)
+    answered.set(grab, { sites: new Set(sites), at: Date.now() })
+    while (answered.size > 30) answered.delete(answered.keys().next().value)
+}
+// example.com for img.example.com, and example.co.uk for img.example.co.uk.
+function siteOf(link) {
+    try {
+        const { protocol, hostname } = new URL(link), parts = hostname.split(".")
+        if (protocol !== "https:" || parts.length < 2) return ""
+        return parts.slice(parts.length > 2 && /^(?:com?|org|net|gov|edu|ac|or|ne|go|gob)$/.test(parts.at(-2)) ? -3 : -2).join(".")
+    } catch { return "" }
+}
+
 const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
 async function file({ id, grab, links }) {
-    if (!grab || grab !== answered) return  // Another profile or browser found it.
+    const found = answered.get(grab)
+    if (!found) return  // Another profile or browser found it.
+    answered.delete(grab)
+    // A download can have waited for others before it was turned away.
+    const right = Date.now() - found.at < 3600e3 ? links.filter((url) => found.sites.has(siteOf(url))) : []
     let link = ""
-    for (const url of links.filter((url) => url.startsWith("https://"))) {
+    for (const url of right) {
         try {
             const answer = await fetch(url, { credentials: "include" })
             const type = (answer.headers.get("content-type") || "").split(";")[0].trim().toLowerCase()

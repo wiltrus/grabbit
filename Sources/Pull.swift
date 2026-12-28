@@ -353,7 +353,8 @@ final class Pull: NSObject, NSDraggingSource {
                 if final { release?.last == true ? early = (page, thing) : decide(page, thing) }
             } else if phase != .idle {
                 (told, toldAt) = (page, CACurrentMediaTime())
-                if final { early = (page, thing) }
+                // Another page has the pointer now, so it wasn't let go in the first one.
+                if final { (early, earlyAt) = ((page, thing), toldAt) } else if early?.page != page { early = nil }
                 let thing = thing.flatMap { passing($0) ? nil : $0 }
                 if thing != nil || over?.page == page { put(thing.map { (page, $0) }) }
             }
@@ -487,7 +488,7 @@ final class Pull: NSObject, NSDraggingSource {
     /// What to say when it's back without anything.
     private var verdict: (() -> Void)?
     /// The page can say what it got before macOS has said that the drag is over.
-    private var early: (page: Lookout.Page, thing: Lookout.Thing?)?
+    private var early: (page: Lookout.Page, thing: Lookout.Thing?)?, earlyAt = 0.0
     /// The key of what it is running off with.
     private var taken = ""
 
@@ -514,7 +515,8 @@ final class Pull: NSObject, NSDraggingSource {
             // The empty place is only where it was until someone moves the page.
             self?.heist.forget()
         }
-        if let early { decide(early.page, early.thing) } else { settle(now) }
+        // It comes at the same moment, if it's true.
+        if let early, now - earlyAt < 1 { decide(early.page, early.thing) } else { settle(now) }
     }
 
     /// Up again. Nothing happened.

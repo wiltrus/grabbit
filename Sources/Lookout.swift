@@ -368,13 +368,19 @@ final class Lookout {
         guard let at = told["at"] as? [Double], at.count == 2, let screen = told["screen"] as? [Double], screen.count == 2,
               let ratio = told["ratio"] as? Double, ratio > 0 else { return }
         let final = told["dropped"] as? Bool == true || told["free"] as? Bool == true
-        guard let thing = told["thing"] as? [String: Any], let key = thing["key"] as? String, let box = thing["box"] as? [Double], box.count == 4,
+        guard let thing = told["thing"] as? [String: Any], let key = thing["key"] as? String, let box = thing["box"] as? [Double], Lookout.isBox(box),
               let (corner, size) = corner(page, CGPoint(x: at[0], y: at[1]), CGPoint(x: screen[0], y: screen[1]), ratio, (told["time"] as? Double).map { $0 / 1000 })
         else { return heard(page, .over(nil, final: final)) }
         let place = CGRect(x: corner.x + box[0] * size, y: corner.y + box[1] * size, width: box[2] * size, height: box[3] * size)
-        heard(page, .over(Thing(key: key, kind: thing["kind"] as? String ?? "picture", box: place, round: (thing["round"] as? Double ?? 0) * size,
+        heard(page, .over(Thing(key: key, kind: Lookout.kind(thing["kind"]), box: place, round: min(max(0, thing["round"] as? Double ?? 0), 10000) * size,
                                 behind: Lookout.colour(thing["behind"] as? String ?? "")), final: final))
     }
+
+    /// A page can put its own words in what it tells, and these end up in the bubble.
+    static func kind(_ told: Any?) -> String {
+        ["picture", "video", "sound", "post"].first { $0 == told as? String } ?? "picture"
+    }
+    static func isBox(_ told: [Double]) -> Bool { told.count == 4 && told.allSatisfy { abs($0) < 1e6 } && told[2] >= 0 && told[3] >= 0 }
 
     /// Where the page begins on the screen, and how large its dots are there. at is where the pointer was in the page,
     /// and screen is where that was on the screen. Some browsers make that up, and then Grabbit's own pointer has to do.

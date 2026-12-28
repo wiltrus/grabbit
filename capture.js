@@ -51,6 +51,7 @@ const pick = asked => {
     function resolve(SITES, location, document, pointed, task) {
         const PREFIX = /^(?:www|mobile|old|new|m)\./
         const full = (pattern, text) => new RegExp("^(?:" + pattern + ")$").test(text)
+        if (pointed?.localName === "area") pointed = mapped(document, pointed)
         const expand = (template, m) => template.replace(/\$(\d)/g, (_, n) => (m[+n] || ""))
 
         // Same rules as save.py: returns the canonical link, or "" if the site doesn't recognise it.
@@ -124,17 +125,18 @@ const pick = asked => {
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
-        const page = location.href.split("#")[0]
+        // A frame can be without an address of its own (srcdoc, blob:, about:blank). Then it is that of the page that made it.
+        const address = [location.href, document.baseURI, location.origin + "/"].find(link => /^https?:/.test(link)) ?? location.href
+        const page = address.split("#")[0]
         const FROM = "#grabbit-from="
         // The extension can look inside a player from another site, and does when it sees this.
         const IN_FRAME = "&grabbit-frame"
         const from = FROM + encodeURIComponent(page)
 
-        const HOVER = ":hover:not(x-none)"  // Pages without a doctype only match links with a bare :hover.
         // What the pointer is on inside a web component, or in a frame that is part of the page. While something is
         // dragged, and right after, :hover still says where the pointer was before. The place itself doesn't.
         const inside = (root, left = 0, top = 0) => {
-            if (!task?.at) return [...root.querySelectorAll(HOVER)].pop()
+            if (!task?.at) return hoveredIn(root)
             const found = root.elementFromPoint?.(task.at.x - left, task.at.y - top)
             return root.contains(found) ? found : null
         }
@@ -146,7 +148,7 @@ const pick = asked => {
         function withPage(href) {
             if (!href) return ""  // new URL(undefined) would make a link to "/undefined".
             let u
-            try { u = new URL(href, location.href) } catch (e) { return "" }
+            try { u = new URL(href, address) } catch (e) { return "" }
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
             u.hash = ""
             return u.href + from
@@ -429,7 +431,7 @@ const pick = asked => {
                         for (const m of a.value.matchAll(/url\(\s*["']?#([^"')]+)/g)) names.add(m[1])
                         if (a.localName !== "href" || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
                         const [file, name] = a.value.split("#")
-                        if (file && new URL(file, location.href).href !== page) return null
+                        if (file && new URL(file, address).href !== page) return null
                         if (name) { names.add(name); a.value = "#" + name }
                         if (name && e.localName === "use") shown.add(name)
                     }
@@ -513,6 +515,9 @@ const pick = asked => {
             return (url || "").replace(/\{(?:width|w|size)\}|%7B(?:width|w|size)%7D/gi, Math.max(...widths)).replace(/\{(?:height|h)\}|%7B(?:height|h)%7D/gi, "")
         }
 
+        // An empty src is read as the address of the page. That isn't a picture, unless one is all there is on it.
+        const isPage = url => withPage(url).split("#")[0] === page && !/^image\//.test(document.contentType || "") && !isFile(page, PICTURE_FILE)
+
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
@@ -523,7 +528,7 @@ const pick = asked => {
                 .map(url => ({ url, width: 0, density: 0 }))
             let best = null
             for (const c of [...sets, ...plain]) {
-                if (!c.url || !withPage(c.url)) continue
+                if (!c.url || !withPage(c.url) || isPage(c.url)) continue
                 if (!best || (c.width || c.density) > (best.width || best.density)) best = c
             }
             // Wikipedia says how wide the original is, and has copies in these widths. It has the wider ones too,
@@ -552,7 +557,7 @@ const pick = asked => {
             const found = streams(video)
             // A whole file, as chats have them, and not a stream.
             const whole = !task?.live && !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
-            return whole || location.href + found
+            return whole || address + found
         }
 
         // The other files a video can be played from: another format, or another size for another screen. The browser
@@ -579,7 +584,7 @@ const pick = asked => {
             const lists = new Set()
             const add = href => {
                 try {
-                    const u = new URL(href, location.href)
+                    const u = new URL(href, address)
                     u.hash = ""
                     // Some servers put the pieces under the list: /film.m3u8/piece-1.ts
                     const inside = /^(.*?\.(?:m3u8|mpd))\/./i.exec(u.pathname)
@@ -662,14 +667,14 @@ const pick = asked => {
                 return e !== ad && !isAd(e.currentSrc || e.src) && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
             })
             const found = own.map(e => fromVideo(e, pageAllowed)).find(Boolean)
-            return found || (pageAllowed ? location.href + streams(null) : "")
+            return found || (pageAllowed ? address + streams(null) : "")
         }
 
         // The post on one of these sites that a link leads to, also by way of an address that only names it, such
         // as Outlook's and Google's (…?url=https%3A%2F%2F…). Grabbit follows a short link itself.
         function leadsTo(href, sites, short) {
             let u
-            try { u = new URL(href, location.href) } catch (e) { return "" }
+            try { u = new URL(href, address) } catch (e) { return "" }
             const links = [u.href]
             // Firefox doesn't let an extension loop over them.
             u.searchParams.forEach(value => { if (/^https?:\/\//.test(value)) links.push(value) })
@@ -963,22 +968,28 @@ const pick = asked => {
 
         // The picture or video that fills most of the layer's box. Unlike underneath(), it also finds
         // pictures that don't react to the pointer (pointer-events: none). The one showing wins when
-        // several lie on top of each other, like the slides of a carousel.
+        // several lie on top of each other, like the slides of a carousel. Of two side by side it's the one the pointer is
+        // on. When only the browser knows where that is, it can be either, and then it is none of them.
+        let either = false
         function covered(element, skip) {
             if (!element.getBoundingClientRect) return null
             const box = covers(element)
             if (!box.width || !box.height) return null
             for (const parent of around(element, 12)) {
-                let best = null, most = box.width * box.height * 0.4
+                const least = box.width * box.height * 0.4, fits = []
                 for (const e of parent.querySelectorAll("img, video")) {
-                    const r = e.getBoundingClientRect()
-                    const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
-                    const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    if (e === skip || width <= 0 || height <= 0 || width * height < most || !isShowing(e) || barOver(e, element)) continue
-                    best = e
-                    most = width * height
+                    const r = e.getBoundingClientRect(), own = { e, right: r.left + r.width, bottom: r.top + r.height, left: r.left, top: r.top }
+                    const width = Math.min(own.right, box.left + box.width) - Math.max(r.left, box.left)
+                    const height = Math.min(own.bottom, box.top + box.height) - Math.max(r.top, box.top)
+                    if (e === skip || width <= 0 || height <= 0 || width * height < least || !isShowing(e) || barOver(e, element)) continue
+                    fits.push({ ...own, size: width * height })
                 }
-                if (best) return best
+                if (!fits.length) continue
+                const best = fits.reduce((a, b) => b.size >= a.size ? b : a), at = task?.at
+                const beside = fits.some(a => Math.min(a.right, best.right) - Math.max(a.left, best.left) < 2 || Math.min(a.bottom, best.bottom) - Math.max(a.top, best.top) < 2)
+                if (!beside) return best.e
+                either = !at
+                return at ? fits.filter(a => a.left <= at.x && at.x < a.right && a.top <= at.y && at.y < a.bottom).pop()?.e ?? null : null
             }
             return null
         }
@@ -1156,7 +1167,7 @@ const pick = asked => {
                 return file.startsWith("https:") && file !== link.split("#")[0] ? link + "&grabbit-image=" + encodeURIComponent(file) : link
             }
             // 2. A picture.
-            const img = element.closest("img") || element.closest("picture")?.querySelector("img")
+            const img = element.closest("img, input[type=image]") || element.closest("picture")?.querySelector("img")
             const picture = img ? bestImage(img) : ""
             const behind = picture && playingBehind(img, pageAllowed)
             if (behind) return behind
@@ -1184,7 +1195,9 @@ const pick = asked => {
                 if (own) return own
             }
             // 4. A background picture on the element or a parent.
-            const below = [...underneath(element), covered(element, arrow && img)].filter(e => e && !(arrow && e === img))
+            either = false
+            const layer = covered(element, arrow && img)
+            const below = either ? [] : [...underneath(element), layer].filter(e => e && !(arrow && e === img))
             for (const e of around(element, 4)) {
                 const found = isShowing(e) && backgroundOf(e)
                 // Something shown until the real picture has loaded in front of it doesn't count.
@@ -1201,12 +1214,13 @@ const pick = asked => {
             let unseen = null
             for (const e of around(element, 5)) {
                 const videos = e.querySelectorAll("video")
-                if (videos.length === 1 && barOver(videos[0], element)) break
+                if (videos.length === 1 && (barOver(videos[0], element) || !isNear(videos[0], element, e))) break
                 if (videos.length === 1 && isShowing(videos[0])) return fromVideo(videos[0], pageAllowed, true)
                 if (videos.length === 1) unseen ||= videos[0]
                 if (videos.length > 1) break
-                const frames = videos.length ? [] : [...e.querySelectorAll("iframe")].map(fromFrame).filter(Boolean)
-                if (frames.length === 1) return frames[0]
+                const frames = videos.length ? [] : [...e.querySelectorAll("iframe")].filter(fromFrame)
+                if (frames.length === 1 && !isNear(frames[0], element, e)) break
+                if (frames.length === 1) return fromFrame(frames[0])
                 if (frames.length > 1) break
             }
             const near = pageAllowed ? soundAt(element) : ""
@@ -1253,6 +1267,18 @@ const pick = asked => {
             return element
         }
 
+        // Whether an element can be part of the player there: on the video, or on a bar with buttons just above or below it.
+        // On a small page, the box around them both can be the whole article. A drawing is something of its own.
+        function isNear(video, element, around) {
+            const r = video.getBoundingClientRect(), [x, y] = spotIn(element.getBoundingClientRect())
+            if (!r.width || !r.height) {  // One that waits. Then the box tells how far away it can be.
+                const box = around.getBoundingClientRect(), view = document.defaultView
+                return box.width * box.height * 2 <= view?.innerWidth * view?.innerHeight
+            }
+            const [side, bar] = element.closest("canvas") ? [0, 0] : [20, Math.max(40, Math.min(100, r.height * 0.3))]
+            return x >= r.left - side && x <= r.left + r.width + side && y >= r.top - bar && y <= r.top + r.height + bar
+        }
+
         // The only video under the pointer in a player built from web components, each inside the next.
         function videoInside(element) {
             if (!element?.getBoundingClientRect) return null
@@ -1283,7 +1309,7 @@ const pick = asked => {
         const plain = value => typeof value === "string" ? value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : ""
         // A file's name without the size in it, which is all that differs between two copies.
         const bareName = link => {
-            try { link = new URL(link, location.href) } catch (e) { return "" }
+            try { link = new URL(link, address) } catch (e) { return "" }
             const name = link.pathname.split("/").filter(part => part.length > 7).pop() || ""
             return name.replace(/[_-](?:(?:[whrq]|fp[xy])[\d.]+|\d+x\d+)(?=[._-]|$)|^\d+px-|\.\w{3,4}$/gi, "")
         }
@@ -1440,6 +1466,20 @@ const pick = asked => {
         return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
     }
 
+    // What the pointer is on. Pages without a doctype only match links with a bare :hover, so it needs company. The checkbox
+    // of a label counts as well when the pointer is somewhere on the label, and can come after the picture there.
+    function hoveredIn(root) {
+        const all = [...root.querySelectorAll(":hover:not(x-none)")], last = all.pop()
+        const other = last?.labels?.length ? all.filter(e => !e.contains(last)).pop() : null
+        return other && [...last.labels].some(label => label.contains(other)) ? other : last
+    }
+
+    // The picture that an area of an image map is on.
+    function mapped(document, area) {
+        const name = area.closest("map")?.name
+        return name && [...document.querySelectorAll("img[usemap]")].find(e => e.getAttribute("usemap") === "#" + name) || area
+    }
+
     const parentOf = e => e.parentElement || e.getRootNode().host || null
     // Can be seen through, as browsers write colours.
     const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
@@ -1469,7 +1509,7 @@ const pick = asked => {
             if (Math.max(r.width, r.height) > 200) return false
         }
         const page = e.ownerDocument, whole = a => !a || a === page.body || a === page.documentElement
-        const named = a => !whole(a) && ASKS.test([a.localName, a.id, a.getAttribute("class"), a.getAttribute("aria-label")].join(" "))
+        const named = a => !whole(a) && (found ? ASKER : ASKS).test([a.localName, a.id, a.getAttribute("class"), a.getAttribute("aria-label")].join(" "))
         let sure = false
         for (let a = e; !whole(a); a = parentOf(a)) {
             sure ||= named(a)
@@ -1477,10 +1517,19 @@ const pick = asked => {
             if (!/^(?:fixed|sticky)$/.test(style.position) && !a.matches("dialog[open], [aria-modal=true]")) continue
             // What dims the page is often next to the box, in something with the name.
             if (sure || named(a.parentElement) || named(a.getRootNode().host)) return true
-            return !found && COOKIES.test(a.textContent) && [...a.querySelectorAll("button, [role=button], input[type=button], input[type=submit], a")]
-                .some(b => ANSWER.test((b.value || b.textContent).trim().slice(0, 60)) && b.checkVisibility?.() !== false)
+            return !found && asksItself(a)
         }
         return false
+    }
+    // The question about cookies, and a button to answer it. Links to the terms don't count: many pages have those in a menu
+    // or an app that also stays where it is.
+    function asksItself(box) {
+        if (box.textContent.length > 5000 || !COOKIES.test(box.textContent)) return false
+        const words = box.ownerDocument.createTreeWalker(box, 4)
+        let said = ""
+        while (words.nextNode()) if (!words.currentNode.parentElement.closest("a[href], script, style")) said += words.currentNode.data + " "
+        return COOKIES.test(said) && [...box.querySelectorAll("button, [role=button], input[type=button], input[type=submit], a:not([href]), a[href^='#'], a[href^='javascript:']")]
+            .some(b => ANSWER.test((b.value || b.textContent).trim().slice(0, 60)) && b.checkVisibility?.() !== false)
     }
     // Whether the page in a frame is such a box. What comes after the ? says nothing: players are told about consent too.
     function asksIn(href) {
@@ -1489,9 +1538,10 @@ const pick = asked => {
             return /(?:^|[./])(?:cmp|(?:cookie-?)?consent|privacy-?(?:mgmt|manager|center))(?=[./]|$)|\b(?:trustarc|cookiebot|privacy-mgmt)\./i.test(hostname + pathname)
         } catch (e) { return false }
     }
-    const ASKS = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|borlabs|cookie-?law|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)/i
+    const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law/i
+    const ASKS = new RegExp(ASKER.source + "|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)(?![-_ ]?page)", "i")
     const COOKIES = /cookie|informasjonskaps|samtykke|consent/i
-    const ANSWER = /accept|agree|allow|reject|decline|refuse|got it|^ok\b|godta|aksepter|avvis|avslå|tillat|samtykk|godkänn|tillåt|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut/i
+    const ANSWER = /(?<!\p{L})(?:(?:accept(?:er|era|eren)?|agree|allow|reject|decline|refuse[rz]?|got it|godta|aksepter|avvis|afvis|tillat|godkänn|tillåt)(?!\p{L})|avslå|samtykk|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut)|^ok(?!\p{L})/iu
 
     // The link is the file one of the videos here plays.
     function playsHere(document, link) {
@@ -1906,8 +1956,7 @@ const pick = asked => {
     // Runs in the page, and with what that found (outside) in each of its frames. at is the place where the rabbit
     // was let go, or true for the one that follow() remembers. That has kept what was there, too.
     const place = at === true ? globalThis.grabbitAt : at, got = at === true && globalThis.grabbitGot?.()
-    // Pages without a doctype only match links with a bare :hover, so it needs company.
-    const hovered = at ? place && document.elementFromPoint(place.x, place.y) : Array.from(document.querySelectorAll(":hover:not(x-none)")).pop()
+    const hovered = at ? place && document.elementFromPoint(place.x, place.y) : hoveredIn(document)
     if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, place ? { at: place } : outside)
     // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
     // its own can be in the way, so then it is about the video that fills the frame.

@@ -340,7 +340,7 @@ test("a file the site only gives to the browser", async () => {
     const answers = { "https://a.example/login": file("text/html; charset=utf-8"), "https://a.example/no": file("image/png", [1], false),
         "https://a.example/large": { ...file("image/png"), headers: new Headers({ "content-type": "image/png", "content-length": "90000000" }) },
         "https://a.example/yes": file("image/jpeg") }
-    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, btoa, fetch: async (url, how) => {
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, btoa, URL, fetch: async (url, how) => {
         asked.push([url, how.credentials])
         if (!answers[url]) throw new Error("Failed to fetch")
         return answers[url]
@@ -357,13 +357,55 @@ test("a file the site only gives to the browser", async () => {
     // Only the one that found the picture is asked, and it takes the first that is a file.
     assert.deepEqual(await ask("a", ["https://a.example/yes"]), [])
     await chrome.hear[0]({ type: "grab", id: "a" })
+    await chrome.hear[0]({ type: "grab", id: "b" })
     assert.deepEqual(await ask("another", ["https://a.example/yes"]), [])
     assert.deepEqual(await ask("", ["https://a.example/yes"]), [])
     assert.deepEqual(asked, [])
     const links = ["http://a.example/yes", "https://a.example/gone", "https://a.example/login", "https://a.example/no", "https://a.example/large", "https://a.example/yes"]
     assert.deepEqual(await ask("a", links), [{ type: "file", id: "f", link: "data:image/jpeg;base64,/9j/" }])
     assert.deepEqual(asked, links.slice(1).map(link => [link, "include"]))
-    assert.deepEqual(await ask("a", ["https://a.example/login"]), [{ type: "file", id: "f", link: "" }])
+    assert.deepEqual(await ask("b", ["https://a.example/login"]), [{ type: "file", id: "f", link: "" }], "also when something else was taken since")
+    assert.deepEqual(await ask("a", ["https://a.example/yes"]), [], "only once")
+})
+
+test("the browser only gives files from the sites of what was found", async () => {
+    const chrome = fakeBrowser(), asked = []
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, btoa, URL, fetch: async url => { asked.push(url); throw new Error("no") } })
+    for (const name of ["generated/core.js", "generated/sites.js", "background.js"]) vm.runInContext(readFileSync(join(out, name), "utf8"), context)
+    const page = "https://www.shop.co.uk/sofa", from = "#grabbit-from=" + encodeURIComponent(page)
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: page }] }
+    chrome.api.scripting = { executeScript: async () => [{ result: "https://cdn.example.com/_next/image?url=https%3A%2F%2Fpics.example.net%2Fa.jpg&w=640" + from }] }
+    const ask = async links => {
+        await chrome.hear[0]({ type: "grab", id: "a" })
+        asked.length = 0
+        await chrome.hear[0]({ type: "file", id: "f", grab: "a", links })
+        return asked.map(link => new URL(link).hostname)
+    }
+    const hosts = ["cdn.example.com", "big.example.com", "pics.example.net", "img.shop.co.uk", "bank.test", "other.co.uk", "example.com.bank.test", "127.0.0.1"]
+    assert.deepEqual(await ask(hosts.map(host => `https://${host}/passport`)), hosts.slice(0, 4))
+    assert.deepEqual(await ask(["http://cdn.example.com/a", "file:///etc/passwd", "nonsense"]), [])
+})
+
+test("the window with the keyboard says at once that it is looking", async () => {
+    const chrome = fakeBrowser()
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, document: { querySelector: () => null } })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    let done
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://vimeo.com/1" }] }
+    chrome.api.scripting = { executeScript: ({ func }) => func.name === "grabbitPick" ? new Promise(answer => { done = () => answer([{ result: "https://vimeo.com/1" }]) }) : Promise.resolve([{ result: func() }]) }
+    const ask = async focused => {
+        chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused }) }
+        const before = chrome.sent.length, all = chrome.hear[0]({ type: "grab", id: "a" })
+        await new Promise(r => setTimeout(r, 20))
+        const first = chrome.sent.slice(before).map(m => [m.error, m.focused, m.link])
+        done?.()
+        await all
+        return [first, chrome.sent.at(-1).link]
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(await ask(true))), [[["working", true, ""]], "https://vimeo.com/1"])
+    done = null
+    assert.deepEqual(JSON.parse(JSON.stringify(await ask(false))), [[["not-in-front", false, ""]], ""])
 })
 
 test("the page script for all pictures gives a list, the shortcut's gives one link", () => {

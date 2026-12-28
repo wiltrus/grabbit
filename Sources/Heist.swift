@@ -530,7 +530,8 @@ final class Stage {
     }
 
     private static func picture(_ size: NSSize, _ scale: CGFloat, _ content: () -> Void) -> CGImage {
-        let context = CGContext(data: nil, width: max(1, Int((size.width * scale).rounded(.up))), height: max(1, Int((size.height * scale).rounded(.up))),
+        let side = { (points: CGFloat) in Int(min(16000, max(1, (points * scale).rounded(.up)))) }
+        let context = CGContext(data: nil, width: side(size.width), height: side(size.height),
                                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.scaleBy(x: scale, y: scale)

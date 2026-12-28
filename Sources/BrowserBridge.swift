@@ -17,6 +17,8 @@ enum BrowserBridge {
     private static let notInFront = "not-in-front"
     /// What it answers when the page didn't answer it in time.
     private static let busy = "busy"
+    /// The window with the keyboard is there, and its answer comes later.
+    private static let working = "working"
 
     enum Family { case chromium, firefox, safari }
 
@@ -108,6 +110,8 @@ enum BrowserBridge {
         let done: (Outcome) -> Void
         /// An answer from a window without the keyboard. Used if no better one comes.
         var spare: Outcome?
+        /// The window with the keyboard has said that it is looking.
+        var working = false
     }
     private static var waiting: [String: Question] = [:]
     /// The browsers whose helper has answered the last ping, and the version of the extension there.
@@ -131,6 +135,7 @@ enum BrowserBridge {
             if let host = asked.host { guard info["host"] as? Int == host else { return } }
             else if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
+            if error == working { waiting[id]?.working = true; return }
             let outcome: Outcome
             if let link = link(in: info) { outcome = found(link, grab: id) }
             // The extension is there but may not read pages. Same as no extension: set it up.
@@ -143,11 +148,11 @@ enum BrowserBridge {
             else { outcome = error.isEmpty ? .nothing(page: info["page"] as? String, seen: info["seen"] as? String) : .unreadable }
             if focused { return answer(id, outcome) }
             // With two profiles open, both answer, and the one behind can be first. Give the window with
-            // the keyboard a moment. If it stays quiet, the pointer decides.
+            // the keyboard a moment, or longer if it says that it is looking. If it stays quiet, the pointer decides.
             if asked.spare == nil {
                 waiting[id]?.spare = outcome
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    if let spare = waiting[id]?.spare { answer(id, spare) }
+                    if let asked = waiting[id], !asked.working, let spare = asked.spare { answer(id, spare) }
                 }
             } else if case .link = outcome { waiting[id]?.spare = outcome }
         }
@@ -223,7 +228,7 @@ enum BrowserBridge {
         waiting[id] = Question(browser: bundleID, moment: moment, done: done)
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
                                     userInfo: ["id": id], deliverImmediately: true)
-        wait(for: bundleID, atMost: 6) { answer(id, waiting[id]?.spare ?? .noAnswer) }
+        wait(for: bundleID, atMost: 6) { answer(id, waiting[id].flatMap { $0.working ? nil : $0.spare } ?? .noAnswer) }
     }
 
     /// Asks for what the rabbit was let go on, in that page. See Lookout.
@@ -346,7 +351,8 @@ enum BrowserBridge {
         guard let expression = browsers[bundleID]?.urlScript else { return done(.noAnswer) }
         let ask = Process(), answer = Pipe()
         ask.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        ask.arguments = ["-e", "tell application id \"\(bundleID)\" to get \(expression)"]
+        // A Safari that hangs would otherwise keep Grabbit waiting for two minutes. There has to be time to answer macOS the first time.
+        ask.arguments = ["-e", "with timeout of 20 seconds", "-e", "tell application id \"\(bundleID)\" to get \(expression)", "-e", "end timeout"]
         ask.standardOutput = answer
         ask.standardError = FileHandle.nullDevice
         DispatchQueue.global(qos: .userInitiated).async {

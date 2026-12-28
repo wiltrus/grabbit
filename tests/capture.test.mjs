@@ -1217,6 +1217,75 @@ test("A cookie box in the way: says so instead of taking the box, or nothing", (
     assert.match(at(`<div style="position:fixed"><img src='/cookies.jpg' width='900' height='600'><p>Cookies</p><button>Accept</button></div>`, "img"), /cookies\.jpg#/)
 })
 
+test("Not a cookie box: an app, a side column or a shopping cart that stays where it is, with links to the terms", () => {
+    const news = "https://news.example.com/1", foot = "<footer><a href=/ua>User Agreement</a> <a href=/c>Cookies</a></footer>"
+    const at = html => {
+        const { window } = new JSDOM(html, { url: news }), e = window.document.querySelector("#x")
+        e.getBoundingClientRect = () => ({ left: 0, top: 0, right: 180, bottom: 120, width: 180, height: 120 })
+        return resolve(sites, window.location, window.document, e)
+    }
+    const asks = news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent"
+    assert.equal(at(`<div style="position:fixed"><h1 id=x>News</h1>${foot}</div>`), "")
+    assert.equal(at(`<aside style="position:sticky"><p id=x>For you</p>${foot}<button>Agreements</button></aside>`), "")
+    assert.equal(at(`<dialog open><p id=x>The cart is empty</p><p>You accept our terms. <a href=/c>Cookies</a></p><button>Accept and pay</button></dialog>`), "")
+    // A small picture, in something that only has such a word in its name.
+    assert.match(at(`<header class="cookie-settings-page" style="position:sticky"><img id=x src=/logo.jpg width=180 height=120></header>`), /logo\.jpg#/)
+    assert.equal(at(`<div id="onetrust-banner-sdk" style="position:fixed"><img id=x src=/logo.jpg width=180 height=120></div>`), asks)
+    // Buttons in other words, and a box in a frame without an address.
+    for (const word of ["Accept all", "Accepter alle", "Alle akzeptieren", "Avslå alle", "Tillåt alla", "I agree", "OK", "Rechazar todo"]) {
+        assert.equal(at(`<div style="position:fixed"><p id=x>We use cookies. <a href=/c>Read more</a></p><button>${word}</button></div>`), asks, word)
+    }
+    assert.equal(at(`<div style="position:fixed"><p id=x>We use cookies</p><a href="#">Accept</a></div>`), asks)
+    assert.equal(at(`<iframe id="x" title="FastCMP" name="fast-cmp-iframe"></iframe>`), asks)
+})
+
+test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {
+    const film = "https://example.com/film.mp4", frame = `<iframe id=v src="https://www.youtube.com/embed/jNQXAC9IVRw"></iframe>`
+    for (const player of ["<video id=v src=/film.mp4></video>", frame]) {
+        const page = layered(`<main>${player}<p id=on>Title</p><p id=bar>0:12</p><p id=text>Words</p><canvas id=chart></canvas><p id=side>More</p></main>`,
+            { v: [100, 0, 600, 340], on: [120, 20, 300, 40], bar: [100, 340, 600, 40], text: [100, 900, 600, 40], chart: [100, 345, 600, 60], side: [900, 100, 200, 60] })
+        const link = player === frame ? "https://www.youtube.com/watch?v=jNQXAC9IVRw" : film
+        assert.deepEqual(["v", "on", "bar", "text", "chart", "side"].map(id => page.at(id)), [link, link, link, "", "", ""])
+    }
+    // One that waits for the pointer has no size yet. Then the card around it says how near it is.
+    for (const [height, found] of [[300, film], [3000, ""]]) {
+        const page = layered(`<div id=card><video id=v src=/film.mp4></video><p id=text>Words</p></div>`, { card: [0, 0, 400, height], v: [0, 0, 0, 0], text: [0, 200, 400, 40] })
+        page.document.getElementById("v").checkVisibility = () => false
+        assert.equal(page.at("text"), found)
+    }
+})
+
+test("Any site: of two pictures side by side under one layer, the one the pointer is on, or none", () => {
+    const page = layered(`<div id=both><img id=a src=/a.jpg><img id=b src=/b.jpg><a id=layer href=/both></a></div>`,
+        { both: [0, 0, 800, 300], a: [0, 0, 400, 300], b: [400, 0, 400, 300], layer: [0, 0, 800, 300] })
+    assert.equal(page.at("layer"), "")
+    assert.equal(page.at("layer", { x: 100, y: 100 }), "https://example.com/a.jpg")
+    assert.equal(page.at("layer", { x: 700, y: 100 }), "https://example.com/b.jpg")
+})
+
+test("Any site: a picture in a frame without an address is from the page that made it", () => {
+    const { window } = new JSDOM(`<base href="https://news.example.com/1"><img src="https://pics.example.com/a.jpg" width=600 height=400>`, { url: "about:srcdoc" })
+    const from = "#grabbit-from=" + encodeURIComponent("https://news.example.com/1")
+    assert.equal(resolve(sites, window.location, window.document, window.document.querySelector("img")), "https://pics.example.com/a.jpg" + from)
+    const blob = { href: "blob:https://news.example.com/0-1", origin: "https://news.example.com", hostname: "" }
+    window.document.querySelector("base").remove()
+    assert.equal(resolve(sites, blob, window.document, window.document.querySelector("img")), "https://pics.example.com/a.jpg#grabbit-from=" + encodeURIComponent("https://news.example.com/"))
+})
+
+test("Any site: a picture with an image map, one that is a button, and one with an empty address", () => {
+    const url = "https://example.com/p", { window } = new JSDOM(`<img src=/map.jpg usemap="#m" width=600 height=400><map name=m><area href=/x></map>
+        <input type=image src=/go.jpg width=600 height=400><input type=image src=/icon.png width=20 height=20><img id=none src="" width=600 height=400>`, { url })
+    for (const e of window.document.querySelectorAll("[width]")) e.getBoundingClientRect = () => ({ left: 0, top: 0, width: +e.getAttribute("width"), height: +e.getAttribute("height") })
+    const at = on => resolve(sites, window.location, window.document, window.document.querySelector(on)).split("#")[0]
+    assert.equal(at("area"), "https://example.com/map.jpg")
+    assert.equal(at("input"), "https://example.com/go.jpg")
+    assert.equal(at("input[width='20']"), "")
+    assert.equal(at("#none"), "")
+    Object.defineProperty(window.document.querySelector("#none"), "src", { value: url })
+    assert.equal(at("#none"), "")
+    assert.deepEqual(resolve(sites, window.location, window.document, null, true).links, ["https://example.com/map.jpg"])
+})
+
 test("What the pointer was on, for the log: names and sizes, never words", () => {
     const { window } = new JSDOM(`<figure class="lead wide third"><div id="cover">Secret words</div></figure>`, { url: "https://news.example.com/1?key=1" })
     const cover = window.document.querySelector("#cover")

@@ -127,6 +127,12 @@ enum EngineProgress {
     }
 }
 
+/// The page a link is from. capture.js adds it to the link of a file. A page is its own.
+func pageBehind(_ link: String?) -> String? {
+    guard let link, let mark = link.range(of: "#grabbit-from=") else { return link }
+    return String(link[mark.upperBound...].prefix { $0 != "&" && $0 != "#" }).removingPercentEncoding ?? link
+}
+
 /// Runs a save.py: `python -IB script mode`, with input on stdin. -B keeps Python from writing into
 /// the signed app. Calls back on the main queue with the JSON on the last line of its output, or nil
 /// if it could not run or failed. progress is called on the main queue for each progress line it

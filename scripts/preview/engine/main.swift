@@ -214,4 +214,26 @@ let sounds = held.map { $0.forSound?.display ?? "none" }
 check(sounds == ["⌃⌥⌘S", "⌃⌥⇧⌘S", "⌃⌥⇧⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "none", "none"], "the shortcut for a video's sound: \(sounds)")
 check(held.allSatisfy { $0.forSound == nil || $0.forSound != $0.withOneMore && $0.forSound != $0 }, "every shortcut does one thing")
 
+// A failure leads to the page the file was on, not to the file that said no.
+let behind = ["https://cdn.example.com/a.jpg#grabbit-from=https%3A%2F%2Fexample.com%2Fpost%3Fid%3D1&grabbit-frame", "https://example.com/post"].map { pageBehind($0) }
+check(behind == ["https://example.com/post?id=1", "https://example.com/post"] && pageBehind(nil) == nil, "Open Post opens the page: \(behind)")
+
+// The download tools' weekly update.
+let day = 86400.0, today = Date()
+check([-8 * day, -1 * day, 365 * day].map { Runtime.isStale(today.addingTimeInterval($0), now: today) } == [true, false, true] && Runtime.isStale(nil),
+      "the tools are updated after a week, and after a clock that was wrong")
+
+// Settings that couldn't be saved aren't what save.py reads, so someone has to hear about it.
+let shut = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-shut-" + UUID().uuidString)
+try FileManager.default.createDirectory(at: shut, withIntermediateDirectories: false)
+var complaints = 0
+let kept = Config(file: shut.appendingPathComponent("config.json"))
+kept.onFailure = { complaints += 1 }
+kept.save()
+try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: shut.path)
+kept.save()
+check(complaints == 1, "settings that can't be saved are told about: \(complaints)")
+try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shut.path)
+try FileManager.default.removeItem(at: shut)
+
 exit(failures == 0 ? 0 : 1)

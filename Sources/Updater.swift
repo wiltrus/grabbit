@@ -118,8 +118,18 @@ enum UpdateFiles {
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", source.path],
                 "Grabbit failed the signature check.")
         try FileManager.default.copyItem(at: source, to: staging.appendingPathComponent("Grabbit.app"))
-        try run(disk, ["detach", mount.path], "Couldn't eject the disk image.")
-        attached = false
+        // The copy is whole. Something else that reads the disk, like an antivirus program, can't spoil it: then it's forced.
+        if (try? run(disk, ["detach", mount.path], "Couldn't eject the disk image.")) != nil { attached = false }
+    }
+
+    /// Someone who quits in the middle of an update leaves a hidden folder with a whole Grabbit in it. True when it's gone.
+    /// The script that swaps the copies can still be using a new one.
+    static func clear(_ folder: URL, now: Date = Date()) -> Bool {
+        let files = FileManager.default
+        guard folder.lastPathComponent.hasPrefix(".grabbit-"),
+              let made = (try? files.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date else { return true }
+        guard abs(now.timeIntervalSince(made)) > 86400 else { return false }
+        return (try? files.removeItem(at: folder)) != nil
     }
 
     // Pass paths as arguments. Keep the previous copy until Launch Services accepts the new one.
@@ -161,6 +171,12 @@ enum UpdateFiles {
     }
 }
 
+/// Opens a question without holding up the main queue. In a block there, the downloads that finish meanwhile would wait
+/// for the answer too, and so would the ones behind them.
+func ask(_ alert: NSAlert, _ done: @escaping (NSApplication.ModalResponse) -> Void) {
+    RunLoop.main.perform(inModes: [.common]) { done(alert.runModal()) }
+}
+
 @MainActor
 final class Updater: NSObject {
     static let shared = Updater()
@@ -182,12 +198,21 @@ final class Updater: NSObject {
             if !shown { Notifier.shared.updated(current) }
         }
         defaults.set(current, forKey: "lastRunVersion")
+        tidy()
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
             self.check(automatic: true)
             Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { _ in
-                Task { @MainActor in self.check(automatic: true) }
+                Task { @MainActor in
+                    self.tidy()
+                    self.check(automatic: true)
+                }
             }
         }
+    }
+
+    private func tidy() {
+        guard let left = defaults.string(forKey: "updateFolder"), UpdateFiles.clear(URL(fileURLWithPath: left)) else { return }
+        defaults.removeObject(forKey: "updateFolder")
     }
 
     private func refresh() {
@@ -207,7 +232,7 @@ final class Updater: NSObject {
     }
 
     private func check(automatic: Bool) {
-        guard progress == nil else { return }
+        guard progress == nil, !asking else { return }
         if !automatic { progress = "Checking for updates…" }
         guard !checking else { return }
         checking = true
@@ -218,13 +243,13 @@ final class Updater: NSObject {
                 let manual = progress != nil
                 progress = nil
                 guard let release else {
-                    if manual { alert("Grabbit is up to date.") }
+                    if manual { await alert("Grabbit is up to date.") }
                     return
                 }
                 if installAfterCheck { install(release) }
                 else if manual {
                     defaults.set(release.version, forKey: "notifiedVersion")
-                    if alert("Grabbit \(release.version) is ready", offerUpdate: true) { install(release) }
+                    if await alert("Grabbit \(release.version) is ready", offerUpdate: true) { install(release) }
                 } else if defaults.string(forKey: "notifiedVersion") != release.version {
                     Notifier.shared.ready(release.version)
                     defaults.set(release.version, forKey: "notifiedVersion")
@@ -232,14 +257,16 @@ final class Updater: NSObject {
             } catch {
                 if progress != nil {
                     progress = nil
-                    alert("Couldn't check for updates.", detail: error.localizedDescription)
+                    await alert("Couldn't check for updates.", detail: error.localizedDescription)
                 }
             }
         }
     }
 
+    private var asking = false
+
     @discardableResult
-    private func alert(_ message: String, detail: String = "", offerUpdate: Bool = false) -> Bool {
+    private func alert(_ message: String, detail: String = "", offerUpdate: Bool = false) async -> Bool {
         let panel = NSAlert()
         panel.messageText = message
         panel.informativeText = detail
@@ -247,8 +274,10 @@ final class Updater: NSObject {
             panel.addButton(withTitle: "Update")
             panel.addButton(withTitle: "Later")
         }
+        asking = true
+        defer { asking = false }
         NSApp.activate(ignoringOtherApps: true)
-        return panel.runModal() == .alertFirstButtonReturn
+        return await withCheckedContinuation { done in ask(panel) { done.resume(returning: $0 == .alertFirstButtonReturn) } }
     }
 
     private func install(_ release: UpdateFiles.Release) {
@@ -274,9 +303,10 @@ final class Updater: NSObject {
                         throw CocoaError(.fileWriteNoPermission)
                     }
                     try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: permissions)
+                    defaults.set(staging.path, forKey: "updateFolder")
                 } catch let error as CocoaError where [.fileWriteNoPermission, .fileWriteVolumeReadOnly].contains(error.code) {
                     keepImage = true
-                    alert("Grabbit can't write to its folder.", detail: "Drag Grabbit to a writable Applications folder from the disk image.")
+                    await alert("Grabbit can't write to its folder.", detail: "Quit Grabbit, then drag the new one from the disk image to a writable Applications folder.")
                     if !NSWorkspace.shared.open(dmg) { NSWorkspace.shared.activateFileViewerSelecting([dmg]) }
                     progress = nil
                     return
@@ -294,7 +324,7 @@ final class Updater: NSObject {
                 NSApp.terminate(nil)
             } catch {
                 progress = nil
-                alert("Couldn't update Grabbit.", detail: error.localizedDescription)
+                await alert("Couldn't update Grabbit.", detail: error.localizedDescription)
             }
         }
     }

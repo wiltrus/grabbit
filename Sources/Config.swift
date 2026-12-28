@@ -122,6 +122,9 @@ final class Config {
         recentFolders = Array(recentFolders.prefix(Config.maxRecentFolders))
     }
 
+    /// Called when the settings couldn't be saved. They look changed, but save.py reads the file.
+    var onFailure: () -> Void = {}
+
     func save() {
         // Keep keys this version doesn't know about.
         var json: [String: Any] = [:]
@@ -134,7 +137,7 @@ final class Config {
             }
         } catch CocoaError.fileReadNoSuchFile {
             // First run.
-        } catch { return }
+        } catch { return onFailure() }
         // The installer can choose a folder while the previous copy is still open.
         if !folderChanged, let path = json["folder"] as? String, !path.isEmpty, path != folder?.path {
             folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
@@ -155,7 +158,7 @@ final class Config {
             do {
                 try data.write(to: file, options: .atomic)
                 folderChanged = false
-            } catch { return }
+            } catch { onFailure() }
         }
     }
 }

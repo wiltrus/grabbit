@@ -6,6 +6,19 @@ import Foundation
 enum Runtime {
     static let bundled = Bundle.main.object(forInfoDictionaryKey: "GrabbitBundledTools") as? Bool == true
     static let reinstall = "Part of Grabbit is missing or damaged. Download Grabbit again and replace the app."
+    /// When save.py ended without an answer. That can happen once, for no reason to do with the app.
+    static var stopped: String {
+        if !bundled { return "Grabbit couldn't run. Try reopening it." }
+        if bundledPython == nil { return reinstall }
+        return "The download stopped before it was done. Try again. If it keeps happening, download Grabbit again and replace the app."
+    }
+
+    /// Whether the download tools are due for their weekly update. A date in the future is from a clock that was wrong.
+    static func isStale(_ last: Date?, now: Date = Date()) -> Bool {
+        guard let last else { return true }
+        let age = now.timeIntervalSince(last)
+        return age > 7 * 24 * 3600 || age < 0
+    }
 
     static var bundledPython: String? {
         #if arch(arm64)

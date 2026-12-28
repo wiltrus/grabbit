@@ -25,7 +25,7 @@ final class Hotkey {
         held = nil
     }
 
-    /// Returns noErr, or the error from macOS (for example when another app owns the shortcut).
+    /// Returns noErr, or the error from macOS. It doesn't say when another app has the same shortcut: both get it.
     @discardableResult
     func register(_ shortcut: Shortcut) -> OSStatus {
         // Registering the shortcut Grabbit already holds fails as "already used". It isn't, by anyone else.

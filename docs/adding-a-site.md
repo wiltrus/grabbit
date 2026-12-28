@@ -126,7 +126,7 @@ A video with several files gets the start of each read first, and the best one t
 
 curl asks like a browser on that page would. Servers on the page's own site get its address, and all others only which site it is. What is turned away gets one more try over HTTP/2. If a site still says no, the extension or Aside fetches the file in your browser, where you may be logged in, and hands it over. Wikimedia's servers want to know who asks, and get one picture at a time from a whole page.
 
-Links to this Mac and the local network are refused, since a page decides which link Grabbit gets.
+Links to this Mac and the local network are refused, since a page decides which link Grabbit gets. yt-dlp reads pages on its own, though, and goes where the player on the page says. What it finds there is only saved in your folder, and never told to the page.
 
 A site file is still worth writing when a site has posts: it saves the whole post (all pictures, the best video) instead of one file.
 
