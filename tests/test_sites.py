@@ -97,6 +97,8 @@ class Sites(unittest.TestCase):
             "Found only sound": "sound",
             "ERROR: [youtube] x: Video unavailable. The uploader has not made this video available in your country": "geo",
             "ERROR: [x] 1: This video is not available from your location due to geo restriction": "geo",
+            "ERROR: [generic] a: Unable to download webpage: HTTP Error 451: Forbidden (caused by <HTTPError 451: Forbidden>)": "geo",
+            "curl: (22) The requested URL returned error: 451": "geo",
             "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
             "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
             "something else": "failed",

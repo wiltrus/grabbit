@@ -1486,7 +1486,8 @@ FAILURES = [
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
      "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
-    ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy",
+    # 451 is what many American papers answer in Europe.
+    ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),
     ("private", r"private|members only|only available to|not available in your",
      "This post is private or not available to you."),
