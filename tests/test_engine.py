@@ -316,6 +316,17 @@ class Progress(unittest.TestCase):
                 save.run_download(["/bin/sh", "-c", "while :; do echo 'GRABBIT-PROGRESS 1'; sleep 0.1; done"],
                                   tmp, time.monotonic() + 0.5)
 
+    def test_a_picture_that_stops_does_not_take_the_others_with_it(self):
+        """The reader of a post's page gives up on it by itself, a little later than for one file alone."""
+        wait = "import time; open('a', 'w').write('x'); time.sleep(0.8)"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 0.5):
+            with self.assertRaises(save.subprocess.TimeoutExpired):
+                save.run_download([sys.executable, "-c", wait], tmp, time.monotonic() + 0.5)
+            Path(tmp, "a").unlink()
+            code, _, _ = save.run_download([sys.executable, "-c", wait, save.PAGE_RUNNER], tmp, time.monotonic() + 0.5)
+            self.assertEqual(code, 0)
+        self.assertIn(save.PAGE_RUNNER, save.page_command("mastodon", "https://mastodon.social/@a/1", "/nowhere", []))
+
     def test_engine_prints_progress_on_stderr_only(self):
         code = ("import importlib.util, sys\n"
                 f"spec = importlib.util.spec_from_file_location('s', {str(ROOT / 'save.py')!r})\n"

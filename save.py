@@ -1812,6 +1812,8 @@ def run_download(cmd, tmp, deadline):
     can use, so what has arrived is compared with what the server said."""
     if time.monotonic() >= deadline:
         raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS)
+    # curl needs a little longer than that to see that a picture has stopped, and page_main() then goes on with the others.
+    idle = IDLE_SECONDS * (2 if PAGE_RUNNER in cmd else 1)
     file, began = None, time.monotonic()
     if cmd[:2] == ["/usr/bin/curl", "-q"] and cmd.count("-o") == 1:
         answer, file = Path(tmp) / "answer", Path(cmd[cmd.index("-o") + 1])
@@ -1852,10 +1854,10 @@ def run_download(cmd, tmp, deadline):
             for inode, size in download_sizes(tmp):
                 if size > sizes.get(inode, 0):
                     sizes[inode] = size
-                    deadline = time.monotonic() + IDLE_SECONDS
+                    deadline = time.monotonic() + idle
             progress()
             if working:
-                deadline = time.monotonic() + IDLE_SECONDS
+                deadline = time.monotonic() + idle
             if proc.poll() is not None:
                 progress()
                 return proc.returncode, deadline, output()
