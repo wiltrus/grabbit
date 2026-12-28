@@ -1131,9 +1131,29 @@ def file_stem(key, number, account=None, naming="date", date=None):
     return template.format(date=date or day(), account=tag, key=key, n=f"{number:02}")
 
 
-def already_saved(folder, key):
-    """Files of this post already in the folder, under any naming."""
-    pattern = re.compile(r"(?:\d{4}-\d{2}-\d{2}_(?:@.+_)?|@.+_\d{4}-\d{2}-\d{2}_)"
+# What a player calls a list of pieces says nothing about the video.
+NO_TITLE = re.compile(r"\S*\d\S*|master|index|main|playlist|manifest|chunklist|stream|video|media|source|output|file|default|untitled", re.I)
+
+
+def title_tag(said, post, account=None):
+    """What the sound of a video is about, for its file name: the title, or else the start of the caption, the words in
+    the page's address, or who posted it. None when nothing says it in letters a file name here can have."""
+    web, title = post["site"].get("key") == "Web", said.get("title") or ""
+    own = re.sub(r"\.\w+$|[-_+]", " ", unquote(urlsplit(post["source"]).path).rstrip("/").rsplit("/", 1)[-1]) if web else ""
+    for text in ("" if web and NO_TITLE.fullmatch(title) else title, said.get("caption"),
+                 own if len(re.findall(r"[a-z]{3,}", own, re.I)) > 1 else "", account):
+        text = re.sub(r"\W+", " ", re.sub(r"https?://\S+|['’`´]", "", text or "")).strip()
+        text = textwrap.shorten(text, 60, placeholder="") or text[:60]
+        tag = account_tag(text, 60)
+        # Of a title in Japanese, only a number could be left.
+        if tag and 2 * len(tag) >= len(text):
+            return tag
+    return None
+
+
+def already_saved(folder, key, titled=False):
+    """Files of this post already in the folder, under any naming. titled: with or without its title in front of the key."""
+    pattern = re.compile(r"(?:\d{4}-\d{2}-\d{2}_(?:@.+_)?|@.+_\d{4}-\d{2}-\d{2}_)" + ("(?:.+_)?" if titled else "")
                          + re.escape(key) + r"_\d{2,}\.[A-Za-z0-9]+")
 
     def matches(path):
@@ -1154,12 +1174,12 @@ def already_saved(folder, key):
             source = plistlib.loads(bytes.fromhex(raw.decode()))[0]
             original = parse(source) if isinstance(source, str) else None
             if original:
-                return original["key"] == key
+                return original["key"] == (key.removesuffix("_Sound") if titled else key)
         except (OSError, subprocess.SubprocessError, ValueError, plistlib.InvalidFileException,
                 IndexError, KeyError, TypeError):
             pass
-        # Without metadata, prefer the longest plausible post key.
-        return not earlier
+        # Without metadata, prefer the longest plausible post key. A title can have the name of a site in it.
+        return titled or not earlier
 
     return sorted(p for p in folder.glob("*_" + key + "_*.*")
                   if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p))
@@ -3083,7 +3103,7 @@ def sweep():
 def download(post):
     key, source, name = post["key"], post["source"], post["site"]["name"]
     about = {"page": source, "site": name}
-    existing = already_saved(ROOT, key)
+    existing = already_saved(ROOT, key, titled=bool(post.get("only_sound")))
     notes = {p: note(p, "-p") for p in existing}
     if existing and not any(notes.values()):
         return result(True, f"Already in {folder_name()}", existing, **about)
@@ -3242,6 +3262,7 @@ def download(post):
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 ready, original, known = [], False, known_about(post, tmp, sub, files, account)
+                naming, titles = config.get("naming", "date"), []
                 everyday = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)} if only_sound
                             else everyday_pictures(files) if config.get("commonPictures") is not False else {})
                 for i, p in enumerate(files, 1):
@@ -3262,14 +3283,15 @@ def download(post):
                     if partial:
                         note(p, "-w", downloaded)
                     ready.append(p)
+                    titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
                 saved = []
                 number = max((int(p.stem.rsplit("_", 1)[1]) for p in existing), default=0)
                 with defer_stop(committing=True):
-                    for p in ready:
+                    for p, title in zip(ready, titles):
                         # On a case-insensitive volume, IG_Abc and IG_abc can collide.
                         while True:
                             number += 1
-                            stem = file_stem(key, number, account, config.get("naming", "date"))
+                            stem = file_stem(f"{title}_{key}" if title else key, number, account, naming)
                             dest = ROOT / (stem + p.suffix.lower())
                             if not os.path.lexists(dest):
                                 break

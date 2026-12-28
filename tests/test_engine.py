@@ -1668,12 +1668,15 @@ class OnlySound(unittest.TestCase):
             video, = self.commands(link)
             self.assertEqual((last(video), "-S" in video), (None, True))
 
-    def grab(self, root, files, link=POST, mode="sound", config=AS_IT_CAME):
-        """files: what the downloader leaves, as {name: ffmpeg arguments or bytes}. Returns the answer and what was asked for."""
+    def grab(self, root, files, link=POST, mode="sound", config=AS_IT_CAME, meta=None):
+        """files: what the downloader leaves, as {name: ffmpeg arguments or bytes}. meta: what it knows about the post.
+        Returns the answer and what was asked for."""
         asked = []
 
         def run(cmd, tmp, deadline):
             asked.append(cmd[-1])
+            if meta:
+                Path(tmp, save.ACCOUNT_FILE).write_text(json.dumps(meta))
             folder = Path(tmp, "v" if "yt-dlp" in cmd else "g" if "gallery-dl" in cmd else "f")
             folder.mkdir(exist_ok=True)
             for name, made in files.items():
@@ -1739,6 +1742,47 @@ class OnlySound(unittest.TestCase):
                 self.assertEqual(again["message"][:10], "Already in")
                 self.assertEqual(sorted(p.suffix for p in Path(folder).iterdir()), [".m4a", ".mp4"])
                 self.assertEqual(again["files"], second["files"])
+
+    def test_the_title_in_the_name(self):
+        youtube, web = save.parse(self.POST.decode()), {"site": {"key": "Web"}, "source": "https://example.com/news/a-boat-at-sea-1.234"}
+        for said, post, account, tag in (
+                ({"title": "Me at the zoo"}, youtube, "@jawed", "Me_at_the_zoo"),
+                ({"title": "Fantorangen - 1. Fantorangen Rød"}, youtube, None, "Fantorangen_1_Fantorangen_Rod"),
+                ({"title": "Roman’s vast reach / it's *big*?"}, youtube, None, "Romans_vast_reach_its_big"),
+                ({"title": "../../etc/passwd"}, youtube, None, "etc_passwd"),
+                ({"title": "1984"}, youtube, None, "1984"),
+                ({"title": "word " * 30}, youtube, None, "_".join(["word"] * 12)),
+                ({"title": "a" * 90}, youtube, None, "a" * 60),
+                ({"caption": "In 2026, we sent four astronauts around the Moon https://t.co/x"}, youtube, "@nasa", "In_2026_we_sent_four_astronauts_around_the_Moon"),
+                ({"title": "Видео 2"}, youtube, "@kanal", "kanal"),  # Not "2".
+                ({"title": "ビデオ"}, youtube, None, None),
+                ({}, youtube, "@nasa", "nasa"), ({}, youtube, None, None),
+                ({"title": "x36xhzz"}, web, None, "a_boat_at_sea_1"),  # What a player calls its list of pieces.
+                ({"title": "master"}, {**web, "source": "https://example.com/demo/"}, None, None),
+                ({}, {**web, "source": "https://example.com/news/index.html"}, None, None),
+                ({"title": "Brendan - Make It Clap"}, web, None, "Brendan_Make_It_Clap")):
+            with self.subTest(said=said):
+                self.assertEqual(save.title_tag(said, post, account), tag)
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_sound_with_a_title_is_known_again(self):
+        film, day = {"1.mp4": self.FILM + ["-c:a", "aac", "-ac", "2"]}, save.day()
+        for title, tag in (("Me at the zoo", "Me_at_the_zoo"), ("Is Planet X real", "Is_Planet_X_real")):  # "_X_" is how a tweet's name starts.
+            meta = {"title": title, "uploader_id": "@jawed"}
+            for naming, name in (("date", f"{day}_{tag}"), ("date-account", f"{day}_@jawed_{tag}"), ("account-date", f"@jawed_{day}_{tag}")):
+                with self.subTest(title=title, naming=naming), tempfile.TemporaryDirectory() as root:
+                    grab = lambda mode, meta=meta: self.grab(root, film, mode=mode, meta=meta, config=lambda: {**AS_IT_CAME(), "naming": naming})[0]
+                    first, video = grab("sound"), grab("url")
+                    self.assertEqual(Path(first["files"][0]).name, name + "_YT_jNQXAC9IVRw_Sound_01.m4a")
+                    # The video has the name it always had, and the sound isn't taken for it.
+                    self.assertEqual(Path(video["files"][0]).name, name.removesuffix("_" + tag) + "_YT_jNQXAC9IVRw_01.mp4")
+                    # Also when someone has given it another title since.
+                    for again in (grab("sound"), grab("sound", {**meta, "title": "Another"})):
+                        self.assertEqual((again["message"][:10], again["files"]), ("Already in", first["files"]))
+        with tempfile.TemporaryDirectory() as root:  # From before the title was in the name.
+            old = Path(root, f"{day}_YT_jNQXAC9IVRw_Sound_01.m4a")
+            old.write_bytes(b"sound")
+            self.assertEqual(self.grab(root, film, meta={"title": "Me at the zoo"})[0]["files"], [str(old)])
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_nothing_is_saved_without_sound(self):
