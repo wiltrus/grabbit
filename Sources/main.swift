@@ -186,8 +186,9 @@ func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]?
 
 /// The same, as a file for Aside's command line tool.
 func captureScript(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil) -> URL? {
-    let file = Config.supportFolder.appendingPathComponent(
-        files != nil ? "capture-file.js" : wholePage ? "capture-page.js" : moment ? "capture-moment.js" : "capture-run.js")
+    // Several downloads can ask for a file at the same time, so each of them has a script of its own.
+    let file = files != nil ? FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-aside-\(UUID().uuidString).js")
+        : Config.supportFolder.appendingPathComponent(wholePage ? "capture-page.js" : moment ? "capture-moment.js" : "capture-run.js")
     try? FileManager.default.createDirectory(at: Config.supportFolder, withIntermediateDirectories: true)
     guard let text = captureText(wholePage: wholePage, moment: moment, files: files),
           (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil else { return nil }
@@ -283,7 +284,10 @@ class Actions: NSObject {
 
     private func askAsideForFile(_ links: [String], done: @escaping (String?) -> Void) {
         guard let script = captureScript(files: links) else { return done(nil) }
-        askAside(script, for: 30) { done($0.link) }
+        askAside(script, for: 30) { answer in
+            try? FileManager.default.removeItem(at: script)
+            done(answer.link)
+        }
     }
 
     /// What Aside answered: the lines capture.js printed, or why there are none.

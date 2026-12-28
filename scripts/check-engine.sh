@@ -18,3 +18,8 @@ swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) scripts/previe
 SIGNED_HOME=$PWD/build/obj/signed-home
 rm -rf "$SIGNED_HOME"; mkdir -p "$SIGNED_HOME"
 CFFIXED_USER_HOME=$SIGNED_HOME build/obj/signed-check "$PWD/build/obj/host-check"
+
+# What Aside is asked to fetch. That part is cut out of main.swift, which starts the app.
+{ print 'import Foundation\nlet resources = CommandLine.arguments[1]'; sed -n '/^func capture/,/^}/p' Sources/main.swift } > build/obj/capture.swift
+swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) build/obj/capture.swift scripts/preview/aside/main.swift -o build/obj/aside-check
+CFFIXED_USER_HOME=$SIGNED_HOME build/obj/aside-check "$PWD"
