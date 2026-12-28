@@ -1505,6 +1505,46 @@ class PageAgain(unittest.TestCase):
                 [t.start() for t in threads], [t.join() for t in threads]
                 self.assertEqual([w for _, w in order] == ["in", "out", "in", "out"], apart, order)
 
+    def test_a_radio_station_is_a_live_stream(self):
+        """It sends sound for as long as someone listens, as some cameras do with pictures. Fetched, it would go on for three hours."""
+        heads = {"/radio": {"Content-Type": "audio/mpeg", "icy-br": "128"}, "/camera": {"Content-Type": "multipart/x-mixed-replace; boundary=x"},
+                 "/file": {"Content-Type": "audio/mpeg", "icy-name": "Radio", "Content-Length": "40014"}}
+
+        class Station(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                for name, value in heads[self.path].items():
+                    self.send_header(name, value)
+                self.end_headers()
+                with contextlib.suppress(OSError):  # Grabbit hung up.
+                    self.wfile.write(b"ID3\3\0\0\0\0\0\0\xff\xfb\x90\x64")
+                    for _ in range(4 if self.path == "/file" else 100):
+                        self.wfile.write(bytes(10000))
+                        time.sleep(.1)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Station)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        post = save.generic("https://example.com/p1.mp3#grabbit-from=https%3A%2F%2Fexample.com%2F")
+        for path, reason in (("/radio", "live"), ("/camera", "live"), ("/file", None)):
+
+            def commands(post, tmp, config):
+                Path(tmp, "f").mkdir()
+                return [(["/usr/bin/curl", "-q", "-fsS", "-o", tmp + "/f/download", f"http://127.0.0.1:{server.server_port}{path}"], "f"),
+                        (["/bin/sh", "-c", "echo 'ERROR: yt-dlp was asked too' >&2; exit 1"], "v")], []
+
+            with self.subTest(path), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "build_commands", commands), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                began = time.monotonic()
+                answer = save.download(post)
+                self.assertEqual((answer["ok"], answer["reason"], len(list(Path(tmp).iterdir()))), (not reason, reason, 0 if reason else 1), answer)
+                self.assertLess(time.monotonic() - began, 5)
+
     def test_a_live_stream_is_explained(self):
         script = "echo '[download] x does not pass filter (!is_live), skipping ..'"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \

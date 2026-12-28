@@ -1791,10 +1791,28 @@ def download_sizes(tmp):
             yield stat.st_ino, stat.st_size
 
 
+def last_answer(answer):
+    """What the server that has the file said. The ones before it sent curl on."""
+    return re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]
+
+
+# How a radio station answers, and a camera that sends one picture after the other.
+NO_END = re.compile(r"^icy-(?:br|name|genre):|^content-type: *multipart/x-mixed-replace", re.I | re.M)
+LIVE = "does not pass filter (!is_live)"  # In the words of yt-dlp, which only sees it for some.
+
+
+def never_ends(answer):
+    """Whether what curl fetches goes on until someone stops it."""
+    with contextlib.suppress(OSError):
+        last = last_answer(answer)
+        return bool(NO_END.search(last)) and not re.search(r"^content-length:", last, re.I | re.M)
+    return False
+
+
 def arrived(answer, file):
     """How much of a file curl has fetched, in percent. Only the server's answer says how large it is, and not all do."""
     try:
-        last = re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]  # The ones before it sent curl on.
+        last = last_answer(answer)
         size = re.search(r"^content-length: *(\d+)", last, re.I | re.M)
         if not size or not re.match(r"HTTP/\S+ 2", last) or re.search(r"^content-encoding:", last, re.I | re.M):
             return None
@@ -1861,6 +1879,8 @@ def run_download(cmd, tmp, deadline):
             if proc.poll() is not None:
                 progress()
                 return proc.returncode, deadline, output()
+            if file and never_ends(answer):
+                return 1, deadline, LIVE
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=output().encode())
@@ -4188,6 +4208,8 @@ def download(post):
                         deadline = time.monotonic() + IDLE_SECONDS
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob(SHOWN))):
                         break
+                if sub == "f" and err == LIVE:  # yt-dlp would fetch it for as long as it's allowed to.
+                    return result(False, explain([err], [])[1], reason="live", **about)
                 if sub == "f" and code == 28 and post.get("referer"):  # It took too long.
                     raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=err.encode())
                 if sub == "s":
@@ -4420,7 +4442,7 @@ def download(post):
     if cookie_problem:
         errors.insert(0, cookie_problem)
     if post.get("live"):
-        errors.append("does not pass filter (!is_live)")
+        errors.append(LIVE)
     if not ROOT.is_dir():  # The drive was taken out, and each downloader has its own words for that.
         return result(False, NO_FOLDER, reason="folder", **about)
     reason, message = explain(errors, missing)
