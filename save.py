@@ -1763,7 +1763,7 @@ def downloader(cmd, tmp, out, errors):
         if proc is not None and proc.poll() is None:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # What macOS says about one that has just ended by itself.
                 pass
             proc.wait()
 

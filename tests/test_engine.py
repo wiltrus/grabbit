@@ -273,6 +273,14 @@ class Progress(unittest.TestCase):
                     child.kill()
                     child.wait()
 
+    def test_cancel_just_as_the_download_ends(self):
+        # macOS then says that Grabbit isn't allowed to stop it. That came instead of the cancel, and the next tool was started.
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(save.Stopped):
+            with save.downloader(["/usr/bin/true"], tmp, None, None) as proc:
+                time.sleep(0.3)
+                proc.poll = lambda: None  # It hadn't ended when Grabbit looked.
+                raise save.Stopped()
+
     def test_cancel_while_reading_the_login(self):
         # Reading cookies can wait for the Keychain, and goes on without them after an error.
         with mock.patch.object(save, "has_cookies", return_value=True), \
