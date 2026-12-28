@@ -170,6 +170,11 @@ class Which(unittest.TestCase):
         self.assertIsNone(self.pick(parts))
         self.assertIsNone(self.pick(parts, place=4))
         self.assertIsNone(self.pick(parts, shown="https://scontent.cdninstagram.com/v/another_18676285000000000_picture_n.jpg"))
+        # Number 3, and the site only told about one of them. That can be any of them, unless the picture is the same.
+        self.assertIsNone(self.pick(parts[:1], place=3, shown=SITES["instagram"][2][3]))
+        self.assertEqual(self.pick(parts[:1], place=1)["number"], 1)
+        self.assertEqual(self.pick(parts[1:2], place=3, shown=SITES["instagram"][2][2])["number"], 1)
+        self.assertEqual(self.pick(parts[:1], place=3, pointed=False)["number"], 1)
         # A link says it's number 9 of 3: then it's the post.
         self.assertEqual(self.pick(parts, place=9, pointed=False), save.ALL)
 

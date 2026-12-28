@@ -3524,9 +3524,9 @@ def part_of(links, kind=None):
 def which(parts, one):
     """The one of these that was pointed at, counted from 0, or None when that can't be told. The picture itself is the
     surest, and only by a name that none of the others has. Then its place in the post."""
-    if len(parts) == 1:
-        return 0
     own = names_in([one["shown"]]) if one["shown"] else set()
+    if len(parts) == 1:  # Unless it was number three, and the site only told about one.
+        return 0 if one["place"] < 2 or not one["pointed"] or own & parts[0]["names"] else None
     found = [i for i, part in enumerate(parts) if own & part["names"].difference(*(x["names"] for x in parts if x is not part))]
     if len(found) == 1:
         return found[0]
