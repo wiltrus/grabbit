@@ -595,6 +595,7 @@ SIZED_BY_PATH = [
     (r"\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"=[\w-]+(?:=[\w,-]+)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
+    (r"uploads\d*\.wikiart\.org", r"^(/.+\.\w+)!\w+\.\w+$", r"\1"),
     (r"media\.tate\.org\.uk", r"^(/art/images/work/.+)_\d+(\.jpg)$", r"\1_10\2"),
     (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),
     (r"cdn\.mos\.cms\.futurecdn\.net", r"^(?:/v2/[^/]+)?(/\w{18,26}?)(?:-\d+-\d+)?(\.\w+)(?:\.webp)?$", r"\1\2"),  # TechRadar, PC Gamer …
