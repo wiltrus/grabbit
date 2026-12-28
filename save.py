@@ -1489,6 +1489,8 @@ FAILURES = [
      "The site doesn't show this in the country you are in."),
     ("private", r"private|members only|only available to|not available in your",
      "This post is private or not available to you."),
+    # TikTok, before gallery-dl adds that there were no results.
+    ("missing", r"Requested \w+ not available", "The post is gone or unavailable."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),

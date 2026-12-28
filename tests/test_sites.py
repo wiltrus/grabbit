@@ -198,6 +198,8 @@ class Cookies(unittest.TestCase):
         self.assertEqual(save.explain(gone, [])[0], "missing")
         # A login problem stays a login problem.
         self.assertEqual(save.explain(["No results for https://x.com/a", "HttpError: '401 Unauthorized'"], [])[0], "login")
+        gone = "[tiktok][error] https://www.tiktok.com/@a/video/7: Requested post not available\n[tiktok][info] No results for https://www.tiktok.com/@a/video/7"
+        self.assertEqual(save.explain([gone, "ERROR: [TikTok] 7: Your IP address is blocked from accessing this post"], [])[0], "missing")
 
     def test_letters_in_a_video_id_are_not_drm(self):
         text = "ERROR: [youtube] a1DrmXyz_90: Video unavailable"
