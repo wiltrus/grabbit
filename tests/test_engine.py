@@ -1774,6 +1774,20 @@ for player in eval(sys.argv[1]):
                 answer = save.download(save.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw"))
             self.assertEqual((answer["ok"], answer["reason"], len(made)), (ok, reason, 0 if then is None else 1))
 
+    def test_a_silent_network_is_said_once(self):
+        """Without an answer from YouTube, the usual way isn't tried as well. It is when a video stops halfway."""
+        for first, ok, times in (("exec sleep 9", False, 0), ("mkdir v; echo half > v/1.part; exec sleep 9", True, 1)):
+            made = []
+            def usual():
+                made.append(1)
+                return ["/bin/sh", "-c", "mkdir v && printf '\\0film' > v/1.mp4"]
+            commands = [(["/bin/sh", "-c", first, *save.UNASKED], "v"), (usual, "v")]
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=(commands, [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
+                    mock.patch.multiple(save, YOUTUBE_START_SECONDS=0.5, START_SECONDS=0.5, IDLE_SECONDS=0.5, load_config=AS_IT_CAME, needs_conversion=lambda path: False):
+                answer = save.download(save.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw"))
+            self.assertEqual((answer["ok"], answer["reason"], len(made)), (ok, None if ok else "timeout", times))
+
     def test_the_site_itself_is_tried_first(self):
         for link, name in (("https://x.com/NASA/status/1", "twitter"), ("https://www.tiktok.com/@nasa/video/7720719284049022221", "tiktok"),
                            ("https://tv.nrk.no/program/MSUS23030415", "nrk"), ("https://vimeo.com/1231885912", "vimeo")):

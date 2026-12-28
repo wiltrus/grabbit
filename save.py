@@ -4121,7 +4121,8 @@ def download(post):
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
-                if sub in "ms" or unasked(cmd):
+                # When not even the quick way to YouTube got an answer, the other one won't either.
+                if sub in "ms" or unasked(cmd) and any((Path(tmp) / "v").glob("*")):
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 code, err = 1, (e.stderr or b"").decode(errors="replace")
