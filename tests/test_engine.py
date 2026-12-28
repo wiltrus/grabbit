@@ -140,6 +140,9 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in({"uploader_id": "ola@example.net", "uploader": "ola@example.net", "creator": "Ola Nordmann"}), "Ola Nordmann")
         self.assertEqual(save.account_in({"uploader_id": "@ola@example.social"}), "@ola@example.social")
         self.assertEqual(save.account_in({"uploader_id": "https://example.com/person", "channel": "person"}), "person")
+        # Cut in the middle of an emoji. The whole one stays.
+        self.assertEqual(save.account_in({"uploader": "Kari \U0001f600 \ud83d"}), "Kari \U0001f600")
+        self.assertEqual(save.account_in({"uploader_id": "\ud83d", "uploader": "Kari"}), "Kari")
         self.assertEqual(save.account_in({}), None)
         self.assertEqual(save.account_in(["not", "a", "dict"]), None)
 

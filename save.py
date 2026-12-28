@@ -1356,7 +1356,8 @@ def account_in(meta):
             value = value.get("username") or value.get("handle") or value.get("name") or value.get("nick")
         if not isinstance(value, str):
             continue
-        value = " ".join(value.split())
+        # A site can cut a long name in the middle of an emoji. The app can't read an answer with half a letter in it.
+        value = " ".join(UNWRITABLE.sub("", value).split())
         if (not value or value.isdigit() or value in ("NA", "[deleted]") or "://" in value
                 or re.fullmatch(r"UC[\w-]{22}|[^@\s]+@[^@\s]+\.\w+", value)):  # The Internet Archive has people's email addresses.
             continue
