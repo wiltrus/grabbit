@@ -6,7 +6,7 @@ Everything Grabbit does, in detail. The short version is on the [front page](../
 
 ## Get it
 
-1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple M-series chip, otherwise **Intel**.
+1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple chip, otherwise **Intel**.
 2. Open the file, drag Grabbit onto **Applications**, then open Grabbit from Applications.
 3. Your Mac stops it the first time, because Apple hasn’t checked Grabbit. If you trust the download, click **Done**, go to System Settings → **Privacy & Security**, scroll down and click **Open Anyway**. Click it once more and type your Mac password. The window you dragged Grabbit from shows the three steps.
 4. Follow the short welcome: choose a folder and connect your browser. You can skip the browser.
