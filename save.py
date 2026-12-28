@@ -1040,7 +1040,7 @@ def read_once():
             for x in old:  # What was kept can be the reason. Read it again.
                 x.unlink(missing_ok=True)
             answers = list(solve(self, requests))
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, StopIteration):  # Nothing to solve.
             folder = next(iter(kept)).parent
             for x in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime)[:-{PLAYERS_KEPT}]:
                 x.unlink(missing_ok=True)
@@ -1246,6 +1246,8 @@ def ytdlp_command():
         # yt-dlp enables only Deno by default. Select our signed runtime explicitly,
         # including when using an updated copy of yt-dlp in Application Support.
         cmd += ["--no-js-runtimes", "--js-runtimes", "quickjs:" + str(HERE / "bin/qjs")]
+    if cmd:  # In Grabbit's own folder, so that it goes when Grabbit does.
+        cmd += ["--cache-dir", str(SUPPORT / "cache")]
     return cmd
 
 

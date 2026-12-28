@@ -58,6 +58,7 @@ class Bundle(unittest.TestCase):
             self.assertIn(str(folder / "vendor"), cmd)
             i = cmd.index("--no-js-runtimes")
             self.assertEqual(cmd[i+1:i+3], ["--js-runtimes", "quickjs:" + str(self.app / "bin/qjs")])
+            self.assertEqual(cmd[cmd.index("--cache-dir") + 1], str(self.support / "cache"))  # Goes when Grabbit is removed.
             self.assertNotIn("--cookies-from-browser", cmd)
 
     def test_app_update_wins_over_older_or_broken_tools(self):

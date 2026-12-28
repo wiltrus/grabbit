@@ -1733,7 +1733,7 @@ class Solver(EJSBaseJCP):
         if player.endswith("never"): return '{"type": "error", "error": "no"}'
         return json.dumps({"type": "result", "responses": [{"type": "result", "data": {"a": "b"}}], "preprocessed_player": player})
 for player in eval(sys.argv[1]):
-    try: print([x.response.output.results for x in Solver()._real_bulk_solve([JsChallengeRequest(JsChallengeType.N, NChallengeInput(player, ["a"]))])], end=" ")
+    try: print([x.response.output.results for x in Solver()._real_bulk_solve([JsChallengeRequest(JsChallengeType.N, NChallengeInput(player, ["a"]))] * bool(player))], end=" ")
     except Exception as e: print(type(e).__name__, end=" ")
     print(*Solver.asked); Solver.asked.clear()
 """
@@ -1752,6 +1752,7 @@ for player in eval(sys.argv[1]):
                 self.assertEqual(run.returncode, 0, run.stderr)
                 return run.stdout.splitlines()
 
+            self.assertEqual(solve(""), ["[] "])  # Nothing it knows how to solve.
             self.assertEqual(solve("one", "one"), [right + " read", right + " kept"])
             self.assertEqual(solve("one", "two"), [right + " kept", right + " read"])  # Also the next time Grabbit is asked.
             # When what was kept is of no use, the player is read again.
