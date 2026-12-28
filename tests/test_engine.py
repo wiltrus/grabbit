@@ -1599,14 +1599,14 @@ def request(self, url, **more):
 facebook.FacebookExtractor.request = request
 """
 
-    def facebook(self, link, gone="", owner='"owner":{"__typename":"User","name":"NASA"'):
+    def facebook(self, link, gone="", owner='"owner":{"__typename":"User","name":"NASA"', more=()):
         """What gallery-dl finds there, what it asked for, and how long it took."""
         vendor = Path(sys.executable).parents[3] / "vendor"
         if not (vendor / "gallery_dl").is_dir():
             self.skipTest("only with the Python and the gallery-dl inside Grabbit")
         with tempfile.TemporaryDirectory() as tmp:
             began = time.monotonic()
-            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.FACEBOOK + save.TOGETHER), str(vendor), "--config-ignore", "-j", link],
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.FACEBOOK + save.TOGETHER), str(vendor), "--config-ignore", "-j", *more, link],
                                  capture_output=True, text=True, env={"HOME": tmp, "ASKED": tmp + "/asked", "GONE": gone, "OWNER": owner})
             took = time.monotonic() - began
             asked = [x.removeprefix("https://www.facebook.com") for x in Path(tmp, "asked").read_text().splitlines()]
@@ -1627,6 +1627,11 @@ facebook.FacebookExtractor.request = request
         # When Facebook wants a login, that is said after the four that were on their way, and not after forty.
         found, asked, _ = self.facebook(link + "&photos=" + ",".join(map(str, range(1, 40))), gone="all")
         self.assertEqual((found, len(asked) <= 7), ([], True), asked)
+
+    def test_one_picture_of_a_facebook_post_leaves_the_pages_after_it(self):
+        link = "https://www.facebook.com/media/set/?set=pcb.5&photos=" + ",".join(map(str, range(1, 40)))
+        found, asked, _ = self.facebook(link, more=["--range", "2"])
+        self.assertEqual((found, sorted(re.findall(r"fbid=(\d+)", " ".join(asked))), len(asked)), ([("https://a.example/2.jpg", 2)], ["1", "2", "3"], 4))
 
     def test_one_picture_on_facebook_takes_one_page(self):
         link = "https://www.facebook.com/photo/?fbid=4"
