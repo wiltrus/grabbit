@@ -526,7 +526,7 @@ LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.o
 # or the largest size, best first. One that starts with "//" is on another host, and one that ends with "?" keeps the query.
 SIZED_BY_PATH = [
     (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com|i\.gr-assets\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb and Goodreads.
-    (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
+    (r"images\.(?:finncdn\.no|blocketcdn\.se|dbastatic\.dk)|img\.tori\.net", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
     (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
     (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
     (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
