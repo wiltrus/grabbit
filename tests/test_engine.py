@@ -1589,16 +1589,20 @@ facebook.FacebookExtractor.request = request
 
     def test_youtube_is_asked_the_quick_way_first(self):
         link = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
-        for config in ({}, {"cookiesFrom": "chrome"}, {"quality": "best"}):
+        for config, way in (({}, save.UNASKED), ({"cookiesFrom": "chrome"}, save.UNASKED), ({"quality": "best"}, save.UNASKED_BEST)):
             (quick, _, _), (usual, _, later) = self.commands(link, config)
-            self.assertEqual((quick[-3:], later), ([*save.UNASKED, link], True))  # The login isn't read until it's needed.
-            self.assertEqual([x for x in quick if x not in save.UNASKED], [x for x in usual if x not in ("--cookies", "c.txt")])
+            self.assertEqual((quick[-3:], later), ([*way, link], True))  # The login isn't read until it's needed.
+            self.assertEqual([x for x in quick if x not in way], [x for x in usual if x not in ("--cookies", "c.txt")])
             self.assertEqual("--cookies" in usual, "cookiesFrom" in config)
+            self.assertEqual((save.unasked(quick), save.unasked(usual)), (True, False))
+        # The iPhone app has no film above 1080p, but all of the sound.
+        (quick, *_), _ = self.commands(link, {"quality": "best"}, only_sound=True)
+        self.assertEqual(quick[-3:-1], save.UNASKED)
         # With a login, the best can be something only that gives.
         (only, *_), = self.commands(link, {"quality": "best", "cookiesFrom": "chrome"})
-        self.assertTrue("--cookies" in only and not set(save.UNASKED) & set(only))
+        self.assertTrue("--cookies" in only and not save.unasked(only))
         (only, *_), = [c for c in self.commands("https://vimeo.com/1231885912") if c[1] == "v"]
-        self.assertFalse(set(save.UNASKED) & set(only))
+        self.assertFalse(save.unasked(only))
 
     def test_what_the_quick_way_says_does_not_count(self):
         """It has no login and few videos for children. The usual way answers for both, and is only made ready when it's needed."""

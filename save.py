@@ -3652,8 +3652,9 @@ def build_commands(post, tmp, config):
                             + args + [*more, link])
 
                 # With a login, the best can be something only that gives.
-                if post["site"].get("key") == "YT" and (config.get("quality", "compatible") == "compatible" or not config.get("cookiesFrom")):
-                    commands.append((film(*UNASKED), "v"))
+                compatible = config.get("quality", "compatible") == "compatible"
+                if post["site"].get("key") == "YT" and (compatible or not config.get("cookiesFrom")):
+                    commands.append((film(*(UNASKED if compatible or post.get("only_sound") else UNASKED_BEST)), "v"))
                     commands.append((lambda film=film: film(*login()), "v"))
                 else:
                     commands.append((film(*login()), "v"))
@@ -3661,8 +3662,18 @@ def build_commands(post, tmp, config):
 
 
 # yt-dlp asks YouTube as two apps, a television's and Apple Vision's. The first makes it solve a puzzle that takes four
-# seconds. The other has the same films, except the few that need a login or are made for children.
-UNASKED = ["--extractor-args", "youtube:player_client=visionos"]
+# seconds. The other has the same films, except those that need a login or are made for children. When it says no,
+# yt-dlp goes on to a player with a puzzle of its own (web_embedded), and there the usual way is better. It also asks
+# an iPhone app, which has the children's films without a puzzle, but none above 1080p.
+UNASKED = ["--extractor-args", "youtube:player_client=visionos,-web_embedded"]
+UNASKED_BEST = [UNASKED[0], UNASKED[1] + ",-ios_producer"]
+
+
+def unasked(cmd):
+    """True for the quick way to a video from YouTube. What that says about a video doesn't count: there is another way."""
+    return any(x.startswith(UNASKED[1]) for x in cmd)
+
+
 # yt-dlp otherwise leaves out the pieces of a video that don't come, and calls that a success.
 WHOLE = "--abort-on-unavailable-fragments"
 LOST_PIECE = r"fragment \d+ not found"
@@ -3893,7 +3904,7 @@ def download(post):
                     if best != post["media"]:
                         commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
                     continue
-                if code and set(UNASKED) <= set(cmd):  # The next one says what is wrong.
+                if code and unasked(cmd):  # The next one says what is wrong.
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 errors.append(err)
@@ -3909,7 +3920,7 @@ def download(post):
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
-                if sub in "ms" or set(UNASKED) <= set(cmd):
+                if sub in "ms" or unasked(cmd):
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 code, err = 1, (e.stderr or b"").decode(errors="replace")
