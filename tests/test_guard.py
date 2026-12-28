@@ -244,8 +244,8 @@ class Downloaders(Guarded):
     def test_locked_pieces(self):
         """Films locked with an ordinary key. macOS unlocks them, so that ffmpeg isn't needed (here there is none)."""
         film, key = PIECE * 500, bytes(range(16))
-        def locked(path, iv, where="http://8.8.8.8/key", tag=""):
-            piece = subprocess.run(["/usr/bin/openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", iv.hex()], input=film, capture_output=True).stdout
+        def locked(path, iv, where="http://8.8.8.8/key", tag="", film=film, more=()):
+            piece = subprocess.run(["/usr/bin/openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", iv.hex(), *more], input=film, capture_output=True).stdout
             self.web.pages[f"/{path}.ts"] = "video/mp2t", piece
             self.web.pages[f"/{path}.m3u8"] = "application/vnd.apple.mpegurl", (
                 f'#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI="{where}"{tag}\n'
@@ -264,6 +264,14 @@ class Downloaders(Guarded):
         self.assertEqual(self.ytdlp("http://8.8.8.8/longer.m3u8", "--fixup", "never").returncode, 0)
         self.assertEqual((self.folder / "v.mp4").read_bytes(), film + PIECE * 50)
         (self.folder / "v.mp4").unlink()
+        # Not filled in at the end, as a few do. It comes whole.
+        for start, end in (b"G", b"a"), (b"ID3", b"\0"), (b"\xff\xf1", b"a"), (b"\0\0", b"\0"):
+            with self.subTest(start=start):
+                whole = start + bytes(range(256)) * 9 + end * (16 - len(start))
+                locked("bare", bytes(16), film=whole, more=["-nopad"])
+                run = self.ytdlp("http://8.8.8.8/bare.m3u8", "--fixup", "never")
+                self.assertEqual((run.returncode, (self.folder / "v.mp4").read_bytes()), (0, whole + PIECE * 50), run.stderr)
+                (self.folder / "v.mp4").unlink()
         self.web.pages["/another"] = "application/octet-stream", b"another key here"
         for where in ("page", "another"):
             locked("wrong", bytes(16), "http://8.8.8.8/" + where)

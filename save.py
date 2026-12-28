@@ -995,10 +995,13 @@ if missing:
         size, out = ctypes.c_size_t(len(data)), ctypes.create_string_buffer(len(data))
         if cipher(1, 0, 0, bytes(key), ctypes.c_size_t(len(key)), bytes(iv), bytes(data), size, out, size, ctypes.byref(size)):
             raise ValueError("The key doesn't fit.")
-        # With the wrong key it ends in anything, and not in how much was filled in. Nor does it start like a film.
-        if out.raw[-1:] > b"\\x10" and out.raw[:1] not in (b"G", b"\\0"):
+        # It ends in how much was filled in: 1 to 16. With the wrong key it ends in anything, and starts in anything. Some don't
+        # fill in, and then yt-dlp gets something to take away.
+        if b"\\0" < out.raw[-1:] <= b"\\x10":
+            return out.raw
+        if out.raw[:1] not in (b"G", b"\\0", b"I", b"\\xff"):  # What films and sounds start with.
             raise ValueError("The key doesn't fit.")
-        return out.raw
+        return out.raw + b"\\x10" * 16
     fragment.aes_cbc_decrypt_bytes, hls.Cryptodome = unlock, types.SimpleNamespace(AES=True)
 """
 
