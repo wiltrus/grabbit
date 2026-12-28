@@ -1264,7 +1264,7 @@ def account_in(meta):
             continue
         value = " ".join(value.split())
         if (not value or value.isdigit() or value in ("NA", "[deleted]") or "://" in value
-                or re.fullmatch(r"UC[\w-]{22}", value)):
+                or re.fullmatch(r"UC[\w-]{22}|[^@\s]+@[^@\s]+\.\w+", value)):  # The Internet Archive has people's email addresses.
             continue
         return value[:80]
     return None
@@ -1295,8 +1295,8 @@ def account_from(tmp, sub=None):
 
 def account_in_link(url):
     """The account in a link like threads.com/@natgeo/post/abc. A page reader gets no metadata."""
-    m = re.search(r"/@([\w.-]+)(?:@[\w.-]+)?/", urlsplit(url).path)
-    return m[1] if m else None
+    m = re.search(r"/@([\w.-]+)(?:@[\w.-]+)?/|^/profile/([\w-]+\.[\w.-]+)/post/", urlsplit(url).path)  # The last one is Bluesky.
+    return m and (m[1] or m[2])
 
 
 # ---------------------------------------------------------------- file names
@@ -1493,17 +1493,20 @@ FAILURES = [
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("blocked", r"blocked by network security",
      "Reddit is turning Grabbit away. In Grabbit's settings, pick the browser you're logged in to Reddit with."),
+    # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
+    ("hidden", r"The site only answered with its login page", "The post is gone, or only for those who are logged in."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
-    ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
+    ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age|log into an account",
      "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
     # 451 is what many American papers answer in Europe.
     ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),
-    ("private", r"private|members only|only available to|not available in your",
+    ("private", r"private|members.only|protected by a password|only available to|not available in your",
      "This post is private or not available to you."),
-    # TikTok, before gallery-dl adds that there were no results.
-    ("missing", r"Requested \w+ not available", "The post is gone or unavailable."),
+    # Said about the post itself. What comes after it is from a tool that knew less.
+    ("missing", r"Requested \w+ not available|Video not available, status code|^\[\w+\]\[error\] HttpError: '404 Not Found' for",
+     "The post is gone or unavailable."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
@@ -1552,7 +1555,7 @@ def explain(errors, missing_tools):
     text = re.sub(r"https?://[^\s'\"<>]+", lambda m: "log in" if LOGIN_PAGE.search(m[0]) else "", text)
     text = re.sub(LOST_PIECE + "|ffprobe not found", "", text)
     for reason, pattern, message in FAILURES:
-        if re.search(pattern, text, re.I):
+        if re.search(pattern, text, re.I | re.M):
             return reason, message
     if said := SAID.search(text):
         words = textwrap.shorten(re.sub(r"<[^>]*>", " ", said[2]).strip(". "), 140, placeholder="…")
@@ -3081,6 +3084,7 @@ def reddit_media(text, url):
 
 
 FACEBOOK_POST = re.compile(r"/posts/(pfbid\w+|\d+)$")
+MORE_FILMS = "&more"  # At the end of a link to the first of a post's videos, for download(). Facebook doesn't mind.
 
 
 def facebook_story(text, source):
@@ -3149,7 +3153,7 @@ def facebook_post(source, jar):
         number, pictures, videos = told or facebook_story(text, source)
         if pictures is None:
             continue
-        video = "https://www.facebook.com/watch/?v=" + videos[0] if videos else ""
+        video = "https://www.facebook.com/watch/?v=" + videos[0] + (MORE_FILMS if len(videos) > 1 else "") if videos else ""
         if len(pictures) == 1:
             return number, "https://www.facebook.com/photo/?fbid=" + pictures[0], video
         if pictures and number:
@@ -3369,6 +3373,8 @@ WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
 LOGIN_FIRST = re.compile(r"login_required|blog_auth")
+# And Threads and LinkedIn, also for one that is gone.
+SENT_AWAY = re.compile(r"https://www\.(?:threads\.(?:com|net)/login|linkedin\.com/(?:signup|login|authwall|uas/login))\b")
 # For a post with several: what a page may show of each one instead of the file, like the still of a video. In the same order.
 STILLS = {"threads": lambda text, url: [images for videos, images in threads_items(text, url)],
           "mastodon": lambda text, url: [[item["preview_url"]] if isinstance(item.get("preview_url"), str) else []
@@ -3428,6 +3434,9 @@ def page_main(args):
             return 1
         if LOGIN_FIRST.search(landed):
             print("The site wants you to log in to see this", file=sys.stderr)
+            return 1
+        if not login and SENT_AWAY.match(landed):
+            print("The site only answered with its login page", file=sys.stderr)
             return 1
         page.write_text(text)
         try:
@@ -3501,6 +3510,12 @@ def asked_one(url, site):
             "video": "&grabbit-video" in extras or not extras and "/video" in said[0], "pointed": bool(extras)}
 
 
+# Words in an address that say which size it is, or what the folder is for: s2048x3072, image-shrink_1280, t51.82787-15.
+# A stranger can have the same, and then it would be taken for a picture of the post. Thirteen letters can be a name on
+# Reddit: those have thirteen letters or numbers, and one in seventy has no number.
+NO_NAME = re.compile(r"[a-z]{0,2}\d{2,4}x\d{2,4}(?:_\w{1,4})*|\d{4,6}-\d{1,2}|(?![a-z]{13}$)[a-z]+(?:[-_][a-z]+)*(?:_\d{2,4}(?:_[a-z]+)?)*")
+
+
 def names_in(links):
     """What tells a picture from others in the addresses of it. A site has it in many sizes, and the name of the file,
     or a long number on the way to it, is the same in all of them."""
@@ -3510,6 +3525,8 @@ def names_in(links):
         # ArtStation and Mastodon write the number 105035100 as 105/035/100.
         path = re.sub(r"(?<=\d)/(?=\d{3}/)", "", unquote(u.path)) + "/" + "".join(parse_qs(u.query).get("cid", []))  # Bluesky.
         for name in re.findall(r"[\w-]{8,}", path):
+            if NO_NAME.fullmatch(name):
+                continue
             found.add(name)
             # Reddit puts the title in front of it in some.
             found.update(x for x in re.findall(r"[^\W_]{10,}", name) if re.search(r"\d", x) and re.search(r"[a-z]", x, re.I))
@@ -3524,9 +3541,9 @@ def part_of(links, kind=None):
 def which(parts, one):
     """The one of these that was pointed at, counted from 0, or None when that can't be told. The picture itself is the
     surest, and only by a name that none of the others has. Then its place in the post."""
-    if len(parts) == 1:
-        return 0
     own = names_in([one["shown"]]) if one["shown"] else set()
+    if len(parts) == 1:  # Unless it was number three, and the site only told about one.
+        return 0 if one["place"] < 2 or not one["pointed"] or own & parts[0]["names"] else None
     found = [i for i, part in enumerate(parts) if own & part["names"].difference(*(x["names"] for x in parts if x is not part))]
     if len(found) == 1:
         return found[0]
@@ -3925,8 +3942,11 @@ def download(post):
         only_sound = post.get("only_sound")
         wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
         cant_tell = lambda: result(False, CANT_TELL, reason="which", **about)
-        if one and one["video"] and facebook and len({sub for _, sub in commands}) > 1:
+        if one and one["video"] and facebook and (len({sub for _, sub in commands}) > 1 or links.get("v", "").endswith(MORE_FILMS)):
             return cant_tell()  # Its pictures and its videos are fetched apart, and nothing says which video it is.
+        # A post that yt-dlp is asked about first is one video, and that is here.
+        if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
+            return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.

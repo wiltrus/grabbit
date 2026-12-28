@@ -170,6 +170,11 @@ class Which(unittest.TestCase):
         self.assertIsNone(self.pick(parts))
         self.assertIsNone(self.pick(parts, place=4))
         self.assertIsNone(self.pick(parts, shown="https://scontent.cdninstagram.com/v/another_18676285000000000_picture_n.jpg"))
+        # Number 3, and the site only told about one of them. That can be any of them, unless the picture is the same.
+        self.assertIsNone(self.pick(parts[:1], place=3, shown=SITES["instagram"][2][3]))
+        self.assertEqual(self.pick(parts[:1], place=1)["number"], 1)
+        self.assertEqual(self.pick(parts[1:2], place=3, shown=SITES["instagram"][2][2])["number"], 1)
+        self.assertEqual(self.pick(parts[:1], place=3, pointed=False)["number"], 1)
         # A link says it's number 9 of 3: then it's the post.
         self.assertEqual(self.pick(parts, place=9, pointed=False), save.ALL)
 
@@ -177,6 +182,19 @@ class Which(unittest.TestCase):
         cover = "https://i.pinimg.com/736x/9d/bf/cd/9dbfcddbe56af32c187ebd71a9f328ca.jpg"
         story = [save.part_of([f"https://v1.pinimg.com/videos/mc/hls/b707094737465004380648820255f7a{n}.m3u8", cover], "video") for n in range(3)]
         self.assertIsNone(self.pick(story, shown=cover, video=True))
+
+    def test_a_size_is_not_a_name(self):
+        """A picture from another post, which Tumblr shows below this one. Both have a folder called s2048x3072."""
+        stranger = "https://64.media.tumblr.com/6a7eaa92184ef92aa941b8383dce7ca4/f614df2607a4953f-c2/s2048x3072/5662589f8898cc03807e2c9f7d6ec07f48fc151d.jpg"
+        parts = [save.part_of([x]) for x in SITES["tumblr"][1]]
+        self.assertIsNone(self.pick(parts, shown=stranger))
+        linkedin = [save.part_of([x]) for x in (SITES["linkedin"][1][0], SITES["linkedin"][1][1].replace("shrink_1280", "shrink_800"))]
+        self.assertIsNone(self.pick(linkedin, shown="https://media.licdn.com/dms/image/v2/D4E10AQXXXXXXXXXXXXX/image-shrink_800/B4EaXXXXXXXXXX-/0/1700000000000?e=9"))
+        for names in (save.names_in([stranger]), save.names_in(SITES["linkedin"][1])):
+            self.assertFalse([x for x in names if "x3072" in x or "shrink" in x])
+        # What Reddit calls a picture can be letters only. Longer and shorter words are names of folders.
+        self.assertEqual(save.names_in(["https://preview.redd.it/qwertyuiopasd.jpg?width=640"]), {"qwertyuiopasd"})
+        self.assertEqual(save.names_in(["https://files.example/media_attachments/attachments/communications/a.jpg"]), set())
 
     def test_a_video_among_pictures(self):
         picture, video = (save.part_of([x]) for x in SITES["x"][1])
@@ -320,10 +338,31 @@ mkdir -p g; '''
         # It is the whole post, and nothing is missing.
         self.assertEqual(self.grab(self.post, ON, files=self.pictures[:1])["message"], "Already in Refs")
 
+    def test_a_post_that_is_one_video(self):
+        """TikTok, Reddit and Facebook's reels, where yt-dlp comes first and lists nothing."""
+        post = "https://www.tiktok.com/@nasa/video/7720719284049022221"
+        video = [(["/bin/sh", "-c", f"echo x >> {self.asked}; mkdir -p v; printf '\\000\\001'$$ > v/1.mp4", "yt-dlp", post], "v")]
+        for link in (at(post, video=True), at(post, None, "https://p16-sign.tiktokcdn-us.com/tos/oY7fB2kQz1~tplv.webp"), at(post, video=True)):
+            answer = self.grab(link, commands=video)
+            self.assertEqual([Path(f).name for f in answer["files"]], ["2026-12-28_TikTok_7720719284049022221_01.mp4"])
+        self.assertEqual((answer["message"], self.asked.read_text()), ("Already in Refs", "x\n"))
+        # Also when it came with the setting on.
+        self.assertEqual(len(list(self.folder.iterdir())), 1)
+
     def test_a_video_among_pictures(self):
         post, files, shown = SITES["x"]
         self.grab(at(post, None, shown[2], video=True), files=files[:1] + ["https://video.twimg.com/ext_tw_video/1577855447914409984/a.mp4"])
         self.assertEqual([p.name[-6:] for p in self.folder.iterdir()], ["02.mp4"])
+
+    def test_one_of_several_videos_on_facebook(self):
+        """yt-dlp gets the first one, and that needn't be it."""
+        post = "https://www.facebook.com/NASA/posts/111"
+        video = (["/bin/sh", "-c", f"echo x >> {self.asked}; mkdir -p v; printf '\\000\\001' > v/1.mp4", "yt-dlp", post], "v")
+        for more, reason in ((save.MORE_FILMS, "which"), ("", None)):
+            with self.subTest(more), mock.patch.object(save, "facebook_post", return_value=("111", "", "https://www.facebook.com/watch/?v=8" + more)), \
+                    mock.patch.object(save, "cookie_args", return_value=[]):
+                self.assertEqual(self.grab(at(post, video=True), commands=[video])["reason"], reason)
+                self.assertEqual(self.asked.exists(), not reason)
 
     def test_only_the_sound_of_a_picture(self):
         """The video next to it has sound, but nobody pointed at that one."""

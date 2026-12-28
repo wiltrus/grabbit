@@ -136,6 +136,9 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in({"pinner": {"username": "pinfan", "full_name": "Pin Fan"}}), "pinfan")
         self.assertEqual(save.account_in({"owners": [{"username": "studio", "display_name": "Studio"}]}), "studio")
         self.assertEqual(save.account_in({"author": "[deleted]"}), None)
+        # The Internet Archive: an email address goes neither in the file nor in its name.
+        self.assertEqual(save.account_in({"uploader_id": "ola@example.net", "uploader": "ola@example.net", "creator": "Ola Nordmann"}), "Ola Nordmann")
+        self.assertEqual(save.account_in({"uploader_id": "@ola@example.social"}), "@ola@example.social")
         self.assertEqual(save.account_in({"uploader_id": "https://example.com/person", "channel": "person"}), "person")
         self.assertEqual(save.account_in({}), None)
         self.assertEqual(save.account_in(["not", "a", "dict"]), None)
@@ -155,6 +158,8 @@ class Accounts(unittest.TestCase):
 
     def test_a_page_reader_takes_the_account_from_the_link(self):
         self.assertEqual(save.account_in_link("https://www.threads.com/@natgeo/post/abc"), "natgeo")
+        self.assertEqual(save.account_in_link("https://bsky.app/profile/nytimes.com/post/3n5f6zkhwwn2b"), "nytimes.com")
+        self.assertIsNone(save.account_in_link("https://bsky.app/profile/did:plc:a4pqq234yw7fqbddawjo7y35/post/3n5f6zkhwwn2b"))
         self.assertIsNone(save.account_in_link("https://www.linkedin.com/feed/update/urn:li:activity:1/"))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "load_config", AS_IT_CAME), \
@@ -1065,6 +1070,7 @@ class PageAgain(unittest.TestCase):
         for text, landed, links in (
                 (page(media("GenericAttachmentMedia", 3)), source, ("", "")),  # A link to another site.
                 (page(media("Video", 8)), source, ("", www + "/watch/?v=8")),
+                (page(media("Video", 8), media("Video", 9)), source, ("", www + "/watch/?v=8" + save.MORE_FILMS)),
                 (page(media("Photo", 7)), source, (www + "/photo/?fbid=7", "")),
                 (page(media("Photo", 7), media("Photo", 6)), source, (www + "/media/set/?set=pcb.111&photos=7,6", "")),
                 (sends_on(www + "/NASA/videos/a-title/8/?a=1&amp;b=2"), source, ("", www + "/watch/?v=8")),
@@ -1885,6 +1891,20 @@ class WhatCame(unittest.TestCase):
         self.assertEqual(save.explain(["ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available."], [])[0], "missing")
         self.assertEqual(save.explain(["ERROR: [bbc] c3n0019vj08do: Unable to extract playlist data; please report this issue"], [])[0], "unsupported")
         self.assertEqual(save.explain(["ERROR: [Tumblr] 837046255090810881: No video could be found in this post"], [])[0], "unsupported")
+        # What was wrong with the post itself counts, and not what the next tool then says. All of these are from real links.
+        for reason, *said in (
+                ("missing", "ERROR: [TikTok] 7000000000000000000: Your IP address is blocked from accessing this post",
+                 "[tiktok][error] https://www.tiktok.com/@nasa/video/7000000000000000000: Requested post not available\n"
+                 "[tiktok][info] No results for https://www.tiktok.com/@nasa/video/7000000000000000000"),
+                ("missing", "[behance][error] HttpError: '404 Not Found' for 'https://www.behance.net/gallery/999999999/a'",
+                 "ERROR: [generic] 999999999: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)"),
+                ("missing", "ERROR: [TikTok] 1: Video not available, status code 10204"),
+                ("login", "ERROR: [TikTok] 1: You do not have permission to view this post. Log into an account that has access"),
+                ("private", "ERROR: [youtube] a: Join this channel to get access to members-only content like this video, and other exclusive perks."),
+                ("private", "ERROR: [vimeo] 1: This video is protected by a password, use the --video-password option"),
+                ("nomedia", "[twitter][info] No results for https://x.com/a/status/1", "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found")):
+            with self.subTest(said[0]):
+                self.assertEqual(save.explain(said, [])[0], reason)
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_what_quicktime_cannot_open_is_put_in_something_it_can(self):
