@@ -3910,6 +3910,9 @@ def download(post):
         cant_tell = lambda: result(False, CANT_TELL, reason="which", **about)
         if one and one["video"] and facebook and len({sub for _, sub in commands}) > 1:
             return cant_tell()  # Its pictures and its videos are fetched apart, and nothing says which video it is.
+        # A post that yt-dlp is asked about first is one video, and that is here.
+        if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
+            return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.

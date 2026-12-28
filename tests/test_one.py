@@ -323,6 +323,17 @@ mkdir -p g; '''
         # It is the whole post, and nothing is missing.
         self.assertEqual(self.grab(self.post, ON, files=self.pictures[:1])["message"], "Already in Refs")
 
+    def test_a_post_that_is_one_video(self):
+        """TikTok, Reddit and Facebook's reels, where yt-dlp comes first and lists nothing."""
+        post = "https://www.tiktok.com/@nasa/video/7720719284049022221"
+        video = [(["/bin/sh", "-c", f"echo x >> {self.asked}; mkdir -p v; printf '\\000\\001'$$ > v/1.mp4", "yt-dlp", post], "v")]
+        for link in (at(post, video=True), at(post, None, "https://p16-sign.tiktokcdn-us.com/tos/oY7fB2kQz1~tplv.webp"), at(post, video=True)):
+            answer = self.grab(link, commands=video)
+            self.assertEqual([Path(f).name for f in answer["files"]], ["2026-12-28_TikTok_7720719284049022221_01.mp4"])
+        self.assertEqual((answer["message"], self.asked.read_text()), ("Already in Refs", "x\n"))
+        # Also when it came with the setting on.
+        self.assertEqual(len(list(self.folder.iterdir())), 1)
+
     def test_a_video_among_pictures(self):
         post, files, shown = SITES["x"]
         self.grab(at(post, None, shown[2], video=True), files=files[:1] + ["https://video.twimg.com/ext_tw_video/1577855447914409984/a.mp4"])
