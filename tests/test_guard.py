@@ -248,9 +248,16 @@ class Downloaders(Guarded):
                 run = self.ytdlp(f"http://8.8.8.8/{path}.m3u8", "--fixup", "never")
                 self.assertEqual((run.returncode, (self.folder / "v.mp4").read_bytes()), (0, film + PIECE * 50), run.stderr)
                 (self.folder / "v.mp4").unlink()
-        locked("wrong", bytes(16), "http://8.8.8.8/page")
-        self.assertNotEqual(self.ytdlp("http://8.8.8.8/wrong.m3u8", "--fixup", "never").returncode, 0)
-        self.assertFalse((self.folder / "v.mp4").exists())
+        locked("longer", bytes(16))
+        self.web.pages["/longer.ts"] = "video/mp2t", self.web.pages["/longer.ts"][1] + b"\r\n"
+        self.assertEqual(self.ytdlp("http://8.8.8.8/longer.m3u8", "--fixup", "never").returncode, 0)
+        self.assertEqual((self.folder / "v.mp4").read_bytes(), film + PIECE * 50)
+        (self.folder / "v.mp4").unlink()
+        self.web.pages["/another"] = "application/octet-stream", b"another key here"
+        for where in ("page", "another"):
+            locked("wrong", bytes(16), "http://8.8.8.8/" + where)
+            self.assertNotEqual(self.ytdlp("http://8.8.8.8/wrong.m3u8", "--fixup", "never").returncode, 0, where)
+            self.assertFalse((self.folder / "v.mp4").exists())
         locked("inside", bytes(16), self.inside + "/key")
         self.refused(self.ytdlp("http://8.8.8.8/inside.m3u8", "--fixup", "never"))
 

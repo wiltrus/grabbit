@@ -990,8 +990,12 @@ except (ImportError, AttributeError, OSError):
     missing = False  # A later yt-dlp, which does it in another way.
 if missing:
     def unlock(data, key, iv):
+        data = data[:len(data) // 16 * 16]  # A few bytes too many say nothing, and ffmpeg leaves them out as well.
         size, out = ctypes.c_size_t(len(data)), ctypes.create_string_buffer(len(data))
         if cipher(1, 0, 0, bytes(key), ctypes.c_size_t(len(key)), bytes(iv), bytes(data), size, out, size, ctypes.byref(size)):
+            raise ValueError("The key doesn't fit.")
+        # With the wrong key it ends in anything, and not in how much was filled in. Nor does it start like a film.
+        if out.raw[-1:] > b"\\x10" and out.raw[:1] not in (b"G", b"\\0"):
             raise ValueError("The key doesn't fit.")
         return out.raw
     fragment.aes_cbc_decrypt_bytes, hls.Cryptodome = unlock, types.SimpleNamespace(AES=True)
