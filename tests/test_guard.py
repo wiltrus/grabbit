@@ -65,6 +65,13 @@ class Guarded(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server
 
+    def certificate(self, name):
+        key, cert, both = (self.folder / f"{name}.{kind}" for kind in ("key", "crt", "pem"))
+        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={name}",
+                        "-addext", f"subjectAltName=DNS:{name}", "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+        both.write_bytes(key.read_bytes() + cert.read_bytes())
+        return both
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -111,13 +118,6 @@ class Addresses(unittest.TestCase):
 
 
 class Curl(Guarded):
-    def certificate(self, name):
-        key, cert, both = (self.folder / f"{name}.{kind}" for kind in ("key", "crt", "pem"))
-        subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={name}",
-                        "-addext", f"subjectAltName=DNS:{name}", "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
-        both.write_bytes(key.read_bytes() + cert.read_bytes())
-        return both
-
     def test_a_site_that_sends_curl_on_to_the_local_network(self):
         """Nothing in Grabbit looks at each step for curl. What it is told does the same: only https, and only with
         a certificate for that name."""
@@ -184,7 +184,6 @@ class Downloaders(Guarded):
         self.web = self.site({
             "/to.mp4": ("to", (self.inside + "/secret.jpg").encode()),
             "/list.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", self.inside)).encode()),
-            "/locked.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", self.inside)).encode()),
             "/good.m3u8": ("application/vnd.apple.mpegurl", (lists % ("", "http://8.8.8.8")).encode()),
             "/piece.ts": ("video/mp2t", PIECE * 50),
             "/picture.jpg": ("image/jpeg", b"\xff\xd8public"),
@@ -230,6 +229,46 @@ class Downloaders(Guarded):
         self.assertEqual((self.folder / "v.mp4").read_bytes(), PIECE * 50)
         self.assertEqual(self.gallery("http://8.8.8.8/picture.jpg").returncode, 0)
         self.assertEqual([p.read_bytes() for p in (self.folder / "g").glob("*")], [b"\xff\xd8public"])
+
+    def test_locked_pieces(self):
+        """Films locked with an ordinary key. macOS unlocks them, so that ffmpeg isn't needed (here there is none)."""
+        film, key = PIECE * 500, bytes(range(16))
+        def locked(path, iv, where="http://8.8.8.8/key", tag=""):
+            piece = subprocess.run(["/usr/bin/openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", iv.hex()], input=film, capture_output=True).stdout
+            self.web.pages[f"/{path}.ts"] = "video/mp2t", piece
+            self.web.pages[f"/{path}.m3u8"] = "application/vnd.apple.mpegurl", (
+                f'#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI="{where}"{tag}\n'
+                f"#EXTINF:4,\nhttp://8.8.8.8/{path}.ts\n#EXTINF:4,\nhttp://8.8.8.8/piece.ts\n#EXT-X-ENDLIST\n".replace(
+                    "#EXTINF:4,\nhttp://8.8.8.8/piece", "#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\nhttp://8.8.8.8/piece")).encode()
+        self.web.pages.update({"/key": ("application/octet-stream", key), "/page": ("text/html", b"<html>Log in</html>")})
+        locked("numbered", bytes(16))
+        locked("given", b"\7" * 16, tag=",IV=0x" + "07" * 16)
+        for path in ("numbered", "given"):
+            with self.subTest(path):
+                run = self.ytdlp(f"http://8.8.8.8/{path}.m3u8", "--fixup", "never")
+                self.assertEqual((run.returncode, (self.folder / "v.mp4").read_bytes()), (0, film + PIECE * 50), run.stderr)
+                (self.folder / "v.mp4").unlink()
+        locked("wrong", bytes(16), "http://8.8.8.8/page")
+        self.assertNotEqual(self.ytdlp("http://8.8.8.8/wrong.m3u8", "--fixup", "never").returncode, 0)
+        self.assertFalse((self.folder / "v.mp4").exists())
+        locked("inside", bytes(16), self.inside + "/key")
+        self.refused(self.ytdlp("http://8.8.8.8/inside.m3u8", "--fixup", "never"))
+
+    @unittest.skipUnless(FFMPEG.is_file(), "needs ffmpeg")
+    def test_ffmpeg_checks_certificates(self):
+        """It has none of its own to check with, and turned every site away."""
+        site = self.site({"/piece.ts": ("video/mp2t", PIECE * 50)}, self.certificate("site.example"))
+        code = ("import socket, subprocess, sys, types; space = {}; exec(open(sys.argv[1]).read(), space); space['install'](); "
+                "space['check'] = lambda *_: None; "  # Seen from ffmpeg, the site is on the web.
+                "space['reach'] = lambda host, port: socket.create_connection(('127.0.0.1', int(sys.argv[2]))); "
+                "sys.modules['certifi'] = types.SimpleNamespace(where=lambda: sys.argv[3]); "
+                "subprocess.Popen([sys.argv[4], '-v', 'error', '-i', 'https://site.example/piece.ts', '-f', 'null', '-'], stdin=subprocess.DEVNULL).wait()")
+        for known, asked in (("/etc/ssl/cert.pem", []), (str(self.folder / "site.example.crt"), ["/piece.ts"])):
+            run = subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py"), str(site.port), known, str(FFMPEG)],
+                                 env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+            with self.subTest(known):
+                self.assertEqual("certificate verify failed" in run.stderr, not asked, run.stderr)
+                self.assertEqual(site.asked[:1], asked)
 
     @unittest.skipUnless(FFMPEG.is_file(), "needs ffmpeg")
     def test_ffmpeg_inside_ytdlp(self):

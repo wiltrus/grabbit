@@ -976,8 +976,30 @@ sys.path.insert(0, sys.argv.pop(1))
 {code}"""
 
 
+# Films whose pieces are locked with an ordinary key: AES-128, where the playlist says where the key is. That isn't DRM.
+# yt-dlp needs a package Grabbit doesn't have to unlock them, and leaves them to ffmpeg, which fetches one piece at a time.
+# macOS unlocks them just as well.
+UNLOCK = """
+import ctypes, types
+try:
+    from yt_dlp.downloader import fragment, hls
+    cipher = ctypes.CDLL("/usr/lib/libSystem.B.dylib").CCCrypt
+    missing = fragment.aes_cbc_decrypt_bytes and not hls.Cryptodome.AES
+except (ImportError, AttributeError, OSError):
+    missing = False  # A later yt-dlp, which does it in another way.
+if missing:
+    def unlock(data, key, iv):
+        size, out = ctypes.c_size_t(len(data)), ctypes.create_string_buffer(len(data))
+        if cipher(1, 0, 0, bytes(key), ctypes.c_size_t(len(key)), bytes(iv), bytes(data), size, out, size, ctypes.byref(size)):
+            raise ValueError("The key doesn't fit.")
+        return out.raw
+    fragment.aes_cbc_decrypt_bytes, hls.Cryptodome = unlock, types.SimpleNamespace(AES=True)
+"""
+
+
 def package_in(folder, package):
-    return [sys.executable, "-IB", "-c", guarded(f"from {package} import main\nsys.exit(main())"), str(folder)]
+    more = UNLOCK if package == "yt_dlp" else ""
+    return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
 def package_command(package, program):

@@ -166,14 +166,25 @@ def install():
                 if not link.startswith(("http://", "https://")):  # These don't go through a proxy.
                     check_name(re.match(r"\w+://(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]*)", link)[1])
             env = kwargs.get("env") or os.environ
-            if links and not env.get("http_proxy"):
-                kwargs["env"] = {**env, "http_proxy": proxy(), "no_proxy": ""}
+            if links:
+                own = {} if env.get("http_proxy") else {"http_proxy": proxy(), "no_proxy": ""}
+                kwargs["env"] = {"SSL_CERT_FILE": certificates(), **env, **own}
         return start(self, args, *rest, **kwargs)
 
     subprocess.Popen.__init__ = guarded_start
 
 
 # ---------------------------------------------------------------- the proxy for ffmpeg
+
+def certificates():
+    """The file with everyone who may vouch for a site. The ffmpeg in Grabbit brings none of its own, and reaches no
+    site over https without. yt-dlp and requests use the same one."""
+    try:
+        import certifi
+        return certifi.where()
+    except ImportError:
+        return "/etc/ssl/cert.pem"  # The one that comes with macOS.
+
 
 @functools.lru_cache(None)
 def proxy():
