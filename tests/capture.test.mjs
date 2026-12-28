@@ -931,6 +931,14 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     assert.ok(!link.includes("&grabbit-more"))
 })
 
+test("Any site: the address of a list ends where the quote does, also in an attribute", () => {
+    // Players are often told what to play in an attribute, and there the page has &quot; for a quote.
+    const lists = ["https://cdn.example.com/one.m3u8?key=1&id=2", "https://cdn.example.com/two.m3u8"]
+    const told = JSON.stringify({ sources: lists.map(src => ({ src, duration: "PT1M", title: "Film" })) }).replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+    const page = playing(`<div data-setup="${told}"><video id=x src="blob:https://example.com/1"></video></div>`, { x: BOX })
+    assert.deepEqual(page.streams(page.at("x")), lists)
+})
+
 test("Any site: on a page that names many videos, the list that was loaded still comes along", () => {
     // A front page can name all the films in a row. Only 16 lists go along, and the one that plays must be one of them.
     const others = Array.from({ length: 40 }, (_, i) => `https://cdn.example.com/other-${i}.m3u8`)

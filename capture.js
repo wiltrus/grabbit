@@ -698,7 +698,7 @@ const pick = asked => {
             } catch (e) {}
             // Pages with a lot in them fill up the browser's memory of what was loaded.
             const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
-                .replace(/\\u0026|&amp;/gi, "&")
+                .replace(/\\u0026|&amp;/gi, "&").replace(/&quot;/g, '"')  // In an attribute, an address ends there.
             for (const m of text.matchAll(/https:\/\/[^\s"'<>\\]{1,2000}?\.(?:m3u8|mpd)\b[^\s"'<>\\]*/gi)) add(m[0])
             const named = [...lists]
             const unsure = full || !named.length
