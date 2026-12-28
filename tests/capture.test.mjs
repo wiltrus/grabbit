@@ -1531,6 +1531,13 @@ test("Any site: words without a box of their own, on top of a picture", () => {
     assert.equal(page.at("film"), "https://example.com/film.mp4", "a link is still a link")
 })
 
+test("Any site: a box over the page, with words the page puts in it, isn't the picture behind it", () => {
+    const page = layered(`<img id=photo src="/photo.jpg"><x-dialog><p id=words>Words</p></x-dialog>`, { photo: [0, 0, 900, 700], words: [200, 150, 500, 200] })
+    assert.equal(page.at("words"), "https://example.com/photo.jpg")
+    page.document.querySelector("x-dialog").attachShadow({ mode: "open" }).innerHTML = `<div style="position: fixed"><div style="background: rgb(255, 255, 255)"><slot></slot></div></div>`
+    assert.equal(page.at("words"), "")
+})
+
 test("A cookie box in the way: Cookie Information's is long, and says so only in its names", () => {
     const news = "https://news.example.com/1", { window } = new JSDOM(`<div id=coiOverlay style="position: fixed"><div id=coi-banner-wrapper aria-modal=true>
         <p id=x class=coi-banner__maintext>Vi bruker cookies</p><button>Godta alle</button><p>${"Informasjonskapsel fra en leverandør. ".repeat(200)}</p></div></div>`, { url: news })

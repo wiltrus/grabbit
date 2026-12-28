@@ -1633,10 +1633,11 @@ const pick = asked => {
     // A header stays where it is when the page is scrolled, and hides what goes under it. So does a box with a question.
     // That one, when on is a part of it. on is what lies on top of e.
     function barOver(e, on) {
-        const own = new Set()
-        for (let a = e; a; a = parentOf(a)) own.add(a)
+        // What a page puts in a web component shows inside the boxes of that.
+        const own = new Set(), out = a => a.assignedSlot || parentOf(a)
+        for (let a = e; a; a = out(a)) own.add(a)
         let solid = false
-        for (let a = on; a && !own.has(a); a = parentOf(a)) {
+        for (let a = on; a && !own.has(a); a = out(a)) {
             const style = a.ownerDocument.defaultView.getComputedStyle(a)
             solid ||= !CLEAR.test(style.backgroundColor)
             if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
