@@ -990,8 +990,12 @@ except (ImportError, AttributeError, OSError):
     missing = False  # A later yt-dlp, which does it in another way.
 if missing:
     def unlock(data, key, iv):
+        data = data[:len(data) // 16 * 16]  # A few bytes too many say nothing, and ffmpeg leaves them out as well.
         size, out = ctypes.c_size_t(len(data)), ctypes.create_string_buffer(len(data))
         if cipher(1, 0, 0, bytes(key), ctypes.c_size_t(len(key)), bytes(iv), bytes(data), size, out, size, ctypes.byref(size)):
+            raise ValueError("The key doesn't fit.")
+        # With the wrong key it ends in anything, and not in how much was filled in. Nor does it start like a film.
+        if out.raw[-1:] > b"\\x10" and out.raw[:1] not in (b"G", b"\\0"):
             raise ValueError("The key doesn't fit.")
         return out.raw
     fragment.aes_cbc_decrypt_bytes, hls.Cryptodome = unlock, types.SimpleNamespace(AES=True)
@@ -1020,7 +1024,7 @@ def package_command(package, program):
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
 TOGETHER = f"""
-import copy
+import copy, os
 from concurrent.futures import ThreadPoolExecutor
 from gallery_dl import extractor, job, main
 
@@ -1036,6 +1040,7 @@ class Together(job.DownloadJob):
         if name in self.names:  # The same song in every part of a story. gallery-dl sees by the name that it has come.
             return self.again.append((url, kwdict))
         self.names.add(name)
+        os.makedirs(self.pathfmt.realdirectory, exist_ok=True)  # gallery-dl loses a file when two of them make the folder.
         one = copy.copy(self)
         one.pathfmt, one.downloaders = copy.copy(self.pathfmt), {{}}
         self.sent.append((one, self.pool.submit(super(Together, one).handle_url, url, kwdict)))
@@ -1062,19 +1067,25 @@ if early:
     came = []
 
     def fetch():
-        try:
-            came.append(requests.get(early, headers={{"User-Agent": "Mozilla/5.0"}}, timeout=15))
-        except requests.RequestException:
+        try:  # Through a file, so that run_download() sees that something is coming. A large one can take minutes.
+            answer = requests.get(early, headers={{"User-Agent": "Mozilla/5.0"}}, timeout={ANSWER_SECONDS}, stream=True)
+            with open("early", "w+b") as file:
+                for part in answer.iter_content(1 << 16):
+                    file.write(part)
+                    file.flush()
+                file.seek(0)
+                came.append((answer, file.read()))
+        except OSError:  # Also what requests raises.
             pass
 
     class Early(HTTPAdapter):
         def send(self, request, **more):
             fetching.join()
-            answer = came.pop() if came else None
+            answer, body = came.pop() if came else (None, b"")
             if answer is None or answer.status_code != 200 or "Content-Encoding" in answer.headers or "Range" in request.headers:
                 return super().send(request, **more)
             # As it would have come: gallery-dl reads the first bytes by themselves, and goes on from there.
-            return self.build_response(request, urllib3.HTTPResponse(io.BytesIO(answer.content), answer.headers, 200, preload_content=False))
+            return self.build_response(request, urllib3.HTTPResponse(io.BytesIO(body), answer.headers, 200, preload_content=False))
 
     fetching = threading.Thread(target=fetch, daemon=True)  # Never waited for when it was another one.
     fetching.start()

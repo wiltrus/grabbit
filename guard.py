@@ -37,7 +37,7 @@ NAT64 = ipaddress.ip_network("64:ff9b::/96")
 REFUSED = "Grabbit doesn't fetch from this Mac or your local network"
 
 look_up = socket.getaddrinfo
-named = set()  # Addresses that came from looking up a name, and weren't in the link itself.
+named = {}  # Addresses that came from looking up a name, and weren't in the link itself, with those names.
 
 
 @functools.lru_cache(4096)
@@ -70,12 +70,14 @@ def proxies():
 
 @functools.lru_cache(None)
 def proxy_addresses():
+    """Where the proxies are, by address and by name: a large network can give a name another address each time."""
     from urllib.parse import urlsplit
     found = set()
     for link in proxies():
         with contextlib.suppress(OSError, ValueError):
             u = urlsplit(link)
             for port in [u.port] if u.port else [80, 443, 1080] if u.hostname else []:
+                found.add((u.hostname, port))
                 found |= {info[4][:2] for info in look_up(u.hostname, port, 0, socket.SOCK_STREAM)}
     return found
 
@@ -111,7 +113,9 @@ def install():
 
     def getaddrinfo(host, *args, **kwargs):
         found = look_up(host, *args, **kwargs)
-        named.update(info[4][0] for info in found if info[4][0] != host)
+        for info in found:
+            if info[4][0] != host:
+                named.setdefault(info[4][0], set()).add(str(host).lower())
         return found
 
     def checked(address, family):
@@ -120,7 +124,7 @@ def install():
             local_network(host)
         except ValueError:  # A name. Connect to the address that was checked, not to what a second look-up says.
             address = getaddrinfo(host, port, family, socket.SOCK_STREAM)[0][4]
-        if not local_network(address[0]) or address[:2] not in proxy_addresses():
+        if local_network(address[0]) and not proxy_addresses() & {(x, address[1]) for x in (address[0], *named.get(address[0], ()))}:
             check(address[0], address[0] in named)
         return address
 

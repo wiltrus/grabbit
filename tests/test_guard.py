@@ -224,6 +224,17 @@ class Downloaders(Guarded):
             with self.subTest(link, no_proxy=no_proxy):
                 self.refused(self.gallery(link, no_proxy=no_proxy))
 
+    def test_a_proxy_that_is_somewhere_else_each_time(self):
+        code = ("import socket, sys; space = {}; exec(open(sys.argv[1]).read(), space); turns = iter(('127.0.0.1', *['10.9.9.9'] * 9)); "
+                "space['look_up'] = lambda host, port, *_: [(2, 1, 6, '', (next(turns) if host.lower() == 'proxy.office' else '8.8.8.8' if host == 'www.apple.com' else '127.0.0.1', port))]; "
+                "space['install'](); socket.create_connection((sys.argv[2], int(sys.argv[3])), 5)")
+        inside = self.site()
+        for host, port, let_through in (("Proxy.office", self.web.port, True), ("Proxy.office", inside.port, False), ("other.example", inside.port, False)):
+            run = subprocess.run([sys.executable, "-IB", "-c", code, str(ROOT / "guard.py"), host, str(port)], capture_output=True, text=True,
+                                 env={"https_proxy": f"http://Proxy.office:{self.web.port}"}, timeout=20)
+            with self.subTest(host, port=port):
+                self.assertEqual(guard.REFUSED not in run.stderr, let_through, run.stderr)
+
     def test_the_web_still_works(self):
         self.assertEqual(self.ytdlp("http://8.8.8.8/good.m3u8", "--fixup", "never").returncode, 0)
         self.assertEqual((self.folder / "v.mp4").read_bytes(), PIECE * 50)
@@ -248,9 +259,16 @@ class Downloaders(Guarded):
                 run = self.ytdlp(f"http://8.8.8.8/{path}.m3u8", "--fixup", "never")
                 self.assertEqual((run.returncode, (self.folder / "v.mp4").read_bytes()), (0, film + PIECE * 50), run.stderr)
                 (self.folder / "v.mp4").unlink()
-        locked("wrong", bytes(16), "http://8.8.8.8/page")
-        self.assertNotEqual(self.ytdlp("http://8.8.8.8/wrong.m3u8", "--fixup", "never").returncode, 0)
-        self.assertFalse((self.folder / "v.mp4").exists())
+        locked("longer", bytes(16))
+        self.web.pages["/longer.ts"] = "video/mp2t", self.web.pages["/longer.ts"][1] + b"\r\n"
+        self.assertEqual(self.ytdlp("http://8.8.8.8/longer.m3u8", "--fixup", "never").returncode, 0)
+        self.assertEqual((self.folder / "v.mp4").read_bytes(), film + PIECE * 50)
+        (self.folder / "v.mp4").unlink()
+        self.web.pages["/another"] = "application/octet-stream", b"another key here"
+        for where in ("page", "another"):
+            locked("wrong", bytes(16), "http://8.8.8.8/" + where)
+            self.assertNotEqual(self.ytdlp("http://8.8.8.8/wrong.m3u8", "--fixup", "never").returncode, 0, where)
+            self.assertFalse((self.folder / "v.mp4").exists())
         locked("inside", bytes(16), self.inside + "/key")
         self.refused(self.ytdlp("http://8.8.8.8/inside.m3u8", "--fixup", "never"))
 
