@@ -351,7 +351,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let icon = NSWorkspace.shared.icon(for: .folder)
         let change = NSButton(title: "Change…", target: self, action: #selector(chooseFolder))
         return column("Where should the loot go?",
-                      "Every grab lands in this folder. If your Mac asks for permission to save here, click Allow.",
+                      "Every grab lands in this folder. If your Mac asks for permission to save here, say yes.",
                       [row([icon], folderName, folderPath, change), loginCheck])
     }
 
@@ -508,7 +508,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func showHint() {
         hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."
-            : (safari ? "The first time, your Mac asks if Grabbit may control Safari. Click Allow. It only reads the address of the page.\n\n" : "")
+            : (safari ? "The first time, your Mac asks if Grabbit may control Safari. Say yes. It only reads the address of the page.\n\n" : "")
                 + "Or copy a picture or link, click the rabbit in the menu bar at the top of your screen and choose Save from Clipboard."
         hint.textColor = .secondaryLabelColor
     }

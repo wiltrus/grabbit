@@ -18,7 +18,7 @@ Your first grab
 
 Copy a picture or a public video link. Click the rabbit in the menu bar
 at the top of your screen and choose Save from Clipboard. If your Mac
-asks for access to the folder you chose, click Allow.
+asks for access to the folder you chose, say yes.
 
 Click the rabbit and choose Recent to find your file. To set up the
 browser shortcut later, choose Settings and click Set Up next to Browser.

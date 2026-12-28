@@ -879,6 +879,8 @@ pull.answered = { browser, outcome in
     actions.received(outcome, from: browser, pulled: true)
 }
 pull.lost = actions.droppedOutside
+// The question sounds like more than it is, and is about nothing else.
+BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
 // The welcome window says it itself while it's open.
 Notifier.shared.instead = { if Onboarding.shared.window == nil { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }

@@ -125,6 +125,29 @@ _ = top.say()
 top.opened()
 check(!top.closed(), "and what comes after it isn't taken for read")
 
+// The first time, macOS asks whether Grabbit may read the address in Safari. Nobody has to hurry with the answer.
+var asks = [Bool](), told = [String](), outcome: BrowserBridge.Outcome?
+let sayNo = DispatchSemaphore(value: 0), permission = BrowserBridge.permission
+func turn(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+BrowserBridge.question = { told.append($0) }
+BrowserBridge.permission = { _, ask in
+    asks.append(ask)
+    if ask { sayNo.wait() }
+    return OSStatus(ask ? errAEEventNotPermitted : errAEEventWouldRequireUserConsent)
+}
+BrowserBridge.page(of: "com.apple.Safari") { outcome = $0 }
+turn(0.5)
+check(outcome == nil && told == ["Safari"] && asks == [false, true], "while macOS asks, Grabbit says what it's about, and waits")
+sayNo.signal()
+turn(0.5)
+if case .noAnswer? = outcome { check(true, "after a no, it doesn't ask Safari") } else { check(false, "after a no, it doesn't ask Safari") }
+(told, asks, outcome) = ([], [], nil)
+BrowserBridge.permission = { _, ask in asks.append(ask); return OSStatus(errAEEventNotPermitted) }
+BrowserBridge.page(of: "com.apple.Safari") { outcome = $0 }
+turn(0.5)
+if case .noAnswer? = outcome { check(told.isEmpty && !asks.contains(true), "and an old no isn't asked about again") } else { check(false, "and an old no isn't asked about again") }
+BrowserBridge.permission = permission
+
 // A browser without the extension, that ran its script. See PageScript.
 let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, .chromium, moment: moment) }
 if case .link("https://a.example.com/1.jpg", grab: "") = answer("https://a.example.com/1.jpg", false) { check(true, "the link from a page script") } else { check(false, "the link from a page script") }

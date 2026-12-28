@@ -419,13 +419,13 @@ enum BrowserBridge {
         guard let expression = browsers[bundleID]?.urlScript else { return done(.noAnswer) }
         let ask = Process(), answer = Pipe()
         ask.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        // A Safari that hangs would otherwise keep Grabbit waiting for two minutes. There has to be time to answer macOS the first time.
+        // A Safari that hangs would otherwise keep Grabbit waiting for two minutes.
         ask.arguments = ["-e", "with timeout of 20 seconds", "-e", "tell application id \"\(bundleID)\" to get \(expression)", "-e", "end timeout"]
         ask.standardOutput = answer
         ask.standardError = FileHandle.nullDevice
         DispatchQueue.global(qos: .userInitiated).async {
             var outcome = Outcome.noAnswer
-            if (try? ask.run()) != nil {
+            if mayAsk(bundleID), (try? ask.run()) != nil {
                 let text = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 ask.waitUntilExit()
                 let page = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -433,6 +433,26 @@ enum BrowserBridge {
             }
             DispatchQueue.main.async { done(outcome) }
         }
+    }
+
+    /// Whether macOS lets Grabbit ask that browser. The first time, macOS puts the question to whoever sits there, in words
+    /// that take a while to read, so this waits for as long as that takes. When the script above brought the question, it
+    /// went away with the script after twenty seconds, and macOS 13 took that as a no for good. Never on the main queue.
+    static func mayAsk(_ bundleID: String) -> Bool {
+        if permission(bundleID, false) == OSStatus(errAEEventWouldRequireUserConsent) {
+            DispatchQueue.main.async { question(browsers[bundleID]?.name ?? "the browser") }
+            return permission(bundleID, true) != OSStatus(errAEEventNotPermitted)
+        }
+        return permission(bundleID, false) != OSStatus(errAEEventNotPermitted)
+    }
+
+    /// Called when macOS asks, with the name of the browser. For telling what the question is about.
+    static var question: (String) -> Void = { _ in }
+
+    /// What macOS says about it, after asking if it may ask. Something else in the tests.
+    static var permission: (String, Bool) -> OSStatus = { bundleID, ask in
+        guard let browser = NSAppleEventDescriptor(bundleIdentifier: bundleID).aeDesc else { return noErr }
+        return AEDeterminePermissionToAutomateTarget(browser, typeWildCard, typeWildCard, ask)
     }
 
     static func opened(_ page: String) -> Outcome { page.hasPrefix("https://") ? .page(page) : .noPage }
