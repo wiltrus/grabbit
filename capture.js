@@ -295,7 +295,8 @@ const pick = asked => {
             }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
-                    if (e.shadowRoot) look(e.shadowRoot)
+                    const within = shadowOf(e)
+                    if (within) look(within)
                     // YouTube's advertisements play in the same player as the video.
                     if (e.tagName !== "VIDEO" || isAd(e.currentSrc) || e.closest(".ad-showing")) continue
                     // One that waits to be started shows its poster, and isn't a video yet to whoever looks at it.
@@ -960,7 +961,8 @@ const pick = asked => {
         function stack(x, y, root = document, seen = new Set()) {
             for (const e of root.elementsFromPoint?.(x, y) || []) {
                 if (seen.has(e)) continue
-                if (e.shadowRoot && e.shadowRoot !== root && !seen.has(e.shadowRoot)) stack(x, y, e.shadowRoot, seen.add(e.shadowRoot))
+                const within = shadowOf(e)
+                if (within && within !== root && !seen.has(within)) stack(x, y, within, seen.add(within))
                 seen.add(e)
             }
             return [...seen].filter(e => e.tagName)
@@ -1104,7 +1106,7 @@ const pick = asked => {
         // The videos in an element, also inside players built from web components.
         function videosIn(root) {
             return [...root.querySelectorAll("*")].flatMap(e =>
-                e.tagName === "VIDEO" ? [e] : e.shadowRoot ? videosIn(e.shadowRoot) : [])
+                e.tagName === "VIDEO" ? [e] : shadowOf(e) ? videosIn(shadowOf(e)) : [])
         }
 
         // A video that plays where a picture is: its still, left on the page behind or in front of it, or
@@ -1292,8 +1294,8 @@ const pick = asked => {
         // component itself. Goes to the element inside, and tries each component on the way out.
         function anywhere(element, pageAllowed) {
             const outer = element
-            for (let inner = element; inner && inner.shadowRoot;) {
-                inner = inside(inner.shadowRoot)
+            for (let inner = element, root; (root = shadowOf(inner));) {
+                inner = inside(root)
                 if (inner) element = inner
             }
             while (element) {
@@ -1309,7 +1311,7 @@ const pick = asked => {
 
         // What the pointer is on, inside the web components there.
         function innermost(element) {
-            for (let inner; (inner = element?.shadowRoot && inside(element.shadowRoot));) element = inner
+            for (let inner; (inner = shadowOf(element) && inside(shadowOf(element)));) element = inner
             return element
         }
 
@@ -1331,7 +1333,7 @@ const pick = asked => {
             const box = element.getBoundingClientRect()
             const x = box.left + box.width / 2, y = box.top + box.height / 2
             for (const e of around(element, 5)) {
-                const found = [...(e.shadowRoot ? videosIn(e.shadowRoot) : []), ...videosIn(e)].filter(v => {
+                const found = [...(shadowOf(e) ? videosIn(shadowOf(e)) : []), ...videosIn(e)].filter(v => {
                     const r = v.getBoundingClientRect()
                     return r.width * r.height * 2 >= box.width * box.height && r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && !barOver(v, element)
                 })
@@ -1440,7 +1442,8 @@ const pick = asked => {
             }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
-                    if (e.shadowRoot) look(e.shadowRoot)
+                    const within = shadowOf(e)
+                    if (within) look(within)
                     if (e.tagName === "IMG") {
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
@@ -1510,6 +1513,16 @@ const pick = asked => {
         const about = told ? saidAbout(shown, own) : ""
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
+    }
+
+    // What is inside a web component. A page can close it to other scripts, but the browser opens it for extensions. Aside
+    // and the page's own world don't have that. Firefox would open its own video player too, so only for the elements of a page.
+    function shadowOf(e) {
+        if (!e || e.shadowRoot) return e?.shadowRoot
+        if (!e.localName?.includes("-")) return null
+        try {
+            return (typeof chrome === "object" && chrome.dom?.openOrClosedShadowRoot?.(e)) || e.openOrClosedShadowRoot || null
+        } catch { return null }
     }
 
     // What the pointer is on. Pages without a doctype only match links with a bare :hover, so it needs company. The checkbox
@@ -1705,7 +1718,8 @@ const pick = asked => {
                 const all = []
                 const look = root => {
                     for (const e of root.querySelectorAll("*")) {
-                        if (e.shadowRoot) look(e.shadowRoot)
+                        const within = shadowOf(e)
+                        if (within) look(within)
                         if (!/^(?:VIDEO|IMG)$/.test(e.tagName)) continue
                         const r = e.getBoundingClientRect(), over = r.left <= at.x && at.x <= r.right && r.top <= at.y && at.y <= r.bottom && !barOver(e, element)
                         if (!target && !over && e.tagName === "IMG") continue
@@ -1786,7 +1800,7 @@ const pick = asked => {
         // last: it was let go here. Then it's what the shortcut takes, whether it was lit or not.
         function look(on, last) {
             const now = performance.now()
-            if (on === element && !on?.shadowRoot && now - lookedAt < 400 && (thing || !last)) {
+            if (on === element && !shadowOf(on) && now - lookedAt < 400 && (thing || !last)) {
                 if (thing) thing.box = boxOf(thing)
                 return
             }
@@ -1844,7 +1858,7 @@ const pick = asked => {
         }
         function deepest(x, y) {
             let on = document.elementFromPoint(x, y)
-            for (let e = on; e && (e = e.shadowRoot?.elementFromPoint(x, y)) && e !== on;) on = e
+            for (let e = on; e && (e = shadowOf(e)?.elementFromPoint(x, y)) && e !== on;) on = e
             return on
         }
 
@@ -1922,7 +1936,7 @@ const pick = asked => {
         function frameOf(root, source) {
             for (const e of root.querySelectorAll("iframe, frame, object, embed")) if (e.contentWindow === source) return e
             for (const e of root.querySelectorAll("*")) {
-                const found = e.shadowRoot && frameOf(e.shadowRoot, source)
+                const found = shadowOf(e) && frameOf(shadowOf(e), source)
                 if (found) return found
             }
             return null

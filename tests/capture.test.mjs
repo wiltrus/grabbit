@@ -365,6 +365,31 @@ test("Any site: the largest version of a picture wins over a smaller one that th
     assert.equal(at(`<img id=a>`, "only.jpg"), "https://example.com/only.jpg")
 })
 
+// A page can close what is inside a component to all scripts. The browser opens it for extensions, each in its own way.
+test("Any site: a picture in a web component that is closed", () => {
+    const { page, root } = closed(), at = () => page.at("card"), all = () => page.all()
+    assert.equal(at(), "")  // Aside, and the page's own world.
+    assert.deepEqual(all(), [])
+    globalThis.chrome = { dom: { openOrClosedShadowRoot: e => { if (e.id !== "card") throw new TypeError(); return root } } }
+    try {
+        assert.equal(at(), "https://example.com/inside.jpg")
+        assert.deepEqual(all(), ["https://example.com/inside.jpg"])
+    } finally { delete globalThis.chrome }
+    page.document.getElementById("card").openOrClosedShadowRoot = root  // Firefox
+    assert.equal(at(), "https://example.com/inside.jpg")
+    assert.deepEqual(all(), ["https://example.com/inside.jpg"])
+})
+
+function closed() {
+    const box = [0, 0, 400, 300], page = styled(`<x-card id=card></x-card><x-other id=other></x-other>`, { card: box, other: [0, 400, 400, 300] }, {})
+    const root = page.document.getElementById("card").attachShadow({ mode: "closed" })
+    root.innerHTML = `<img src="https://example.com/inside.jpg">`
+    const img = root.querySelector("img"), find = root.querySelectorAll.bind(root)
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 })
+    root.querySelectorAll = what => what.startsWith(":hover") ? [img] : find(what)
+    return { page, root }
+}
+
 test("Any site: under a layer it's the picture where the pointer is", () => {
     const page = layered(`<div id=box><img id=before src="/before.jpg"><img id=after src="/after.jpg"><div id=layer></div></div>`,
         { before: [0, 0, 300, 400], after: [300, 0, 300, 400], layer: [0, 0, 600, 400] })
