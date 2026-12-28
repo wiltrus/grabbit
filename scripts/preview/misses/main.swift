@@ -36,6 +36,8 @@ let shared = [
     "https://me:pw@a.example/p/1?key=secret#frag, and http://b.example/Users/tmp/2#x=1 end": "https://a.example/p/1 and http://b.example/Users/tmp/2 end",
     "https://a.example/p;session=1 Is it gone? Yes; try again.": "https://a.example/p Is it gone? Yes; try again.",
     "Kari Nordmann at https://a.example/kari/karins": "(name) at https://a.example/(name)/karins",
+    "https://mail.example.com/mail/ola.n+x@post.example.com/inbox, https://a.example/stop/ola%40example.com and Ola@example.com": "https://mail.example.com/mail/(an email)/inbox, https://a.example/stop/(an email) and (an email)",
+    "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png": "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png",
 ]
 for (line, clean) in shared {
     let got = Help.shareable(line, names: ["kari", "Kari Nordmann", ""])

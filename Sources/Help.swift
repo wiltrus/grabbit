@@ -47,8 +47,8 @@ enum Help {
         return text.addingPercentEncoding(withAllowedCharacters: plain) ?? ""
     }
 
-    /// A line from the log as it can be shown to others: no file paths, not the user's name, and nothing that comes after
-    /// the ? in an address. Short enough for the form.
+    /// A line from the log as it can be shown to others: no file paths, no email addresses, not the user's name, and nothing
+    /// that comes after the ? in an address. Short enough for the form.
     static func shareable(_ line: String, names: [String] = [NSUserName(), NSFullUserName()]) -> String {
         func remove(_ pattern: String, _ text: String, _ put: String = "") -> String {
             text.replacingOccurrences(of: pattern, with: put, options: [.regularExpression, .caseInsensitive])
@@ -57,6 +57,8 @@ enum Help {
             var part = remove(#"(://)[^/\s@]*@"#, part, "$1")
             part = remove(#"[?;][^\s?;]\S*"#, part)
             part = remove(#"(://[^\s#]*)#\S*"#, part, "$1")
+            // Webmail has it in the page's address. Not @someone@mastodon.example, 123@N00 on Flickr or logo@2x.png.
+            part = remove(#"(?<![\w.%+@-])[\w.%+-]+(@|%40)(?!\dx\.)([\w-]+\.)+[a-z]{2,}"#, part, "(an email)")
             // A path can have spaces in it, so nobody knows where it ends.
             return remove(#"(file:/|(?<![\w/:.%~-])(~|/(Users|Volumes|private|var|tmp|Library|Applications|System|opt|usr))/).*"#, part, "(a file)")
         }
