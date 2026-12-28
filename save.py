@@ -3387,13 +3387,14 @@ def page_main(args):
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
     address = page_address(reader, url)
+    # Mastodon's address is made for programs, and some servers (infosec.exchange) turn away one that says it's Chrome.
     # LinkedIn answers now and then with another version of the page, without the post's pictures.
     for attempt in range(3):
         if attempt:
             time.sleep(1)
         items, text, failed, errors = page_as_it_comes(
             ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1", "--speed-time",
-             str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
+             str(ANSWER_SECONDS), "--max-time", "30", "-A", "Grabbit" if reader == "mastodon" else PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
             + ["-w", "\n%{http_code} %{url_effective}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
         if items:
             break

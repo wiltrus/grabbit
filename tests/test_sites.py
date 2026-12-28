@@ -1440,6 +1440,16 @@ class PageReaders(unittest.TestCase):
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
 
+    def test_mastodon_hears_who_asks(self):
+        """infosec.exchange and chaos.social turn away a program that says it is Chrome. The other sites want a browser."""
+        for reader, url, name in (("mastodon", "https://chaos.social/@ordnung/116962465947247583", "Grabbit"),
+                                  ("dribbble", "https://dribbble.com/shots/1", save.PAGE_AGENT)):
+            asked = []
+            with self.subTest(reader), tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stderr"), \
+                    mock.patch.object(save, "page_as_it_comes", lambda cmd, found: asked.append(cmd) or (None, "\n404", 0, "")):
+                save.page_main([reader, url, tmp + "/p"])
+            self.assertEqual(asked[0][asked[0].index("-A") + 1], name)
+
 
 def flickr_page(*parts):
     export = {"main": [{"id": "9", "_flickrModelRegistry": "photo-models", "secret": "other"}, *parts,
