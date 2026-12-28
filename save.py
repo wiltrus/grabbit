@@ -4080,6 +4080,8 @@ def download(post):
                     if cmd is None:
                         errors.append(err)
                         continue
+                    # Now it asks for the post once more, and that takes as long as the first time.
+                    deadline = max(deadline, time.monotonic() + START_SECONDS)
                 if one and sub == "v":
                     cmd = cmd[:-1] + VIDEOS_ARGS + cmd[-1:]
                 if http2 and sub in ("s", "f"):

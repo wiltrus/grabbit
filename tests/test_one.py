@@ -265,6 +265,14 @@ mkdir -p g; '''
             answer = self.grab(at(self.post, 2, self.pictures[1]))
         self.assertEqual((answer["ok"], self.names()), (True, {"02.jpg": "file 2"}))
 
+    def test_a_slow_site_gets_as_long_the_second_time(self):
+        """The post is asked for twice: which files it has, and then for the one. Both can take a while to answer."""
+        slow = self.stand_in(self.pictures)
+        slow[2] = "sleep 1; " + slow[2]
+        with mock.patch.multiple(save, START_SECONDS=3, IDLE_SECONDS=.5):
+            answer = self.grab(at(self.post, 2, self.pictures[1]), commands=[(slow, "g")])
+        self.assertEqual((answer["reason"], self.names()), (None, {"02.jpg": "file 2"}))
+
     def test_two_and_then_eight_and_then_all(self):
         second = self.grab(at(self.post, 2, self.pictures[1]))
         self.assertEqual((second["message"], second["reason"]), ("Saved 1 from Instagram to Refs", None))
