@@ -443,8 +443,15 @@ class Results(unittest.TestCase):
         self.assertEqual(self.shell((said, "f"))[0]["reason"], "full")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "drive"
-            folder.mkdir()
-            self.assertEqual(self.shell((f"rm -r '{folder}'; {said}", "f"), folder=folder)[0]["reason"], "folder")
+            for words, sub in (said, "f"), ("echo 'ERROR: unable to write data' >&2; exit 1", "v"):
+                with self.subTest(sub):
+                    folder.mkdir()
+                    self.assertEqual(self.shell((f"rm -r '{folder}'; {words}", sub), folder=folder)[0]["reason"], "folder")
+            # What had come can be gone too, and then the file isn't there.
+            with mock.patch.multiple(save, ROOT=folder, download=mock.Mock(side_effect=FileNotFoundError(2, "No such file", str(folder / "1.mp4")))):
+                self.assertRaises(FileNotFoundError, save.save_post, "https://example.com/film.mp4")
+                folder.mkdir()
+                self.assertEqual(save.save_post("https://example.com/film.mp4")["reason"], "failed")
 
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")

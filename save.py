@@ -4413,9 +4413,9 @@ def download(post):
         errors.insert(0, cookie_problem)
     if post.get("live"):
         errors.append("does not pass filter (!is_live)")
-    reason, message = explain(errors, missing)
-    if reason == "full" and not ROOT.is_dir():  # curl says the same when the drive is gone.
+    if not ROOT.is_dir():  # The drive was taken out, and each downloader has its own words for that.
         return result(False, NO_FOLDER, reason="folder", **about)
+    reason, message = explain(errors, missing)
     # A tool that doesn't know the site finds nothing there, and that isn't why. Other sites can cut off all but browsers.
     if reason in ("failed", "unsupported") and post["site"].get("key") != "Web" and re.search(CUT_OFF, "\n".join(errors), re.I):
         reason, message = "network", UNREACHABLE
@@ -4577,6 +4577,8 @@ def save_post(url):
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
             return result(False, REINSTALL, reason="ffmpeg")
+        if not ROOT.is_dir():
+            raise
         return result(False, "Could not download this post.", reason="failed")
     except OSError as e:
         if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.EDQUOT):
