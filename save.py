@@ -1230,7 +1230,9 @@ sys.exit(main())
 
 
 def gallery_command():
-    return package_command("gallery_dl", "gallery-dl")
+    cmd = package_command("gallery_dl", "gallery-dl")
+    # In Grabbit's own folder, so that it goes when Grabbit does.
+    return cmd and [*cmd, "-o", f"cache.file={SUPPORT / 'gallery-dl.sqlite3'}"]
 
 
 def together(cmd):
