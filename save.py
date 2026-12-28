@@ -703,7 +703,7 @@ def larger(link):
         return [f"https://{host}{u.path}?{LARGEST_BY_QUERY[host]}"]
     if host == "pbs.twimg.com" and (m := re.fullmatch(r"(/media/[\w-]+)(?:\.(\w+)(?::\w+)?)?", u.path)):
         kind = m[2] or parse_qs(u.query).get("format", ["jpg"])[0]
-        return [f"https://{host}{m[1]}?format={kind}&name=orig"]
+        return [f"https://{host}{m[1]}?format={quote(kind)}&name=orig"]
     if host == "assets.ellosgroup.com" and (name := parse_qs(u.query).get("n")):  # Put on top of an empty picture.
         return [f"https://{host}{u.path.rpartition('/')[0]}/{quote(name[0])}"]
     if host == "media.discordapp.net":  # The stamps say how long the link works, whatever the size.
@@ -4527,6 +4527,14 @@ def page_links(entries):
     return found
 
 
+def setting(value):
+    """The value of a setting in a file curl reads. Each has a line of its own, so whatever is in it stays on that line."""
+    text = str(value)
+    for character, written in ("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\r", "\\r"):
+        text = text.replace(character, written)
+    return f'"{text}"'
+
+
 furthest = -1  # How many percent of a page's pictures the app has been told about.
 
 
@@ -4541,9 +4549,8 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             came, errors = fetch_pictures({n: x for n, x in links.items() if n not in some}, referer, tmp, before, total)
             more, others = fetch_pictures(some, referer, tmp, before + len(links) - len(some), total)
             return came + more, errors + others
-    quoted = lambda text: '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
     setup = Path(tmp) / "links"
-    setup.write_text("".join(f"url = {quoted(link)}\noutput = {quoted(Path(tmp) / name)}\n" for name, link in links.items()))
+    setup.write_text("".join(f"url = {setting(link)}\noutput = {setting(Path(tmp) / name)}\n" for name, link in links.items()))
     # Six from one server is what browsers do. A picture search has them on hundreds. One that has enough to do says
     # so, and when to come back.
     most = max(6, min(16, len({urlsplit(link).hostname for link in links.values()})))

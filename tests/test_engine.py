@@ -2872,6 +2872,11 @@ class AsBrowser(unittest.TestCase):
                 save.fetch_pictures({"0": yes}, self.PAGE, tmp, before, total)
         self.assertEqual(told, [50, 100])
 
+    def test_a_link_stays_on_its_line(self):
+        """A page makes the links, and curl reads them from a file with one setting on each line."""
+        self.assertEqual(save.larger("https://pbs.twimg.com/media/ABC?format=jpg%0Ab"), ["https://pbs.twimg.com/media/ABC?format=jpg%0Ab&name=orig"])
+        self.assertEqual(save.setting('a\n"b"\r\\c'), '"a\\n\\"b\\"\\r\\\\c"')
+
     def test_a_picture_that_does_not_say_so(self):
         """The server isn't asked first. And a web page is not the picture, so nothing is taken from it: the browser is next."""
         link, extra = "https://cdn.example.net/i/8f3a", "#grabbit-from=https%3A%2F%2Fwww.example.com%2Fa%2Fstory"
