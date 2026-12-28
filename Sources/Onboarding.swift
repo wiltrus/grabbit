@@ -238,7 +238,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             NSAccessibility.post(element: window as Any, notification: .layoutChanged)
         }
         window?.makeFirstResponder(nil)
-        stayInView(step == .grab ? .top : step == .browser && guide != nil ? .bottom : nil)
+        stayInView(step == .grab ? .top : step == .browser ? guide.map { $0.family == .firefox ? .left : .right } : nil)
     }
 
     private var guideDone: Bool { guide.map { linked.contains($0.name) } ?? false }
@@ -264,18 +264,19 @@ final class Onboarding: NSObject, NSWindowDelegate {
         backEdge?.isActive = true
     }
 
-    private enum Corner { case top, bottom }
+    private enum Corner { case top, right, left }
     private var corner: Corner?
 
     /// Waits above the browser while the user does something there: by the menu bar for the first grab,
-    /// and in the lower corner during setup, where it doesn't cover the buttons of the extensions page.
+    /// and in a lower corner during setup. To the right, where it doesn't cover the buttons of the extensions
+    /// page, or to the left in Firefox, where Open is at the right in the window the file is dragged into.
     private func stayInView(_ corner: Corner?) {
         guard let window, corner != self.corner else { return }
         self.corner = corner
         window.level = corner == nil ? .normal : .floating
         window.collectionBehavior = corner == nil ? [] : [.canJoinAllSpaces, .fullScreenAuxiliary]
         guard let corner, let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
-        let origin = NSPoint(x: area.maxX - window.frame.width - 20,
+        let origin = NSPoint(x: corner == .left ? area.minX + 20 : area.maxX - window.frame.width - 20,
                              y: corner == .top ? area.maxY - window.frame.height - 12 : area.minY + 20)
         guard window.isVisible else { window.setFrameOrigin(origin); return }
         if Motion.reduced { window.setFrameOrigin(origin); return }

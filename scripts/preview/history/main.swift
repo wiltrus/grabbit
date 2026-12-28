@@ -419,6 +419,11 @@ welcome.goNext()
 check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
 check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-3-guide")
+func side(_ window: NSWindow?) -> String {
+    guard let window, let screen = window.screen ?? NSScreen.main else { return "no screen" }
+    return window.frame.midX < screen.visibleFrame.midX ? "left" : "right"
+}
+check(side(welcome.window) == "right", "the setup waits at the right, away from the buttons of the extensions page")
 check(welcome.restartHint?.isHidden == true, "no advice to restart the browser right away")
 welcome.restartHint?.isHidden = false
 snap(welcome.window!, "welcome-3-guide-late")
@@ -433,9 +438,12 @@ snap(welcome.window!, "welcome-3-done")
 welcome.goBack()
 welcome.begin(.init(name: "Firefox", icon: globe, family: .firefox))
 snap(welcome.window!, "welcome-3-guide-firefox")
+// The window that Load Temporary Add-on opens has Open at the bottom right. Under Grabbit's own, nobody finds it.
+check(side(welcome.window) == "left", "and at the left in Firefox, away from Open")
 welcome.goBack()
 welcome.begin(.init(name: "Edge", icon: globe))
 snap(welcome.window!, "welcome-3-guide-edge")
+check(side(welcome.window) == "right", "and at the right again in Edge, where the switch is at the left")
 welcome.goBack()
 connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
