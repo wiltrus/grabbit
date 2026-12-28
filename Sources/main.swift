@@ -235,8 +235,9 @@ class Actions: NSObject {
         guard front == Lookout.aside else {
             Misses.note(part.rawValue, "not a browser", app: front)
             show(BrowserBridge.noWay(into: NSWorkspace.shared.frontmostApplication?.bundleURL, video: part != .all)
-                 ?? (part != .all ? "Open the video in your browser first."
-                        : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard."), .failed)
+                 // Often Grabbit's own window, right after the welcome, with the page beside it and the pointer on the picture.
+                 ?? (part != .all ? "Click the page with the video in your browser, then press again."
+                        : "Click the page in your browser, then press again. Or copy a link and choose Save from Clipboard."), .failed)
             NSSound.beep()
             return
         }
@@ -472,7 +473,7 @@ class Actions: NSObject {
             show("Looking for pictures in \(known.name)…", .busy(nil))
             BrowserBridge.pictures(from: id, done: received)
         } else {
-            fail("nothing", "Open the page in your browser first.")
+            fail("nothing", "Click the page in your browser first, then try again.")
         }
     }
 

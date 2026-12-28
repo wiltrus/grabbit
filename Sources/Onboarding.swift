@@ -409,8 +409,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
         ]
         let note = NSTextField.wrapping(firefox
             ? "Firefox forgets the extension when it quits, so this is needed again each time."
-            : "Nothing happens when you let go? Click **\(words.load)** on the page, drag the folder into the window that opens, and confirm. "
-                + "A list of files opens? Close it, turn on **\(words.mode)**, press **⌘R** and drag again.",
+            : "Nothing happens? Click **\(words.load)**, drag the folder into the window that opens, and confirm. "
+                + "Move this window if it hides the button. A list of files opens? Close it, turn on **\(words.mode)**, press **⌘R** and drag again.",
             .systemFont(ofSize: 11), .secondaryLabelColor, width: 420)
         note.attributedStringValue = Onboarding.bold(note.stringValue, note.font!, .secondaryLabelColor)
         note.widthAnchor.constraint(equalToConstant: 420).isActive = true
