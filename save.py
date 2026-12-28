@@ -4000,8 +4000,9 @@ def pass_check(config, source, again):
     return answer
 
 
-# What Python says when a later gallery-dl, from the weekly update, isn't made the way TOGETHER expects.
-OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import)Error\b"
+# What Python says when a later gallery-dl, from the weekly update, isn't made the way TOGETHER expects. And when a page
+# isn't what gallery-dl expects: with -j it only says which of these it was, and not that it's an unexpected error.
+OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import|Index|Key|Value|JSONDecode)Error\b"
 
 
 CUT_OFF = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"

@@ -451,6 +451,17 @@ mkdir -p g; '''
         answer = self.grab(at(self.post, 2, self.pictures[1]), answer=wrong)
         self.assertEqual((answer["ok"], answer["reason"]), (False, "login"))
 
+    def test_a_page_gallery_dl_cannot_read_is_asked_for_again(self):
+        """Facebook sends one now and then. When all of a post is wanted, it is tried again too."""
+        for n, error, times in ((2, "IndexError", 3), (3, "NotFoundError", 1)):
+            crash = json.dumps([[-1, {"error": error, "message": "list index out of range"}]])
+            files = self.stand_in(self.pictures)
+            files[2] = f"[ -e {self.asked} ] || {{ echo first > {self.asked}; echo '{crash}'; exit; }}; " + files[2]
+            with self.subTest(error):
+                answer = self.grab(at(self.post, n, self.pictures[n - 1]), commands=[(files, "g")])
+                self.assertEqual((answer["ok"], len(self.asked.read_text().splitlines())), (times > 1, times))
+            self.asked.unlink()
+
     def test_a_partly_saved_post(self):
         """Some came yesterday and some didn't. Which place those have isn't known, so nothing is guessed from the names."""
         broken = [(["/bin/sh", "-c", """mkdir -p g; for n in 1 3; do printf "file $n" > g/$n.jpg; echo '{"count": 10}' > g/$n.jpg.json; done; exit 4""",
