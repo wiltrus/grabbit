@@ -1340,6 +1340,8 @@ test("A cookie box in the way: says so instead of taking the box, or nothing", (
     assert.equal(at(words("Meny"), "p"), "")
     // Not a player that is told about consent, a menu, words in the page itself, or a page with such a name on all of it.
     assert.match(at(`<iframe class="cookieconsent-optin" src="https://player.example.org/embed/1?gdpr_consent=1"></iframe>`, "iframe"), /^https:\/\/player\.example\.org\/embed\/1/)
+    assert.match(at(`<iframe title="Chewy Cookie Bars, and consent explained" src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>`, "iframe"), /^https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ#/)
+    assert.equal(at(`<iframe src="https://cmp.vg.no/index.html?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ"></iframe>`, "iframe"), asks)
     assert.equal(at(`<nav style="position:sticky"><a href="/c">Cookies</a><button>Menu</button></nav>`, "nav"), "")
     assert.equal(at("<p>We bake cookies</p><button>Accept</button>", "p"), "")
     assert.match(at(`<div class="has-consent" style="position:fixed">${picture}</div>`, "img"), /\/a\.jpg#/)

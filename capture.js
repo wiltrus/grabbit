@@ -1640,7 +1640,9 @@ const pick = asked => {
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
-        if (!post && !(found && taken) && asksFirst(innermost(pointed), found)) {
+        // The player of a site Grabbit knows is never one, but often has the name of the film as its title.
+        const on = innermost(pointed), player = on?.tagName === "IFRAME" && !asksIn(on.src) && leadsTo(on.src, SITES)
+        if (!post && !player && !(found && taken) && asksFirst(on, found)) {
             return task?.live || !page.startsWith("https:") ? "" : page + from + "&grabbit-consent"
         }
         // The browser doesn't tell the page when the pointer goes on into another site's player: the page
