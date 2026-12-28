@@ -1005,6 +1005,8 @@ class Together(job.DownloadJob):
     pool = None
 
     def handle_url(self, url, kwdict):
+        if url == early:
+            self.extractor.session.mount(url, Early())
         if not self.pool:
             self.pool, self.sent, self.names, self.again = ThreadPoolExecutor({AT_ONCE}), [], set(), []
         name, kwdict = self.pathfmt.build_filename(kwdict), dict(kwdict)
@@ -1028,6 +1030,32 @@ class Together(job.DownloadJob):
         super().handle_finalize()
 
 job.DownloadJob = Together
+
+# The picture under the pointer comes while the site says what the post is. Mostly it is that one, and then it's here.
+early = next((x[6:] for x in sys.argv if x.startswith("early=")), "")
+if early:
+    import io, requests, threading, urllib3
+    from requests.adapters import HTTPAdapter
+    came = []
+
+    def fetch():
+        try:
+            came.append(requests.get(early, headers={{"User-Agent": "Mozilla/5.0"}}, timeout=15))
+        except requests.RequestException:
+            pass
+
+    class Early(HTTPAdapter):
+        def send(self, request, **more):
+            fetching.join()
+            answer = came.pop() if came else None
+            if answer is None or answer.status_code != 200 or "Content-Encoding" in answer.headers or "Range" in request.headers:
+                return super().send(request, **more)
+            # As it would have come: gallery-dl reads the first bytes by themselves, and goes on from there.
+            return self.build_response(request, urllib3.HTTPResponse(io.BytesIO(answer.content), answer.headers, 200, preload_content=False))
+
+    fetching = threading.Thread(target=fetch, daemon=True)  # Never waited for when it was another one.
+    fetching.start()
+
 site = (sys.argv[-1].split("/") + [""] * 3)[2].split(".")[-2:][0]
 site = {{"x": "twitter", "bsky": "bluesky"}}.get(site, site)
 if site in extractor.modules:
@@ -3622,6 +3650,10 @@ def build_commands(post, tmp, config):
                 continue
             # The song that goes with some posts can be larger than all of the pictures.
             quiet = [] if post.get("only_sound") else ["--filter", f"'.' + extension not in {sorted(SOUND)}"]
+            shown = post.get("on_page") or ""
+            original = next((x for x in larger(shown) + [shown] if x.startswith("https://i.pinimg.com/originals/")), None)
+            if original and not post.get("only_sound"):
+                quiet = quiet + ["-o", "early=" + original]  # For TOGETHER.
             commands.append((base + ["--config-ignore", "-R", "1", "--http-timeout", str(ANSWER_SECONDS)] + quiet + login()
                              + ["-D", tmp + "/g", post["source"]], "g"))
         elif method == "page":
@@ -4216,7 +4248,7 @@ def save_post(url):
         post = parse(url)
         if post and post["site"].get("key") == "VM":
             post["embedded"] = split_page(url)[1]
-        if post and "page" in post["methods"]:
+        if post and ("page" in post["methods"] or post["site"].get("key") == "Pinterest"):
             post["on_page"] = shown_picture(url)
         if post and (one := asked_one(url, post["site"])):
             post["one"] = one

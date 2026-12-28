@@ -1571,6 +1571,51 @@ facebook.FacebookExtractor.request = request
         found, asked, _ = self.facebook(link, owner="")  # It doesn't say whose it is.
         self.assertEqual((found, asked[-1]), ([("https://a.example/4.jpg", 1)], "/media/set/?set=pcb.5"))
 
+    # Pinterest and its pictures, as far as the real gallery-dl sees. It writes down what is asked and what is answered.
+    PINTEREST = """
+import io, json, os, time, urllib3
+from requests.adapters import HTTPAdapter
+picture = b"\\x89PNG\\r\\n\\x1a\\n" + bytes(range(256)) * 9999
+def send(self, request, **more):
+    url = request.url.partition("?")[0]
+    def told(what):
+        with open(os.environ["ASKED"], "a") as f: f.write(what + " " + url.rpartition("/")[2] + "\\n")
+    told("asked"); time.sleep(0.3); told("answered")
+    body = {"https://www.pinterest.com/resource/PinResource/get/": json.dumps({"resource_response": {"data": {
+            "id": "5", "images": {"orig": {"url": "https://i.pinimg.com/originals/a.png"}}}}}).encode(),
+            "https://i.pinimg.com/originals/a.png": picture}.get(url)
+    if open(os.environ["ASKED"]).read().count("asked " + os.environ["GONE"]) == 1 and url.endswith("/" + os.environ["GONE"]): body = None
+    return self.build_response(request, urllib3.HTTPResponse(io.BytesIO(body or b"no"), {"Content-Length": str(len(body or b"no"))}, 200 if body else 403, preload_content=False))
+HTTPAdapter.send = send
+"""
+
+    def test_the_picture_comes_while_pinterest_says_what_it_is(self):
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "gallery_dl").is_dir():
+            self.skipTest("only with the Python and the gallery-dl inside Grabbit")
+        picture = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 9999
+        usual = ["asked ", "answered ", "asked a.png", "answered a.png"]
+        for early, gone, order in (("a.png", "-", ["asked", "asked", "answered", "answered"]),  # Both at once, and the picture only once.
+                                   ("b.png", "-", ["asked", "asked", "answered", "answered", "asked a.png", "answered a.png"]),
+                                   ("a.png", "a.png", ["asked", "asked", "answered", "answered", "asked a.png", "answered a.png"]),
+                                   (None, "-", usual)):
+            with self.subTest(early=early, gone=gone), tempfile.TemporaryDirectory() as tmp:
+                told = ["-o", "early=https://i.pinimg.com/originals/" + early] if early else []
+                run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.PINTEREST + save.TOGETHER), str(vendor), "--config-ignore",
+                                      "-D", tmp + "/out", *told, "https://www.pinterest.com/pin/5/"], capture_output=True, text=True,
+                                     env={"HOME": tmp, "ASKED": tmp + "/asked", "GONE": gone})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual([p.read_bytes() == picture for p in Path(tmp, "out").iterdir()], [True])  # To the last byte.
+                said = Path(tmp, "asked").read_text().splitlines()
+                self.assertEqual([x[:len(y)] for x, y in zip(said, order, strict=True)], order)
+
+    def test_which_picture_from_pinterest_comes_early(self):
+        link, own = "https://www.pinterest.com/pin/5/", "https://i.pinimg.com/originals/ab/cd/ef/x.png"
+        for shown, more, expected in ((own, {}, own), ("https://i.pinimg.com/736x/ab/cd/ef/x.png", {}, own), (own, {"only_sound": True}, None),
+                                      ("https://i.pinimg.com/videos/thumbnails/originals/ab/x.jpg", {}, None), (None, {}, None)):
+            (cmd, *_), *_ = self.commands(link, on_page=shown, **more)
+            self.assertEqual([x.removeprefix("early=") for x in cmd if x.startswith("early=")], [expected] if expected else [])
+
     def test_only_what_grabbit_knows_is_fetched_together(self):
         plain = ["gallery-dl", "https://x.com/a"]
         with mock.patch.object(save, "vendor_with", lambda package: None):  # The one from Homebrew.
