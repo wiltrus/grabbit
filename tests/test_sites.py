@@ -534,6 +534,8 @@ class Generic(unittest.TestCase):
                 out = save.save_link(link)
                 self.assertEqual(out["reason"], expected)
                 self.assertEqual("extension" in out["message"], link.endswith("=extension"))
+                # In Safari they may well point at a picture, and that can be opened too.
+                self.assertEqual("Open the post, picture or video itself" in out["message"], expected == "page")
         self.assertFalse(any("grabbit" in url for url in seen))
         # The extension is there, but the page didn't answer it. The address is used only when it is a post.
         seen.clear()
