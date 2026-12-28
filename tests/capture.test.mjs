@@ -1531,6 +1531,23 @@ test("Any site: words without a box of their own, on top of a picture", () => {
     assert.equal(page.at("film"), "https://example.com/film.mp4", "a link is still a link")
 })
 
+test("Any site: the slides that a carousel has cut off aren't under the link of the card", () => {
+    const slides = [1, 2, 3].map(n => `<img id=p${n} src="/${n}.jpg">`).join("")
+    const card = (at, wide = 300) => layered(`<div id=card style="position: relative"><div id=row style="overflow-x: hidden">${slides}</div><p>Words</p><a id=link href="/ad/1"></a></div>`,
+        { card: [0, 0, 640, 200], row: [0, 0, 300, 200], link: [0, 0, 640, 200], p1: [at, 0, wide, 200], p2: [at + wide, 0, wide, 200], p3: [at + 2 * wide, 0, wide, 200] }).at("link")
+    assert.equal(card(0), "https://example.com/1.jpg")
+    assert.equal(card(-300), "https://example.com/2.jpg")
+    // Some of the next one shows: only the browser knows which.
+    assert.equal(card(0, 250), "")
+})
+
+test("Any site: of pictures in the same place that don't react to the pointer, the one the style sheet puts on top", () => {
+    const place = "position: absolute; pointer-events: none; z-index: ", box = [0, 0, 600, 300]
+    const on = (...order) => layered(`<div id=box>${order.map((z, n) => `<div style="${place}${z}"><img id=p${n} src="/${n}.jpg" style="pointer-events: none"></div>`).join("")}</div>`, { box, p0: box, p1: box, p2: box }).at("box")
+    assert.equal(on(1, 5, 1), "https://example.com/1.jpg")
+    assert.equal(on(1, 1, 1), "https://example.com/2.jpg")
+})
+
 test("Any site: a box over the page, with words the page puts in it, isn't the picture behind it", () => {
     const page = layered(`<img id=photo src="/photo.jpg"><x-dialog><p id=words>Words</p></x-dialog>`, { photo: [0, 0, 900, 700], words: [200, 150, 500, 200] })
     assert.equal(page.at("words"), "https://example.com/photo.jpg")

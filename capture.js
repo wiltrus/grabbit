@@ -1031,6 +1031,35 @@ const pick = asked => {
 
         const middle = box => [box.left + box.width / 2, box.top + box.height / 2]
 
+        // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
+        function seen(e) {
+            const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
+            let { position } = view.getComputedStyle(e)
+            for (let a = parentOf(e); a && a !== document.body && a !== document.documentElement && position !== "fixed"; a = parentOf(a)) {
+                const style = view.getComputedStyle(a)
+                if (position === "absolute" && style.position === "static") continue  // It isn't placed in that one.
+                position = style.position
+                if (!/hidden|clip|auto|scroll/.test(style.overflowX)) continue
+                const own = a.getBoundingClientRect()
+                box.left = Math.max(box.left, own.left); box.right = Math.min(box.right, own.left + own.width)
+                box.top = Math.max(box.top, own.top); box.bottom = Math.min(box.bottom, own.top + own.height)
+            }
+            return box
+        }
+        function isCutOff(e) {
+            const { left, top, right, bottom } = seen(e)
+            return right - left < 2 || bottom - top < 2
+        }
+        // Of two that lie in the same place, whether the first is on top of the other: the style sheet can say so, whatever
+        // the order they come in.
+        function isAbove(a, b) {
+            const all = new Set(), level = e => { const style = document.defaultView.getComputedStyle(e); return style.position === "static" ? 0 : +style.zIndex || 0 }
+            for (let e = b; e; e = parentOf(e)) all.add(e)
+            while (parentOf(a) && !all.has(parentOf(a))) a = parentOf(a)
+            while (b && parentOf(b) !== parentOf(a)) b = parentOf(b)
+            return Boolean(b) && level(a) > level(b)
+        }
+
         // Where the pointer is in a box, or the middle of it when only the browser knows.
         function spotIn(box) {
             const { x, y } = task?.at || {}
@@ -1088,11 +1117,11 @@ const pick = asked => {
                     const r = e.getBoundingClientRect(), own = { e, right: r.left + r.width, bottom: r.top + r.height, left: r.left, top: r.top }
                     const width = Math.min(own.right, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(own.bottom, box.top + box.height) - Math.max(r.top, box.top)
-                    if (e === skip || width <= 0 || height <= 0 || width * height < least || !isShowing(e) || barOver(e, element)) continue
+                    if (e === skip || width <= 0 || height <= 0 || width * height < least || !isShowing(e) || barOver(e, element) || isCutOff(e)) continue
                     fits.push({ ...own, size: width * height })
                 }
                 if (!fits.length) continue
-                const best = fits.reduce((a, b) => b.size >= a.size ? b : a), at = task?.at
+                const best = fits.reduce((a, b) => b.size > a.size || (b.size === a.size && !isAbove(a.e, b.e)) ? b : a), at = task?.at
                 const beside = fits.some(a => Math.min(a.right, best.right) - Math.max(a.left, best.left) < 2 || Math.min(a.bottom, best.bottom) - Math.max(a.top, best.top) < 2)
                 if (!beside) return best.e
                 either = !at
@@ -1119,7 +1148,7 @@ const pick = asked => {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e)
+                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e) && !isCutOff(e)
                 }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
                 if (!inside.length) continue
                 const [{ e, r }, next] = inside
