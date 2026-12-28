@@ -45,5 +45,11 @@
   {"site": "Bandcamp", "kind": "sound", "url": "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song"},
   {"site": "Ogg", "kind": "sound", "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg"},
   {"site": "Bluesky", "kind": "image", "url": "https://bsky.app/profile/nytimes.com/post/3n5f6zkhwwn2b"},
-  {"site": "Mastodon", "kind": "image", "url": "https://fosstodon.org/@jwildeboer@social.wildeboer.net/117840107610415732"}
+  {"site": "Mastodon", "kind": "image", "url": "https://fosstodon.org/@jwildeboer@social.wildeboer.net/117840107610415732"},
+  {"site": "Flickr", "kind": "image", "url": "https://www.flickr.com/photos/nasacommons/14958818815/", "minWidth": 6000},
+  {"site": "Flickr", "kind": "video", "url": "https://www.flickr.com/photos/gsfc/21230058580/"},
+  {"site": "Tumblr", "kind": "image", "url": "https://www.tumblr.com/nasa/832921041785536512", "files": 1},
+  {"site": "Tumblr", "kind": "image", "url": "https://nypl.tumblr.com/post/175247169792", "files": 3},
+  {"site": "Tumblr", "kind": "video", "url": "https://www.tumblr.com/nasa/826039965713612800"},
+  {"site": "Tumblr", "kind": "mixed", "url": "https://www.tumblr.com/nasa/834726497019379712", "files": 3}
 ]

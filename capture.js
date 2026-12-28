@@ -60,13 +60,22 @@ const pick = asked => {
             let u
             try { u = new URL(href, location.href) } catch (e) { return "" }
             if (u.protocol !== "https:") return ""
-            const host = u.hostname.toLowerCase().replace(PREFIX, "")
+            const home = u.hostname === location.hostname && homeOf(site)
+            const host = home || u.hostname.toLowerCase().replace(PREFIX, "")
             for (const rule of site.rules) {
                 if (!full(rule.host, host)) continue
                 const m = new RegExp("^(?:" + rule.url + ")$").exec(u.pathname + (rule.query ? u.search : ""))
                 if (m) return expand(rule.canonical.replace("$h", host), m)
             }
             return ""
+        }
+
+        // Some blogs have an address of their own, and say in their code what the site they are on calls them: then
+        // that is the host. "" on every other page.
+        function homeOf(site) {
+            const { home } = site.capture || {}, host = location.hostname.toLowerCase().replace(PREFIX, "")
+            const element = home && !site.rules.some(rule => full(rule.host, host)) && document.querySelector?.(home.sel)
+            return element ? linkOf(home, element) : ""
         }
 
         // The link a `links` entry finds on an element: its href, the href of the closest `up`, or a
@@ -87,6 +96,14 @@ const pick = asked => {
             const current = normalize(site, location.href)
             if (!pointed) return current
 
+            // A video from another site, in a frame that has its address as a part of its own. That is what was meant, not the post.
+            const framed = capture.frame && pointed.localName === "iframe" && new RegExp(capture.frame).exec(pointed.src)
+            if (framed) {
+                let video = ""
+                try { video = leadsTo(decodeURIComponent(framed[1]), SITES) } catch (e) { /* Not an address after all. */ }
+                if (video) return video
+            }
+
             // 1. A link right under the pointer. Below an open post there are often others.
             const direct = normalize(site, pointed.closest("a[href]")?.href)
             if (direct) return direct
@@ -105,6 +122,8 @@ const pick = asked => {
                     // The card itself counts too, for sites that keep the post's id on it.
                     const elements = [...(card.matches(selector) ? [card] : []), ...card.querySelectorAll(selector)]
                     for (const element of elements) {
+                        // A blog also links to the ones it has a post from.
+                        if (entry.own && element.hostname !== location.hostname) continue
                         const found1 = normalize(site, linkOf(entry, element))
                         if (found1) found.add(found1)
                     }
@@ -1438,7 +1457,7 @@ const pick = asked => {
         if (task === true) return pictures()
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
-        const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost)))
+        const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost))) || SITES.find(homeOf)
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         if (task?.moment) return moment(task)
@@ -1467,6 +1486,14 @@ const pick = asked => {
             if (file && new RegExp(pattern).test(file)) {
                 found = file.split("#")[0] + "#grabbit-from=" + encodeURIComponent(post)
             }
+        }
+        // The same in a post: only the frame itself knows whether the pointer went into the video there.
+        if (post && site.capture?.frame && pointed && pointed.tagName !== "IFRAME"
+            && [...pointed.querySelectorAll("iframe")].some(e => new RegExp(site.capture.frame).test(e.src))) found += from + IN_FRAME
+        // The browser can show a larger one than save.py gets to see. It is fetched if that turns out to be so.
+        if (post && site.capture?.larger && pointed) {
+            const media = [pointed.closest("img"), ...underneath(pointed)].find(e => e?.tagName === "IMG" && new RegExp(site.capture.larger).test(e.currentSrc))
+            if (media) found += from + "&grabbit-image=" + encodeURIComponent(media.currentSrc)
         }
         const shown = !post && taken || pointed
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }

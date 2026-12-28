@@ -221,6 +221,15 @@ def long_link(url):
     return url
 
 
+def on_tumblr(url):
+    """The same post on Tumblr, for a link to a blog there that has an address of its own. The blog's page says what
+    Tumblr calls it. The link as it was for all others, and only those that look like one are asked."""
+    if (m := re.fullmatch(r"https://[^/?#]+/post/(\d{9,20})(?:/[^?#]*)?(?:\?[^#]*)?", url)) and (
+            blog := re.search(r"android-app://com\.tumblr/[^\"'>]*[?&](?:amp;)?blogName=([\w-]+)", read_page(url))):
+        return f"https://{blog[1]}.tumblr.com/post/{m[1]}"
+    return url
+
+
 # ---------------------------------------------------------------- any other site
 
 GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
@@ -245,6 +254,8 @@ HTTP2_ONLY = re.compile(r"(?:.+\.)?asos(?:-media)?\.com")  # Doesn't say no, but
 # more than about ten pictures in ten seconds. https://wikitech.wikimedia.org/wiki/Robot_policy
 WIKIMEDIA = re.compile(r"(?:.+\.)?(?:wikimedia|wikipedia|wiktionary|wikivoyage|wikibooks|wikisource|wikinews|wikiquote|wikidata"
                        r"|mediawiki)\.org")
+# Flickr's server for pictures does that too, for those above 1024.
+KNOWS_BROWSERS = "live.staticflickr.com"
 WIKI_PAGE = re.compile(r"/wiki/[^/:]+:([^/]+)$")  # The page about a picture, only named like a file.
 # What `file --mime-type` says, and the extension to save it with.
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
@@ -445,7 +456,7 @@ def on_wikimedia(link):
 
 def agent(*links):
     """Who curl says it is to these servers. Its own name when nothing else is given."""
-    return [] if links and all(map(on_wikimedia, links)) else ["-A", USER_AGENT]
+    return [] if links and all(on_wikimedia(x) or urlsplit(x).hostname == KNOWS_BROWSERS for x in links) else ["-A", USER_AGENT]
 
 
 def as_browser(referer, *links):
@@ -1175,6 +1186,8 @@ def account_in(meta):
 def account_from(tmp, sub=None):
     """Read only the successful downloader's metadata, never a failed attempt's."""
     paths = [Path(tmp) / ACCOUNT_FILE] if sub in (None, "v") else []
+    if sub == "p":
+        paths.append(Path(tmp) / WORDS_FILE)
     if sub in (None, "g"):
         paths.extend(sorted((Path(tmp) / "g").glob(SHOWN + ".json")))
     for path in paths:
@@ -2207,6 +2220,9 @@ def known_about(post, tmp, sub, files, account):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             record = json.loads((Path(tmp) / "p-page.html").read_text(errors="replace"))["thread"]["post"]["record"]
             lines = [json.dumps({"text": record["text"], "date": record.get("createdAt")})]
+    elif sub == "p":
+        with contextlib.suppress(OSError):
+            lines = [(Path(tmp) / WORDS_FILE).read_text()]
     for i, path in enumerate(files):
         meta = {}
         with contextlib.suppress(OSError, ValueError, IndexError):
@@ -3070,6 +3086,147 @@ def bluesky_media(text, url):
         links.append(thumb)
     return [links] if links else []
 
+# How Flickr ends the name of each size of a picture, smallest first. The one of 500 has no ending.
+FLICKR_SIZES = ["s", "q", "t", "m", "n", "w", "", "z", "c", "b", "h", "k", "3k", "4k", "5k", "6k", "o"]
+
+
+def flickr_size(link):
+    m = re.search(r"/\d+_[0-9a-f]+(?:_(\w+))?\.\w+$", urlsplit(link).path)
+    return FLICKR_SIZES.index(m[1] or "") if m and (m[1] or "") in FLICKR_SIZES else -1
+
+
+def flickr_models(text, url):
+    """What Flickr's page for a picture or a video says about it, by the name Flickr has for each part, and the names
+    of the licences by number. The page also says things about others."""
+    number = re.search(r"/photos/[^/]+/(\d+)", urlsplit(url).path)[1]
+    m = re.search(r"\bmodelExport:\s*(?=\{)", text)
+    try:
+        page = json.JSONDecoder().raw_decode(text, m.end())[0] if m else {}
+    except ValueError:
+        page = {}
+    about, licences = {}, {}
+    for part in walk(page):
+        kind = part.get("_flickrModelRegistry")
+        if kind == "license-models":
+            licences[str(part.get("id"))] = part.get("name")
+        elif isinstance(kind, str) and str(part.get("id")) == number:
+            about.setdefault(kind, part)
+    return about, licences
+
+
+def flickr_media(text, url):
+    """Flickr's page for a picture names none above 1024 to a visitor. The page Flickr makes for showing it on other
+    sites has a larger one. Grabbit only asks for that when whoever owns the picture lets others download it.
+    Otherwise it is what the page shows, and that can be a larger one in the browser.
+    The address of a video is made from its number and its secret. It gives the best there is up to the size in it."""
+    about = flickr_models(text, url)[0]
+    photo = about.get("photo-models")
+    if not photo:
+        raise CantRead("Flickr wants you to log in to see this")
+    number, secret = photo["id"], photo.get("secret")
+    if photo.get("mediaType") == "video":
+        return [[f"{url.partition('#')[0].rstrip('/')}/play/{size}/{secret}/" for size in ("1080p", "720p", "360p")]]
+    own = re.compile(rf"https://live\.staticflickr\.com/\d+/{number}_\w+\.\w+")
+    links = [full_link(x["url"], url) for x in walk(photo.get("sizes")) if isinstance(x.get("url"), str)]
+    if about.get("photo-engagement-models", {}).get("canDownload") is True:
+        links += own.findall(read_page(f"https://embedr.flickr.com/photos/{number}"))
+    if (shown := shown_picture(url)) and own.match(shown):
+        links.append(shown)
+    return [sorted(dict.fromkeys(links), key=flickr_size, reverse=True)] if links else []
+
+
+def flickr_words(text, url):
+    about, licences = flickr_models(text, url)
+    photo, dates = about.get("photo-models", {}), about.get("photo-stats-models", {})
+    owner = photo.get("owner")
+    owner = next((x for x in walk(owner) if x.get("username")), {}) if isinstance(owner, dict) else {}
+    return {"uploader": owner.get("username") or urlsplit(url).path.split("/")[2], "title": photo.get("title"),
+            "description": html.unescape(re.sub(r"<[^>]+>", " ", photo.get("description") or "")), "license": licences.get(str(photo.get("license"))),
+            "upload_date": day_of(dates.get("datePosted"))}
+
+
+def tumblr_post(text, url):
+    """The post, as Tumblr's own page has it. A blog's page also holds others."""
+    number = re.search(r"/(\d{5,20})(?:/|$)", urlsplit(url).path)[1]
+    for data in page_json(text, number):
+        for post in walk(data):
+            if post.get("objectType") == "post" and str(post.get("id")) == number:
+                return post
+    return {}
+
+
+def tumblr_parts(post):
+    """Who wrote what, first to last. A reblog has what others wrote before it as its trail."""
+    parts = [(x.get("blog") or x.get("brokenBlog") or {}, x.get("content"), x.get("layout"), (x.get("post") or {}).get("timestamp"))
+             for x in post.get("trail") or []]
+    parts.append((post.get("blog") or {}, post.get("content"), post.get("layout"), post.get("timestamp")))
+    return [(blog.get("name"), in_rows(content or [], layout or []), when) for blog, content, layout, when in parts]
+
+
+def in_rows(content, layout):
+    """The blocks of a Tumblr post in the order it shows them, which its layout can have changed."""
+    order = [n for x in layout if x.get("type") == "rows" for row in x.get("display") or [] for n in row.get("blocks") or []]
+    order = [n for n in dict.fromkeys(order) if isinstance(n, int) and 0 <= n < len(content)]
+    return [content[n] for n in order] + [x for n, x in enumerate(content) if n not in order]
+
+
+def tumblr_block(block):
+    """The links to a picture, video or sound in a Tumblr post, best first. [] for words, and for what another site shows."""
+    media = block.get("media")
+    if block.get("type") == "image":
+        return by_size([x for x in media or [] if not x.get("cropped")])
+    if block.get("type") in ("video", "audio") and block.get("provider") == "tumblr":
+        # The one the player has is often larger than the other, which is only named like the original.
+        return list(dict.fromkeys(x for x in ((media or {}).get("url"), block.get("url")) if isinstance(x, str)))
+    return []
+
+
+def tumblr_media(text, url):
+    """All pictures and videos of a Tumblr post, also of what it reblogs. If it has none: the video from another site,
+    then the sound, and last the picture of the page it links to."""
+    blocks = [block for _, content, _ in tumblr_parts(tumblr_post(text, url)) for block in content]
+    if found := [links for x in blocks if x.get("type") != "audio" and (links := tumblr_block(x))]:
+        return found
+    for block in blocks:
+        link = block.get("url")
+        if block.get("type") in ("video", "link") and isinstance(link, str) and link.startswith("https://"):
+            post = parse(link)
+            if post["methods"] == ["video"] if post else block["type"] == "video":
+                raise Elsewhere(link)
+    if found := [links for x in blocks if (links := tumblr_block(x))]:
+        return found
+    if found := [links for x in blocks if x.get("type") == "link" and (links := by_size(x.get("poster") or []))][:1]:
+        return found
+    if blocks:
+        raise CantRead("Found no pictures or videos in this post")
+    return []
+
+
+def tumblr_words(text, url):
+    """Who made it is whoever wrote the first part with something to save in it, not the one who reblogged it."""
+    parts = [x for x in tumblr_parts(tumblr_post(text, url)) if x[0]]
+    if not parts:
+        return {}
+    name, content, when = next((x for x in parts if any(map(tumblr_block, x[1]))), parts[-1])
+    said = [(x.get("subtype") == "heading1", x["text"]) for x in content if x.get("type") == "text" and isinstance(x.get("text"), str)]
+    title = said.pop(0)[1] if said and said[0][0] else None
+    return {"uploader": name, "title": title, "description": "\n".join(x for _, x in said), "upload_date": day_of(when)}
+
+
+def day_of(seconds):
+    try:
+        return datetime.datetime.fromtimestamp(int(seconds), datetime.timezone.utc).date().isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+class CantRead(Exception):
+    """A reader found out why there is nothing to save. In words that explain() knows."""
+
+
+class Elsewhere(Exception):
+    """What the post shows is a video on another site, at this link."""
+
 
 def page_address(reader, url):
     """Where a reader finds the post: its page, or the site's own address for the same as JSON."""
@@ -3082,15 +3239,23 @@ def page_address(reader, url):
     if reader == "mastodon":
         u = urlsplit(url)
         return f"https://{u.netloc}/api/v1/statuses/{MASTODON_POST.fullmatch(u.path)[1]}"
+    if reader == "tumblr" and (m := re.fullmatch(r"https://([\w-]+)\.tumblr\.com/post/(\d+)", url)) and m[1] != "www":
+        return f"https://www.tumblr.com/{m[1]}/{m[2]}"  # A blog looks how its owner wants. This page is the same for all.
     return url
 
 
 # The readers, and whether they need the login from the browser. Dribbble needs it for the check
 # its firewall makes browsers pass. The others give everything without, and read a page made for
-# visitors who aren't logged in.
+# visitors who aren't logged in. "later" is for those that show most posts to anyone, and some only with a login.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
          "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
-         "bluesky": (bluesky_media, False)}
+         "bluesky": (bluesky_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
+# What some pages say about the post, in the words of yt-dlp.
+PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words}
+WORDS_FILE = "words.json"
+ELSEWHERE_FILE = "elsewhere"
+# Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
+LOGIN_FIRST = re.compile(r"login_required|blog_auth")
 PAGE_RUNNER = ("import importlib.util, sys; "
                "spec = importlib.util.spec_from_file_location('grabbit_save', sys.argv[1]); "
                "save = importlib.util.module_from_spec(spec); spec.loader.exec_module(save); "
@@ -3107,8 +3272,11 @@ def page_main(args):
     """Reads a post's page and saves what it names into a folder. Arguments: the reader, the link,
     the folder, then a cookies.txt if there is one. The caller makes that file, since this process
     can be killed and would leave the login behind. Errors go to stderr, for explain()."""
-    reader, url, folder, jar = args[0], args[1], Path(args[2]), args[3:]
-    read, _ = PAGES[reader]
+    reader, folder, jar = args[0], Path(args[2]), args[3:]
+    url = args[1].partition("#")[0]
+    read, login = PAGES[reader]
+    if login == "later" and jar and (not page_main(args[:3]) or (folder.parent / ELSEWHERE_FILE).exists()):
+        return 0 if any(folder.glob(SHOWN)) else 1
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
     address = page_address(reader, url)
@@ -3119,13 +3287,14 @@ def page_main(args):
         items, text, failed, errors = page_as_it_comes(
             ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1", "--speed-time",
              str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
-            + ["-w", "\n%{http_code}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
+            + ["-w", "\n%{http_code} %{url_effective}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
         if items:
             break
         if failed:
             print(errors.strip() or "curl failed", file=sys.stderr)
             return 1
-        text, _, code = text.rpartition("\n")
+        text, _, answer = text.rpartition("\n")
+        code, _, landed = answer.partition(" ")
         if code == "202":
             # Amazon's firewall in front of Dribbble answers 202 with an empty page and a challenge.
             print("The site asked for a browser check (HTTP 202 challenge)", file=sys.stderr)
@@ -3133,8 +3302,18 @@ def page_main(args):
         if not code.startswith("2"):
             print(f"HTTP Error {code}", file=sys.stderr)
             return 1
+        if LOGIN_FIRST.search(landed):
+            print("The site wants you to log in to see this", file=sys.stderr)
+            return 1
         page.write_text(text)
-        items = read(text, url)
+        try:
+            items = read(text, args[1])
+        except CantRead as e:
+            print(e, file=sys.stderr)
+            return 1
+        except Elsewhere as e:
+            (folder.parent / ELSEWHERE_FILE).write_text(str(e))
+            return 1
         if items:
             break
     else:
@@ -3142,6 +3321,9 @@ def page_main(args):
         return 1
     # For download(), to see whether all of them came.
     (folder.parent / "expected").write_text(str(len(items)))
+    if reader in PAGE_WORDS:
+        with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError):  # The files are what counts.
+            (folder.parent / WORDS_FILE).write_text(json.dumps(PAGE_WORDS[reader](text, url)))
 
     def fetch(number, links):
         target = folder / f"{number:03}"
@@ -3217,7 +3399,8 @@ def build_commands(post, tmp, config):
             if reader not in PAGES:
                 continue
             jar = cookie_args(config, post["source"])[1:] if PAGES[reader][1] else []
-            commands.append((page_command(reader, post["source"], tmp + "/p", jar), "p"))
+            shown = SHOWN_PICTURE + quote(post["on_page"], safe="") if post.get("on_page") else ""
+            commands.append((page_command(reader, post["source"] + (FROM_PAGE + shown if shown else ""), tmp + "/p", jar), "p"))
         elif method in ("video", "stream"):
             ytdlp = ytdlp_command()
             if ytdlp is None:
@@ -3470,6 +3653,8 @@ def download(post):
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 errors.append(err)
+                if sub == "p" and code and (Path(tmp) / ELSEWHERE_FILE).exists():
+                    return {**result(False, "", reason="elsewhere", **about), "elsewhere": (Path(tmp) / ELSEWHERE_FILE).read_text()}
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
                 if code and sub != "g":
@@ -3728,9 +3913,12 @@ def save_post(url):
         post = parse(url)
         if post and post["site"].get("key") == "VM":
             post["embedded"] = split_page(url)[1]
+        if post and "page" in post["methods"]:
+            post["on_page"] = shown_picture(url)
         if not post and is_local(urlsplit(split_page(url)[0]).hostname):
             return result(False, "Grabbit only saves from the web, not from this Mac or your local network.",
                           reason="local")
+        post = post or parse(on_tumblr(url))
         if not post and (site := listed(url, "many")):
             what = "videos" if site.get("download", {}).get("methods") == ["video"] else "posts"
             return result(False, f"This page has many {what}. Open the one you want first.", reason="unsupported",
@@ -3751,6 +3939,8 @@ def save_post(url):
         if named:
             named["about"] = post["about"]
         out = download_alone(named or post)
+        if link := out.pop("elsewhere", None):
+            return save_post(link)
         if named:
             other = None
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):

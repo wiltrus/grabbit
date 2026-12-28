@@ -1,0 +1,23 @@
+{
+  "name": "Flickr",
+  "key": "Flickr",
+  "download": { "methods": ["page"], "page": "flickr" },
+  "short": [
+    { "host": "flic\\.kr", "url": "/p/\\w+/?" },
+    { "host": "flickr\\.com", "url": "/photo\\.gne" }
+  ],
+  "many": [{ "host": "flickr\\.com", "url": "/?|/(?:explore|search|groups|people|commons|map|cameras)(?:/.*)?|/photos(?!/(?!tags/)[^/]+/\\d{4,}(?:/|$))(?:/.*)?" }],
+  "rules": [
+    {
+      "host": "flickr\\.com",
+      "url": "/photos/(?!tags/)([^/]+)/(\\d{4,})(?:/.*)?",
+      "id": "$2",
+      "canonical": "https://www.flickr.com/photos/$1/$2/"
+    }
+  ],
+  "capture": {
+    "cards": [".photo-list-photo-view", ".photo-card"],
+    "links": ["a.overlay[href*='/photos/']", "a.photo-link[href*='/photos/']", "a[href*='/photos/']"],
+    "larger": "^https://live\\.staticflickr\\.com/\\d+/\\d+_[0-9a-f]+_(?:h|k|[3-6]k|o)\\.\\w+"
+  }
+}

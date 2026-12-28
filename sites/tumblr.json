@@ -1,0 +1,36 @@
+{
+  "name": "Tumblr",
+  "key": "Tumblr",
+  "download": { "methods": ["page"], "page": "tumblr", "sound": true },
+  "short": [{ "host": "tmblr\\.co|at\\.tumblr\\.com", "url": "/.+" }],
+  "many": [
+    { "host": "tumblr\\.com", "url": "/?|/(?:dashboard|explore|tagged|search|likes|following|communities)(?:/.*)?|/(?:blog/(?:view/)?)?[\\w-]+(?:/(?:archive|tagged|search)(?:/.*)?)?/?" },
+    { "host": "[\\w-]+\\.tumblr\\.com", "url": "/?|/(?:archive|tagged|search|page|day)(?:/.*)?" }
+  ],
+  "rules": [
+    {
+      "host": "tumblr\\.com",
+      "url": "/(?:blog/view/|blog/|video/|dashboard/blog/)?(?!(?:tagged|search|explore|communities|blog|video)/)([\\w-]+)/(\\d{5,20})(?:/.*)?",
+      "id": "$2",
+      "canonical": "https://www.tumblr.com/$1/$2"
+    },
+    {
+      "host": "[\\w-]+\\.tumblr\\.com",
+      "url": "/(?:post|image)/(\\d{5,20})(?:/.*)?",
+      "id": "$1",
+      "canonical": "https://$h/post/$1"
+    }
+  ],
+  "capture": {
+    "home": { "sel": "link[rel='alternate'][href^='android-app://com.tumblr/']", "attr": "href", "match": "[?&]blogName=([\\w-]+)", "url": "$1.tumblr.com" },
+    "frame": "/svc/embed/inline/([^/?#]+)",
+    "cards": ["[data-post-id]", "article", "[id^='post-']", "[id^='post_']", ".post", ".entry"],
+    "links": [
+      "a[aria-label='Permalink']",
+      { "sel": "[data-post-id]", "attr": "data-post-id", "match": "^(\\d+)$", "url": "/post/$1" },
+      { "sel": "[id^='post']", "attr": "id", "match": "^post[-_]?(\\d{5,20})$", "url": "/post/$1" },
+      { "sel": "a[href*='/post/']", "own": true },
+      { "sel": "a[href]", "own": true }
+    ]
+  }
+}
