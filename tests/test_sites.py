@@ -1,10 +1,13 @@
 """Run with: python3 -m unittest discover -s tests"""
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -1449,6 +1452,24 @@ class PageReaders(unittest.TestCase):
         self.assertEqual(sorted(asked), ["https://scontent.cdninstagram.com/a-1080.jpg", "https://scontent.cdninstagram.com/a-640.jpg",
                                          "https://scontent.cdninstagram.com/b-960.mp4"])
         self.assertLess(asked.index("https://scontent.cdninstagram.com/a-1080.jpg"), asked.index("https://scontent.cdninstagram.com/a-640.jpg"))
+
+    def test_page_main_says_how_far_it_has_come(self):
+        """Only when it takes a while. A post can be hundreds of megabytes."""
+        def curl(cmd, **kw):
+            if cmd[0] == "/usr/bin/curl":
+                target, answer = (Path(cmd[cmd.index(x) + 1]) for x in ("-o", "-D"))
+                slow = "b-960" in cmd[-1]
+                answer.write_text("HTTP/2 302 \r\ncontent-length: 5\r\n\r\nHTTP/2 200 \r\ncontent-length: 8\r\n\r\n")
+                target.write_bytes(b"\0" * 4)
+                time.sleep(1.3 if slow else 0)
+                target.write_bytes(b"\0" * 8)
+            return mock.Mock(returncode=0, stdout=b"image/png\n")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save.subprocess, "run", curl), contextlib.redirect_stdout(io.StringIO()) as said, \
+                mock.patch.object(save, "page_as_it_comes", lambda cmd, found: (found(THREADS), THREADS, 0, "")):
+            self.assertEqual(save.page_main(["threads", "https://www.threads.com/@nasa/post/CAROUSEL1", tmp + "/p"]), 0)
+            self.assertEqual(sorted(p.name[:3] for p in (Path(tmp) / "p").iterdir()), ["001", "002"])  # What curl was told isn't one of them.
+        self.assertEqual(save.progress_values(said.getvalue()), [75.0])
 
     def test_page_main_errors(self):
         def answer(code, text=""):

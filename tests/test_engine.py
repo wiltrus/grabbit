@@ -1486,18 +1486,25 @@ import os, sys, time, types
 class PathFormat:
     realdirectory = "post/"
     def build_filename(self, kwdict): return kwdict["name"]
+class config:
+    set = lambda *a: None
+class Out:
+    def success(self, path): print(path)
 class DownloadJob:
     def __init__(self):
-        self.pathfmt, self.downloaders, self.status = PathFormat(), {}, 0
+        self.pathfmt, self.downloaders, self.status, self.out = PathFormat(), {}, 0, Out()
         self.extractor = types.SimpleNamespace(log=types.SimpleNamespace(error=lambda text, *more: print(text % more, file=sys.stderr)))
     def handle_url(self, url, kwdict):
         self.pathfmt.name = self.pathfmt.realdirectory + kwdict["name"]
         if os.path.exists(self.pathfmt.name): return print("skipped", url)
-        time.sleep(kwdict.get("wait", 0.3))
+        for n in range(4):
+            time.sleep(kwdict.get("wait", 0.3) / 4)
+            self.out.progress(400, n * 100, 0)
         if url == "gone": self.status |= 4; return
         if url == "full": raise OSError(28, "No space left on device")
         if not os.path.isdir(self.pathfmt.realdirectory): time.sleep(0.1); os.makedirs(self.pathfmt.realdirectory)  # As the real one.
         with open(self.pathfmt.name, "x") as f: f.write(url)
+        self.out.success(self.pathfmt.name)
     def handle_finalize(self): print("finished", sorted(os.listdir("post")) if os.path.isdir("post") else [])
 class extractor: modules = ["artstation", "twitter", "vimeo"]
 def main():
@@ -1525,6 +1532,12 @@ def main():
         self.assertLess(took, 1.8)  # One after the other: 2.4 seconds.
         self.assertEqual((run.returncode, run.stdout.splitlines()[-1]), (0, "['twitter', 'artstation', 'vimeo']"))
         self.assertIn("['0.jpg', '1.jpg'", run.stdout)  # Not finished before all of them were there.
+
+    def test_a_post_that_takes_a_while_says_how_far_it_has_come(self):
+        run, came, _ = self.together([(f"https://example.com/{i}", {"name": f"{i}.jpg", "wait": wait}) for i, wait in enumerate((0, 1.2, 1.6, 2))])
+        told = save.progress_values(run.stdout)
+        self.assertEqual((len(came), told, told[-1]), (4, sorted(set(told)), 100), run.stderr)
+        self.assertTrue(25 < told[0] < 100, told)
 
     def test_the_same_song_in_every_part_of_a_story_comes_once(self):
         files = [("https://example.com/song", {"name": "song.mp3"}), ("https://example.com/1", {"name": "1.jpg", "wait": 0}),
@@ -1614,7 +1627,7 @@ HTTPAdapter.send = send
         picture = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 9999
         usual = ["asked ", "answered ", "asked a.png", "answered a.png"]
         for early, gone, order in (("a.png", "-", ["asked", "asked", "answered", "answered"]),  # Both at once, and the picture only once.
-                                   ("b.png", "-", ["asked", "asked", "answered", "answered", "asked a.png", "answered a.png"]),
+                                   ("b.png", "-", []),
                                    ("a.png", "a.png", ["asked", "asked", "answered", "answered", "asked a.png", "answered a.png"]),
                                    (None, "-", usual)):
             with self.subTest(early=early, gone=gone), tempfile.TemporaryDirectory() as tmp:
@@ -1625,7 +1638,10 @@ HTTPAdapter.send = send
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual([p.read_bytes() == picture for p in Path(tmp, "out").iterdir()], [True])  # To the last byte.
                 said = Path(tmp, "asked").read_text().splitlines()
-                self.assertEqual([x[:len(y)] for x, y in zip(said, order, strict=True)], order)
+                if early == "b.png":  # That one can come before or after the other is asked for.
+                    self.assertEqual(sorted(said), sorted(x + y for x in ("asked ", "answered ") for y in ("", "a.png", "b.png")))
+                else:
+                    self.assertEqual([x[:len(y)] for x, y in zip(said, order, strict=True)], order)
 
     def test_a_picture_that_comes_slowly_is_waited_for(self):
         """What comes early must be seen coming, or it is taken for a server that says nothing."""

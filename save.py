@@ -76,6 +76,9 @@ START_SECONDS = 28
 UPDATE_SECONDS = 540
 # YouTube has to fetch the player and run its scripts before writing the first byte.
 YOUTUBE_START_SECONDS = 45
+# Lines save.py writes on stderr while it works, for the app's menu bar. stdout stays one line of JSON.
+PROGRESS = "GRABBIT-PROGRESS"
+STAGE = "GRABBIT-STAGE"
 HOST_PREFIX = re.compile(r"^(?:www|mobile|old|new|m)\.")
 
 
@@ -1075,28 +1078,51 @@ def package_command(package, program):
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
 TOGETHER = f"""
-import copy, os
+import copy, os, time
 from concurrent.futures import ThreadPoolExecutor
-from gallery_dl import extractor, job, main
+from gallery_dl import config, extractor, job, main
+began = time.monotonic()
+
+class Out:
+    # Where a file says how far it has come. All of them count the same, and nothing is said the first second.
+    def __init__(self, out, every, name):
+        self.out, self.every, self.name = out, every, name
+
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+
+    def success(self, path):
+        self.out.success(path)
+        self.progress(1, 1, 0)
+
+    def progress(self, total, came, speed):
+        self.every[self.name] = min(1, came / total) if total else 0
+        if Together.told is not None and time.monotonic() - began > 1:
+            percent = 100 * sum(self.every.values()) / len(self.every)
+            if percent >= Together.told + 1:
+                Together.told = percent
+                print("{PROGRESS} %.1f" % percent, flush=True)
 
 class Together(job.DownloadJob):
-    pool = None
+    pool = told = None
 
     def handle_url(self, url, kwdict):
         if url == early:
             self.extractor.session.mount(url, Early())
         if not self.pool:
-            self.pool, self.sent, self.names, self.again = ThreadPoolExecutor({AT_ONCE}), [], set(), []
+            config.set(("downloader",), "progress", 0.5)
+            self.pool, self.sent, self.names, self.again, self.every = ThreadPoolExecutor({AT_ONCE}), [], set(), [], {{}}
         name, kwdict = self.pathfmt.build_filename(kwdict), dict(kwdict)
         if name in self.names:  # The same song in every part of a story. gallery-dl sees by the name that it has come.
             return self.again.append((url, kwdict))
         self.names.add(name)
         os.makedirs(self.pathfmt.realdirectory, exist_ok=True)  # gallery-dl loses a file when two of them make the folder.
-        one = copy.copy(self)
-        one.pathfmt, one.downloaders = copy.copy(self.pathfmt), {{}}
+        one, self.every[name] = copy.copy(self), 0
+        one.pathfmt, one.downloaders, one.out = copy.copy(self.pathfmt), {{}}, Out(getattr(self, "out", None), self.every, name)
         self.sent.append((one, self.pool.submit(super(Together, one).handle_url, url, kwdict)))
 
     def handle_finalize(self):
+        Together.told = 0  # Now it's known how many there are.
         for one, sent in self.sent if self.pool else ():
             try:
                 sent.result()
@@ -1258,9 +1284,6 @@ def place_on_page(tmp):
     return f" This is the first of {count} videos on the page." if count.isdigit() else " This is the first video on the page."
 
 
-# Lines save.py writes on stderr while it works, for the app's menu bar. stdout stays one line of JSON.
-PROGRESS = "GRABBIT-PROGRESS"
-STAGE = "GRABBIT-STAGE"
 # Asks yt-dlp for its progress on its own lines, as a plain number ("42.1", or "NA" when unknown).
 # And to say when it starts and finishes working on what has arrived: "started", "finished".
 WORKING = "GRABBIT-WORKING"
@@ -3520,16 +3543,23 @@ def page_main(args):
             if not wanted:
                 return 0
 
+    files = {number: (folder.parent / f"answer-{number}", folder / f"{number:03}") for number in wanted}
+
     def fetch(number):
-        target = folder / f"{number:03}"
+        answer, target = files[number]
         for link in items[number - 1]:
-            if link.startswith("https://") and subprocess.run(file_command(link, url, target)).returncode == 0:
-                return True
+            if link.startswith("https://"):
+                cmd = file_command(link, url, target)
+                if subprocess.run(cmd[:2] + ["-D", str(answer)] + cmd[2:]).returncode == 0:
+                    return True
             target.unlink(missing_ok=True)
         return False
 
     with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-        saved = sum(pool.map(fetch, wanted))
+        sent = [pool.submit(fetch, number) for number in wanted]
+        while concurrent.futures.wait(sent, timeout=1).not_done:
+            print(f"{PROGRESS} {sum(arrived(*both) or 0 for both in files.values()) / len(files):.1f}", flush=True)
+        saved = sum(one.result() for one in sent)
     name_by_type(folder)
     return 0 if saved else 1
 
