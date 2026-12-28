@@ -30,9 +30,10 @@ scripts/news.sh                              # the films in the window after an 
 | Path | What it is |
 |---|---|
 | `Sources/` | The Swift menu-bar app |
-| `Host/` | `grabbit-host`, the small helper browsers start to talk to the app |
+| `Host/` | `grabbit-host`, the small helper browsers start to talk to the app. Both sign what they say, see `Sources/SignedCenter.swift` |
 | `extension/` | The browser extension. `scripts/build-extension.py` adds the rules from `capture.js` and `sites/` |
 | `save.py` | The download engine |
+| `guard.py` | Runs inside yt-dlp and gallery-dl, and keeps them and ffmpeg away from the local network |
 | `capture.js` | Finds the post under the pointer, also while the rabbit is pulled down. Shared by Aside and the extension |
 | `sites/` | One file per site, see [adding a site](adding-a-site.md) |
 | `scripts/` | Build, release and notarization |
