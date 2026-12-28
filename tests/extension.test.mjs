@@ -308,6 +308,25 @@ test("all pictures on the page is its own question, and the shortcut never gets 
     assert.deepEqual([behind.ran, behind.reply.error], [[], "not-in-front"])
 })
 
+test("only one picture of a post: the page is told, and so are the frames in it", async () => {
+    const chrome = fakeBrowser(), marked = []
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout })
+    for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
+        vm.runInContext(readFileSync(join(out, file), "utf8"), context)
+    }
+    chrome.api.windows = { getLastFocused: async () => ({ id: 1, focused: true }) }
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://example.com/" }] }
+    chrome.api.scripting = { executeScript: async ({ func, target, args }) => {
+        marked.push([func.name, Boolean(target.allFrames), args[0].length > 5 && args[0].every(site => site.name && site.alone === true)])
+        return [{ result: "https://example.com/#grabbit-from=x&grabbit-frame" }]
+    } }
+    for (const [alone, expected] of [[true, true], [undefined, false]]) {
+        marked.length = 0
+        await chrome.hear[0]({ type: "grab", id: "a", alone })
+        assert.deepEqual(marked, [["grabbitPick", false, expected], ["grabbitPick", true, expected]])
+    }
+})
+
 test("the picture a video shows is its own question, to the frame that has the video", async () => {
     const chrome = fakeBrowser(), asked = []
     const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout })

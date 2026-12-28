@@ -93,7 +93,7 @@ async function within(ms, answer) {
 // Asks every frame of the page. An advertisement can hang in one of them, and the browser keeps all the
 // answers until the last one has come. So each frame also tells on its own, and this goes on without the
 // late ones: the app doesn't wait for long either.
-async function askFrames(tabId, outside, at = null) {
+async function askFrames(tabId, outside, at = null, sites = GRABBIT_SITES) {
     const told = [], tell = String(Math.random())
     const hear = (message, sender) => {
         if (message?.tell === tell) told.push({ frameId: sender.frameId, result: message.answer })
@@ -104,7 +104,7 @@ async function askFrames(tabId, outside, at = null) {
             target: { tabId, allFrames: true },
             injectImmediately: true,
             func: grabbitPick,
-            args: [GRABBIT_SITES, outside, tell, at],
+            args: [sites, outside, tell, at],
         })) ?? told
     } finally {
         ext.runtime.onMessage.removeListener(hear)
@@ -120,7 +120,9 @@ const IN_FRAME = "&grabbit-frame"
 const ASK_PLAYER = "&grabbit-more"
 
 // pulled: not what the pointer is on, but where the rabbit was let go. follow() in the page remembers that place.
-async function findLink(tabId, page, pulled = false) {
+// alone: only one picture of a post is wanted, so only that one is shown to be taken.
+async function findLink(tabId, page, pulled = false, alone = false) {
+    const sites = alone ? GRABBIT_SITES.map((site) => ({ ...site, alone })) : GRABBIT_SITES
     const run = async (func, args, frameIds, world = "ISOLATED") => {
         const [frame] = await ext.scripting.executeScript({
             target: { tabId, ...(frameIds && { frameIds }) },
@@ -134,12 +136,12 @@ async function findLink(tabId, page, pulled = false) {
     const askPage = async (world, frameIds, outside = null) => {
         // The page's own scripts don't know the place. If the page has moved on, that is where the thing is now.
         const at = pulled && (world === "MAIN" ? await run(() => globalThis.grabbitGot ? grabbitGot.place() : globalThis.grabbitAt ?? true, [], frameIds) : true)
-        return at === null ? "" : run(grabbitPick, [GRABBIT_SITES, outside, null, at], frameIds, world)
+        return at === null ? "" : run(grabbitPick, [sites, outside, null, at], frameIds, world)
     }
     let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
     if (typeof link !== "string") link = ""
     if (!link || link.includes(IN_FRAME)) {
-        const outside = link, all = await askFrames(tabId, outside, pulled).catch(() => [])
+        const outside = link, all = await askFrames(tabId, outside, pulled, sites).catch(() => [])
         const answers = all.map((frame) => frame.result), inside = grabbitInside(answers, page)
         if (inside) {
             const right = all.find((frame) => frame.result?.link && inside.startsWith(frame.result.link))
@@ -235,7 +237,7 @@ async function onHostMessage(message) {
                 return
             }
             // The app waits for 6 seconds.
-            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled))
+            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled, Boolean(message.alone)))
             if (link === null) reply.error = BUSY
             else if (link) { reply.link = link; remember(message.id, link, reply.page) }
             else if (message.type === "grab") reply.seen = await within(400, sight(tab.id, pulled)).catch(() => "") || ""

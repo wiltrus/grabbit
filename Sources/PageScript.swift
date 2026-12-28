@@ -46,7 +46,8 @@ enum PageScript {
     static func script(place: String?, moment: Bool, from folder: String? = Bundle.main.resourcePath) -> String? {
         guard let folder = folder.map({ $0 + "/extension/generated/" }), let core = try? String(contentsOfFile: folder + "core.js", encoding: .utf8),
               let sites = try? String(contentsOfFile: folder + "sites.js", encoding: .utf8) else { return nil }
-        return "(() => {\n\(core)\n\(sites)\nreturn grabbitAlone(GRABBIT_SITES, \(place ?? "null"), \(moment))\n})()"
+        let marked = Config.shared.wholePosts ? "" : ".map((site) => ({ ...site, alone: true }))"  // See captureText().
+        return "(() => {\n\(core)\n\(sites)\nreturn grabbitAlone(GRABBIT_SITES\(marked), \(place ?? "null"), \(moment))\n})()"
     }
 
     /// What grabbitAlone() answered.

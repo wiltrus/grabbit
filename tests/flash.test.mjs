@@ -61,6 +61,29 @@ test("a post on a known site outlines the card that holds its link", async () =>
     dom.window.close()
 })
 
+test("only the picture is outlined when the rest of its post isn't saved", async () => {
+    const x = JSON.parse(readFileSync(root + "sites/x.json", "utf8"))
+    for (const [alone, width] of [[true, "300px"], [undefined, "600px"]]) {
+        const dom = page("https://x.com/home",
+            `<article id=card data-testid="tweet"><div id=text>words</div><a href="/user/status/111"><time>1h</time></a>
+             <a href="/user/status/111/photo/1"><img id=one src="https://pbs.twimg.com/media/AAAAAAAAAAAAAAA?format=jpg&name=small"></a>
+             <a href="/user/status/111/photo/2"><img id=two src="https://pbs.twimg.com/media/BBBBBBBBBBBBBBB?format=jpg&name=small"></a></article>`,
+            { card: [10, 20, 600, 800], text: [20, 30, 500, 40], one: [20, 100, 290, 300], two: [320, 100, 300, 300] })
+        const { document } = dom.window
+        const link = resolve([{ ...x, alone }], dom.window.location, document, document.querySelector("#two"), { one: true })
+        assert.match(link, /^https:\/\/x\.com\/user\/status\/111#grabbit-from=.*&grabbit-one=2&grabbit-image=.*BBBBBBBBBBBBBBB/)
+        assert.equal(ring(document).style.width, width)
+        // On the words there is no telling which one. The post is what is shown then.
+        resolve([{ ...x, alone }], dom.window.location, document, document.querySelector("#text"), { one: true })
+        assert.equal(ring(document).style.width, "600px")
+        // And the rabbit brings a ring of its own.
+        await sleep(800)
+        resolve([{ ...x, alone }], dom.window.location, document, document.querySelector("#two"), { one: true, at: { x: 400, y: 200 } })
+        assert.equal(ring(document), null)
+        dom.window.close()
+    }
+})
+
 test("only one outline at a time, clipped to the window", async () => {
     const dom = page("https://example.com/",
         "<body><img id=pic src='https://cdn.example.com/big.jpg'></body>", { pic: [-100, -50, 3000, 300] })

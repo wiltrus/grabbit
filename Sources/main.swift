@@ -164,7 +164,10 @@ func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]?
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
             if let data = FileManager.default.contents(atPath: folder + "/" + name),
-               let json = try? JSONSerialization.jsonObject(with: data) { sites[name] = json }
+               let json = try? JSONSerialization.jsonObject(with: data) {
+                // Then the ring on the page goes around the one picture, and not around its post.
+                sites[name] = Config.shared.wholePosts ? json : (json as? [String: Any])?.merging(["alone": true]) { $1 } ?? json
+            }
         }
     }
     guard var source = try? String(contentsOfFile: resources + "/capture.js", encoding: .utf8),

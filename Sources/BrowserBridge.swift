@@ -259,7 +259,7 @@ enum BrowserBridge {
         let id = UUID().uuidString
         waiting[id] = Question(browser: bundleID, moment: moment, done: done)
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
-                                    userInfo: ["id": id], deliverImmediately: true)
+                                    userInfo: Config.shared.wholePosts ? ["id": id] : ["id": id, "alone": true], deliverImmediately: true)
         wait(for: bundleID, atMost: 6) { answer(id, waiting[id].flatMap { $0.working ? nil : $0.spare } ?? .noAnswer) }
         // Without the extension, the browser may run its script when Grabbit asks. See PageScript. A helper would have
         // answered the ping by now, and Safari has none. Done before wait() gives up, which goes on as if this wasn't here.

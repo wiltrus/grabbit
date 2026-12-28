@@ -4,7 +4,8 @@
 // stdout (4-byte length, then JSON). It passes messages between the extension and the Grabbit
 // app, which listens for distributed notifications:
 //
-//   app  → host → extension   "no.wiltrus.grabbit.grab"   {id}         which post is under the pointer?
+//   app  → host → extension   "no.wiltrus.grabbit.grab"   {id, alone}   which post is under the pointer? alone: only the
+//                                                                        one picture in it is wanted
 //   extension → host → app    "no.wiltrus.grabbit.result" {id, link, page, focused, browser, error}
 //                                                                        error "busy": the page didn't answer in time
 //   app  → host → extension   "no.wiltrus.grabbit.askMoment" {id}       what does the video under it show right now?
@@ -131,6 +132,7 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.grab"), object: nil, queue
         question["pull"] = pull
         question["tab"] = note.userInfo?["tab"] as? Int ?? 0
     }
+    if note.userInfo?["alone"] as? Bool == true { question["alone"] = true }
     send(question)
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPull"), object: nil, queue: .main) { note in

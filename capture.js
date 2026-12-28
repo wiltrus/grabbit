@@ -15,7 +15,7 @@
 // Aside open. See the end of this file.
 //
 // The sites come from the sites/*.json files. Grabbit puts them in place of /*SITES*/[] before
-// the script runs. See docs/adding-a-site.md.
+// the script runs. See docs/adding-a-site.md. With "Save every picture in a post" off, each of them is marked "alone".
 const pull = /*PULL*/null
 // The window under the pointer, or else the one in front: [where it is on the screen, how many Aside has in that place].
 const front = /*WINDOW*/null
@@ -138,13 +138,15 @@ const pick = asked => {
             return current
         }
 
-        // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
-        // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
-        function oneOf(post) {
-            if (!pointed) return ""
+        // The picture or video of a post that the pointer is on.
+        function partAt() {
             const element = innermost(pointed), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
             const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
-            const media = [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
+            return [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
+        }
+        // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
+        // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
+        function oneOf(post, media) {
             const said = site.place && [pointed.closest("a[href]")?.href, location.href]
                 .map(href => normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]).find(Boolean)
             const place = said || (media && slideOf(media)) || ""
@@ -1572,15 +1574,19 @@ const pick = asked => {
             if (media) found += from + "&grabbit-image=" + encodeURIComponent(media.currentSrc)
         }
         const shown = !post && taken || pointed
+        let part = null
+        try { part = task?.one && site?.several && found === post && pointed ? partAt() : null } catch (e) {}
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
-        if (!task?.at) flash(document, shown, found)  // Grabbit has drawn a ring around it already when it was let go there.
+        // Grabbit has drawn a ring around it already when it was let go there. The rest of the post stays out of it when only
+        // this one is saved.
+        if (!task?.at) part && site.alone ? flash(document, part, "data:,") : flash(document, shown, found)
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
         const about = told ? saidAbout(shown, own) : ""
         if (task?.one && site?.several && own === post) {
             let one = ""
-            try { one = oneOf(post) } catch (e) {}  // Then it's the whole post.
+            try { one = pointed ? oneOf(post, part) : "" } catch (e) {}  // Then it's the whole post.
             return one ? post + FROM + encodeURIComponent(post) + one : post
         }
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
