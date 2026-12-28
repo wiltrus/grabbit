@@ -142,7 +142,8 @@ const pick = asked => {
         // the browser knows where on it the pointer is.
         function partAt() {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
-            const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
+            const all = document.elementsFromPoint ? stack(...spotIn(box)) : []
+            const under = beneath(element, all, all.filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)))
             const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
             if (found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e))) return null
             // One that the page is about to show is there already, and the others that show are its neighbours.
@@ -150,13 +151,14 @@ const pick = asked => {
         }
         // Whether there is another one next to it in that box.
         function besides(found, box, counts) {
-            const a = seen(found)
-            return around(found, 12).some(near => [...near.querySelectorAll("img, video")].some(e => {
-                if (e === found || !counts(e)) return false
+            const a = seen(found), all = around(found, 12).pop()?.querySelectorAll("img, video") || []
+            const inBox = b => Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
+            return [...all].some(e => {
+                // Where it is comes first: whether it shows takes long to find out, and a feed can have thousands.
+                if (e === found || !inBox(e.getBoundingClientRect()) || !counts(e)) return false
                 const b = seen(e)
-                return Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
-                    && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
-            }))
+                return inBox(b) && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
+            })
         }
         // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
         // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
@@ -182,6 +184,7 @@ const pick = asked => {
                     return Math.min(r.width, r.height) >= 200 && shows(e) && stack(...middle(r)).includes(e)
                 })
                 if (all.length) return all.length === 1 ? all[0] : null
+                if (site.capture?.cards?.some(card => box.matches(card))) return null  // Further out are other posts.
             }
             return null
         }
@@ -418,8 +421,8 @@ const pick = asked => {
         // The <canvas> under the pointer, and others that lie on it or under it: many draw a chart or a map in
         // layers. Not one that is far larger than what the pointer is on, like the pattern behind a page.
         function canvases(element) {
-            const box = element.getBoundingClientRect(), area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
-            const here = document.elementsFromPoint?.(box.left + box.width / 2, box.top + box.height / 2) || [element]
+            const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
+            const here = document.elementsFromPoint?.(...middleShown(element.getBoundingClientRect())) || [element]
             const alike = e => e === element || (area(e) < area(element) * 2 && area(element) < area(e) * 2)
             return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
         }
@@ -1044,6 +1047,16 @@ const pick = asked => {
 
         const middle = box => [box.left + box.width / 2, box.top + box.height / 2]
 
+        // Of pictures in the same place, one on top of the element doesn't count when there is one below that is closer to it
+        // in the page: a slide that comes in over the next one has its own picture.
+        function beneath(element, all, found) {
+            const at = all.indexOf(element), own = []
+            for (let e = element; e; e = outOf(e)) own.push(e)
+            const far = e => { while (e && !own.includes(e)) e = outOf(e); return own.indexOf(e) }
+            const least = Math.min(...found.filter(e => all.indexOf(e) > at).map(far))
+            return found.filter(e => all.indexOf(e) > at || far(e) <= least)
+        }
+
         // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
         function seen(e) {
             const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
@@ -1074,10 +1087,18 @@ const pick = asked => {
             return Boolean(b) && level(a) > level(b)
         }
 
-        // Where the pointer is in a box, or the middle of it when only the browser knows.
+        // The middle of a box, or of what shows of it when that is outside the window: the browser finds nothing there.
+        function middleShown(box) {
+            const { innerWidth, innerHeight } = document.defaultView, [x, y] = middle(box)
+            const shown = (at, from, to, most) => (at < 0 || at >= most) && from < most && to > 0 ? (Math.max(from, 0) + Math.min(to, most)) / 2 : at
+            return [shown(x, box.left, box.left + box.width, innerWidth), shown(y, box.top, box.top + box.height, innerHeight)]
+        }
+        // Where the pointer is in a box, or the middle of it when only the browser knows. One that is larger than the window
+        // can have several pictures, and then the middle of what shows is rather another one.
         function spotIn(box) {
-            const { x, y } = task?.at || {}
-            return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? [x, y] : middle(box)
+            const { x, y } = task?.at || {}, { innerWidth, innerHeight } = document.defaultView
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return [x, y]
+            return box.width <= innerWidth && box.height <= innerHeight ? middleShown(box) : middle(box)
         }
 
         // A picture or player under a layer on top of it (a caption, a play button, a shade).
@@ -1086,11 +1107,12 @@ const pick = asked => {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            return stack(...spotIn(box)).filter(e => {
+            const all = stack(...spotIn(box))
+            return beneath(element, all, all.filter(e => {
                 if (!/^(?:IMG|VIDEO|IFRAME|image)$/.test(e.tagName) || !isShowing(e) || barOver(e, element)) return false
                 const own = e.getBoundingClientRect()
                 return own.width * own.height * 2 >= box.width * box.height
-            })
+            }))
         }
 
         // The box a layer covers: its own, or that of the card it is in. A link in a card often covers
@@ -1422,7 +1444,7 @@ const pick = asked => {
         // Whether an element can be part of the player there: on the video, or on a bar with buttons just above or below it.
         // On a small page, the box around them both can be the whole article. A drawing is something of its own.
         function isNear(video, element, around) {
-            const r = video.getBoundingClientRect(), [x, y] = spotIn(element.getBoundingClientRect())
+            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own) : middle(own)
             if (!r.width || !r.height) {  // One that waits. Then the box tells how far away it can be.
                 const box = around.getBoundingClientRect(), view = document.defaultView
                 return box.width * box.height * 2 <= view?.innerWidth * view?.innerHeight
@@ -1670,17 +1692,18 @@ const pick = asked => {
     }
 
     const parentOf = e => e.parentElement || e.getRootNode().host || null
+    // The same, but what a page puts in a web component is inside the boxes of that, as it shows.
+    const outOf = e => e.assignedSlot || parentOf(e)
     // Can be seen through, as browsers write colours.
     const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
     // A header stays where it is when the page is scrolled, and hides what goes under it. So does a box with a question.
     // That one, when on is a part of it. on is what lies on top of e.
     function barOver(e, on) {
-        // What a page puts in a web component shows inside the boxes of that.
-        const own = new Set(), out = a => a.assignedSlot || parentOf(a)
-        for (let a = e; a; a = out(a)) own.add(a)
+        const own = new Set()
+        for (let a = e; a; a = outOf(a)) own.add(a)
         let solid = false
-        for (let a = on; a && !own.has(a); a = out(a)) {
+        for (let a = on; a && !own.has(a); a = outOf(a)) {
             const style = a.ownerDocument.defaultView.getComputedStyle(a)
             solid ||= !CLEAR.test(style.backgroundColor)
             if (solid && (/^(?:fixed|sticky)$/.test(style.position) || a.matches("dialog[open], [aria-modal=true]"))) return a

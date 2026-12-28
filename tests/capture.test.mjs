@@ -1617,3 +1617,46 @@ test("A cookie box in the way: Tumblr's is a frame without an address, in someth
     assert.equal(at("x"), page + "#grabbit-from=" + encodeURIComponent(page) + "&grabbit-consent")
     assert.equal(at("y"), "", "many sites use cmp- for anything")
 })
+
+test("One of a post: on the words of one with several pictures, never the picture of the next post", () => {
+    const img = n => `<img id=p${n} src="https://files.mastodon.social/${n}.jpg">`, time = n => `<a class=status__relative-time href="/@Gargron/11690626009318323${n}">1h</a>`
+    const html = `<main><div class=status>${time(0)}<p id=words>Words</p>${img(1)}${img(2)}</div><div class=status>${time(1)}${img(3)}</div></main>`
+    // Small ones side by side in the first, and a large one in the next.
+    const boxes = { words: [0, 0, 600, 40], p1: [0, 40, 290, 160], p2: [300, 40, 290, 160], p3: [0, 240, 580, 380] }
+    assert.deepEqual(one("https://mastodon.social/@Gargron", html, boxes, "words"), { post: "https://mastodon.social/@Gargron/116906260093183230" })
+})
+
+test("Any site: slides that lie over each other, each with a link on top of it", () => {
+    const slides = [1, 2].map(n => `<div><img id=p${n} src="/${n}.jpg"><a id=link${n} href="/story/${n}"></a></div>`).join("")
+    // The middle of the first is under the second.
+    const first = [0, 0, 400, 300], second = [180, 0, 400, 300], boxes = { p1: first, link1: first, p2: second, link2: second }
+    const page = layered(slides, boxes)
+    assert.deepEqual(["link1", "link2"].map(id => page.at(id)), ["https://example.com/1.jpg", "https://example.com/2.jpg"])
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", post = slides.replaceAll("/story", url).replaceAll('src="', 'src="https://cdn.bsky.app/img')
+    assert.equal(one(url, `<article>${post}</article>`, boxes, "link1").image, "https://cdn.bsky.app/img/1.jpg")
+    // A picture on top of what dims the page is the one that shows.
+    const box = layered(`<main><img id=page src="/page.jpg"></main><div id=dim></div><img id=large src="/large.jpg">`, { page: [0, 0, 1000, 700], dim: [0, 0, 1000, 700], large: [100, 50, 800, 600] })
+    assert.equal(box.at("dim"), "https://example.com/large.jpg")
+})
+
+test("Any site: a layer on a picture, with its middle below the window", () => {
+    const at = (html, boxes, id) => {
+        const page = layered(html, boxes), { document } = page, all = document.elementsFromPoint, { innerWidth, innerHeight } = document.defaultView
+        document.elementsFromPoint = (x, y) => x < innerWidth && y < innerHeight ? all(x, y) : []  // As browsers do.
+        return page.at(id)
+    }
+    const low = [0, 500, 600, 600], picture = n => `<div><img id=p${n} src="/${n}.jpg"></div>`
+    assert.equal(at(`<div><div id=photo style="background: url(/photo.jpg) no-repeat"></div><div id=layer></div></div>`, { photo: low, layer: low }, "layer"), "https://example.com/photo.jpg")
+    // One that is larger than the window, with several in it. The first is in the middle of what shows, and the pointer can be on the next.
+    const all = { all: [0, 0, 1000, 2100], p1: [-1000, 0, 3000, 690], p2: [-1000, 705, 3000, 690], p3: [-1000, 1410, 3000, 690] }
+    assert.equal(at(`<section id=all>${[1, 2, 3].map(picture).join("")}</section>`, all, "all"), "")
+})
+
+test("One of a post: what is far down in a long feed isn't asked whether it shows, which takes long", () => {
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", img = n => `<article><img id=p${n} src="https://cdn.bsky.app/img/${n}.jpg"><div id=layer${n}></div></article>`
+    const { document } = layered(`<main>${img(1)}${img(2)}</main>`, { p1: BIG, layer1: BIG, p2: [0, 5000, 600, 600], layer2: [0, 5000, 600, 600] })
+    let asked = 0
+    document.querySelector("#p2").checkVisibility = () => Boolean(++asked)
+    assert.match(resolve(sites, new URL(url), document, document.querySelector("#layer1"), { one: true }), /grabbit-image=https%3A%2F%2Fcdn\.bsky\.app%2Fimg%2F1\.jpg/)
+    assert.equal(asked, 0)
+})
