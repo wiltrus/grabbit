@@ -97,7 +97,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
-- **Save WebP as JPEG or PNG:** a lot of sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
+- **Save WebP as JPEG or PNG:** a lot of sites send WebP or AVIF, which many programs can't open. PNG for lossless pictures and those you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default. Finder shows where the file came from either way, as for other downloads.
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
