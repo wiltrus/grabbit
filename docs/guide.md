@@ -73,7 +73,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 
 - **Recent** in the menu shows the last five. **Show All in History** shows the last 500 grabs, newest first. Search by site, account, photographer or file name.
 - Drag a thumbnail into Finder, Premiere or Photoshop. Right-click to show the file in Finder, open the post or copy a credit line (*Photo: @fjordfilm / Instagram*, or *Photo: Kari Nordmann / NTB* when the page says).
-- Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files.
+- Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files, and in the M4A from **Save Sound Only**.
 - **Save To** in the menu switches between folders, for example one per project.
 - In History: arrows move, Return opens, Space shows Quick Look, Delete removes from the history (never the file, ⌘Z undoes it), ⌘F searches.
 
