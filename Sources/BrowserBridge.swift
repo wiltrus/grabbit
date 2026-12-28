@@ -95,6 +95,8 @@ enum BrowserBridge {
         case link(String, grab: String)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
+        /// And that is none on the web, like a new tab.
+        case noPage
         /// The extension answered, but found nothing to save. The page, and what the pointer was on there.
         case nothing(page: String? = nil, seen: String? = nil)
         /// A box that asks about cookies is in the way there.
@@ -412,7 +414,7 @@ enum BrowserBridge {
 
     /// The page in front, asked with AppleScript. macOS asks once for permission, and Grabbit goes on meanwhile: a script
     /// of its own would hold up everything. Calls back on the main queue. No answer without permission, or from a browser
-    /// without AppleScript, like Firefox. Nothing when it's no page on the web, like a new tab.
+    /// without AppleScript, like Firefox.
     static func page(of bundleID: String, done: @escaping (Outcome) -> Void) {
         guard let expression = browsers[bundleID]?.urlScript else { return done(.noAnswer) }
         let ask = Process(), answer = Pipe()
@@ -427,10 +429,18 @@ enum BrowserBridge {
                 let text = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 ask.waitUntilExit()
                 let page = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if ask.terminationStatus == 0 { outcome = page.hasPrefix("https://") ? .page(page) : .nothing() }
+                if ask.terminationStatus == 0 { outcome = opened(page) }
             }
             DispatchQueue.main.async { done(outcome) }
         }
+    }
+
+    static func opened(_ page: String) -> Outcome { page.hasPrefix("https://") ? .page(page) : .noPage }
+
+    /// Nobody saw the pointer there, so pointing better is no help. save.py says about the same of a page on the web.
+    static func openFirst(_ bundleID: String) -> String {
+        "Open the post, picture or video first, then try again."
+            + (browsers[bundleID]?.family == .safari ? "" : " Or add the extension: Settings, Set Up next to Browser.")
     }
 
     /// The names of the browsers where the extension is connected right now.

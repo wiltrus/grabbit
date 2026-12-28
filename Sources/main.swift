@@ -388,6 +388,9 @@ class Actions: NSObject {
             let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
             let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
             enqueue(Data(address.utf8), mode: part.mode, link: page)
+        case .noPage:
+            let why = BrowserBridge.openFirst(bundleID)
+            fail("no page", pulled ? emptyHanded + " " + why : Quips.say("nothing", why), tip: emptyHanded)
         case .nothing(let page, let seen):
             fail("nothing", pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(part), tip: emptyHanded, page: page, seen: seen)
         case .asksFirst(let page):

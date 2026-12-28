@@ -481,6 +481,10 @@ check(BrowserBridge.noWay(into: zen, among: [safari, zen]) == "Grabbit can't see
       "someone who presses the shortcut in Zen isn't told to do it in their browser")
 check(BrowserBridge.noWay(into: zen, among: [safari]) == nil && BrowserBridge.noWay(into: safari, among: [safari]) == nil && BrowserBridge.noWay(into: nil) == nil,
       "only in a browser, and not in one that works")
+// A new tab, where Grabbit only knows which page is open.
+if case .noPage = BrowserBridge.opened("favorites://"), case .page = BrowserBridge.opened("https://example.com/") { check(true, "a new tab is no page to save") } else { check(false, "a new tab is no page to save") }
+check(BrowserBridge.openFirst("com.apple.Safari") == "Open the post, picture or video first, then try again."
+      && BrowserBridge.openFirst("com.google.Chrome").hasSuffix("Or add the extension: Settings, Set Up next to Browser."), "and nobody is told to point better where the pointer isn't seen")
 connect([])
 welcome.usual = { "app.zen-browser.zen" }
 welcome.prepare(history: first)
