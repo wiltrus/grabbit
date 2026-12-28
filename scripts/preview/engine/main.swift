@@ -268,10 +268,10 @@ try FileManager.default.createDirectory(at: shut, withIntermediateDirectories: f
 var complaints = 0
 let kept = Config(file: shut.appendingPathComponent("config.json"))
 kept.onFailure = { complaints += 1 }
-kept.save()
+let first = kept.save()
 try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: shut.path)
-kept.save()
-check(complaints == 1, "settings that can't be saved are told about: \(complaints)")
+let second = kept.save()
+check(first && !second && complaints == 1, "settings that can't be saved are told about, and nothing says it went well: \(complaints)")
 try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shut.path)
 try FileManager.default.removeItem(at: shut)
 

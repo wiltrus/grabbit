@@ -132,7 +132,9 @@ final class Config {
     /// Called when the settings couldn't be saved. They look changed, but save.py reads the file.
     var onFailure: () -> Void = {}
 
-    func save() {
+    /// false when it couldn't, and onFailure has said so.
+    @discardableResult
+    func save() -> Bool {
         // Keep keys this version doesn't know about.
         var json: [String: Any] = [:]
         do {
@@ -144,7 +146,10 @@ final class Config {
             }
         } catch CocoaError.fileReadNoSuchFile {
             // First run.
-        } catch { return onFailure() }
+        } catch {
+            onFailure()
+            return false
+        }
         // The installer can choose a folder while the previous copy is still open.
         if !folderChanged, let path = json["folder"] as? String, !path.isEmpty, path != folder?.path {
             folder = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
@@ -168,8 +173,12 @@ final class Config {
             do {
                 try data.write(to: file, options: .atomic)
                 folderChanged = false
-            } catch { onFailure() }
+            } catch {
+                onFailure()
+                return false
+            }
         }
+        return true
     }
 }
 

@@ -542,9 +542,9 @@ class Actions: NSObject {
     /// The next grab uses the new folder. Waiting ones keep theirs.
     func useFolder(_ folder: URL) {
         Config.shared.folder = folder
-        Config.shared.save()
+        let saved = Config.shared.save()
         SettingsWindow.shared.reload()
-        show("Saving to \(folder.lastPathComponent)", .note("→"))
+        if saved { show("Saving to \(folder.lastPathComponent)", .note("→")) }
     }
 
     // MARK: Help
