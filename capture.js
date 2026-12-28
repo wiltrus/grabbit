@@ -907,6 +907,14 @@ const pick = asked => {
             return ""
         }
 
+        // Whether the background is drawn in its own size, or much smaller than the element. In a link over all of a picture
+        // that is an arrow at the edge, or a magnifying glass.
+        function isSmallOn(element) {
+            const { backgroundImage, backgroundRepeat, backgroundSize = "" } = styleOf(element) || {}, r = element.getBoundingClientRect()
+            const [width, height = width] = /^[\d.]+px(?: [\d.]+px)?$/.test(backgroundSize) ? backgroundSize.split(" ").map(parseFloat) : /^(?:auto(?: auto)?)?$/.test(backgroundSize) ? [0] : []
+            return /url\(/.test(backgroundImage) && backgroundRepeat === "no-repeat" && width * 2 < r.width && height * 2 < r.height
+        }
+
         // The picture that a style sheet puts in place of what is in an element, or in the box before or after it. With
         // words next to it, it's a sign that belongs to them.
         function drawnBy(style) {
@@ -1368,14 +1376,16 @@ const pick = asked => {
                 const own = soundAt(element) || drawing(element)
                 if (own) return own
             }
+            const open = pageAllowed && inGallery(element), large = open && fromMedia(open, pageAllowed)
+            if (large) return take(open, large)
             // 4. A background picture on the element or a parent.
             either = false
             const layer = covered(element, arrow && img)
             const below = either ? [] : [...underneath(element), layer].filter(e => e && !(arrow && e === img))
             for (const e of around(element, 4)) {
                 const found = isShowing(e) && backgroundOf(e)
-                // Something shown until the real picture has loaded in front of it doesn't count.
-                const front = found && below.find(m => e.contains(m) && isShowing(m) && fromMedia(m, pageAllowed))
+                // Something shown until the real picture has loaded in front of it doesn't count. Nor does a sign on top of one.
+                const front = found && below.find(m => (e.contains(m) || isSmallOn(e)) && isShowing(m) && fromMedia(m, pageAllowed))
                 if (found) return front ? take(front, fromMedia(front, pageAllowed)) : take(e, playingBehind(e, pageAllowed) || found)
             }
             // 5. A picture or video under a layer on top of it.
@@ -1414,6 +1424,20 @@ const pick = asked => {
             if (last || !layers.length) return last
             shownBy.set(CANVAS, layers)
             return CANVAS
+        }
+
+        // The large picture in a gallery that is open over the page. After "next" the pointer is still on the arrow. That is
+        // beside the picture, and on top of what the page has there. A button can also be a small copy of a picture.
+        function inGallery(element) {
+            const button = element.closest("button, [role=button]"), view = document.defaultView
+            if (!button?.parentElement || !view?.getComputedStyle || backgroundOf(element) || backgroundOf(button)) return null
+            const over = e => e.matches("dialog[open], [aria-modal=true]") || (style => style.position === "fixed" && style.zIndex >= 100)(view.getComputedStyle(e))
+            const gallery = around(button.parentElement, 12).filter(over).pop()
+            const all = [...gallery?.querySelectorAll("img, video") || []].filter(e => {
+                const r = e.getBoundingClientRect()
+                return Math.min(r.width, r.height) >= 200 && isShowing(e) && stack(...middle(r)).includes(e)
+            })
+            return all.length === 1 ? all[0] : null
         }
 
         // Web components keep their content in a shadow root, where :hover on the page only finds the
@@ -1702,11 +1726,13 @@ const pick = asked => {
     function barOver(e, on) {
         const own = new Set()
         for (let a = e; a; a = outOf(a)) own.add(a)
+        // A gallery that is open over the page often has what dims the page in a box beside the picture.
+        const view = e.ownerDocument.defaultView, whole = r => r.width * r.height > view.innerWidth * view.innerHeight * 0.8
         let solid = false
         for (let a = on; a && !own.has(a); a = outOf(a)) {
-            const style = a.ownerDocument.defaultView.getComputedStyle(a)
+            const style = a.ownerDocument.defaultView.getComputedStyle(a), asks = a.matches("dialog[open], [aria-modal=true]")
             solid ||= !CLEAR.test(style.backgroundColor)
-            if (solid && (/^(?:fixed|sticky)$/.test(style.position) || a.matches("dialog[open], [aria-modal=true]"))) return a
+            if (solid ? asks || /^(?:fixed|sticky)$/.test(style.position) : (asks || a.matches("[role=dialog]")) && whole(a.getBoundingClientRect())) return a
         }
         return null
     }

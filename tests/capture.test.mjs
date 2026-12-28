@@ -1639,6 +1639,40 @@ test("Any site: slides that lie over each other, each with a link on top of it",
     assert.equal(box.at("dim"), "https://example.com/large.jpg")
 })
 
+test("Any site: the arrow beside the picture in a gallery that is open over the page", () => {
+    const all = [0, 0, 1000, 700], now = [100, 50, 800, 600], arrow = [930, 300, 60, 60], sign = `<svg id=sign width=60 height=60 viewBox="0 0 60 60"><path d="M1 1h9"/></svg>`
+    const at = (gallery, more = {}) => {
+        const page = layered(`<main><img id=page src="/page.jpg"></main>${gallery}`, { page: all, gallery: all, dim: all, now, next: arrow, sign: arrow, ...more })
+        const { document } = page, under = document.elementsFromPoint
+        document.elementsFromPoint = (x, y) => x >= 0 ? under(x, y) : []  // As browsers do outside the window.
+        return page.at("sign")
+    }
+    const inside = `<div id=dim></div><img id=before src="/1.jpg"><img id=now src="/2.jpg"><button id=next>${sign}</button>`
+    // The slides before and after are there too, outside the window.
+    for (const how of [`style="position: fixed; z-index: 100000"`, `role=dialog aria-modal=true`]) {
+        assert.equal(at(`<div id=gallery ${how}>${inside}</div>`, { before: [-900, 50, 800, 600] }), "https://example.com/2.jpg", how)
+    }
+    // Two of them, and then the picture of the page behind it is no answer either.
+    assert.match(at(`<div id=gallery role=dialog>${inside}</div>`, { now: [100, 50, 390, 600], before: [510, 50, 390, 600] }), /^data:image\/svg/)
+    // A small copy of one of them is itself, and so is a button in an ordinary page.
+    const small = `<b id=sign style="background-image: url(/small.jpg)"></b>`, low = [450, 610, 96, 72]
+    assert.equal(at(`<dialog open id=gallery>${inside.replace(sign, small)}</dialog>`, { before: [-900, 50, 800, 600], next: low, sign: low }), "https://example.com/small.jpg")
+    assert.match(at(`<div id=gallery>${inside}</div>`, { page: [0, 0, 0, 0], before: [-900, 50, 800, 600] }), /^data:image\/svg/)
+})
+
+test("Any site: a sign in its own size, in a link over all of a picture", () => {
+    const all = [0, 0, 800, 600], at = (style, html = "") => layered(`<div><img id=photo src="/photo.jpg"></div><div><a id=link href="" style="${style}">${html}</a></div>`, { photo: all, link: [280, 0, 520, 600] }).at("link")
+    for (const sign of ["", "background-size: auto", "background-size: 32px 60px"]) {
+        assert.equal(at(`background-image: url(/next.png); background-repeat: no-repeat; ${sign}`), "https://example.com/photo.jpg", sign)
+    }
+    // One that fills it is what shows there.
+    for (const picture of ["cover", "100%", "520px 600px"]) {
+        assert.equal(at(`background-image: url(/other.jpg); background-repeat: no-repeat; background-size: ${picture}`), "https://example.com/other.jpg", picture)
+    }
+    // And with nothing under it, it is what was pointed at.
+    assert.equal(layered(`<a id=link style="background-image: url(/logo.png); background-repeat: no-repeat"></a>`, { link: [0, 0, 300, 100] }).at("link"), "https://example.com/logo.png")
+})
+
 test("Any site: a layer on a picture, with its middle below the window", () => {
     const at = (html, boxes, id) => {
         const page = layered(html, boxes), { document } = page, all = document.elementsFromPoint, { innerWidth, innerHeight } = document.defaultView
