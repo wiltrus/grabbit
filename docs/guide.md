@@ -2,7 +2,7 @@
 
 Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
 
-[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
 
 ## Get it
 
