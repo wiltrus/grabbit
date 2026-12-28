@@ -87,7 +87,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
+The browser extension tells nobody but Grabbit on your Mac what it finds. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture or a video to your own browser. Then it gets the one you pointed at, logged in as you are there, and passes it on. It does so with **Use login** off too.
 
 ## Settings
 
@@ -98,7 +98,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
 - **Save WebP as JPEG or PNG:** a lot of sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
-- **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default.
+- **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default. Finder shows where the file came from either way, as for other downloads.
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
 - **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
@@ -115,7 +115,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - DRM-protected video and some streamed video can't be saved.
 - Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
-- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
+- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page. What you take there is listed in **History** like everything else.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).
 
