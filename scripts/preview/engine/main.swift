@@ -195,6 +195,13 @@ func checkStorage() throws {
     posts.record(files: ["/x/1.jpg", "/x/3.jpg"], page: nil, site: nil, account: nil)
     check(posts.grabs.map(\.files.count) == [2, 1] && posts.grabs[0].id == id,
           "a post grabbed again after one of its files was deleted is listed once")
+    // With whole posts off, the answer about a post that is here has only the picture that was pointed at.
+    let all = (1...3).map { root.appendingPathComponent("post_0\($0).jpg") }
+    for file in all { try Data().write(to: file) }
+    posts.record(files: all.map(\.path), page: nil, site: nil, account: nil)
+    try FileManager.default.removeItem(at: all[2])
+    posts.record(files: [all[1].path], page: nil, site: nil, account: nil)
+    check(posts.grabs[0].files == all.prefix(2).map(\.path) && posts.grabs.count == 3, "one picture of a post that is here leaves the others in its entry")
 
     // save.py reads these names from config.json.
     let shared = root.appendingPathComponent("shared.json")

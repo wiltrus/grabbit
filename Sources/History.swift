@@ -115,6 +115,9 @@ final class History {
         if let old = grabs.first(where: samePost) {
             grabs.removeAll(where: samePost)
             grab.id = old.id
+            // One picture of a post that is all here already. The others are still part of it.
+            let others = Set(old.files.filter { !paths.contains($0) && FileManager.default.fileExists(atPath: $0) })
+            if !others.isEmpty { grab.files = old.files.filter { paths.contains($0) || others.contains($0) } }
             grab.page = page ?? old.page
             grab.site = site ?? old.site
             grab.account = account ?? old.account
