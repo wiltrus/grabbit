@@ -129,6 +129,10 @@ BrowserBridge.noneLeft()
 check(!BrowserBridge.accepts(pong, brave.merging(["extension": current]) { $1 }, .missing) && !BrowserBridge.accepts(file, [:], .missing) && told == 0, "and so do all others")
 check(BrowserBridge.accepts(pong, brave.merging(["extension": "0.9.0"]) { $1 }, .missing) && told == 1 && !BrowserBridge.accepts(result, brave, .missing),
       "one that turns up late is told to read the new extension")
+let mine: [AnyHashable: Any] = ["browser": "com.example.browser", "host": 1]
+check(BrowserBridge.counts(mine, browser: "com.example.browser") && !BrowserBridge.counts(mine, browser: "com.google.Chrome"),
+      "the browser that was asked answers, also when another app has come in front since")
+check(BrowserBridge.counts(mine, browser: "com.google.Chrome", host: 1) && !BrowserBridge.counts(mine, browser: "com.example.browser", host: 2), "and for the rabbit that one helper")
 // Someone can clean up the folder while Grabbit runs. take() names this helper too.
 BrowserBridge.center.renewKey()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)

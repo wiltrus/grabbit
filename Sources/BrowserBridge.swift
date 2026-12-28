@@ -149,6 +149,14 @@ enum BrowserBridge {
         }
     }
 
+    /// Several browsers can have the extension. Only the one that was asked answers for real, which was in front then.
+    /// By now it can be another app: a film or a large picture takes seconds.
+    static func counts(_ info: [AnyHashable: Any], browser: String, host: Int? = nil) -> Bool {
+        if let host { return info["host"] as? Int == host }
+        let from = info["browser"] as? String ?? ""
+        return from.isEmpty ? info["focused"] as? Bool ?? false : from == browser
+    }
+
     static var tellToReload = { post("reload", ["version": UpdateFiles.current]) }
 
     static func noneLeft() { if old.isEmpty { UserDefaults.standard.set(UpdateFiles.current, forKey: allSign) } }
@@ -162,12 +170,8 @@ enum BrowserBridge {
         center.addObserver(forName: .init("no.wiltrus.grabbit.result"), object: nil, queue: .main) { note in
             let info = note.userInfo ?? [:]
             guard let id = info["id"] as? String, let asked = waiting[id] else { return }
-            // Several browsers can have the extension. Only the one in front answers for real.
-            let from = info["browser"] as? String ?? ""
-            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+            guard counts(info, browser: asked.browser, host: asked.host) else { return }
             let focused = info["focused"] as? Bool ?? false
-            if let host = asked.host { guard info["host"] as? Int == host else { return } }
-            else if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
             if error == working { waiting[id]?.working = true; return }
             let outcome: Outcome
