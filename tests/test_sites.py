@@ -330,16 +330,22 @@ class Codec(unittest.TestCase):
         for old in ("a.ogv", "a.AVI", "a.wmv", "a.mpg"):  # No one asks what is in these.
             self.assertTrue(save.needs_conversion(Path(old)))
         for audio, expected in (("opus", "aac"), ("aac", "copy")):
-            with mock.patch.object(save.subprocess, "run") as run:
-                run.return_value.stderr = f"  Stream #0:1: Audio: {audio}, 48000 Hz"
-                save.compatible_copy("clip.webm", "clip.mp4")
-                cmd = run.call_args.args[0]
-                self.assertEqual(cmd[cmd.index("-crf") + 1], "14")
-                self.assertEqual(cmd[cmd.index("-pix_fmt") + 1], "yuv420p")
-                self.assertEqual(cmd[cmd.index("-c:a") + 1], expected)
-                self.assertIn("-xerror", cmd)
-                save.compatible_copy("clip.mpg", "clip.mp4")
-                self.assertNotIn("-xerror", run.call_args.args[0])  # A picture that can't be read is no reason to give up.
+            # The chip first. When it says no, libx264 does it, and only what that says counts.
+            for answers, encoders in (([0], ["h264_videotoolbox"]), ([187, 0], ["h264_videotoolbox", "libx264"])):
+                with self.subTest(audio=audio, answers=answers), mock.patch.object(save.subprocess, "run") as run:
+                    told = mock.Mock(stderr=f"  Stream #0:1: Audio: {audio}, 48000 Hz")
+                    run.side_effect = [told, *(mock.Mock(returncode=n) for n in answers)]
+                    save.compatible_copy("clip.webm", "clip.mp4")
+                    tries = run.call_args_list[1:]
+                    self.assertEqual([cmd.args[0][cmd.args[0].index("-c:v") + 1] for cmd in tries], encoders)
+                    self.assertEqual([cmd.kwargs["check"] for cmd in tries], [name == "libx264" for name in encoders])
+                    for (cmd,), _ in tries:
+                        self.assertEqual(cmd[cmd.index("-pix_fmt") + 1], "yuv420p")
+                        self.assertEqual(cmd[cmd.index("-c:a") + 1], expected)
+                        self.assertIn("-xerror", cmd)
+                    run.side_effect = [told, mock.Mock(returncode=0)]
+                    save.compatible_copy("clip.mpg", "clip.mp4")
+                    self.assertNotIn("-xerror", run.call_args.args[0])  # A picture that can't be read is no reason to give up.
         for told, target, expected in (("vorbis, 44100 Hz, stereo, fltp", "a.m4a", "aac"), ("flac, 44100 Hz, stereo, s16", "a.wav", "pcm_s16le"),
                                        ("flac, 96000 Hz, stereo, s32 (24 bit)", "a.wav", "pcm_s24le")):
             with mock.patch.object(save.subprocess, "run") as run:
