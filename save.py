@@ -1011,6 +1011,28 @@ if missing:
 """
 
 
+# Some servers begin the list of a film's pieces with a mark that only tells how it's written (a BOM), like the one that
+# Format's portfolios have their films on. yt-dlp then says that it's no list.
+UNMARK = """
+try:
+    from yt_dlp import YoutubeDL
+    ask = YoutubeDL.urlopen
+except (ImportError, AttributeError):
+    ask = None  # A later yt-dlp, which does it in another way.
+if ask:
+    def answer(self, *args, **more):
+        found = ask(self, *args, **more)
+        if ".m3u8" in found.url or "mpegurl" in str(found.headers.get("Content-Type")).lower():
+            read = found.read
+            def unmarked(*size):
+                data = read(*size)
+                return data[3:] if data.startswith(b"\\xef\\xbb\\xbf#EXTM3U") else data
+            found.read = unmarked
+        return found
+    YoutubeDL.urlopen = answer
+"""
+
+
 # YouTube sets a puzzle for each film. Four of the five seconds that takes go to reading YouTube's player, which is the
 # same for days. yt-dlp can keep what it has read, but has that turned off, since nothing takes the old ones away.
 PLAYERS_KEPT = 4  # 5 MB each. YouTube can use a few at the same time.
@@ -1063,7 +1085,7 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 
 
 def package_in(folder, package):
-    more = UNLOCK + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
