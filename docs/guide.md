@@ -32,7 +32,7 @@ Any website: point at a picture, a video or an SVG drawing and that file is save
 
 On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Want only one of the pictures? Turn off **Save every picture in a post** in [Settings](#settings). Programmes on NRK TV are saved whole.
 
-Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the AVI and OGV files on Wikipedia and the Internet Archive.
+Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the OGV files on Wikipedia and the AVI files on the Internet Archive.
 
 HEIC, TIFF and SVG work as well. Grab loads at once: they queue up by themselves, and the rabbit shows how far they are together.
 
