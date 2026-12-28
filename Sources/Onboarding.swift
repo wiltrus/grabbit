@@ -375,7 +375,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         showLinked()
         watchBrowsers()
         return column("Give the rabbit eyes",
-                      "An extension lets it see what you’re pointing at. It looks only when you press the shortcut or pull it down.",
+                      "An extension lets it see what you’re pointing at. It looks only when you ask it to.",
                       [rows])
     }
 
