@@ -481,8 +481,8 @@ def over_http2(cmd):
     return ["--http2" if part == "--http1.1" else part for part in cmd]
 
 
-# What curl says when a server refuses, or takes the question and never answers.
-NO_ANSWER = re.compile(r"curl: \((?:(?:22|56)\) The requested URL returned error: 403|28\) Operation too slow|52\)|56\) Recv failure)")
+# What curl says when a server refuses, or takes the question and never answers, or hangs up in the middle of it.
+NO_ANSWER = re.compile(r"curl: \((?:(?:22|56)\) The requested URL returned error: 403|28\) Operation too slow|52\)|18\)|56\) Recv failure)")
 
 
 def turned_away(cmd, err):
@@ -1652,8 +1652,8 @@ FAILURES = [
      "The site has trouble right now. Try again in a few minutes."),
     ("local", r"from this Mac or your local network",
      "Grabbit only saves from the web, not from this Mac or your local network."),
-    ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
-                r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
+    ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error|broken)|"
+                r"transfer closed|more expected|getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),

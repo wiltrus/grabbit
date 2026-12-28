@@ -2909,6 +2909,7 @@ class AsBrowser(unittest.TestCase):
             "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 8 seconds\n")
         for said, expected in ((no * 2, True), (no + slow, True), (no, False), (no + no.replace("403", "404"), False), ("", False),
                                ("curl: (52) Empty reply from server\ncurl: (56) Recv failure: Connection reset by peer\n", True),
+                               ("curl: (18) transfer closed with 5 bytes remaining to read\n" * 2, True),
                                (no.replace("22", "56") * 2, True), ("curl: (6) Could not resolve host: a\n" * 2, False)):
             self.assertEqual(save.turned_away(cmd, said), expected, said)
 
