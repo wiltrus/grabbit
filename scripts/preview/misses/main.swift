@@ -94,6 +94,8 @@ check(UpdateFiles.clear(left, now: now.addingTimeInterval(2 * 86400)) && !there(
 check(UpdateFiles.clear(left), "and it can be gone already")
 check(UpdateFiles.clear(other, now: now.addingTimeInterval(2 * 86400)) && there(other), "nothing else is removed")
 
+check((try? UpdateFiles.swap(folder.appendingPathComponent("Moved.app"), staging: left)) == nil, "nor is Grabbit updated where it no longer is")
+
 // A browser without the extension, that ran its script. See PageScript.
 let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, .chromium, moment: moment) }
 if case .link("https://a.example.com/1.jpg", grab: "") = answer("https://a.example.com/1.jpg", false) { check(true, "the link from a page script") } else { check(false, "the link from a page script") }
