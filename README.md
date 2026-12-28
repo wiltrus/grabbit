@@ -61,7 +61,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://gith
 
 1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple chip, otherwise **Intel**.
 2. Open the file, drag Grabbit onto **Applications**, then open Grabbit from Applications.
-3. Your Mac stops it the first time, because Apple hasn’t checked Grabbit. If you trust the download, click **Done**, even if **Move to Trash** is the blue one. Double-click **Privacy & Security** in the window you dragged Grabbit from, scroll down to **Security** and click **Open Anyway**. Click it once more and type your Mac password, or an administrator’s if the Mac isn’t yours. On macOS 13 and 14, the first button is called **OK** and the last one **Open**. The window shows the three steps.
+3. Your Mac stops it the first time, because Apple hasn’t checked Grabbit. If you trust the download, click **Done**, even if **Move to Trash** is the blue one. Double-click **Privacy & Security** in the window you dragged Grabbit from, and click **Open** if your Mac asks. Under **Security**, click **Open Anyway**. Click it once more and type your Mac password, or an administrator’s if the Mac isn’t yours. On macOS 13 and 14, the first button is called **OK** and the last one **Open**. The window shows the three steps.
 4. Follow the short welcome: choose a folder and connect your browser.
 
 | Browser | Setup |

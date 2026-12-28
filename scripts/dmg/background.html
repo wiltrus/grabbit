@@ -3,11 +3,11 @@
 <!-- The picture behind the icons in the disk image. scripts/dmg/render-background.swift turns it into
      the picture. It's 780 x 640 points: taller than the window shows, so there's never a gap below it.
      The icons are placed by layout.py, so keep the two in step: Grabbit at (150, 177), Applications at
-     (440, 177), the note at (662, 177), and Privacy & Security, which opens that page in System Settings,
-     in the second step at (337, 408).
+     (440, 177), the note at (662, 177), and Privacy & Security, which opens System Settings
+     at Open Anyway (see settings-link.swift), in the second step at (337, 408).
      The three steps are the ones macOS puts in the way of an app Apple hasn't notarized. The buttons are drawn
-     in macOS's own order and color, where the blue one throws Grabbit away. Seen in 26 and 27; the words in
-     brackets are those of 13. Once Grabbit is notarized, take the steps out again. -->
+     in macOS's own order and color, where the blue one throws Grabbit away. Seen in 15, 26 and 27; the words
+     in brackets are those of 13 and 14. Once Grabbit is notarized, take the steps out again. -->
 <style>
   * { margin: 0; box-sizing: border-box }
   html, body { width: 780px; height: 640px; overflow: hidden }
@@ -54,7 +54,7 @@
     <li><div class="shot"><strong>“Grabbit” Not Opened</strong>Apple could not verify “Grabbit” is free of malware…<div class="row"><i class="blue">Move to Trash</i><i class="go">Done</i></div></div>
       <p class="step"><span>1</span><span class="t">Click <b>Done</b> (or <b>OK</b>), even if <b>Move to Trash</b> is the blue one.</span></p></li>
     <li><div class="shot"><div class="line">“Grabbit” was blocked to protect your Mac.<i class="go">Open Anyway</i></div></div>
-      <p class="step"><span>2</span><span class="t">Double-click <b>Privacy &amp; Security</b>. Scroll down to <b>Security</b> and click <b>Open Anyway</b>.</span></p></li>
+      <p class="step"><span>2</span><span class="t">Double-click <b>Privacy &amp; Security</b>, then <b>Open</b> if it asks. Under <b>Security</b>, click <b>Open Anyway</b>.</span></p></li>
     <li><div class="shot"><strong>Open “Grabbit”?</strong><div class="row"><i class="blue">Move to Trash</i><i class="go">Open Anyway</i><i>Done</i></div></div>
       <p class="step"><span>3</span><span class="t">Click <b>Open Anyway</b> (or <b>Open</b>) and type your Mac password.</span></p></li>
   </ol>
