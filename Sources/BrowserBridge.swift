@@ -417,7 +417,7 @@ enum BrowserBridge {
     }
 
     /// Those browsers, and the version of the extension in each. Empty before 0.5.1, which didn't say.
-    static func connections(done: @escaping ([String: String]) -> Void) {
+    static func connections(within seconds: Double = 0.8, done: @escaping ([String: String]) -> Void) {
         var found: [String: String] = [:]
         let token = center.addObserver(forName: .init("no.wiltrus.grabbit.pong"), object: nil, queue: .main) { note in
             if let id = note.userInfo?["browser"] as? String {
@@ -426,7 +426,7 @@ enum BrowserBridge {
         }
         center.postNotificationName(.init("no.wiltrus.grabbit.ping"), object: nil, userInfo: nil,
                                     deliverImmediately: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             center.removeObserver(token)
             done(found)
         }
@@ -435,13 +435,14 @@ enum BrowserBridge {
     /// After an update, an open browser goes on with the old extension. Asks it to read the new one, and
     /// calls back with the browsers that didn't, because their extension is too old to know how.
     static func refreshExtensions(to version: String, done: @escaping ([String]) -> Void) {
-        connections { before in
+        // Plenty of time. When nobody old answers, nothing old counts from then on. See noneLeft().
+        connections(within: 3) { before in
             guard before.values.contains(where: { $0 != version }) else { noneLeft(); return done([]) }
             center.postNotificationName(.init("no.wiltrus.grabbit.reload"), object: nil, userInfo: ["version": version],
                                         deliverImmediately: true)
             // Time to start again and say hello.
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                connections { after in noneLeft(); done(outdated(after, version)) }
+                connections(within: 3) { after in noneLeft(); done(outdated(after, version)) }
             }
         }
     }

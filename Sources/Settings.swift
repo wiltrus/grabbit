@@ -18,7 +18,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Tells whether macOS holds back Grabbit's notifications.
     var notificationsBlocked: (@escaping (Bool) -> Void) -> Void = { $0(false) }
     /// The browsers with the extension, and its version in each.
-    var connections: (@escaping ([String: String]) -> Void) -> Void = BrowserBridge.connections
+    var connections: (@escaping ([String: String]) -> Void) -> Void = { BrowserBridge.connections(done: $0) }
 
     private(set) var window: NSWindow?
     private var groups: NSView?
