@@ -262,7 +262,8 @@ function inBase64(bytes) {
 const answered = new Map()
 function remember(grab, link, page) {
     let text = link.startsWith("data:") ? "" : link
-    try { text += " " + decodeURIComponent(decodeURIComponent(link)) } catch {}
+    // Each part by itself: a percent sign in the words about a picture can't be decoded twice.
+    for (const part of link.split("&")) try { text += " " + decodeURIComponent(decodeURIComponent(part)) } catch {}
     const sites = [page, ...text.match(/https:\/\/[^\s"'<>&#/?]+/g) ?? []].map(siteOf).filter(Boolean)
     answered.set(grab, { sites: new Set(sites), at: Date.now() })
     while (answered.size > 30) answered.delete(answered.keys().next().value)

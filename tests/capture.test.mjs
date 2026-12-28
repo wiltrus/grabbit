@@ -611,6 +611,9 @@ test("Any site: a picture inside a web component", () => {
     const find = shadow.querySelectorAll.bind(shadow)
     shadow.querySelectorAll = s => find(s === ":hover:not(x-none)" ? "img" : s)
     assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
+    // The component itself often has no box.
+    host.style.display = "contents"
+    assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
 })
 
 test("TikTok: a grid item, and the For You feed, which only names the video's id", () => {
@@ -1337,6 +1340,8 @@ test("A cookie box in the way: says so instead of taking the box, or nothing", (
     assert.equal(at(words("Meny"), "p"), "")
     // Not a player that is told about consent, a menu, words in the page itself, or a page with such a name on all of it.
     assert.match(at(`<iframe class="cookieconsent-optin" src="https://player.example.org/embed/1?gdpr_consent=1"></iframe>`, "iframe"), /^https:\/\/player\.example\.org\/embed\/1/)
+    assert.match(at(`<iframe title="Chewy Cookie Bars, and consent explained" src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>`, "iframe"), /^https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ#/)
+    assert.equal(at(`<iframe src="https://cmp.vg.no/index.html?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ"></iframe>`, "iframe"), asks)
     assert.equal(at(`<nav style="position:sticky"><a href="/c">Cookies</a><button>Menu</button></nav>`, "nav"), "")
     assert.equal(at("<p>We bake cookies</p><button>Accept</button>", "p"), "")
     assert.match(at(`<div class="has-consent" style="position:fixed">${picture}</div>`, "img"), /\/a\.jpg#/)
@@ -1668,6 +1673,13 @@ test("Any site: a sign in its own size, in a link over all of a picture", () => 
     // One that fills it is what shows there.
     for (const picture of ["cover", "100%", "520px 600px"]) {
         assert.equal(at(`background-image: url(/other.jpg); background-repeat: no-repeat; background-size: ${picture}`), "https://example.com/other.jpg", picture)
+    }
+    // So is the large picture that shops move around on top of the small one (ElevateZoom, Magnify).
+    for (const place of ["-600px -750px", "0px 0px", "40px -750px"]) {
+        assert.equal(at(`background-image: url(/large.jpg); background-repeat: no-repeat; background-position: ${place}`), "https://example.com/large.jpg", place)
+    }
+    for (const place of ["100% 48%", "center", "12px 12px"]) {
+        assert.equal(at(`background-image: url(/next.png); background-repeat: no-repeat; background-position: ${place}`), "https://example.com/photo.jpg", place)
     }
     // And with nothing under it, it is what was pointed at.
     assert.equal(layered(`<a id=link style="background-image: url(/logo.png); background-repeat: no-repeat"></a>`, { link: [0, 0, 300, 100] }).at("link"), "https://example.com/logo.png")
