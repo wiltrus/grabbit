@@ -3,8 +3,9 @@ import Foundation
 
 /// Talks to Grabbit's browser extension in Chrome, Arc, Brave, Edge, Vivaldi and other Chromium
 /// browsers, and in Firefox, through the grabbit-host helper (see Host/main.swift). Safari, and
-/// Chromium browsers without the extension, fall back to the address of the page in front, read
-/// with AppleScript. Firefox can't be asked with AppleScript, so there it's the extension or nothing.
+/// Chromium browsers without the extension, run its script if they are set to (see PageScript.swift).
+/// If not, they fall back to the address of the page in front, read with AppleScript.
+/// Firefox can't be asked with AppleScript, so there it's the extension or nothing.
 enum BrowserBridge {
     static let hostName = "no.wiltrus.grabbit"
     /// Fixed by the "key" in extension/manifest.json.
@@ -260,6 +261,15 @@ enum BrowserBridge {
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
                                     userInfo: ["id": id], deliverImmediately: true)
         wait(for: bundleID, atMost: 6) { answer(id, waiting[id].flatMap { $0.working ? nil : $0.spare } ?? .noAnswer) }
+        // Without the extension, the browser may run its script when Grabbit asks. See PageScript. A helper would have
+        // answered the ping by now, and Safari has none. Done before wait() gives up, which goes on as if this wasn't here.
+        let safari = browsers[bundleID]?.family == .safari
+        DispatchQueue.main.asyncAfter(deadline: .now() + (safari ? 0 : 0.5)) {
+            guard waiting[id] != nil, there[bundleID] == nil else { return }
+            PageScript.ask(bundleID, moment: moment, within: safari ? 1.4 : 0.9) { outcome in
+                if let outcome, there[bundleID] == nil { answer(id, outcome) } else if safari { answer(id, .noAnswer) }
+            }
+        }
     }
 
     /// Asks for what the rabbit was let go on, in that page. See Lookout.

@@ -382,7 +382,8 @@ class Actions: NSObject {
         }
         switch outcome {
         case .link(let link, let grab):
-            enqueue(Data(link.utf8), mode: part.mode, link: link, ask: aside ? askAsideForFile : { BrowserBridge.file($0, grab: grab, done: $1) })
+            // Only the extension and Aside can fetch a file. Without them there's nobody to wait for.
+            enqueue(Data(link.utf8), mode: part.mode, link: link, ask: aside ? askAsideForFile : grab.isEmpty ? nil : { BrowserBridge.file($0, grab: grab, done: $1) })
         case .page(let page):
             // save.py knows this ending, and explains it when there was nothing to save on the page.
             let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari

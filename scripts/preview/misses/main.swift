@@ -81,3 +81,12 @@ check(!UpdateFiles.clear(left) && there(left), "a new update folder is left alon
 check(UpdateFiles.clear(left, now: now.addingTimeInterval(2 * 86400)) && !there(left), "an old one is removed")
 check(UpdateFiles.clear(left), "and it can be gone already")
 check(UpdateFiles.clear(other, now: now.addingTimeInterval(2 * 86400)) && there(other), "nothing else is removed")
+
+// A browser without the extension, that ran its script. See PageScript.
+let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, moment: moment) }
+if case .link("https://a.example.com/1.jpg", grab: "") = answer("https://a.example.com/1.jpg", false) { check(true, "the link from a page script") } else { check(false, "the link from a page script") }
+if case .nothing("https://news.example.com/1", "10x10 div") = answer("", false) { check(true, "nothing there") } else { check(false, "nothing there") }
+check(answer("", true) == nil && PageScript.read("missing value", moment: false) == nil, "no answer leaves it to the others")
+if case .nothing = answer("file:///etc/passwd", false) { check(true, "only links from the web") } else { check(false, "only links from the web") }
+let page = PageScript.read(#"{"link":"","file":"/tmp/grabbit-link-x"}"#, moment: false)
+if case .nothing = page { check(true, "a page can't point at a file on the Mac") } else { check(false, "a page can't point at a file on the Mac") }
