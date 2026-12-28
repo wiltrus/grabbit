@@ -264,6 +264,19 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: a link stretched over its card with an empty element, and not an ::after", () => {
+    // A story with its picture beside the words, as on ABC in Australia and with Tailwind.
+    const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><h3><a id=link href="/story/1"><span id=layer style="position: absolute"></span>Title</a></h3></div>
+        <div id=pair style="position: relative"><img id=one src="/one.jpg"><img id=two src="/two.jpg"><a id=both href="/story/2"><span id=over style="position: absolute"></span>Two</a></div>
+        <div id=line><img id=logo src="/logo.png"><a id=menu href="/menu"><span id=dot></span>Menu</a></div>`,
+        { card: [0, 0, 960, 330], photo: [16, 16, 368, 246], link: [400, 20, 500, 60], layer: [0, 0, 960, 330],
+          pair: [0, 400, 960, 330], one: [0, 400, 300, 200], two: [600, 400, 300, 200], both: [320, 420, 200, 30], over: [0, 400, 960, 330],
+          line: [0, 800, 960, 120], logo: [0, 800, 200, 100], menu: [600, 840, 60, 30], dot: [600, 840, 10, 10] })
+    assert.equal(page.at("layer"), "https://example.com/photo.jpg" + FROM)
+    // Words are still only words. So is a small sign next to them, and of two pictures nobody knows which one is meant.
+    for (const id of ["link", "over", "dot"]) assert.equal(page.at(id), "", id)
+})
+
 test("Any site: a background picture under a layer next to it, or further out", () => {
     const deep = html => "<div>".repeat(6) + html + "</div>".repeat(6)
     const page = placed(`<div><div id=visual style="background: url(/visual.jpg) center / cover no-repeat"></div><div id=text>Title</div></div>

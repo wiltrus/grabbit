@@ -1143,6 +1143,12 @@ const pick = asked => {
             return element.getBoundingClientRect()
         }
 
+        // The box a link covers when it does that with an empty element in it, and not an ::after. Then the pointer is on that one.
+        function stretchedIn(link, element) {
+            const own = link.getBoundingClientRect(), box = element.getBoundingClientRect()
+            return box.width * box.height > own.width * own.height * 1.5 && !element.textContent.trim() && !element.querySelector("img, video, picture") ? box : null
+        }
+
         // The browser leaves out what doesn't react to the pointer.
         function isSilent(e) {
             return document.defaultView?.getComputedStyle(e).pointerEvents === "none" || Boolean(e.closest("[inert]"))
@@ -1183,9 +1189,9 @@ const pick = asked => {
             const view = document.defaultView
             const link = element.closest?.("a[href]")
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
-            const box = covers(link), own = link.getBoundingClientRect()
+            const empty = stretchedIn(link, element), box = empty || covers(link), own = link.getBoundingClientRect()
             // Not an underline or an arrow drawn the same way.
-            const stretched = box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
+            const stretched = empty || box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
                 const style = view.getComputedStyle(link, pseudo)
                 return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
             })
@@ -1412,7 +1418,7 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), all = card && covers(element.closest("a[href]")), own = card?.getBoundingClientRect()
+            const card = ofCard(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
