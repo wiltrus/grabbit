@@ -889,6 +889,7 @@ Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withO
 Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+    Onboarding.shared.quitting = true
     actions.jobs.forEach { $0.cancel() }
     pull.stop()
 }
@@ -903,9 +904,10 @@ Onboarding.shared.onFinish = {
     refreshStatus()
     Notifier.shared.setup()
 }
-Onboarding.shared.startAtLogin = {
-    guard SMAppService.mainApp.status != .enabled else { return }
-    do { try SMAppService.mainApp.register() } catch { SettingsWindow.showLoginHelp() }
+Onboarding.shared.startAtLogin = { wanted in
+    let login = SMAppService.mainApp
+    guard wanted != (login.status == .enabled) else { return }
+    do { try wanted ? login.register() : login.unregister() } catch { SettingsWindow.showLoginHelp() }
 }
 if Onboarding.isNeeded {
     DispatchQueue.main.async { Onboarding.shared.show() }

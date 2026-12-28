@@ -28,10 +28,15 @@ final class Onboarding: NSObject, NSWindowDelegate {
     var usual = Onboarding.usualBrowser
     /// Aside needs no extension.
     var hasAside = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Lookout.aside) != nil }
-    /// Makes Grabbit start at login.
-    var startAtLogin: () -> Void = {}
+    /// Makes Grabbit start at login, or not.
+    var startAtLogin: (Bool) -> Void = { _ in }
     /// The user has been on the step with "Start Grabbit when I log in", so its check mark counts.
     private var askedAboutLogin = false
+    /// How long after the first grab the check mark counts. The Mac's own note about it would cover the rabbit before.
+    var loginWait: TimeInterval = 6
+    private var settling: Timer?
+    /// Grabbit is quitting, or the Mac is shutting down. That closes the window too, but nobody is done with it.
+    var quitting = false
 
     private(set) var window: NSWindow?
     private(set) var steps: [Step] = []
@@ -534,6 +539,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func celebrateIfGrabbed() {
         guard celebrated == nil, let grab = history.grabs.first, grab.date >= startedAt else { return }
         celebrated = grab
+        // Not first when the window closes. Restarting the Mac closes it too, and a login item is lost by then:
+        // the Mac says yes, but has already put its list away.
+        settling = Timer.scheduledTimer(withTimeInterval: loginWait, repeats: false) { [weak self] _ in self?.settleLogin() }
         guard step == .grab else { return }
         render()
         Motion.enter(page, dy: Motion.reduced ? 0 : -10)
@@ -691,6 +699,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         sender.title = "Copied"
     }
 
+    private func settleLogin() {
+        settling?.invalidate()
+        settling = nil
+        if askedAboutLogin { startAtLogin(loginCheck.state == .on) }
+        askedAboutLogin = false
+    }
+
     func windowWillClose(_ notification: Notification) {
         poll?.invalidate()
         poll = nil
@@ -698,6 +713,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
         guide = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        // Whoever was in the middle of it sees it again next time.
+        if quitting, celebrated == nil { return }
         let config = Config.shared
         if config.folder == nil { config.folder = config.saveFolder }
         config.setupDone = true
@@ -709,10 +726,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
             self.poster = nil
             self.page = NSView()
         }
-        onFinish()
+        // Quitting is no time to ask about notifications.
+        if !quitting { onFinish() }
         // However the window was closed: someone who grabbed something and clicked the red button is done too.
-        if askedAboutLogin, loginCheck.state == .on { startAtLogin() }
-        askedAboutLogin = false
+        settleLogin()
     }
 }
 

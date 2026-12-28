@@ -394,7 +394,7 @@ welcome.findConnected = { $0(connected) }
 welcome.hasAside = { false }
 welcome.usual = { "com.google.Chrome" }
 var logins = 0
-welcome.startAtLogin = { logins += 1 }
+welcome.startAtLogin = { if $0 { logins += 1 } else { logins -= 1 } }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
 let first = History(file: samples.appendingPathComponent("first.json"), grabs: [])
 /// The buttons Tab goes to, in that order, for those who have turned on Keyboard navigation in System Settings.
@@ -479,6 +479,40 @@ check(shows("Not bad for a first try!", in: welcome.window!.contentView) && show
 snap(welcome.window!, "welcome-5-some")
 welcome.window?.close()
 wait(0.2)
+// Quitting Grabbit and restarting the Mac close the window too. Nobody has said they're done then.
+do {
+    let config = Config.shared, before = logins, empty = History(file: samples.appendingPathComponent("quit.json"), grabs: [])
+    config.setupDone = false
+    welcome.prepare(history: empty)
+    welcome.goNext()
+    welcome.quitting = true
+    welcome.window?.close()
+    wait(0.2)
+    check(!config.setupDone && logins == before, "whoever restarts the Mac in the middle of the welcome sees it again")
+    welcome.quitting = false
+    welcome.loginWait = 1.5
+    welcome.prepare(history: empty)
+    for _ in 0..<2 { welcome.goNext() }
+    empty.record(files: [grabs[1].files[0]], page: grabs[1].page, site: grabs[1].site, account: grabs[1].account)
+    wait(0.2)
+    check(logins == before, "the Mac's note about starting at login leaves the rabbit alone at first")
+    wait(2)
+    check(logins == before + 1, "after the first grab Grabbit starts at login, also when the window is left open")
+    var finished = 0
+    let usual = welcome.onFinish
+    welcome.onFinish = { finished += 1 }
+    welcome.quitting = true
+    welcome.window?.close()
+    wait(0.2)
+    check(config.setupDone && logins == before + 1 && finished == 0, "and then the welcome is over, without a question about notifications on the way out")
+    (welcome.quitting, welcome.onFinish) = (false, usual)
+    welcome.prepare(history: empty)
+    welcome.goNext()
+    (button("Start Grabbit when I log in", in: welcome.window!.contentView))?.performClick(nil)
+    welcome.window?.close()
+    wait(0.2)
+    check(logins == before, "and someone who takes the check mark away gets that")
+}
 // A browser that Grabbit has no way into.
 put(Data(#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.zen-browser.zen</string></dict></plist>"#.utf8), "Zen.app/Contents/Info.plist")
 let zen = samples.appendingPathComponent("Zen.app"), safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")!
