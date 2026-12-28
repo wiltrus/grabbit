@@ -182,6 +182,7 @@ const pick = asked => {
                     return Math.min(r.width, r.height) >= 200 && shows(e) && stack(...middle(r)).includes(e)
                 })
                 if (all.length) return all.length === 1 ? all[0] : null
+                if (site.capture?.cards?.some(card => box.matches(card))) return null  // Further out are other posts.
             }
             return null
         }

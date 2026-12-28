@@ -1617,3 +1617,11 @@ test("A cookie box in the way: Tumblr's is a frame without an address, in someth
     assert.equal(at("x"), page + "#grabbit-from=" + encodeURIComponent(page) + "&grabbit-consent")
     assert.equal(at("y"), "", "many sites use cmp- for anything")
 })
+
+test("One of a post: on the words of one with several pictures, never the picture of the next post", () => {
+    const img = n => `<img id=p${n} src="https://files.mastodon.social/${n}.jpg">`, time = n => `<a class=status__relative-time href="/@Gargron/11690626009318323${n}">1h</a>`
+    const html = `<main><div class=status>${time(0)}<p id=words>Words</p>${img(1)}${img(2)}</div><div class=status>${time(1)}${img(3)}</div></main>`
+    // Small ones side by side in the first, and a large one in the next.
+    const boxes = { words: [0, 0, 600, 40], p1: [0, 40, 290, 160], p2: [300, 40, 290, 160], p3: [0, 240, 580, 380] }
+    assert.deepEqual(one("https://mastodon.social/@Gargron", html, boxes, "words"), { post: "https://mastodon.social/@Gargron/116906260093183230" })
+})
