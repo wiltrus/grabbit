@@ -1469,6 +1469,7 @@ class Quick(unittest.TestCase):
     GALLERY = """
 import os, sys, time, types
 class PathFormat:
+    realdirectory = "../folder"
     def build_filename(self, kwdict): return kwdict["name"]
 class DownloadJob:
     def __init__(self):
@@ -1480,6 +1481,8 @@ class DownloadJob:
         time.sleep(kwdict.get("wait", 0.3))
         if url == "gone": self.status |= 4; return
         if url == "full": raise OSError(28, "No space left on device")
+        if not os.path.exists(self.pathfmt.realdirectory):  # As gallery-dl does it.
+            time.sleep(0.1); os.makedirs(self.pathfmt.realdirectory)
         with open(self.pathfmt.name, "x") as f: f.write(url)
     def handle_finalize(self): print("finished", sorted(x for x in os.listdir(".") if x[0] != "."))
 class extractor: modules = ["artstation", "twitter", "vimeo"]
