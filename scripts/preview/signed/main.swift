@@ -36,6 +36,11 @@ check(center.seal("a", message.merging(["more": 1]) { $1 }) == .wrong, "nothing 
 check(center.seal("a", center.signed("a", fields, at: SignedCenter.now - 31)) == .wrong, "not an old one")
 center.renewKey()
 check(try! Data(contentsOf: SignedCenter.keyFile) != first && center.seal("a", message) == .wrong, "a new key each time Grabbit starts")
+for (what, spoil) in [("is empty", { try! Data().write(to: SignedCenter.keyFile) }),
+                      ("can't be read", { try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: SignedCenter.keyFile.path) })] {
+    spoil()
+    check(!center.hasKey && center.seal("a", center.signed("a", fields)) == .right, "a new key also when the file \(what)")
+}
 let many = center.signed("a", ["links": (0..<500).map { "https://example.com/pictures/\($0)/" + String(repeating: "x", count: 150) }])
 let began = Date()
 for _ in 0..<20 { _ = center.seal("a", many) }
