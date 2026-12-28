@@ -415,6 +415,19 @@ class Results(unittest.TestCase):
         # It only took its time.
         answer, texts, _ = self.shell((first + "mv v/1.part v/1.mp4", "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], answer["message"][:7]), (True, None, "Saved 1"))
+        # yt-dlp says that it failed when a piece didn't come, also after it made a film of the rest.
+        answer, texts, _ = self.shell((gap + "; exit 1", "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"], texts), (True, "partial", ["half\n"]))
+        for left in "mv v/1.mp4 v/1.f1.mp4", 'echo "ERROR: Postprocessing: Conversion failed!" >&2':
+            answer, texts, _ = self.shell((f"{gap}; {left}; exit 1", "v", "x", save.WHOLE), kinds=kinds)
+            self.assertEqual((answer["ok"], texts), (False, []))
+        # Nothing came, and nothing will.
+        nothing = first.replace("echo half >", ": >") + "echo film > v/1.mp4"
+        self.assertFalse(self.shell((nothing, "v", "x", save.WHOLE), kinds=kinds)[0]["ok"])
+        # One that couldn't keep up gets to send them one at a time.
+        cmd = ["yt-dlp", "--concurrent-fragments", "8", save.WHOLE, "link"]
+        self.assertEqual(save.without_it(cmd, "HTTP Error 404: Not Found"), ["yt-dlp", "--concurrent-fragments", "8", "link"])
+        self.assertEqual(save.without_it(cmd, "HTTP Error 503: Busy")[-3:], ["--concurrent-fragments", "1", "link"])
         with mock.patch.object(save, "ytdlp_command", return_value=["yt-dlp"]):
             commands = save.build_commands(save.generic("https://example.com/film"), "/nowhere", {})[0]
         self.assertEqual([save.WHOLE in cmd for cmd, sub in commands if sub == "v"], [True])

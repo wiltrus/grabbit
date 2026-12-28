@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -34,6 +35,8 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.asked.append(self.path)
+        if self.path.endswith("?slow"):
+            time.sleep(.5)
         kind, body = self.server.pages.get(re.sub(r"^http://[^/]+", "", self.path), ("", b""))
         self.send_response(302 if kind == "to" else 200 if kind else 404)
         if kind == "to":
@@ -279,6 +282,45 @@ class Downloaders(Guarded):
             self.assertFalse((self.folder / "v.mp4").exists())
         locked("inside", bytes(16), self.inside + "/key")
         self.refused(self.ytdlp("http://8.8.8.8/inside.m3u8", "--fixup", "never"))
+
+    def test_a_piece_that_does_not_come(self):
+        """yt-dlp stops, and goes on from there without it. Here it knows that one is missing before the first has come."""
+        pieces, key = [PIECE * 9 + b"%d" % i for i in range(40)], bytes(range(16))
+        names = [f"/{i}.ts" + "?slow" * (i == 0) for i in range(40)]
+        lines = "".join(f"#EXTINF:4,\nhttp://8.8.8.8{x}\n" for x in names) + "#EXT-X-ENDLIST\n"
+        for lock in "", '#EXT-X-MEDIA-SEQUENCE:3\n#EXT-X-KEY:METHOD=AES-128,URI="http://8.8.8.8/key"\n':
+            sent = pieces if not lock else [subprocess.run(  # Which number a piece has is part of the lock.
+                ["/usr/bin/openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", (i + 3).to_bytes(16, "big").hex()],
+                input=x, capture_output=True).stdout for i, x in enumerate(pieces)]
+            self.web.pages.update({x: ("video/mp2t", y) for x, y in zip(names, sent)})
+            self.web.pages.update({"/key": ("application/octet-stream", key), "/20.ts": ("", b""), "/film.m3u8": (
+                "application/vnd.apple.mpegurl", f"#EXTM3U\n#EXT-X-TARGETDURATION:4\n{lock}{lines}".encode())})
+            cmd = ["--ignore-config", "-R", "0", "--fragment-retries", "0", "--concurrent-fragments", "8", "--fixup", "never",
+                   "-o", "v.%(ext)s", save.WHOLE, "http://8.8.8.8/film.m3u8"]
+            with self.subTest(lock=lock):
+                run = self.run_one("yt_dlp", *cmd)
+                self.assertRegex(run.stderr, save.LOST_PIECE)
+                run = self.run_one("yt_dlp", *save.without_it(cmd, run.stderr))
+                self.assertIn(save.GAP, run.stdout, run.stderr)
+                self.assertEqual((self.folder / "v.mp4").read_bytes(), b"".join(pieces[:20] + pieces[21:]))
+                (self.folder / "v.mp4").unlink()
+
+    def test_a_later_ytdlp_that_counts_in_another_way(self):
+        class Pieces:
+            def _start_frag_download(self, note, info, again):
+                return note, again
+
+            def download_and_append_fragments(self, note, pieces, info):
+                return [x["number"] for x in pieces]
+        class List(Pieces):
+            pass
+        fakes = {"yt_dlp": {}, "yt_dlp.downloader": {}, "yt_dlp.downloader.fragment": {"FragmentFD": Pieces}, "yt_dlp.downloader.hls": {"HlsFD": List}}
+        with mock.patch.dict(sys.modules, {name: mock.Mock(**what) for name, what in fakes.items()}):
+            exec(save.GO_ON, {})
+        self.assertNotIn("download_and_append_fragments", List.__dict__)
+        self.assertNotEqual(Pieces.download_and_append_fragments.__name__, "download_and_append_fragments")  # The patch is on.
+        self.assertEqual(List()._start_frag_download({"place": 3}, {}, True), ({"place": 3}, True))
+        self.assertEqual(List().download_and_append_fragments({"place": 3}, iter([{"number": 4}, {"number": 5}]), {}), [4, 5])
 
     @unittest.skipUnless(FFMPEG.is_file(), "needs ffmpeg")
     def test_ffmpeg_checks_certificates(self):

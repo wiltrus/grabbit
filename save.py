@@ -1011,6 +1011,39 @@ if missing:
 """
 
 
+# When a piece of a film doesn't come, yt-dlp stops, and is asked to go on from there without it. With several pieces at
+# once it gets that wrong, since all of them share one note about how far the film has come. The note then says how many
+# have come, not how many are put together, and those in between are left out without a word. A piece that didn't come can
+# get the name of another one, or close the film while the others are being put in. Here each piece has a note of its own.
+# When going on, yt-dlp also counts from nought again, and on some films that number is part of the lock.
+GO_ON = """
+import types
+try:
+    from yt_dlp.downloader.fragment import FragmentFD as Pieces
+    from yt_dlp.downloader.hls import HlsFD as List
+    start, fetch = List._start_frag_download, Pieces.download_and_append_fragments
+except (ImportError, AttributeError):
+    pass  # A later yt-dlp, which does it in another way.
+else:
+    class Note(dict):
+        def copy(self):
+            return {**self, "fragment_filename_sanitized": None, "dest_stream": types.SimpleNamespace(close=lambda: None)}
+
+    # yt-dlp is updated every week. One that counts in another way still gets every piece.
+    def count(self, note, *args, **more):
+        started = start(self, note, *args, **more)
+        if "fragment_index" in note:
+            note["had"], note["fragment_index"] = note["fragment_index"], 0
+        return started
+
+    def fetch_the_rest(self, note, pieces, *args, **more):
+        had = note.get("had", 0)
+        return fetch(self, Note(note), (x for x in pieces if x.get("frag_index", had + 1) > had), *args, **more)
+
+    List._start_frag_download, Pieces.download_and_append_fragments = count, fetch_the_rest
+"""
+
+
 # YouTube sets a puzzle for each film. Four of the five seconds that takes go to reading YouTube's player, which is the
 # same for days. yt-dlp can keep what it has read, but has that turned off, since nothing takes the old ones away.
 PLAYERS_KEPT = 4  # 5 MB each. YouTube can use a few at the same time.
@@ -1063,7 +1096,7 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 
 
 def package_in(folder, package):
-    more = UNLOCK + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + GO_ON + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -3912,6 +3945,19 @@ LOST_PIECE = r"fragment \d+ not found|No such file or directory: '[^'\n]*-Frag\d
 GAP = "Skipping fragment"
 
 
+def without_it(cmd, err):
+    """How to go on from where it was, without the piece that didn't come. A server that couldn't keep up gets to send one
+    piece at a time, as it does to a browser."""
+    cmd = [x for x in cmd if x != WHOLE]
+    return cmd if re.search(r"HTTP Error 4(?:0\d|10)\b", err) else cmd[:-1] + ["--concurrent-fragments", "1"] + cmd[-1:]
+
+
+def put_together(folder, err):
+    """True when yt-dlp made a film of the pieces that did come. It can still say that it failed, since some didn't."""
+    names = [p.name for p in folder.glob(SHOWN) if "-Frag" not in p.name]
+    return GAP in err and "Postprocessing" not in err and all(re.fullmatch(r"\d+\.\w+", x) for x in names) and names != []
+
+
 # What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
 # it calls films from some cameras application/octet-stream.
 NO_FILM = re.compile(r"text/.+|application/(?:json|xml|pdf|zip|gzip)|inode/x-empty")
@@ -4164,10 +4210,11 @@ def download(post):
                     return {**result(False, "", reason="elsewhere", **about), "elsewhere": (Path(tmp) / ELSEWHERE_FILE).read_text()}
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
-                if code and sub != "g":
-                    if sub == "v" and WHOLE in cmd and re.search(LOST_PIECE, err):
-                        # Better with a gap than not at all, when that is said. It goes on from where it was.
-                        commands.insert(at + 1, ([x for x in cmd if x != WHOLE], sub))
+                if code and sub != "g" and not (sub == "v" and put_together(Path(tmp) / "v", err)):
+                    if (sub == "v" and WHOLE in cmd and re.search(LOST_PIECE, err)
+                            and any(p.stat().st_size for p in (Path(tmp) / "v").glob("*.part*"))):
+                        # Better with a gap than not at all, when that is said. It goes on from where it was, if anything came.
+                        commands.insert(at + 1, (without_it(cmd, err), sub))
                     elif sub == "v":  # The next one must not go on from half a video.
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
