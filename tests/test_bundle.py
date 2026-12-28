@@ -1,5 +1,6 @@
 """The DMG must not rely on the build machine's download tools."""
 import importlib.util
+import json
 import re
 import shutil
 import tempfile
@@ -47,6 +48,13 @@ class Bundle(unittest.TestCase):
         self.make_vendor(self.app, "2026.12.12")
         for command in (save.ytdlp_command(), save.gallery_command(), save.together(save.gallery_command())):
             self.assertIn(str(self.app / "guard.py"), command[3])
+
+    def test_every_tool_in_the_app_is_in_the_notices(self):
+        tools = {name: tool for name, tool in json.loads((ROOT / "scripts/tools.json").read_text()).items() if name[0] != "_"}
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text().lower()
+        for name in [*tools, *(extra.split("==")[0] for tool in tools.values() for extra in tool.get("extras", {}))]:
+            with self.subTest(name=name):
+                self.assertIn(name, notices)
 
     def test_what_gallery_dl_keeps_goes_when_grabbit_does(self):
         self.make_vendor(self.app, "2026.12.12")
