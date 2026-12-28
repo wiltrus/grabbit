@@ -99,9 +99,12 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
 - **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default.
+- **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
+- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
+- **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
-- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes.
+- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes. **Check for Updates** and **Update** do it right away.
 
 ## Limits
 
