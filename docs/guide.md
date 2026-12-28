@@ -30,7 +30,7 @@ You get the same file as with ⌃⌥S, in the same browsers. In Safari, open the
 
 Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
 
-On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Programmes on NRK TV are saved whole.
+On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Programmes on NRK TV are saved whole.
 
 Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the AVI and OGV files on Wikipedia and the Internet Archive.
 

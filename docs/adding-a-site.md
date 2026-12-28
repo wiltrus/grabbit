@@ -71,6 +71,16 @@ When you press the shortcut, Grabbit looks at the page you're on, in this order:
 
 A `links` entry is a CSS selector, or `{ "sel": "...", "up": "a" }` to take the closest `a` around the match. Set `singleLinkInCard` to `true` to save only when the card holds exactly one post link (used for Instagram).
 
+A `links` entry can also have `"attr"` with `"match"` and `"url"`, to build the link from an attribute: the first group of `match` goes into `url` as `$1`. With `"own": true` only links to the same host count, for blogs that also link to the posts they got from others.
+
+Some sites need one of these too:
+
+| Field | Meaning |
+|---|---|
+| `home` | For blogs with an address of their own. An entry like in `links`, for the element that says what the blog is called on the site. Its links are then read as if they were on that host (used for Tumblr). |
+| `frame` | A regex for the address of a frame with a video from another site. Its first group is the link to the video, which is saved instead of the post. |
+| `larger` | A regex for pictures that are larger than what `save.py` gets to see. If the browser shows one, it goes along as `&grabbit-image=` (used for Flickr). |
+
 ## Any other site
 Sites without a file still work. When no site file matches the page, or a site's rules find nothing under the pointer, `capture.js` looks for, in order:
 
