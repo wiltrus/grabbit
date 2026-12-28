@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ from unittest import mock
 from pathlib import Path
 from urllib.parse import quote
 
+HOME = tempfile.TemporaryDirectory(prefix="grabbit-home-")  # No test may find a login in a browser on this Mac.
+os.environ["HOME"] = HOME.name
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("save", ROOT / "save.py")
 save = importlib.util.module_from_spec(spec)
@@ -134,7 +137,7 @@ class Cookies(unittest.TestCase):
                 mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), \
                 mock.patch.object(save, "tool", lambda name: name):
             commands, _ = save.build_commands(post, tmp, config)
-        return [cmd for cmd, _ in commands]
+            return [cmd() if callable(cmd) else cmd for cmd, _ in commands]
 
     def test_off_by_default(self):
         for config in ({}, {"cookiesFrom": ""}, {"cookiesFrom": None}, {"cookiesFrom": "netscape; rm -rf"}):
@@ -155,8 +158,9 @@ class Cookies(unittest.TestCase):
             with self.subTest(browser), mock.patch.object(save, "has_cookies", lambda b: True), \
                     mock.patch.object(save, "only_one", lambda *a: save.nullcontext()), \
                     mock.patch.object(save, "site_cookies", lambda path, urls, b: asked.append(urls) or b + ".txt"):
-                commands = self.commands({"cookiesFrom": browser.capitalize()})
-                self.assertEqual(len(commands), 2)
+                gallery, unasked, video = self.commands({"cookiesFrom": browser.capitalize()})
+                self.assertFalse([a for a in unasked if a.startswith("--cookies")])  # YouTube, the quick way.
+                commands = [gallery, video]
                 for cmd in commands:
                     self.assertEqual(cmd[cmd.index("--cookies") + 1], browser + ".txt")
                     self.assertNotIn("--cookies-from-browser", cmd)
@@ -216,7 +220,9 @@ class Cookies(unittest.TestCase):
             _get_chromium_based_browser_settings=None, CHROMIUM_BASED_BROWSERS=set(), YDLLogger=lambda: None,
             YoutubeDLCookieJar=Jar, extract_cookies_from_browser=lambda browser, logger: [
                 cookie(d) for d in (".example.com", "www.example.com", ".player.net", ".notexample.com", ".bank.com")])
+        # The browser's files can't be read the quick way here, so yt-dlp is asked.
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "vendor_with", lambda p: None), \
+                mock.patch.object(save, "chromium_cookies", side_effect=OSError), \
                 mock.patch.dict("sys.modules", {"yt_dlp": types.SimpleNamespace(cookies=reader)}):
             path = save.site_cookies(tmp + "/c.txt", ["https://www.example.com/a", "https://cdn.player.net/b"], "chrome")
             found = [line.split("\t")[0].removeprefix("#HttpOnly_") for line in Path(path).read_text().splitlines() if "\t" in line]
@@ -1403,31 +1409,28 @@ class PageReaders(unittest.TestCase):
                 return real_run(cmd, **kw)  # `file`, which names what arrived.
             target = Path(cmd[cmd.index("-o") + 1])
             asked.append(cmd[-1])
-            if cmd[-1].startswith("https://www.threads.com/"):
-                target.write_text(THREADS)
-                return mock.Mock(returncode=0, stdout="200", stderr="")
             if "a-1080" in cmd[-1]:
                 return mock.Mock(returncode=22)  # The largest one fails, the next size is used.
             target.write_bytes(png)
             return mock.Mock(returncode=0)
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save.subprocess, "run", curl):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save.subprocess, "run", curl), \
+                mock.patch.object(save, "page_as_it_comes", lambda cmd, found: (found(THREADS), THREADS, 0, "")):
             code = save.page_main(["threads", "https://www.threads.com/@nasa/post/CAROUSEL1", tmp + "/p"])
             names = sorted(p.name for p in (Path(tmp) / "p").iterdir())
         self.assertEqual(code, 0)
         self.assertEqual(names, ["001.png", "002.png"])
-        self.assertEqual(asked[1:], ["https://scontent.cdninstagram.com/a-1080.jpg", "https://scontent.cdninstagram.com/a-640.jpg",
-                                     "https://scontent.cdninstagram.com/b-960.mp4"])
+        # Both at once, so in any order. But the next size only after the largest one failed.
+        self.assertEqual(sorted(asked), ["https://scontent.cdninstagram.com/a-1080.jpg", "https://scontent.cdninstagram.com/a-640.jpg",
+                                         "https://scontent.cdninstagram.com/b-960.mp4"])
+        self.assertLess(asked.index("https://scontent.cdninstagram.com/a-1080.jpg"), asked.index("https://scontent.cdninstagram.com/a-640.jpg"))
 
     def test_page_main_errors(self):
         def answer(code, text=""):
-            def curl(cmd, **kw):
-                Path(cmd[cmd.index("-o") + 1]).write_text(text)
-                return mock.Mock(returncode=0, stdout=code, stderr="")
-            return curl
+            return lambda cmd, found: (None, text + "\n" + code, 0, "")
         for code, text, reason in (("202", "", "check"), ("404", "", "missing"), ("200", "<html></html>", "nomedia")):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.object(save.subprocess, "run", answer(code, text)), \
+                    mock.patch.object(save, "page_as_it_comes", answer(code, text)), \
                     mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)

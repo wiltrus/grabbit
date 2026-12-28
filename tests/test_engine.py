@@ -6,6 +6,7 @@ import http.server
 import importlib.util
 import json
 import math
+import os
 import re
 import signal
 import subprocess
@@ -19,6 +20,8 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
+HOME = tempfile.TemporaryDirectory(prefix="grabbit-home-")  # No test may find a login in a browser on this Mac.
+os.environ["HOME"] = HOME.name
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("save_engine", ROOT / "save.py")
 save = importlib.util.module_from_spec(spec)
@@ -28,6 +31,14 @@ spec.loader.exec_module(save)
 def AS_IT_CAME():
     """The settings for tests that look at what was fetched: nothing is written in the files, or made of them."""
     return {"details": False, "commonPictures": False}
+
+
+def the_page(text, after="", code=0):
+    """In place of page_as_it_comes(): this page, whole at once."""
+    def page(cmd, found):
+        answer = "</script>" in text and found(text)
+        return (answer, text, 0, "") if answer else (None, text + after, code, "")
+    return mock.patch.object(save, "page_as_it_comes", page)
 
 
 class Source(unittest.TestCase):
@@ -657,21 +668,12 @@ class PartialPosts(unittest.TestCase):
 
     def test_page_readers_say_how_many_the_post_has(self):
         def run(cmd, **kwargs):
-            if cmd[0] == "/usr/bin/curl":  # The post's page.
-                Path(cmd[cmd.index("-o") + 1]).write_text("page")
-                return subprocess.CompletedProcess(cmd, 0, "200", "")
-            return subprocess.CompletedProcess(cmd, 22)  # Every file fails but the first.
-
-        def command(link, referer, target):
-            if link.endswith("1"):
-                target.write_bytes(b"x")
-                return ["/usr/bin/curl", "-o", str(target)]
-            return ["fails"]
+            return subprocess.CompletedProcess(cmd, 22)  # No file comes.
 
         items = [["https://example.com/1"], ["https://example.com/2"]]
         with mock.patch.dict(save.PAGES, {"linkedin": (lambda text, url: items, False)}), \
                 mock.patch.object(save, "file_command", lambda link, referer, target: ["get", link]), \
-                mock.patch.object(save, "name_by_type"), mock.patch.object(subprocess, "run", run):
+                mock.patch.object(save, "name_by_type"), mock.patch.object(subprocess, "run", run), the_page("page", "\n200"):
             save.page_main(["linkedin", "https://example.com/post", str(self.folder / "p")])
         self.assertEqual(save.expected_files(self.folder, "p"), 2)
 
@@ -1058,8 +1060,7 @@ class PageAgain(unittest.TestCase):
                 (sends_on(www + "/NASA/videos/a-title/8/?a=1&amp;b=2"), source, ("", www + "/watch/?v=8")),
                 ("<html>", www + "/reel/8/", ("", www + "/reel/8")),
                 ("<html>", source, (None, "")), ("<html>", www + "/login/?next=x", (None, ""))):
-            run = mock.Mock(returncode=0, stdout=f"{text}\n{landed}".encode())
-            with self.subTest(text=text[-80:], landed=landed), mock.patch.object(save.subprocess, "run", return_value=run):
+            with self.subTest(text=text[-80:], landed=landed), the_page(text, "\n" + landed):
                 self.assertEqual(save.facebook_post(source, [])[1:], links)
 
     def test_a_facebook_post_without_anything_to_save(self):
@@ -1427,21 +1428,249 @@ class PageAgain(unittest.TestCase):
     def test_a_page_without_the_post_is_fetched_again(self):
         fetched = []
 
-        def run(cmd, **kwargs):
-            if "-w" in cmd:
-                fetched.append(cmd)
-                Path(cmd[cmd.index("-o") + 1]).write_text("post" if len(fetched) == 2 else "other")
-                return subprocess.CompletedProcess(cmd, 0, "200", "")
-            return subprocess.CompletedProcess(cmd, 0)
+        def page(cmd, found):
+            fetched.append(cmd)
+            return None, ("post" if len(fetched) == 2 else "other") + "\n200", 0, ""
 
         def read(text, url):
             return [["https://example.com/1"]] if text == "post" else []
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(save.PAGES, {"linkedin": (read, False)}), \
-                mock.patch.object(save, "name_by_type"), mock.patch.object(save.time, "sleep"), \
-                mock.patch.object(subprocess, "run", run):
+                mock.patch.object(save, "name_by_type"), mock.patch.object(save.time, "sleep"), mock.patch.object(save, "page_as_it_comes", page), \
+                mock.patch.object(subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0)):
             self.assertEqual(save.page_main(["linkedin", "https://example.com/post", tmp + "/p"]), 0)
             self.assertEqual(len(fetched), 2)
+
+
+class Quick(unittest.TestCase):
+    """What makes a grab take less time must give the same as before."""
+
+    def test_the_rest_of_a_page_is_not_waited_for(self):
+        story = lambda text: re.findall(r"story \d", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp, "server")
+            script.write_text("printf '<script>nothing</scr'; sleep 0.1; printf 'ipt><script>story 1</script>'; exec sleep 9\n")
+            began = time.monotonic()
+            self.assertEqual(save.page_as_it_comes(["/bin/sh", str(script)], story),
+                             (["story 1"], "<script>nothing</script><script>story 1</script>", 0, ""))
+            self.assertLess(time.monotonic() - began, 5)
+            # Without it, the page comes whole, and what went wrong with it.
+            script.write_text("printf '<p>story 1</p>'; echo 'curl: (28) Operation too slow' >&2; exit 28\n")
+            self.assertEqual(save.page_as_it_comes(["/bin/sh", str(script)], story), (None, "<p>story 1</p>", 28, "curl: (28) Operation too slow\n"))
+            # Cancel doesn't wait for a server that is silent.
+            script.write_text("printf '<script></script>'; exec sleep 9\n")
+            began = time.monotonic()
+            with self.assertRaises(save.Stopped):
+                save.page_as_it_comes(["/bin/sh", str(script)], lambda text: save.stop(None, None))
+            self.assertLess(time.monotonic() - began, 5)
+
+    # As much of gallery-dl as TOGETHER uses. Each file takes a while, and ends up as its name and what was fetched.
+    GALLERY = """
+import os, sys, time, types
+class PathFormat:
+    def build_filename(self, kwdict): return kwdict["name"]
+class DownloadJob:
+    def __init__(self):
+        self.pathfmt, self.downloaders, self.status = PathFormat(), {}, 0
+        self.extractor = types.SimpleNamespace(log=types.SimpleNamespace(error=lambda text, *more: print(text % more, file=sys.stderr)))
+    def handle_url(self, url, kwdict):
+        self.pathfmt.name = kwdict["name"]
+        if os.path.exists(self.pathfmt.name): return print("skipped", url)
+        time.sleep(kwdict.get("wait", 0.3))
+        if url == "gone": self.status |= 4; return
+        if url == "full": raise OSError(28, "No space left on device")
+        with open(self.pathfmt.name, "x") as f: f.write(url)
+    def handle_finalize(self): print("finished", sorted(x for x in os.listdir(".") if x[0] != "."))
+class extractor: modules = ["artstation", "twitter", "vimeo"]
+def main():
+    from gallery_dl import job
+    one = job.DownloadJob()
+    for url, kwdict in eval(sys.argv[1]): one.handle_url(url, kwdict); kwdict.clear()
+    one.handle_finalize(); print(extractor.modules); return one.status
+"""
+
+    def together(self, files, link="https://x.com/a/status/1"):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp, "vendor", "gallery_dl")
+            package.mkdir(parents=True), Path(tmp, "out").mkdir()
+            (package / "__init__.py").write_text(self.GALLERY)
+            (package / "job.py").write_text("from gallery_dl import DownloadJob\n")
+            began = time.monotonic()
+            run = subprocess.run([sys.executable, "-IB", "-c", save.TOGETHER, str(package.parent), repr(files), link], cwd=Path(tmp, "out"),
+                                 capture_output=True, text=True)
+            return run, {p.name: p.read_text() for p in Path(tmp, "out").iterdir()}, time.monotonic() - began
+
+    def test_the_files_of_a_post_come_together(self):
+        files = [(f"https://example.com/{i}", {"name": f"{i}.jpg"}) for i in range(8)]
+        run, came, took = self.together(files)
+        self.assertEqual(came, {f"{i}.jpg": f"https://example.com/{i}" for i in range(8)}, run.stderr)
+        self.assertLess(took, 1.8)  # One after the other: 2.4 seconds.
+        self.assertEqual((run.returncode, run.stdout.splitlines()[-1]), (0, "['twitter', 'artstation', 'vimeo']"))
+        self.assertIn("['0.jpg', '1.jpg'", run.stdout)  # Not finished before all of them were there.
+
+    def test_the_same_song_in_every_part_of_a_story_comes_once(self):
+        files = [("https://example.com/song", {"name": "song.mp3"}), ("https://example.com/1", {"name": "1.jpg", "wait": 0}),
+                 ("https://example.com/song", {"name": "song.mp3"})]
+        run, came, _ = self.together(files)
+        self.assertEqual((run.returncode, came), (0, {"song.mp3": "https://example.com/song", "1.jpg": "https://example.com/1"}), run.stderr)
+        self.assertIn("skipped https://example.com/song", run.stdout)
+
+    def test_one_that_does_not_come_is_said_and_the_others_stay(self):
+        run, came, _ = self.together([("a", {"name": "a.jpg"}), ("gone", {"name": "b.jpg"}), ("full", {"name": "c.jpg"})])
+        self.assertEqual((run.returncode, came), (4 | 128, {"a.jpg": "a"}))
+        self.assertEqual(save.explain([run.stderr], [])[0], "full")
+        run, came, _ = self.together([], link="https://example.com")  # Nothing to fetch.
+        self.assertEqual((run.returncode, came), (0, {}), run.stderr)
+
+    def test_only_what_grabbit_knows_is_fetched_together(self):
+        plain = ["gallery-dl", "https://x.com/a"]
+        with mock.patch.object(save, "vendor_with", lambda package: None):  # The one from Homebrew.
+            self.assertIs(save.together(plain), plain)
+        with mock.patch.object(save, "vendor_with", lambda package: Path("/v")):
+            cmd = [*save.gallery_command(), "--config-ignore", "https://x.com/a"]
+            self.assertEqual(save.together(cmd), [*cmd[:3], save.TOGETHER, *cmd[4:]])
+            self.assertEqual(save.together(plain), plain)
+
+    def commands(self, link, config=None, **more):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
+                mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), \
+                mock.patch.object(save, "cookie_args", lambda *a: ["--cookies", "c.txt"] if (config or {}).get("cookiesFrom") else []):
+            commands, _ = save.build_commands({**(save.parse(link) or save.generic(link)), **more}, tmp, config or {})
+            return [(cmd() if callable(cmd) else cmd, sub, callable(cmd)) for cmd, sub in commands]
+
+    def test_youtube_is_asked_the_quick_way_first(self):
+        link = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+        for config in ({}, {"cookiesFrom": "chrome"}, {"quality": "best"}):
+            (quick, _, _), (usual, _, later) = self.commands(link, config)
+            self.assertEqual((quick[-3:], later), ([*save.UNASKED, link], True))  # The login isn't read until it's needed.
+            self.assertEqual([x for x in quick if x not in save.UNASKED], [x for x in usual if x not in ("--cookies", "c.txt")])
+            self.assertEqual("--cookies" in usual, "cookiesFrom" in config)
+        # With a login, the best can be something only that gives.
+        (only, *_), = self.commands(link, {"quality": "best", "cookiesFrom": "chrome"})
+        self.assertTrue("--cookies" in only and not set(save.UNASKED) & set(only))
+        (only, *_), = [c for c in self.commands("https://vimeo.com/1231885912") if c[1] == "v"]
+        self.assertFalse(set(save.UNASKED) & set(only))
+
+    def test_what_the_quick_way_says_does_not_count(self):
+        """It has no login and few videos for children. The usual way answers for both, and is only made ready when it's needed."""
+        for first, then, ok, reason in (("mkdir v; printf '\\0film' > v/1.mp4", None, True, None),
+                                        ("mkdir v; echo half > v/1.part; echo 'Sign in to confirm your age' >&2; exit 1", "ls v; mkdir v && printf '\\0film' > v/1.mp4", True, None),
+                                        ("echo 'Sign in to confirm your age' >&2; exit 1", "echo 'Video unavailable' >&2; exit 1", False, "missing")):
+            made = []
+            def usual():
+                made.append(1)
+                return ["/bin/sh", "-c", then]
+            commands = [(["/bin/sh", "-c", first, *save.UNASKED], "v"), (usual, "v")]
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=(commands, [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
+                    mock.patch.object(save, "needs_conversion", return_value=False), mock.patch.object(save, "load_config", AS_IT_CAME):
+                answer = save.download(save.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw"))
+            self.assertEqual((answer["ok"], answer["reason"], len(made)), (ok, reason, 0 if then is None else 1))
+
+    def test_the_site_itself_is_tried_first(self):
+        for link, name in (("https://x.com/NASA/status/1", "twitter"), ("https://www.tiktok.com/@nasa/video/7720719284049022221", "tiktok"),
+                           ("https://tv.nrk.no/program/MSUS23030415", "nrk"), ("https://vimeo.com/1231885912", "vimeo")):
+            for _ in range(2):  # Twice in one go, as when a post is another one's video.
+                cmd, = [cmd for cmd, sub, _ in self.commands(link) if sub == "v"]
+                self.assertEqual([cmd[i + 1] for i, x in enumerate(cmd) if x == "--ies"], [name + ".*,default"])
+        self.assertFalse(any("--ies" in cmd for cmd, *_ in self.commands("https://example.com/a/page")))
+
+    def test_the_song_of_a_post_is_only_fetched_when_it_is_wanted(self):
+        link = "https://www.tiktok.com/@nasa/photo/7720374260904037646"
+        (cmd, *_), *_ = self.commands(link)
+        self.assertEqual([eval(cmd[cmd.index("--filter") + 1], {"extension": x}) for x in ("jpg", "mp4", "", "mp3", "m4a")], [True, True, True, False, False])
+        self.assertFalse(any("--filter" in cmd for cmd, *_ in self.commands(link, only_sound=True)))
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs macOS")
+    def test_the_login_of_a_browser(self):
+        """The same as yt-dlp reads, from a made-up browser: only for the site, and never what can't be read."""
+        import ctypes, hashlib, sqlite3
+        key = hashlib.pbkdf2_hmac("sha1", b"a password", b"saltysalt", 1003, 16)
+
+        def hidden(host, value, version):
+            data = (hashlib.sha256(host.encode()).digest() if version >= 24 else b"") + value
+            out, size = ctypes.create_string_buffer(len(data) + 32), ctypes.c_size_t()
+            ctypes.CDLL(None).CCCrypt(0, 0, 1, key, ctypes.c_size_t(16), b" " * 16, data, ctypes.c_size_t(len(data)), out,
+                                      ctypes.c_size_t(len(data) + 32), ctypes.byref(size))
+            return b"v10" + out.raw[:size.value]
+
+        asked, real = [], subprocess.run
+        def run(cmd, **kwargs):
+            if cmd[0] != "/usr/bin/security":
+                return real(cmd, **kwargs)
+            asked.append(cmd[1:])
+            return subprocess.CompletedProcess(cmd, 0, b"a password\n", b"")
+
+        for version in (18, 24):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as home:
+                store = Path(home, "Library/Application Support/Aside/Default/Cookies")
+                store.parent.mkdir(parents=True)
+                with contextlib.closing(sqlite3.connect(store)) as db:
+                    db.execute("CREATE TABLE meta (key, value)")
+                    db.execute("INSERT INTO meta VALUES ('version', ?)", (str(version),))
+                    db.execute("CREATE TABLE cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure)")
+                    db.executemany("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?)", [
+                        (".example.com", "login", "", hidden(".example.com", "hemmelig æ".encode(), version), "/", 13400000000000000, 1),
+                        ("www.example.com", "plain", "open", b"", "/a", 0, 0), (".example.com", "broken", "", hidden(".example.com", b"\xff\xfe", version), "/", 0, 0),
+                        ("notexample.com", "a", "", hidden("notexample.com", b"no", version), "/", 0, 0), (".bank.com", "a", "no", b"", "/", 0, 0)])
+                    db.commit()
+                target = Path(home, "c.txt")
+                target.touch(0o600)
+                with mock.patch.object(save.Path, "home", return_value=Path(home)), mock.patch.object(subprocess, "run", run), \
+                        mock.patch.object(save, "vendor_with", side_effect=AssertionError("asked yt-dlp")):
+                    path = save.site_cookies(target, ["https://www.example.com/post"], "aside")
+                self.assertEqual(sorted(line.split("\t") for line in Path(path).read_text().splitlines()[2:]),
+                                 [[".example.com", "TRUE", "/", "TRUE", "13400000000000000", "login", "hemmelig æ"],
+                                  ["www.example.com", "FALSE", "/a", "FALSE", "0", "plain", "open"]])
+        self.assertEqual(asked, [["find-generic-password", "-w", "-a", "Aside", "-s", "Aside Safe Storage"]] * 2)
+
+    def test_every_browser_like_chrome_has_a_key(self):
+        self.assertEqual(sorted(save.KEY_NAMES), sorted(set(save.COOKIE_STORES) - {"firefox", "safari"}))
+        self.assertEqual({name: key for name, (_, key) in save.OWN_BROWSERS.items()}, {name: save.KEY_NAMES[name] for name in save.OWN_BROWSERS})
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_what_a_picture_is(self):
+        """Told from how it starts, without `file`, which must agree."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "a.png")
+            source.write_bytes(drawing(64, 48))
+            for kind in ("jpeg", "gif", "tiff"):
+                subprocess.run(["/usr/bin/sips", "-s", "format", kind, str(source), "--out", str(Path(folder, "a." + kind))], capture_output=True, check=True)
+            Path(folder, "a.webp").write_bytes(b"RIFF\x20\0\0\0WEBPVP8 " + bytes(30))
+            Path(folder, "a.txt").write_text("hello"), Path(folder, "empty").touch()
+            for path in Path(folder).iterdir():
+                self.assertEqual(save.mime_type(path), subprocess.check_output(["file", "-b", "--mime-type", str(path)], text=True).strip(), path.name)
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_many_pictures_become_jpeg_at_once(self):
+        """Two with the same name each get a copy, and one that can't be read doesn't stop the others."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "source.png")
+            source.write_bytes(drawing(64, 48))
+            subprocess.run(["/usr/bin/sips", "-s", "format", "avif", str(source), "--out", str(Path(folder, "00.avif"))], capture_output=True)
+            if not Path(folder, "00.avif").exists():
+                self.skipTest("this Mac can't make AVIF")
+            data = Path(folder, "00.avif").read_bytes()
+            pictures = [Path(folder, f"{i:02}.avif") for i in range(19)] + [Path(folder, "03.webp")]
+            for path in pictures:
+                path.write_bytes(data)
+            pictures[8].write_bytes(data[:60])
+            made = save.everyday_pictures(pictures)
+            self.assertEqual({p.name: q.name for p, q in made.items()},
+                             {**{f"{i:02}.avif": f"{i:02}.jpg" for i in range(19) if i != 8}, "03.webp": "03.webp.jpg"})
+            self.assertEqual({save.mime_type(q) for q in made.values()}, {"image/jpeg"})
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), sorted(["source.png", *(p.name for p in [*pictures, *made.values()])]))
+
+    @unittest.skipUnless(Path("/usr/bin/xattr").exists(), "needs macOS")
+    def test_what_is_written_about_a_file_can_be_read_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, link = Path(folder, "bilde æ.jpg"), "https://example.com/å?a=1&b=2"
+            path.write_bytes(b"x")
+            save.note(path, "-w", "blåbær")
+            self.assertEqual(save.note(path, "-p"), "blåbær")
+            save.publish(path, Path(folder, "b.jpg"), link)
+            raw = subprocess.check_output(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(Path(folder, "b.jpg"))], text=True)
+            self.assertEqual(save.plistlib.loads(bytes.fromhex(raw)), [link])
 
 
 class ManyVideos(unittest.TestCase):
@@ -1878,18 +2107,18 @@ class OnlySound(unittest.TestCase):
     def commands(self, link, **more):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
                 mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), mock.patch.object(save, "cookie_args", lambda *a: []):
-            return [cmd for cmd, sub in save.build_commands({**save.parse(link), **more}, tmp, {})[0] if sub == "v"]
+            return [cmd() if callable(cmd) else cmd for cmd, sub in save.build_commands({**save.parse(link), **more}, tmp, {})[0] if sub == "v"]
 
     def test_only_the_sound_is_asked_for(self):
         last = lambda cmd: cmd[len(cmd) - cmd[::-1].index("-f")] if "-f" in cmd else None
         youtube, tiktok = self.POST.decode(), "https://www.tiktok.com/@nasa/video/7720719284049022221"
-        sound, = self.commands(youtube, only_sound=True)
-        self.assertEqual((last(sound), "-S" in sound), (save.SOUND_FORMATS, False))
+        for sound in self.commands(youtube, only_sound=True):
+            self.assertEqual((last(sound), "-S" in sound), (save.SOUND_FORMATS, False))
         # The song a TikTok video uses is a sound of its own there, without what is said in the video.
         self.assertEqual(last(self.commands(tiktok, only_sound=True)[0]), "b/ba")
         for link in (youtube, tiktok):  # The usual shortcut is as it was.
-            video, = self.commands(link)
-            self.assertEqual((last(video), "-S" in video), (None, True))
+            for video in self.commands(link):
+                self.assertEqual((last(video), "-S" in video), (None, True))
 
     def grab(self, root, files, link=POST, mode="sound", config=AS_IT_CAME, meta=None):
         """files: what the downloader leaves, as {name: ffmpeg arguments or bytes}. meta: what it knows about the post.

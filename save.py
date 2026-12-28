@@ -890,7 +890,18 @@ def is_svg(data):
     return re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I) is not None
 
 
+# What nearly every picture starts with. For the rest there is `file`, which takes longer to start than to answer.
+STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"))
+
+
 def mime_type(path):
+    with open(path, "rb") as f:
+        start = f.read(16)
+    if start[:4] + start[8:12] == b"RIFFWEBP":
+        return "image/webp"
+    for begins, kind in STARTS:
+        if start.startswith(begins):
+            return kind
     kind = subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
     # `file` misses drawings that start with a comment, a blank line or a byte order mark.
     if kind.startswith("text/") or kind in ("application/xml", "application/octet-stream"):
@@ -969,8 +980,81 @@ def package_command(package, program):
     return [found] if found else None
 
 
+# gallery-dl fetches the files of a post one after the other. This fetches them together, each with a job of its own, so
+# that everything gallery-dl knows about a site still counts. It also looks for the site by its name first: gallery-dl
+# otherwise reads through its hundreds of sites in alphabetical order.
+AT_ONCE = 8
+TOGETHER = f"""
+import copy, sys
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, sys.argv.pop(1))
+from gallery_dl import extractor, job, main
+
+class Together(job.DownloadJob):
+    pool = None
+
+    def handle_url(self, url, kwdict):
+        if not self.pool:
+            self.pool, self.sent, self.names, self.again = ThreadPoolExecutor({AT_ONCE}), [], set(), []
+        name, kwdict = self.pathfmt.build_filename(kwdict), dict(kwdict)
+        if name in self.names:  # The same song in every part of a story. gallery-dl sees by the name that it has come.
+            return self.again.append((url, kwdict))
+        self.names.add(name)
+        one = copy.copy(self)
+        one.pathfmt, one.downloaders = copy.copy(self.pathfmt), {{}}
+        self.sent.append((one, self.pool.submit(super(Together, one).handle_url, url, kwdict)))
+
+    def handle_finalize(self):
+        for one, sent in self.sent if self.pool else ():
+            try:
+                sent.result()
+            except Exception as e:
+                one.status |= 128
+                self.extractor.log.error("%s: %s", type(e).__name__, e)
+            self.status |= one.status
+        for url, kwdict in self.again if self.pool else ():
+            super().handle_url(url, kwdict)
+        super().handle_finalize()
+
+job.DownloadJob = Together
+site = (sys.argv[-1].split("/") + [""] * 3)[2].split(".")[-2:][0]
+site = {{"x": "twitter", "bsky": "bluesky"}}.get(site, site)
+if site in extractor.modules:
+    extractor.modules.remove(site)
+    extractor.modules.insert(0, site)
+
+if "facebook.com/" in sys.argv[-1]:
+    # Each picture has a page of its own, which names the next one. The post's own page names them all.
+    import re
+    from gallery_dl.extractor.facebook import FacebookExtractor as facebook
+    read_set, read_photo, photos, coming = facebook.parse_set_page, facebook.photo_page_request_wrapper, ThreadPoolExecutor(4), {{}}
+
+    def parse_set_page(self, text):
+        found = read_set(self, text)
+        for photo in list(dict.fromkeys(re.findall(r"photo\\\\/\\?fbid=(\\d+)", text)))[:40]:
+            url = f"{{self.root}}/photo/?fbid={{photo}}&set={{found['set_id']}}"
+            coming[url] = photos.submit(read_photo, self, url)
+        return found
+
+    def photo_page(self, url, **more):
+        page = coming.pop(url, None)
+        return read_photo(self, url, **more) if not page or page.exception() else page.result()
+
+    facebook.parse_set_page, facebook.photo_page_request_wrapper = parse_set_page, photo_page
+
+sys.exit(main())
+"""
+
+
 def gallery_command():
     return package_command("gallery_dl", "gallery-dl")
+
+
+def together(cmd):
+    """The same gallery-dl command, with the files of the post fetched at the same time."""
+    folder = vendor_with("gallery_dl")
+    plain = package_in(folder, "gallery_dl") if folder else None
+    return [*cmd[:3], TOGETHER, *cmd[4:]] if plain and cmd[:5] == plain else cmd
 
 
 def ytdlp_command():
@@ -1221,8 +1305,16 @@ def fingerprint(path):
 ORIGINAL = "no.wiltrus.grabbit.original"
 
 
+def write_note(path, name, data):
+    """What xattr -w does, without starting it: a page can have hundreds of pictures."""
+    import ctypes
+    ctypes.CDLL(None).setxattr(os.fsencode(path), name.encode(), data, ctypes.c_size_t(len(data)), ctypes.c_uint32(0), 0)
+
+
 def note(path, *args, name=PARTIAL):
-    """Runs xattr on one of a file's notes: -w with a value, -p or -d. What -p printed, or None."""
+    """One of a file's notes, as with xattr: -w with a value, -p or -d. What -p printed, or None."""
+    if args[0] == "-w":
+        return write_note(path, name, args[1].encode())
     run = subprocess.run(["/usr/bin/xattr", args[0], name, *args[1:], str(path)],
                          capture_output=True, text=True, errors="replace")
     return run.stdout.strip() if run.returncode == 0 else None
@@ -1380,8 +1472,7 @@ def login_advice(reason, message, config, site):
 def publish(path, dest, url=None):
     """Gives a finished file its place. False if there is another one with that name, which is never replaced."""
     if url:
-        subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
-                        plistlib.dumps([url], fmt=plistlib.FMT_BINARY).hex(), str(path)])
+        write_note(path, "com.apple.metadata:kMDItemWhereFroms", plistlib.dumps([url], fmt=plistlib.FMT_BINARY))
     # Finder sorts by modification date. Downloaders may have kept the server's date.
     os.utime(path, None)
     try:
@@ -2038,24 +2129,32 @@ def everyday_pictures(paths):
         text = subprocess.run(["/usr/bin/sips", "-g", "hasAlpha", *map(str, paths[start:start + 50])], capture_output=True, text=True, errors="replace").stdout
         clear |= {os.path.basename(name) for name in re.findall(r"^(/.*)\n\s+hasAlpha: yes", text, re.M)}
 
-    def copy(path):
+    def suffix(path):
         with open(path, "rb") as f:
-            png = b"VP8L" in f.read(64)
-        png = png or path.name in clear and see_through(path)
-        target = path.with_name(path.stem + (".png" if png else ".jpg"))
-        if os.path.lexists(target):
-            target = path.with_name(path.name + target.suffix)
-        kind = ["-s", "format", "png"] if png else ["-s", "format", "jpeg", "-s", "formatOptions", "95"]
-        run = subprocess.run(["/usr/bin/sips", *kind, str(path), "--out", str(target)], capture_output=True)
-        if run.returncode == 0 and target.is_file() and target.stat().st_size:
-            return target
-        target.unlink(missing_ok=True)
-        return None
+            lossless = b"VP8L" in f.read(64)
+        return ".png" if lossless or path.name in clear and see_through(path) else ".jpg"
 
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for path, made in zip(paths, pool.map(copy, paths)):
-            if made:
-                copies[path] = made
+    def make(group):
+        folder, some = group
+        folder.mkdir()
+        how = ["png"] if folder.suffix == ".png" else ["jpeg", "-s", "formatOptions", "95"]
+        for part in (some, *([path] for path in some)):  # One that can't be read doesn't stop the others.
+            if left := [str(path) for path in part if not (folder / (path.stem + folder.suffix)).exists()]:
+                subprocess.run(["/usr/bin/sips", "-s", "format", *how, *left, "--out", str(folder)], capture_output=True)
+
+    if not paths:
+        return copies
+    with tempfile.TemporaryDirectory(dir=paths[0].parent, prefix=".copies-") as tmp, concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        # sips takes many at a time, and gives each copy the name of what it was made of.
+        groups = {}
+        for number, (path, kind) in enumerate(zip(paths, pool.map(suffix, paths))):
+            groups.setdefault(Path(tmp, f"{number % AT_ONCE}{path.suffix}{kind}"), []).append(path)
+        list(pool.map(make, groups.items()))
+        for folder, some in groups.items():
+            for path in some:
+                made, target = folder / (path.stem + folder.suffix), path.with_name(path.stem + folder.suffix)
+                if made.is_file() and made.stat().st_size:
+                    copies[path] = made.rename(target if not os.path.lexists(target) else path.with_name(path.name + folder.suffix))
     return copies
 
 
@@ -2196,10 +2295,62 @@ def site_domain(url):
     return ".".join(parts[-keep:])
 
 
+# What each browser built on Chromium calls itself in Keychain, where the key to its cookies is.
+KEY_NAMES = {"aside": "Aside", "arc": "Arc", "dia": "Dia", "comet": "Comet", "chrome": "Chrome", "chromium": "Chromium",
+             "brave": "Brave", "edge": "Microsoft Edge", "vivaldi": "Vivaldi", "opera": "Opera"}
+
+
+def chromium_cookies(browser, wanted):
+    """The cookies for the sites that wanted() picks, as the lines of a cookies.txt. The same as yt-dlp finds, which spends
+    half a second on loading and on looking through all of the browser's files."""
+    import ctypes
+    import sqlite3
+    newest = max((p for pattern in COOKIE_STORES[browser] for p in Path.home().glob(pattern)), key=lambda p: p.stat().st_mtime)
+    with tempfile.TemporaryDirectory(prefix="grabbit-cookies-") as tmp:
+        with contextlib.closing(sqlite3.connect(shutil.copy(newest, tmp))) as store:
+            version = int(store.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()[0])
+            rows = [row for row in store.execute("SELECT host_key, path, is_secure, expires_utc, name, value, encrypted_value FROM cookies")
+                    if wanted(row[0].lstrip("."))]
+    key, lines = None, {}
+    for host, folder, secure, expires, name, value, hidden in rows:
+        if hidden and not value:
+            if key is None:
+                name_there = KEY_NAMES[browser]
+                asked = subprocess.run(["/usr/bin/security", "find-generic-password", "-w", "-a", name_there, "-s", name_there + " Safe Storage"],
+                                       capture_output=True)
+                key = b"" if asked.returncode else hashlib.pbkdf2_hmac("sha1", asked.stdout.rstrip(b"\n"), b"saltysalt", 1003, 16)
+            if not key and hidden[:3] == b"v10":
+                continue
+            if hidden[:3] == b"v10":
+                out, size = ctypes.create_string_buffer(len(hidden)), ctypes.c_size_t()
+                failed = ctypes.CDLL("/usr/lib/libSystem.B.dylib").CCCrypt(  # AES-128 in CBC mode, with PKCS7 padding.
+                    1, 0, 1, key, ctypes.c_size_t(16), b" " * 16, hidden[3:], ctypes.c_size_t(len(hidden) - 3), out,
+                    ctypes.c_size_t(len(hidden)), ctypes.byref(size))
+                hidden = b"" if failed else out.raw[32 if version >= 24 else 0:size.value]  # First what site it is for, hashed.
+                if failed:
+                    continue
+            try:
+                value = hidden.decode()
+            except UnicodeDecodeError:
+                continue
+        lines[host, folder, name] = "\t".join((host, "TRUE" if host.startswith(".") else "FALSE", folder, "TRUE" if secure else "FALSE",
+                                               str(expires or 0), name, value))
+    return list(lines.values())
+
+
 def site_cookies(path, urls, browser):
     """Copies the cookies for these links' sites, and no others, into a cookies.txt that yt-dlp, gallery-dl and
     curl can read. Aside, Arc, Dia and Comet keep their login like Chrome does, but under their own names,
     which yt-dlp doesn't know."""
+    domains = {site_domain(url) for url in urls}
+
+    def wanted(host):
+        return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+    if browser in KEY_NAMES:
+        with contextlib.suppress(Exception):  # A browser that keeps them in another way. yt-dlp may know it.
+            Path(path).write_text("\n".join(["# Netscape HTTP Cookie File", "", *chromium_cookies(browser, wanted), ""]))
+            return str(path)
     folder = vendor_with("yt_dlp")
     if folder:
         sys.path.insert(0, str(folder))
@@ -2215,11 +2366,6 @@ def site_cookies(path, urls, browser):
 
     browser_cookies._get_chromium_based_browser_settings = settings
     browser_cookies.CHROMIUM_BASED_BROWSERS = set(browser_cookies.CHROMIUM_BASED_BROWSERS) | set(OWN_BROWSERS)
-    domains = {site_domain(url) for url in urls}
-
-    def wanted(host):
-        return any(host == domain or host.endswith("." + domain) for domain in domains)
-
     process = getattr(browser_cookies, "_process_chrome_cookie", None)
     if process:
         # Decrypting takes a millisecond for each, and a browser can hold ten thousand.
@@ -2638,6 +2784,25 @@ PAGE_HEADERS = ["-H", "Accept: text/html,application/xhtml+xml", "-H", "Accept-L
 SCRIPT_JSON = re.compile(r"""<script[^>]*type=["']application/(?:ld\+)?json["'][^>]*>(.*?)</script>""", re.S | re.I)
 
 
+def page_as_it_comes(cmd, found):
+    """Fetches a page with curl, and asks found() about it each time another of its scripts is whole. Facebook and Threads
+    send the post at once, and go on for seconds with everything around it. Returns (what found() said, or None, the
+    page as far as it came, curl's exit code, its errors)."""
+    with subprocess.Popen(cmd[:2] + ["-N"] + cmd[2:], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as run:
+        page, end = b"", b"</script>"
+        try:
+            while chunk := run.stdout.read1(1 << 20):
+                page += chunk
+                if end in page[-len(chunk) - len(end):] and (answer := found(page.decode(errors="replace"))):
+                    run.kill()
+                    return answer, page.decode(errors="replace"), 0, ""
+            errors = run.stderr.read().decode(errors="replace")
+        except BaseException:  # Cancel, while the server is silent.
+            run.kill()
+            raise
+    return None, page.decode(errors="replace"), run.returncode, errors
+
+
 def page_json(text, must_contain=""):
     """The JSON blocks of a page (<script type="application/json"> and ld+json), parsed."""
     found = []
@@ -2834,19 +2999,25 @@ def facebook_post(source, jar):
     found. A link is "" when there's nothing to fetch. yt-dlp never gets the post itself. It takes the first
     video on the page, and when the post has none, that is one from the feed of whoever is logged in."""
     number = None
+
+    def story(text):
+        # It can come twice, and first without its pictures.
+        told = facebook_story(text, source)
+        return told if told[1] or told[2] else None
+
     for _ in range(3):
-        run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "15", "-A", USER_AGENT]
-                             + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
-                             + ["-w", "\n%{url_effective}", source], capture_output=True)
-        if run.returncode:
+        told, text, code, _ = page_as_it_comes(
+            ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--max-time", "15", "-A", USER_AGENT] + WEB_ONLY + PAGE_HEADERS
+            + (["-b", *jar] if jar else []) + ["-w", "\n%{url_effective}", source], story)
+        if code:
             break
-        text, _, landed = run.stdout.decode(errors="replace").rpartition("\n")
+        text, _, landed = text.rpartition("\n") if not told else (text, "", source)
         # A post that is one video or one picture sends the browser on to that.
         on = re.search(r'http-equiv="refresh" content="0;\s*url=(https:[^"]+)"', text, re.I)
         post = parse(html.unescape(on[1]) if on else landed)
         if post and post["site"].get("key") == "FB" and not FACEBOOK_POST.search(post["source"]):
             return (number, post["source"], "") if "fbid=" in post["source"] else (number, "", post["video_url"])
-        number, pictures, videos = facebook_story(text, source)
+        number, pictures, videos = told or facebook_story(text, source)
         if pictures is None:
             continue
         video = "https://www.facebook.com/watch/?v=" + videos[0] if videos else ""
@@ -2945,14 +3116,16 @@ def page_main(args):
     for attempt in range(3):
         if attempt:
             time.sleep(1)
-        run = subprocess.run(["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1",
-                              "--speed-time", str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT]
-                             + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
-                             + ["-o", str(page), "-w", "%{http_code}", address], capture_output=True, text=True)
-        code = run.stdout.strip()
-        if run.returncode:
-            print(run.stderr.strip() or "curl failed", file=sys.stderr)
+        items, text, failed, errors = page_as_it_comes(
+            ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1", "--speed-time",
+             str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
+            + ["-w", "\n%{http_code}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
+        if items:
+            break
+        if failed:
+            print(errors.strip() or "curl failed", file=sys.stderr)
             return 1
+        text, _, code = text.rpartition("\n")
         if code == "202":
             # Amazon's firewall in front of Dribbble answers 202 with an empty page and a challenge.
             print("The site asked for a browser check (HTTP 202 challenge)", file=sys.stderr)
@@ -2960,7 +3133,8 @@ def page_main(args):
         if not code.startswith("2"):
             print(f"HTTP Error {code}", file=sys.stderr)
             return 1
-        items = read(page.read_text(errors="replace"), url)
+        page.write_text(text)
+        items = read(text, url)
         if items:
             break
     else:
@@ -2968,17 +3142,17 @@ def page_main(args):
         return 1
     # For download(), to see whether all of them came.
     (folder.parent / "expected").write_text(str(len(items)))
-    saved = 0
-    for i, links in enumerate(items, 1):
-        target = folder / f"{i:03}"
+
+    def fetch(number, links):
+        target = folder / f"{number:03}"
         for link in links:
-            if not link.startswith("https://"):
-                continue
-            if subprocess.run(file_command(link, url, target)).returncode == 0:
-                saved += 1
-                break
-            if target.exists():
-                target.unlink()
+            if link.startswith("https://") and subprocess.run(file_command(link, url, target)).returncode == 0:
+                return True
+            target.unlink(missing_ok=True)
+        return False
+
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        saved = sum(pool.map(fetch, range(1, len(items) + 1), items))
     name_by_type(folder)
     return 0 if saved else 1
 
@@ -3034,7 +3208,9 @@ def build_commands(post, tmp, config):
             if base is None:
                 missing.append("gallery-dl")
                 continue
-            commands.append((base + ["--config-ignore", "-R", "1", "--http-timeout", str(ANSWER_SECONDS)] + login()
+            # The song that goes with some posts can be larger than all of the pictures.
+            quiet = [] if post.get("only_sound") else ["--filter", f"'.' + extension not in {sorted(SOUND)}"]
+            commands.append((base + ["--config-ignore", "-R", "1", "--http-timeout", str(ANSWER_SECONDS)] + quiet + login()
                              + ["-D", tmp + "/g", post["source"]], "g"))
         elif method == "page":
             reader = download.get("page")
@@ -3047,7 +3223,9 @@ def build_commands(post, tmp, config):
             if ytdlp is None:
                 missing.append("yt-dlp")
                 continue
-            args = download.get("videoArgs", []) + login()
+            args = list(download.get("videoArgs", []))
+            if post["site"].get("key") != "Web":  # It otherwise tries the rules of two thousand sites, from A on.
+                args += ["--ies", re.findall(r"\w+", post["site"]["name"])[-1].lower() + ".*,default"]
             if post.get("only_sound"):  # The other arguments below are about the picture.
                 args += ["-f", SOUND_FORMATS] + download.get("soundArgs", [])
             elif config.get("quality", "compatible") == "compatible":
@@ -3059,17 +3237,29 @@ def build_commands(post, tmp, config):
             if method == "stream":
                 links = streams
                 site = urlsplit(post["media"])
-                args += ["--referer", referrer(post["media"], *links), "--add-headers", f"Origin:https://{site.netloc}",
-                         "--concurrent-fragments", "4"]
+                args += ["--referer", referrer(post["media"], *links), "--add-headers", f"Origin:https://{site.netloc}"]
             for link in links:
                 if link.startswith("/"):  # What join_parts() wrote.
                     args, link = args + ["-f", "sound" if post.get("only_sound") else "picture+sound"], "--load-info-json=" + link
-                commands.append((ytdlp + ["--ignore-config", "--no-playlist", WHOLE, "--socket-timeout", str(ANSWER_SECONDS),
-                                  "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
-                                  "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [link], "v"))
+
+                def film(*more, args=args, link=link):
+                    return (ytdlp + ["--ignore-config", "--no-playlist", WHOLE, "--socket-timeout", str(ANSWER_SECONDS),
+                                     "-R", "1", "--concurrent-fragments", str(AT_ONCE), "--merge-output-format", "mp4",
+                                     "--match-filters", "!is_live", "-o", tmp + "/v/%(autonumber)s.%(ext)s"]
+                            + args + [*more, link])
+
+                # With a login, the best can be something only that gives.
+                if post["site"].get("key") == "YT" and (config.get("quality", "compatible") == "compatible" or not config.get("cookiesFrom")):
+                    commands.append((film(*UNASKED), "v"))
+                    commands.append((lambda film=film: film(*login()), "v"))
+                else:
+                    commands.append((film(*login()), "v"))
     return commands, missing
 
 
+# yt-dlp asks YouTube as two apps, a television's and Apple Vision's. The first makes it solve a puzzle that takes four
+# seconds. The other has the same films, except the few that need a login or are made for children.
+UNASKED = ["--extractor-args", "youtube:player_client=visionos"]
 # yt-dlp otherwise leaves out the pieces of a video that don't come, and calls that a success.
 WHOLE = "--abort-on-unavailable-fragments"
 LOST_PIECE = r"fragment \d+ not found"
@@ -3173,7 +3363,7 @@ def flaky(sub, err):
     the requests, also for public videos. ArtStation turns one away now and then. And a connection that
     went silent says nothing about the next one."""
     silent = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
-    often = {"g": silent + r"|An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
+    often = {"g": silent + r"|An unexpected error occurred|Traceback|403 Forbidden\W+for 'https://www\.artstation\.com/",
              "v": silent + r"|Unable to download webpage: HTTP Error 401", "p": silent}
     return sub in often and re.search(often[sub], err) is not None
 
@@ -3223,13 +3413,16 @@ def download(post):
         wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
+            if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
+                cmd = cmd()
             # Whatever answered before this, this one gets its own time to start.
             deadline = max(deadline, time.monotonic() + (START_SECONDS if sub in ("g", "v", "p") else IDLE_SECONDS))
             try:
                 if http2 and sub in ("s", "f"):
                     cmd = over_http2(cmd)
                 for attempt in range(3):
-                    code, deadline, err = run_download(with_extras(cmd, sub), tmp, deadline)
+                    now = together(cmd) if sub == "g" and attempt == 0 else cmd
+                    code, deadline, err = run_download(with_extras(now, sub), tmp, deadline)
                     if sub in ("s", "f") and http2 is None and turned_away(cmd, err):
                         again = run_download(over_http2(cmd), tmp, time.monotonic() + IDLE_SECONDS)
                         http2 = any(p.stat().st_size for p in (Path(tmp) / sub).glob(SHOWN))
@@ -3273,6 +3466,9 @@ def download(post):
                     if best != post["media"]:
                         commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
                     continue
+                if code and set(UNASKED) <= set(cmd):  # The next one says what is wrong.
+                    shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                    continue
                 errors.append(err)
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
@@ -3284,7 +3480,8 @@ def download(post):
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
             except subprocess.TimeoutExpired as e:
-                if sub in "ms":
+                if sub in "ms" or set(UNASKED) <= set(cmd):
+                    shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
                 code, err = 1, (e.stderr or b"").decode(errors="replace")
                 errors.append(err)
@@ -3372,11 +3569,11 @@ def download(post):
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 ready, original, known = [], False, known_about(post, tmp, sub, files, account)
-                naming, titles = config.get("naming", "date"), []
+                naming, titles, details = config.get("naming", "date"), [], {}
                 everyday = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)} if only_sound
                             else everyday_pictures(files) if config.get("commonPictures") is not False else {})
                 for i, p in enumerate(files, 1):
-                    downloaded, said = prints[p], known[p]
+                    said = known[p]
                     p = everyday.get(p, p)
                     sound = other_sound(p) if config.get("quality", "compatible") == "compatible" else None
                     converted = Path(tmp) / f"converted-{i}{sound or '.mp4'}"
@@ -3388,16 +3585,18 @@ def download(post):
                             p = converted
                         except (subprocess.CalledProcessError, OSError):
                             original = True  # It did arrive, and other players may open it.
-                    if config.get("details") is not False:
-                        write_in({p: said})
+                    ready.append(p)
+                    details[p] = said
+                    titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
+                if config.get("details") is not False:
+                    write_in(details)
+                for p, downloaded in zip(ready, map(prints.get, files)):
                     if partial:
                         note(p, "-w", downloaded)
                     if post.get("moment"):
                         note(p, "-w", post["moment"], name=ORIGINAL)
                     if post.get("stream") == cmd[-1]:
                         note(p, "-w", stream_mark(cmd[-1]), name=STREAM)
-                    ready.append(p)
-                    titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
                 saved = []
                 number = max((int(p.stem.rsplit("_", 1)[1]) for p in existing), default=0)
                 with defer_stop(committing=True):
@@ -3665,7 +3864,8 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
                 tell(PROGRESS, str(percent))
             if ended:
                 break
-            time.sleep(0.2)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.2)
         errors.seek(0)
         came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], errors.read()[-4000:].decode(errors="replace")
     gave = {urlsplit(links[name]).hostname for name in came}
