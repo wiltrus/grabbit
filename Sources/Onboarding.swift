@@ -410,7 +410,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let note = NSTextField.wrapping(firefox
             ? "Firefox forgets the extension when it quits, so this is needed again each time."
             : "Nothing happens when you let go? Click **\(words.load)** on the page, drag the folder into the window that opens, and confirm. "
-                + "A list of files opens? Then **\(words.mode)** is off.",
+                + "A list of files opens? Close it, turn on **\(words.mode)**, press **⌘R** and drag again.",
             .systemFont(ofSize: 11), .secondaryLabelColor, width: 420)
         note.attributedStringValue = Onboarding.bold(note.stringValue, note.font!, .secondaryLabelColor)
         note.widthAnchor.constraint(equalToConstant: 420).isActive = true
@@ -488,7 +488,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         keys.setAccessibilityRole(.staticText)
         keys.setAccessibilityLabel(Onboarding.spoken(Config.shared.shortcut))
         showHint()
-        let stack = column("Your first heist", points ? "Point at a picture or video in your browser and press"
+        let stack = column("Your first heist", points ? "Go to a page with a picture or video, point at it and press"
                                                       : "Open a post or video in \(place) and press", [keys, hint])
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
         stack.setCustomSpacing(16, after: keys)
@@ -503,9 +503,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         usual().map { BrowserBridge.browser($0)?.urlScript != nil } ?? true ? "your browser" : "Safari"
     }
 
+    /// The first press there makes macOS ask, in words that sound like more than it is.
+    private var safari: Bool { place == "Safari" || BrowserBridge.browser(usual() ?? "com.apple.Safari")?.family == .safari }
+
     private func showHint() {
         hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."
-            : "Or copy a picture or link, click the rabbit in the menu bar at the top of your screen and choose Save from Clipboard."
+            : (safari ? "The first time, your Mac asks if Grabbit may control Safari. Click Allow. It only reads the address of the page.\n\n" : "")
+                + "Or copy a picture or link, click the rabbit in the menu bar at the top of your screen and choose Save from Clipboard."
         hint.textColor = .secondaryLabelColor
     }
 

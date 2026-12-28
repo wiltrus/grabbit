@@ -4419,7 +4419,8 @@ def save_link(url):
     if not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia") and not parse(url):
         out["reason"] = "page"
         out["message"] = ("Grabbit can only see which page is open here. Open the post, picture or video itself, then try again."
-                          + (" Or add the extension: Settings, Set Up next to Browser." if page[1] else ""))
+                          + (" Or add the extension: Settings, Set Up next to Browser." if page[1] else
+                             " For one picture, right-click it, choose Copy Image Address, and then Save from Clipboard in the rabbit's menu."))
     return out
 
 

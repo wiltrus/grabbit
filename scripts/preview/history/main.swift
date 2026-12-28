@@ -424,7 +424,7 @@ welcome.restartHint?.isHidden = false
 snap(welcome.window!, "welcome-3-guide-late")
 // Chrome opens the folder in a tab when it's dropped with the switch off. Seen in 159.
 check(shows("Nothing happens when you let go? Click Load unpacked on the page, drag the folder into the window that opens, and confirm. "
-            + "A list of files opens? Then Developer mode is off.", in: welcome.window!.contentView), "someone who missed the switch is told why a list of files opened")
+            + "A list of files opens? Close it, turn on Developer mode, press ⌘R and drag again.", in: welcome.window!.contentView), "someone who missed the switch is told why a list of files opened")
 check(welcome.restartHint.map { $0.convert($0.bounds, to: nil).minY > button("Back", in: welcome.window!.contentView)!.frame.maxY } == true, "and all of it fits above the buttons")
 check(BrowserBridge.browser("at.studio.AsideBrowser") == nil, "Aside is asked directly, without the extension")
 connect(["Chrome"])
@@ -441,6 +441,9 @@ connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
 welcome.goNext()
 check(welcome.steps[welcome.index] == .grab, "with the browser connected, Continue goes to the first grab")
+// The extensions page is still in front then, and nothing can be taken there.
+check(shows("Go to a page with a picture or video, point at it and press", in: welcome.window!.contentView) && !shows("control Safari", in: welcome.window!.contentView),
+      "which starts with a page that has one")
 snap(welcome.window!, "welcome-4-grab")
 welcome.status(Quips.say("nothing", "Point right at the picture or video."), .failed)
 snap(welcome.window!, "welcome-4-missed")
@@ -459,6 +462,7 @@ welcome.window?.close()
 wait(0.2)
 check(logins == 1, "closing it before being asked doesn't start Grabbit at login")
 welcome.browsersToSetUp = { [] }
+welcome.usual = { "com.apple.Safari" }
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .grab], "three steps when Safari is the only browser")
 check(shows("Open a post or video in your browser\nand press", in: welcome.window!.contentView), "and no word about pointing, which Safari doesn't tell about")
@@ -466,6 +470,7 @@ snap(welcome.window!, "welcome-1-hello-safari")
 welcome.goNext()
 welcome.goNext()
 check(shows("Open a post or video in your browser and press", in: welcome.window!.contentView), "nor in the last one")
+check(shows("The first time, your Mac asks if Grabbit may control Safari. Click Allow.", in: welcome.window!.contentView), "where the Mac's question about Safari doesn't come as a surprise")
 snap(welcome.window!, "welcome-4-grab-safari")
 welcome.status("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest.", .note("!"))
 first.record(files: [grabs[1].files[0]], page: grabs[1].page, site: grabs[1].site, account: grabs[1].account)
