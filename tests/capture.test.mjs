@@ -1509,3 +1509,93 @@ test("One of a post: on the words it is the only picture that shows, and otherwi
 test("One of a post: a site with only one in a post gives the link as it was", () => {
     assert.deepEqual(one("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "<video id=x poster='https://i.ytimg.com/a.jpg'></video>", { x: BIG }, "x"), { post: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })
 })
+
+test("What the pointer is on: a box that shuts off the page, inside web components", () => {
+    const { window } = new JSDOM("<p>Text</p><x-page></x-page>", { url: "https://example.com/" }), { document } = window
+    const hoveredIn = new Function(core + "; return hoveredIn")(), outer = document.querySelector("x-page")
+    outer.attachShadow({ mode: "open" }).innerHTML = "<x-box></x-box>"
+    const within = outer.shadowRoot.querySelector("x-box").attachShadow({ mode: "open" })
+    within.innerHTML = "<dialog open><img src='/large.jpg' width=600 height=400></dialog>"
+    assert.ok(!hoveredIn(document), "the pointer isn't on the page")
+    // The browser says so only inside the last one of them.
+    const find = within.querySelectorAll.bind(within)
+    within.querySelectorAll = what => what.startsWith(":hover") ? find("dialog, img") : find(what)
+    assert.equal(hoveredIn(document), outer)
+    assert.match(resolve(sites, window.location, document, outer), /^https:\/\/example\.com\/large\.jpg#/)
+})
+
+test("Any site: words without a box of their own, on top of a picture", () => {
+    const page = layered(`<div id=card><img id=photo src="/photo.jpg"><div id=bar><span id=words style="display: contents">Title</span></div></div>
+        <a id=film href="/film.mp4" style="display: contents">Film</a>`, { card: [0, 0, 400, 300], photo: [0, 0, 400, 300], bar: [0, 240, 400, 60], words: [0, 0, 0, 0] })
+    assert.equal(page.at("words"), "https://example.com/photo.jpg")
+    assert.equal(page.at("film"), "https://example.com/film.mp4", "a link is still a link")
+})
+
+test("Any site: the slides that a carousel has cut off aren't under the link of the card", () => {
+    const slides = [1, 2, 3].map(n => `<img id=p${n} src="/${n}.jpg">`).join("")
+    const card = (at, wide = 300) => layered(`<div id=card style="position: relative"><div id=row style="overflow-x: hidden">${slides}</div><p>Words</p><a id=link href="/ad/1"></a></div>`,
+        { card: [0, 0, 640, 200], row: [0, 0, 300, 200], link: [0, 0, 640, 200], p1: [at, 0, wide, 200], p2: [at + wide, 0, wide, 200], p3: [at + 2 * wide, 0, wide, 200] }).at("link")
+    assert.equal(card(0), "https://example.com/1.jpg")
+    assert.equal(card(-300), "https://example.com/2.jpg")
+    // Some of the next one shows: only the browser knows which.
+    assert.equal(card(0, 250), "")
+})
+
+test("Any site: of pictures in the same place that don't react to the pointer, the one the style sheet puts on top", () => {
+    const place = "position: absolute; pointer-events: none; z-index: ", box = [0, 0, 600, 300]
+    const on = (...order) => layered(`<div id=box>${order.map((z, n) => `<div style="${place}${z}"><img id=p${n} src="/${n}.jpg" style="pointer-events: none"></div>`).join("")}</div>`, { box, p0: box, p1: box, p2: box }).at("box")
+    assert.equal(on(1, 5, 1), "https://example.com/1.jpg")
+    assert.equal(on(1, 1, 1), "https://example.com/2.jpg")
+})
+
+test("Any site: a box over the page, with words the page puts in it, isn't the picture behind it", () => {
+    const page = layered(`<img id=photo src="/photo.jpg"><x-dialog><p id=words>Words</p></x-dialog>`, { photo: [0, 0, 900, 700], words: [200, 150, 500, 200] })
+    assert.equal(page.at("words"), "https://example.com/photo.jpg")
+    page.document.querySelector("x-dialog").attachShadow({ mode: "open" }).innerHTML = `<div style="position: fixed"><div style="background: rgb(255, 255, 255)"><slot></slot></div></div>`
+    assert.equal(page.at("words"), "")
+})
+
+test("A cookie box in the way: Cookie Information's is long, and says so only in its names", () => {
+    const news = "https://news.example.com/1", { window } = new JSDOM(`<div id=coiOverlay style="position: fixed"><div id=coi-banner-wrapper aria-modal=true>
+        <p id=x class=coi-banner__maintext>Vi bruker cookies</p><button>Godta alle</button><p>${"Informasjonskapsel fra en leverandør. ".repeat(200)}</p></div></div>`, { url: news })
+    const on = window.document.querySelector("#x")
+    assert.equal(resolve(sites, window.location, window.document, on), news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent")
+})
+
+test("One of a post: several under one layer, and only the browser knows where on it the pointer is", () => {
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", img = n => `<img id=p${n} src="https://cdn.bsky.app/img/${n}.jpg">`
+    const html = `<article><div id=row style="overflow-x: hidden">${img(1)}${img(2)}<div id=layer></div><button id=next></button></div></article>`
+    const boxes = { row: [0, 0, 800, 300], layer: [0, 0, 800, 300], next: [750, 130, 40, 40], p1: [0, 0, 600, 300], p2: [600, 0, 600, 300] }
+    assert.deepEqual(one(url, html, boxes, "layer"), { post: url })
+    // The arrow is on one of them. And one that is cut off isn't there.
+    assert.equal(one(url, html, boxes, "next").image, "https://cdn.bsky.app/img/2.jpg")
+    assert.equal(one(url, html, { ...boxes, row: [0, 0, 600, 300], layer: [0, 0, 600, 300] }, "layer").image, "https://cdn.bsky.app/img/1.jpg")
+})
+
+test("One of a post: the place of the picture itself goes before the one in the page's address", () => {
+    const html = `<article><ul>${[1, 2].map(n => `<li id=l${n} style="transform: translateX(${(n - 1) * 600}px)"><img id=p${n} src="https://scontent.cdninstagram.com/${n}_n.jpg"></li>`).join("")}</ul></article>`
+    const got = one("https://www.instagram.com/p/DgqSvVqn29N/?img_index=1", html, { l1: [-600, 0, 600, 600], p1: [-600, 0, 600, 600], l2: BIG, p2: BIG }, "p2")
+    assert.equal(got.place, "2")
+})
+
+test("One of a post: on a list of posts, a video that is in none of them gives no half a link", () => {
+    const { window } = new JSDOM(`<video id=x poster="https://i.pinimg.com/a.jpg" width=300 height=500></video>`, { url: "https://www.pinterest.com/ideas/" })
+    const x = window.document.querySelector("#x")
+    x.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 500, width: 300, height: 500 })
+    assert.equal(resolve(sites, window.location, window.document, x, { one: true }), "")
+})
+
+test("Any site: a box that says it shuts off the page isn't the video behind it, also when it isn't fixed", () => {
+    const boxed = says => layered(`<video id=film src="/film.mp4"></video><div ${says} style="position: relative"><div style="background: rgb(255, 255, 255)"><span id=words>Words</span></div></div>`,
+        { film: [0, 0, 400, 300], words: [20, 100, 350, 80] }).at("words")
+    assert.equal(boxed("aria-modal=true"), "")
+    assert.match(boxed(""), /film\.mp4/, "without that, it's a caption")
+})
+
+test("A cookie box in the way: Tumblr's is a frame without an address, in something with a name", () => {
+    const page = "https://www.tumblr.com/explore/trending", { window } = new JSDOM(`<div id=cmp-app-container><div><div class=cmp-components-modal__screen-overlay style="position: fixed">
+        <div class=cmp-components-modal__frame><iframe id=x></iframe></div></div></div></div><div class=cmp-image style="position: fixed"><p id=y>Words</p></div>`, { url: page })
+    const at = id => resolve(sites, window.location, window.document, window.document.getElementById(id))
+    assert.equal(at("x"), page + "#grabbit-from=" + encodeURIComponent(page) + "&grabbit-consent")
+    assert.equal(at("y"), "", "many sites use cmp- for anything")
+})

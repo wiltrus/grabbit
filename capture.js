@@ -138,18 +138,29 @@ const pick = asked => {
             return current
         }
 
-        // The picture or video of a post that the pointer is on.
+        // The picture or video of a post that the pointer is on. null when a layer lies on several side by side, since only
+        // the browser knows where on it the pointer is.
         function partAt() {
-            const element = innermost(pointed), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
+            const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
             const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
-            return [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
+            const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
+            return found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e)) ? null : found || onlyLarge(element)
+        }
+        // Whether there is another one next to it in that box.
+        function besides(found, box, counts) {
+            const a = seen(found)
+            return around(found, 12).some(near => [...near.querySelectorAll("img, video")].some(e => {
+                if (e === found || !counts(e)) return false
+                const b = seen(e)
+                return Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
+                    && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
+            }))
         }
         // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
         // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
         function oneOf(post, media) {
-            const said = site.place && [pointed.closest("a[href]")?.href, location.href]
-                .map(href => normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]).find(Boolean)
-            const place = said || (media && slideOf(media)) || ""
+            const said = href => site.place && normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]
+            const place = said(pointed.closest("a[href]")?.href) || (media && slideOf(media)) || said(location.href) || ""
             const film = media?.tagName === "VIDEO"
             const shown = !media ? "" : film ? withPage(media.poster) || withPage(media.currentSrc || media.src) : bestImage(media)
             if (!media && !place) return ""
@@ -1031,6 +1042,35 @@ const pick = asked => {
 
         const middle = box => [box.left + box.width / 2, box.top + box.height / 2]
 
+        // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
+        function seen(e) {
+            const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
+            let { position } = view.getComputedStyle(e)
+            for (let a = parentOf(e); a && a !== document.body && a !== document.documentElement && position !== "fixed"; a = parentOf(a)) {
+                const style = view.getComputedStyle(a)
+                if (position === "absolute" && style.position === "static") continue  // It isn't placed in that one.
+                position = style.position
+                if (!/hidden|clip|auto|scroll/.test(style.overflowX)) continue
+                const own = a.getBoundingClientRect()
+                box.left = Math.max(box.left, own.left); box.right = Math.min(box.right, own.left + own.width)
+                box.top = Math.max(box.top, own.top); box.bottom = Math.min(box.bottom, own.top + own.height)
+            }
+            return box
+        }
+        function isCutOff(e) {
+            const { left, top, right, bottom } = seen(e)
+            return right - left < 2 || bottom - top < 2
+        }
+        // Of two that lie in the same place, whether the first is on top of the other: the style sheet can say so, whatever
+        // the order they come in.
+        function isAbove(a, b) {
+            const all = new Set(), level = e => { const style = document.defaultView.getComputedStyle(e); return style.position === "static" ? 0 : +style.zIndex || 0 }
+            for (let e = b; e; e = parentOf(e)) all.add(e)
+            while (parentOf(a) && !all.has(parentOf(a))) a = parentOf(a)
+            while (b && parentOf(b) !== parentOf(a)) b = parentOf(b)
+            return Boolean(b) && level(a) > level(b)
+        }
+
         // Where the pointer is in a box, or the middle of it when only the browser knows.
         function spotIn(box) {
             const { x, y } = task?.at || {}
@@ -1088,11 +1128,11 @@ const pick = asked => {
                     const r = e.getBoundingClientRect(), own = { e, right: r.left + r.width, bottom: r.top + r.height, left: r.left, top: r.top }
                     const width = Math.min(own.right, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(own.bottom, box.top + box.height) - Math.max(r.top, box.top)
-                    if (e === skip || width <= 0 || height <= 0 || width * height < least || !isShowing(e) || barOver(e, element)) continue
+                    if (e === skip || width <= 0 || height <= 0 || width * height < least || !isShowing(e) || barOver(e, element) || isCutOff(e)) continue
                     fits.push({ ...own, size: width * height })
                 }
                 if (!fits.length) continue
-                const best = fits.reduce((a, b) => b.size >= a.size ? b : a), at = task?.at
+                const best = fits.reduce((a, b) => b.size > a.size || (b.size === a.size && !isAbove(a.e, b.e)) ? b : a), at = task?.at
                 const beside = fits.some(a => Math.min(a.right, best.right) - Math.max(a.left, best.left) < 2 || Math.min(a.bottom, best.bottom) - Math.max(a.top, best.top) < 2)
                 if (!beside) return best.e
                 either = !at
@@ -1119,7 +1159,7 @@ const pick = asked => {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e)
+                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e) && !isCutOff(e)
                 }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
                 if (!inside.length) continue
                 const [{ e, r }, next] = inside
@@ -1357,7 +1397,7 @@ const pick = asked => {
             const outer = element
             for (let inner = element, root; (root = shadowOf(inner));) {
                 inner = inside(root)
-                if (inner) element = inner
+                if (inner) element = withBox(inner)
             }
             while (element) {
                 const found = generic(element, pageAllowed)
@@ -1543,7 +1583,7 @@ const pick = asked => {
         // Inside the frame of a cookie box. The page around it says so as well, when it knows that the pointer is there.
         if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
-        let found = post || anywhere(pointed, !site)
+        let found = post || anywhere(withBox(pointed), !site)
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
@@ -1573,9 +1613,10 @@ const pick = asked => {
             const media = [pointed.closest("img"), ...underneath(pointed)].find(e => e?.tagName === "IMG" && new RegExp(site.capture.larger).test(e.currentSrc))
             if (media) found += from + "&grabbit-image=" + encodeURIComponent(media.currentSrc)
         }
-        const shown = !post && taken || pointed
+        // A web component can be without a size of its own, and then it's what is in it.
+        const shown = !post && taken || (!post && pointed && !size(pointed) ? innermost(pointed) : pointed)
         let part = null
-        try { part = task?.one && site?.several && found === post && pointed ? partAt() : null } catch (e) {}
+        try { part = task?.one && site?.several && post && found === post && pointed ? partAt() : null } catch (e) {}
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
         // Grabbit has drawn a ring around it already when it was let go there. The rest of the post stays out of it when only
         // this one is saved.
@@ -1584,7 +1625,7 @@ const pick = asked => {
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
         const about = told ? saidAbout(shown, own) : ""
-        if (task?.one && site?.several && own === post) {
+        if (task?.one && site?.several && post && own === post) {
             let one = ""
             try { one = pointed ? oneOf(post, part) : "" } catch (e) {}  // Then it's the whole post.
             return one ? post + FROM + encodeURIComponent(post) + one : post
@@ -1607,8 +1648,16 @@ const pick = asked => {
     // of a label counts as well when the pointer is somewhere on the label, and can come after the picture there.
     function hoveredIn(root) {
         const all = [...root.querySelectorAll(":hover:not(x-none)")], last = all.pop()
+        // A <dialog> can shut off the rest of the page. When it's in a web component, the page doesn't say that the pointer is on that.
+        if (!last) return [...root.querySelectorAll("*")].find(e => shadowOf(e) && hoveredIn(shadowOf(e)))
         const other = last?.labels?.length ? all.filter(e => !e.contains(last)).pop() : null
         return other && [...last.labels].some(label => label.contains(other)) ? other : last
+    }
+
+    // Words can be in an element without a box of its own (display: contents). Then the one around it has the place.
+    function withBox(e) {
+        while (e?.parentElement && !e.matches("a[href]") && e.ownerDocument.defaultView?.getComputedStyle(e).display === "contents") e = e.parentElement
+        return e
     }
 
     // The picture that an area of an image map is on.
@@ -1624,13 +1673,14 @@ const pick = asked => {
     // A header stays where it is when the page is scrolled, and hides what goes under it. So does a box with a question.
     // That one, when on is a part of it. on is what lies on top of e.
     function barOver(e, on) {
-        const own = new Set()
-        for (let a = e; a; a = parentOf(a)) own.add(a)
+        // What a page puts in a web component shows inside the boxes of that.
+        const own = new Set(), out = a => a.assignedSlot || parentOf(a)
+        for (let a = e; a; a = out(a)) own.add(a)
         let solid = false
-        for (let a = on; a && !own.has(a); a = parentOf(a)) {
+        for (let a = on; a && !own.has(a); a = out(a)) {
             const style = a.ownerDocument.defaultView.getComputedStyle(a)
             solid ||= !CLEAR.test(style.backgroundColor)
-            if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
+            if (solid && (/^(?:fixed|sticky)$/.test(style.position) || a.matches("dialog[open], [aria-modal=true]"))) return a
         }
         return null
     }
@@ -1675,7 +1725,7 @@ const pick = asked => {
             return /(?:^|[./])(?:cmp|(?:cookie-?)?consent|privacy-?(?:mgmt|manager|center))(?=[./]|$)|\b(?:trustarc|cookiebot|privacy-mgmt)\./i.test(hostname + pathname)
         } catch (e) { return false }
     }
-    const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law/i
+    const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law|cookie-?information|coi-?(?:banner|overlay)|cmp-(?:app-container|components-modal)/i
     const ASKS = new RegExp(ASKER.source + "|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)(?![-_ ]?page)", "i")
     const COOKIES = /cookie|informasjonskaps|samtykke|consent/i
     const ANSWER = /(?<!\p{L})(?:(?:accept(?:er|era|eren)?|agree|allow|reject|decline|refuse[rz]?|got it|godta|aksepter|avvis|afvis|tillat|godkänn|tillåt)(?!\p{L})|avslå|samtykk|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut)|^ok(?!\p{L})/iu
