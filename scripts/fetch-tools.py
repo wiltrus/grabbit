@@ -158,12 +158,14 @@ def ytdlp(resources):
 def packages(resources, python_exe):
     vendor = resources / "vendor"
     shutil.rmtree(vendor, ignore_errors=True)
+    wanted = {}
+    for name in ("gallery-dl", "yt-dlp"):
+        wanted.update({name + "==" + TOOLS[name]["version"]: TOOLS[name]["sha256"], **TOOLS[name]["extras"]})
     # Pure-Python wheels only, so one copy works on both processor types.
     subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                     "--no-compile", "--target", str(vendor), "--only-binary=:all:", "--platform", "any",
-                    "--implementation", "py", "--python-version", "3.12",
-                    "gallery-dl==" + TOOLS["gallery-dl"]["version"],
-                    "yt-dlp==" + TOOLS["yt-dlp"]["version"]] + TOOLS["yt-dlp"]["extras"], check=True)
+                    "--implementation", "py", "--python-version", "3.12", "--require-hashes", "-r", "/dev/stdin"],
+                   input="".join(f"{package} --hash=sha256:{digest}\n" for package, digest in wanted.items()), text=True, check=True)
     for junk in ("bin", "share"):  # Scripts, man pages and shell completions.
         shutil.rmtree(vendor / junk, ignore_errors=True)
 
