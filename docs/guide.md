@@ -128,6 +128,8 @@ If a grab failed in the last ten minutes, Grabbit asks if you want to include wh
 
 Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), what the pointer was on, and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It never leaves your Mac unless you include a line in a report. Look through it before you paste lines from it yourself.
 
+Does your Mac say that Grabbit is damaged? Then it was opened before the copy was done. Drag it onto **Applications** again and choose **Replace**.
+
 ## Uninstall
 
 Turn off **Start Grabbit when I log in** in Settings, quit Grabbit, move it to the Trash and remove the extension in your browser. To remove its settings too, run this in Terminal:
