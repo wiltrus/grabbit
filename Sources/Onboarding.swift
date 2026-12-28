@@ -24,6 +24,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// Which browsers have the extension right now.
     var findConnected: (@escaping ([String]) -> Void) -> Void = BrowserBridge.connectedBrowsers
+    /// Aside needs no extension.
+    var hasAside = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Lookout.aside) != nil }
     /// Makes Grabbit start at login.
     var startAtLogin: () -> Void = {}
     /// The user has been on the step with "Start Grabbit when I log in", so its check mark counts.
@@ -335,8 +337,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     private func hello() -> NSStackView {
+        // Safari doesn't say what the pointer is on, and with no other browser there is nothing to set up.
         column("Meet Grabbit",
-               "Point at a picture or video in your browser\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
+               (browsers.isEmpty && !points ? "Open a post or video" : "Point at a picture or video") + " in your browser\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
                "down from the menu bar and drop it there.\nIt runs off with the original.", big: true)
     }
 
@@ -490,9 +493,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     /// Without the extension, Grabbit only knows which page is open.
-    private var points: Bool {
-        !linked.isEmpty || NSWorkspace.shared.urlForApplication(withBundleIdentifier: "at.studio.AsideBrowser") != nil
-    }
+    private var points: Bool { !linked.isEmpty || hasAside() }
 
     private func showHint() {
         hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."

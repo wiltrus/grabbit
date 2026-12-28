@@ -391,6 +391,7 @@ welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true
 // Without this, the browsers that are really connected on this Mac would count, and take over the steps.
 var connected: [String] = []
 welcome.findConnected = { $0(connected) }
+welcome.hasAside = { false }
 var logins = 0
 welcome.startAtLogin = { logins += 1 }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
@@ -406,6 +407,7 @@ func tabs(_ window: NSWindow?) -> [String] {
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
 welcome.window?.recalculateKeyViewLoop()  // AppKit does this when a window is shown, and then never again by itself.
+check(shows("Point at a picture or video", in: welcome.window!.contentView), "the welcome says to point, with a browser that can have the extension")
 snap(welcome.window!, "welcome-1-hello")
 welcome.goNext()
 check(tabs(welcome.window) == ["Change…", "Start Grabbit when I log in", "Back", "Continue"], "Tab reaches the buttons of the next step: \(tabs(welcome.window))")
@@ -454,8 +456,12 @@ check(logins == 1, "closing it before being asked doesn't start Grabbit at login
 welcome.browsersToSetUp = { [] }
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .grab], "three steps when Safari is the only browser")
+check(shows("Open a post or video in your browser\nand press", in: welcome.window!.contentView), "and no word about pointing, which Safari doesn't tell about")
+snap(welcome.window!, "welcome-1-hello-safari")
 welcome.goNext()
 welcome.goNext()
+check(shows("Open a post or video in your browser and press", in: welcome.window!.contentView), "nor in the last one")
+snap(welcome.window!, "welcome-4-grab-safari")
 welcome.status("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest.", .note("!"))
 first.record(files: [grabs[1].files[0]], page: grabs[1].page, site: grabs[1].site, account: grabs[1].account)
 wait(0.6)
