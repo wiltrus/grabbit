@@ -1196,8 +1196,10 @@ def already_saved(folder, key, titled=False):
         # Without metadata, prefer the longest plausible post key. A title can have the name of a site in it.
         return titled or not earlier
 
+    # Before 0.9.1, a page that came instead of a film was saved as one. The film itself isn't here then.
+    page = lambda p: p.suffix.lower() in GENERIC_VIDEO and NO_FILM.fullmatch(mime_type(p))
     return sorted(p for p in folder.glob("*_" + key + "_*.*")
-                  if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p))
+                  if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p) and not page(p))
 
 
 # ---------------------------------------------------------------- posts that only partly came through
@@ -1309,7 +1311,8 @@ FAILURES = [
      "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
     ("ratelimit", r"\b503\b|service (?:temporarily )?unavailable",
      "The site has too much to do right now. Try again in a few minutes."),
-    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable",
+    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable|"
+                r"recording is not available",
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
@@ -1320,7 +1323,7 @@ FAILURES = [
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
-    ("unsupported", r"Unsupported URL", "Found nothing to save here. Point at a picture or a video."),
+    ("unsupported", r"Unsupported URL|Unable to extract playlist data", "Found nothing to save here. Point at a picture or a video."),
 ]
 
 
@@ -2592,14 +2595,15 @@ def asks_player(url):
     Returns ("tv2" or "vgtv", the video's number), or None for any other page."""
     u = urlsplit(url)
     host = HOST_PREFIX.sub("", (u.hostname or "").lower())
-    number = re.search(r"/video/(?:[^?]*/)?(\d{4,10})(?:/|$)", u.path)
+    # TV 2 puts a code of ten characters in front of the number in most links.
+    number = re.search(r"/video/(?:[^?]*/)?(?:[0-9A-Za-z]{10}-)?(\d{4,10})(?:/|$)", u.path)
     number = number[1] if number else (parse_qs(u.query).get("id") or [""])[0]
     site = {"tv2.no": "tv2", "vgtv.no": "vgtv", "tv.vg.no": "vgtv"}.get(host)
     return (site, number) if site and re.fullmatch(r"\d{4,10}", number) else None
 
 
 def video_named_by(url):
-    """named_in_page(), for a page on the web, or for what the site's player is told."""
+    """named_in_page(), for a page on the web, or for what the site's player is told. LOCKED when that is all it says."""
     site, number = asks_player(url) or ("", "")
     if site == "tv2":
         return named_in_page(read_page("https://tv2news.play.cf.eu-north-1-prod.vmnd.tv/api/v2/asset/"
@@ -2608,8 +2612,10 @@ def video_named_by(url):
         answer = read_page(f"https://svp.vg.no/svp/api/v1/vgtv/assets/{number}?appName=vgtv-frontend-production")
         try:
             streams = json.loads(answer or "{}")
-            # Videos for subscribers are locked.
-            if "encrypted" not in str(streams.get("streamConfiguration")) and streams["streamUrls"].get("hls"):
+            # Those for subscribers, and some from abroad.
+            if "encrypted" in str(streams.get("streamConfiguration")):
+                return LOCKED
+            if streams["streamUrls"].get("hls"):
                 return named_in_page(json.dumps(streams["streamUrls"]["hls"]), url)
         except (ValueError, KeyError, TypeError, AttributeError):
             pass
@@ -3433,6 +3439,11 @@ def download(post):
         return result(False, NO_FOLDER, reason="folder", **about)
     if post.get("only_sound") and reason in ("unsupported", "nomedia"):
         message = NO_SOUND
+    # On a site Grabbit doesn't know, 401 can also be the answer to anything that isn't a browser.
+    if reason == "login" and post["site"].get("key") == "Web" and "login" != explain(
+            [re.sub(r"\b401\b|unauthorized", "", error, flags=re.I) for error in errors], missing)[0]:
+        reason, message = "refused", ("The site turned Grabbit away, or wants a login. Copy the picture in your browser and "
+                                      "choose Save from Clipboard.")
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
 
@@ -3477,8 +3488,10 @@ def save_link(url):
 
 
 def named_post(page):
-    """The post for the one video a page names, or False."""
+    """The post for the one video a page names, or False. LOCKED when the site says that it is."""
     link = video_named_by(page)
+    if link == LOCKED:
+        return LOCKED
     post = link and (parse(link) or generic(link))
     if not post:
         return False
@@ -3534,6 +3547,8 @@ def save_post(url):
         # yt-dlp doesn't know TV 2, and waits for a server VGTV no longer has.
         first = page and asks_player(page)
         named = named_post(page) if first else None
+        if named == LOCKED:
+            return result(False, LOCKED, reason="drm", page=page, site=post["site"]["name"])
         if named:
             named["about"] = post["about"]
         out = download_alone(named or post)

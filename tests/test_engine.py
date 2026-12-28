@@ -861,15 +861,24 @@ class Streams(unittest.TestCase):
 
     def test_sites_with_an_answer_of_their_own(self):
         self.assertEqual(save.asks_player("https://www.tv2.no/video/sport/knust/20376801"), ("tv2", "20376801"))
+        self.assertEqual(save.asks_player("https://www.tv2.no/video/asset/0AUNgtlh6k-20376814"), ("tv2", "20376814"))
+        self.assertEqual(save.asks_player("https://www.tv2.no/video/sport/knust/0AUNgtlh6k-20376814/"), ("tv2", "20376814"))
         self.assertEqual(save.asks_player("https://tv.vg.no/video/422266"), ("vgtv", "422266"))
         self.assertEqual(save.asks_player("https://www.vgtv.no/video/66279/marte"), ("vgtv", "66279"))
         self.assertEqual(save.asks_player("https://tv.vg.no/dokumentar/rival?id=327249"), ("vgtv", "327249"))
-        for other in ("https://www.tv2.no/nyheter/20376801", "https://www.vg.no/video/422266", "https://tv.vg.no/?id=../1"):
+        for other in ("https://www.tv2.no/nyheter/20376801", "https://www.vg.no/video/422266", "https://tv.vg.no/?id=../1",
+                      "https://www.tv2.no/video/tittel-2026/"):
             self.assertIsNone(save.asks_player(other), other)
         locked = {"streamUrls": {"hls": "https://c.example/a.m3u8"}, "streamConfiguration": {"properties": ["encrypted"]}}
-        for answer, found in ((locked, False), ({**locked, "streamConfiguration": {"properties": []}}, True), ([], False)):
+        for answer, found in ((locked, save.LOCKED), ({**locked, "streamConfiguration": {"properties": []}}, "a.m3u8"), ([], "")):
             with mock.patch.object(save, "read_page", return_value=json.dumps(answer)):
-                self.assertEqual(bool(save.video_named_by("https://tv.vg.no/video/422266")), found)
+                link = save.video_named_by("https://tv.vg.no/video/422266")
+                self.assertTrue(found in link and bool(link) == bool(found), link)
+        # Nothing is wrong with the network then, so nothing else is tried.
+        with mock.patch.object(save, "read_page", return_value=json.dumps(locked)), mock.patch.object(save, "download_alone") as tried:
+            out = save.save_post("https://tv.vg.no/video/422266")
+        self.assertEqual((out["ok"], out["reason"], out["message"]), (False, "drm", save.LOCKED))
+        tried.assert_not_called()
 
 
 class OddPlaylists(unittest.TestCase):
@@ -1469,8 +1478,8 @@ class WhatCame(unittest.TestCase):
     """What a server gives is looked at before Grabbit says that it saved a film."""
     PAGE = "#grabbit-from=" + urllib.parse.quote("https://films.example/spots", safe="")
 
-    def grab(self, root, files, link="https://films.example/story", config=AS_IT_CAME, **more):
-        """files: what yt-dlp leaves, as {name: ffmpeg arguments or bytes}."""
+    def grab(self, root, files, link="https://films.example/story", config=AS_IT_CAME, said="", **more):
+        """files: what yt-dlp leaves, as {name: ffmpeg arguments or bytes}. said: what it says."""
         def run(cmd, tmp, deadline):
             (Path(tmp) / "v").mkdir(exist_ok=True)
             for name, made in files.items() if "yt-dlp" in cmd else ():
@@ -1478,7 +1487,7 @@ class WhatCame(unittest.TestCase):
                     (Path(tmp) / "v" / name).write_bytes(made)
                 else:
                     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, str(Path(tmp) / "v" / name)], check=True)
-            return 0 if "yt-dlp" in cmd else 22, deadline, ""
+            return 0 if "yt-dlp" in cmd and not said else 22, deadline, said if "yt-dlp" in cmd else ""
 
         with mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", config), \
                 mock.patch.object(save, "folder_name", lambda: "Refs"), mock.patch.object(save, "content_type", lambda *a: "text/html"), \
@@ -1496,6 +1505,28 @@ class WhatCame(unittest.TestCase):
         # But macOS doesn't know the films of every camera.
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(self.grab(tmp, {"00001.mp4": b"\0\0\0\x20ftypXAVC\0\0\2\0" + bytes(200)})["ok"])
+
+    def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
+        """0.9.0 did that. The film can still be had, next to it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            film, = map(Path, self.grab(tmp, {"00001.mp4": b"\0film"})["files"])
+            film.write_bytes(b"<!doctype html><title>GIF</title>")
+            again = self.grab(tmp, {"00001.mp4": b"\0film"})
+            self.assertEqual((again["message"][:7], [Path(f).read_bytes() for f in again["files"]]), ("Saved 1", [b"\0film"]))
+            self.assertTrue(film.exists())
+            self.assertEqual(self.grab(tmp, {"00001.mp4": b"\0film"})["message"][:10], "Already in")
+
+    def test_a_site_that_answers_only_browsers(self):
+        """401 without a word about a login, for a photo anyone can see. A login set in Settings is no help there."""
+        for said, reason in (("ERROR: [generic] Unable to download webpage: HTTP Error 401: Unauthorized (caused by <HTTPError 401: Unauthorized>)", "refused"),
+                             ("ERROR: HTTP Error 401: Unauthorized. Sign in to see this", "login")):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
+                answer = self.grab(tmp, {}, said=said)
+                self.assertEqual((answer["ok"], answer["reason"], "wants a login" in answer["message"]), (False, reason, reason == "refused"))
+
+    def test_what_ytdlp_says(self):
+        self.assertEqual(save.explain(["ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available."], [])[0], "missing")
+        self.assertEqual(save.explain(["ERROR: [bbc] c3n0019vj08do: Unable to extract playlist data; please report this issue"], [])[0], "unsupported")
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_what_quicktime_cannot_open_is_put_in_something_it_can(self):

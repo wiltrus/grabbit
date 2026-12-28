@@ -123,6 +123,7 @@ Turn off **Start Grabbit when I log in** in Settings, quit Grabbit, move it to t
 
 ```
 rm -rf "$HOME/Library/Application Support/Grabbit"
-rm -f "$HOME/Library/Application Support/"*/NativeMessagingHosts/no.wiltrus.grabbit.json \
-      "$HOME/Library/Application Support/"*/*/NativeMessagingHosts/no.wiltrus.grabbit.json
+sh -c 'rm -f "$HOME/Library/Application Support/"*/NativeMessagingHosts/no.wiltrus.grabbit.json \
+             "$HOME/Library/Application Support/"*/*/NativeMessagingHosts/no.wiltrus.grabbit.json'
+defaults delete no.wiltrus.grabbit
 ```

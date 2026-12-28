@@ -3,15 +3,14 @@
 # Usage: ./install.sh [folder] [--no-tools]
 #   Without a folder, Grabbit asks in its settings on first launch.
 set -eu
+folder="" tools=""
+for given in "$@"; do
+    if [[ "$given" == "--no-tools" ]]; then tools="--no-tools"; else folder="${${given/#\~/$HOME}:a}"; fi
+done
 cd "${0:A:h}"
-folder="${1:-}"
-folder="${folder/#\~/$HOME}"
 
 # Builds the app for this Mac, with Python, yt-dlp, gallery-dl and ffmpeg inside.
 # Add --no-tools to use the ones already on this Mac instead (faster to build, needs Homebrew).
-tools=""
-[[ "${2:-}" == "--no-tools" || "${1:-}" == "--no-tools" ]] && tools="--no-tools"
-[[ "$folder" == "--no-tools" ]] && folder=""
 
 app="$HOME/Applications/Grabbit.app"
 label=no.wiltrus.grabbit
