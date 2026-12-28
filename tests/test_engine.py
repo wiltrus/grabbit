@@ -158,6 +158,8 @@ class Accounts(unittest.TestCase):
 
     def test_a_page_reader_takes_the_account_from_the_link(self):
         self.assertEqual(save.account_in_link("https://www.threads.com/@natgeo/post/abc"), "natgeo")
+        self.assertEqual(save.account_in_link("https://bsky.app/profile/nytimes.com/post/3n5f6zkhwwn2b"), "nytimes.com")
+        self.assertIsNone(save.account_in_link("https://bsky.app/profile/did:plc:a4pqq234yw7fqbddawjo7y35/post/3n5f6zkhwwn2b"))
         self.assertIsNone(save.account_in_link("https://www.linkedin.com/feed/update/urn:li:activity:1/"))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "load_config", AS_IT_CAME), \

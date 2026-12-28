@@ -1285,8 +1285,8 @@ def account_from(tmp, sub=None):
 
 def account_in_link(url):
     """The account in a link like threads.com/@natgeo/post/abc. A page reader gets no metadata."""
-    m = re.search(r"/@([\w.-]+)(?:@[\w.-]+)?/", urlsplit(url).path)
-    return m[1] if m else None
+    m = re.search(r"/@([\w.-]+)(?:@[\w.-]+)?/|^/profile/([\w-]+\.[\w.-]+)/post/", urlsplit(url).path)  # The last one is Bluesky.
+    return m and (m[1] or m[2])
 
 
 # ---------------------------------------------------------------- file names
