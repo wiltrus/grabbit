@@ -24,7 +24,7 @@ Everything Grabbit does, in detail. The short version is on the [front page](../
 
 Pull the rabbit down from the menu bar. What it can take lights up under it. Let go, and the rabbit runs off with it. Changed your mind? Take it back up to the menu bar, or press Esc.
 
-You get the same file as with ⌃⌥S, in the same browsers. In Safari it takes the page in front.
+You get the same file as with ⌃⌥S, in the same browsers. In Safari, open the picture or video on its own first.
 
 ## What it saves
 
@@ -75,7 +75,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 |---|---|---|
 | Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | What you point at | Once: rabbit → **Settings…** → **Set Up…** |
 | Firefox | What you point at | Rabbit → **Settings…** → **Set Up…** → **Firefox**. Again after each Firefox restart. |
-| Safari | The page in front | None. Your Mac asks once if Grabbit may read Safari's address. |
+| Safari | The page that's open, so open the picture or video on its own first | None. Your Mac asks once if Grabbit may read Safari's address. |
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 

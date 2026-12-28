@@ -68,7 +68,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://gith
 | Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | Once, in the welcome or under **Settings…** → **Set Up…** |
 | Firefox | The same, again after each Firefox restart |
 | Aside | None |
-| Safari | None. It takes the page in front, not what you point at |
+| Safari | None. Open the picture or video on its own first, then press ⌃⌥S |
 | Any other app | None. Copy a link or a picture and choose **Save from Clipboard** |
 
 ## Good to know
