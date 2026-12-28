@@ -16,6 +16,14 @@ func wait(_ seconds: TimeInterval, until done: () -> Bool) {
     while !done() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
 }
 
+// Started by a check further down, as an app of its own that is moved while it's open.
+if CommandLine.arguments.count > 3 {
+    let app = Bundle.main.bundleURL, before = Runtime.stopped
+    try FileManager.default.moveItem(at: app, to: app.deletingLastPathComponent().appendingPathComponent("Moved.app"))
+    print(before + "\n" + Runtime.stopped)
+    exit(0)
+}
+
 // 1. Progress, then the answer.
 var events: [String] = []
 var answer: [String: Any]?
@@ -236,6 +244,23 @@ check(behind == ["https://example.com/post?id=1", "https://example.com/post"] &&
 let day = 86400.0, today = Date()
 check([-8 * day, -1 * day, 365 * day].map { Runtime.isStale(today.addingTimeInterval($0), now: today) } == [true, false, true] && Runtime.isStale(nil),
       "the tools are updated after a week, and after a clock that was wrong")
+
+// Someone who moves Grabbit while it's open has nothing to download again.
+let apps = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-moved-" + UUID().uuidString)
+let contents = apps.appendingPathComponent("Grabbit.app/Contents"), program = contents.appendingPathComponent("MacOS/check")
+try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+try FileManager.default.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[0]), to: program)
+try PropertyListSerialization.data(fromPropertyList: ["CFBundleExecutable": "check", "GrabbitBundledTools": true], format: .xml, options: 0)
+    .write(to: contents.appendingPathComponent("Info.plist"))
+let mover = Process(), said = Pipe()
+mover.executableURL = program
+mover.arguments = [python, script, "move"]
+mover.standardOutput = said
+try mover.run()
+let advice = String(decoding: said.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
+check(advice.count == 2 && advice[0].hasPrefix("Part of Grabbit is missing") && advice[1].hasPrefix("Grabbit was moved"),
+      "a Grabbit that was moved while it was open asks to be opened again: \(advice)")
+try FileManager.default.removeItem(at: apps)
 
 // Settings that couldn't be saved aren't what save.py reads, so someone has to hear about it.
 let shut = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-shut-" + UUID().uuidString)

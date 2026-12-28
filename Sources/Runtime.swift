@@ -5,7 +5,12 @@ import Foundation
 /// source without it uses the Python from Apple's command-line tools.
 enum Runtime {
     static let bundled = Bundle.main.object(forInfoDictionaryKey: "GrabbitBundledTools") as? Bool == true
-    static let reinstall = "Part of Grabbit is missing or damaged. Download Grabbit again and replace the app."
+    /// Nothing is found where it was when someone has moved Grabbit while it's open. All of it is there the next time.
+    static var reinstall: String {
+        FileManager.default.fileExists(atPath: Bundle.main.bundlePath)
+            ? "Part of Grabbit is missing or damaged. Download Grabbit again and replace the app."
+            : "Grabbit was moved while it was open. Quit it, then open it again."
+    }
     /// When save.py ended without an answer. That can happen once, for no reason to do with the app.
     static var stopped: String {
         if !bundled { return "Grabbit couldn't run. Try reopening it." }

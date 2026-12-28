@@ -243,9 +243,14 @@ func button(_ title: String, in view: NSView?) -> NSButton? {
 func shows(_ text: String, in view: NSView?) -> Bool {
     (view as? NSTextField)?.stringValue.hasPrefix(text) == true || view?.subviews.contains { shows(text, in: $0) } == true
 }
+/// What VoiceOver calls a button, for those who don't see the line it's on.
+func spoken(_ title: String) -> String? { button(title, in: settings.window!.contentView)?.accessibilityLabel() }
+check(spoken("⌃⌥S") == "Shortcut: Control-Option-S" && spoken("Choose…") == "Choose the folder to save to" && spoken("Set Up…") == "Set up a browser",
+      "VoiceOver says what the buttons in Settings are for")
 settings.notificationsBlocked = { $0(true) }
 settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()
+check(spoken("Open Page") == "Open the page with the browser’s extensions", "and when one of them does something else")
 snap(settings.window!, "settings-attention")
 check(shows("Turned off for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
 check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView),
@@ -290,6 +295,7 @@ do {
     settings.onChange()
     let more = config.shortcut.withOneMore!, sound = config.shortcut.forSound!
     check(Hotkey.moment.held == more && Hotkey.sound.held == sound, "both are on until someone turns them off")
+    check(News.all.contains { $0.text.contains("press \(sound.display).") }, "the news names the keys this Mac has for the sound")
     check(Hotkey.grab.register(more) == OSStatus(eventHotKeyExistsErr), "and then the keys are taken")
     let first = toggle("Shortcut for the picture a video shows", in: settings.window!.contentView)
     let second = toggle("Shortcut for the sound of a video", in: settings.window!.contentView)
@@ -300,6 +306,7 @@ do {
     first?.performClick(nil)
     second?.performClick(nil)
     check(config.momentShortcut && !config.soundShortcut && Hotkey.moment.held == more && Hotkey.sound.held == nil, "and the other one")
+    check(!News.all.contains { $0.text.contains("⌘") } && News.all.contains { $0.text.contains("Save Sound Only") }, "and then the news names the menu instead")
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey), label: "F19")
     settings.onChange()
     settings.refresh()
@@ -328,6 +335,7 @@ check(pageGrab.credit == "Photo: Kari Nordmann / NTB", "the credit is the page's
 let shortcutButton = button(Config.shared.shortcut.display, in: settings.window!.contentView)
 shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")
+check(spoken("Press Keys…") == "Press the new keys", "and VoiceOver says so")
 shortcutButton?.performClick(nil)
 check(shows("Click the keys to change them.", in: settings.window!.contentView), "another click cancels")
 // With Control held, a key can arrive as a control character. ⇧ makes another character of it.
@@ -387,15 +395,26 @@ var logins = 0
 welcome.startAtLogin = { logins += 1 }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
 let first = History(file: samples.appendingPathComponent("first.json"), grabs: [])
+/// The buttons Tab goes to, in that order, for those who have turned on Keyboard navigation in System Settings.
+func tabs(_ window: NSWindow?) -> [String] {
+    guard let window, var at = window.initialFirstResponder ?? window.contentView else { return [] }
+    window.selectNextKeyView(nil)
+    var ring: [NSView] = []
+    while let next = at.nextKeyView, !ring.contains(next) { ring.append(next); at = next }
+    return ring.compactMap { ($0 as? NSButton)?.isHidden == false ? ($0 as? NSButton)?.title : nil }
+}
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
+welcome.window?.recalculateKeyViewLoop()  // AppKit does this when a window is shown, and then never again by itself.
 snap(welcome.window!, "welcome-1-hello")
 welcome.goNext()
+check(tabs(welcome.window) == ["Change…", "Start Grabbit when I log in", "Back", "Continue"], "Tab reaches the buttons of the next step: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-2-folder")
 welcome.goNext()
 snap(welcome.window!, "welcome-3-browser")
 welcome.goNext()
 check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
+check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-3-guide")
 check(welcome.restartHint?.isHidden == true, "no advice to restart the browser right away")
 welcome.restartHint?.isHidden = false

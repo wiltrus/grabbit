@@ -128,6 +128,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.goBack = { [weak self] in self?.goBack() }
+        // Or Tab only knows the buttons that were there when it opened, not those of the steps after.
+        window.autorecalculatesKeyViewLoop = true
 
         poster = PeekView(rabbitHeight: 186, peek: 0)
         // The edge the rabbit hides behind, as thick as the lines it's drawn with.
