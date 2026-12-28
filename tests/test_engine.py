@@ -136,6 +136,9 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in({"pinner": {"username": "pinfan", "full_name": "Pin Fan"}}), "pinfan")
         self.assertEqual(save.account_in({"owners": [{"username": "studio", "display_name": "Studio"}]}), "studio")
         self.assertEqual(save.account_in({"author": "[deleted]"}), None)
+        # The Internet Archive: an email address goes neither in the file nor in its name.
+        self.assertEqual(save.account_in({"uploader_id": "ola@example.net", "uploader": "ola@example.net", "creator": "Ola Nordmann"}), "Ola Nordmann")
+        self.assertEqual(save.account_in({"uploader_id": "@ola@example.social"}), "@ola@example.social")
         self.assertEqual(save.account_in({"uploader_id": "https://example.com/person", "channel": "person"}), "person")
         self.assertEqual(save.account_in({}), None)
         self.assertEqual(save.account_in(["not", "a", "dict"]), None)

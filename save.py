@@ -1254,7 +1254,7 @@ def account_in(meta):
             continue
         value = " ".join(value.split())
         if (not value or value.isdigit() or value in ("NA", "[deleted]") or "://" in value
-                or re.fullmatch(r"UC[\w-]{22}", value)):
+                or re.fullmatch(r"UC[\w-]{22}|[^@\s]+@[^@\s]+\.\w+", value)):  # The Internet Archive has people's email addresses.
             continue
         return value[:80]
     return None
