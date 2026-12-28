@@ -2017,6 +2017,13 @@ class WhatCame(unittest.TestCase):
                 if codecs[0]:  # The picture is the same, frame by frame.
                     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/{name}"], check=True)
                     self.assertEqual(whole(saved), whole(f"{tmp}/{name}"))
+        for name in ("1.avi", "1.wmv"):  # These don't say when each picture is shown.
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                saved, = self.grab(tmp, {name: film})["files"]
+                pictures = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", saved, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framecrc", "-"],
+                                          capture_output=True, text=True, check=True).stdout
+                times = [int(line.split(",")[2]) for line in pictures.splitlines() if not line.startswith("#")]
+                self.assertEqual((len(times), {b - a for a, b in zip(times, times[1:])}), (25, {times[1] - times[0]}))
         with tempfile.TemporaryDirectory() as tmp:  # "Best available" is whatever came.
             self.assertEqual(Path(self.grab(tmp, {"1.mkv": film}, config=lambda: {**AS_IT_CAME(), "quality": "best"})["files"][0]).suffix, ".mkv")
 

@@ -1918,7 +1918,9 @@ def compatible_copy(path, target):
     audio_args = ["-c:a", "copy"] if all(c == "aac" for c in audio) else ["-c:a", "aac", "-b:a", "320k"]
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
-    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told):  # Only what it comes in has to be another.
+    # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
+    # and copied over, the film jumps back and forth.
+    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
                         *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
                         "-movflags", "+faststart", str(target)], check=True)
