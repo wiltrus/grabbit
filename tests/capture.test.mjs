@@ -953,6 +953,16 @@ test("Any site: on a page that names many videos, the list that was loaded still
     assert.deepEqual(told.streams(told.at("x")), [others[30], mine, ...others.slice(0, 14)])
 })
 
+test("Any site: a video that names its own list is told from others that are just as long", () => {
+    // The last list loaded is most often the one being watched, but not for someone who goes back to an earlier film.
+    const [one, two, last] = ["one.m3u8?key=1&id=2", "two.m3u8", "last.m3u8"].map(name => "https://cdn.example.com/" + name)
+    const page = playing(`<video id=x data-hls="${one.replace("&", "&amp;")}" src="blob:https://example.com/1"></video>
+        <x-player src="${two}" data-more='["${last}"]'><div><video id=y src="blob:https://example.com/2"></video></div></x-player>`,
+        { x: BOX, y: { ...BOX, box: [0, 500, 800, 450] } }, [one, two, last])
+    assert.deepEqual(page.streams(page.at("x")), [one, last, two])
+    assert.deepEqual(page.streams(page.at("y")), [two, last, one])
+})
+
 test("Any site: a locked video says that it is locked, and brings no lists", () => {
     const film = `<video id=x src="blob:https://example.com/1"></video>`, lists = ["https://cdn.example.com/a.mpd"], locked = { ...BOX, key: {} }
     const link = PAGE + FROM + "&grabbit-locked"

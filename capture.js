@@ -689,6 +689,12 @@ const pick = asked => {
                         && u.href.length < 3000 && !AD_PATH.test(u.href)) lists.add(u.href)
                 } catch (e) {}
             }
+            // A video can name its own list in an attribute, or its player can. That one goes first: the page can have
+            // another film just as long.
+            for (let e = video, n = 0; e && n < 8; n++) {
+                for (const a of e.attributes || []) if (/^(?:https:)?\/\/\S+$/.test(a.value)) add(a.value)
+                e = e.parentElement || e.getRootNode?.().host
+            }
             let full = false
             try {
                 // The newest first: the video being watched was most likely the last to start.
