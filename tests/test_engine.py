@@ -1369,8 +1369,9 @@ class PageAgain(unittest.TestCase):
         # The page's player has the video, or says why it can't be had.
         player = {"media": "https://player.example.net/1"}
         self.assertEqual(grab(page, {player["media"]: "Saved the video."}, player=player)[:3], ([page, player["media"]], True, "Saved the video."))
-        # A file that is gone: the page first, and then what the browser can get.
-        self.assertEqual(grab(film, {page: "Saved the video."}, "missing"), ([film, page], True, "Saved the video.", None, None))
+        # A file that is gone, or its server: the page first, and then what the browser can get.
+        for reason in "missing", "network":
+            self.assertEqual(grab(film, {page: "Saved the video."}, reason), ([film, page], True, "Saved the video.", None, None))
         self.assertEqual(grab(film, {}, "missing"), ([film, page], False, "No video here.", "missing", [film, still]))
         self.assertEqual(grab(film, {still: "Saved the picture."}, "drm")[1:4], (True, "No video here. Saved its picture instead.", "still"))
 

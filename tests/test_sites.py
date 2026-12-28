@@ -92,6 +92,8 @@ class Sites(unittest.TestCase):
             "HTTP Error 429: Too Many Requests": "ratelimit",
             "Temporary failure in name resolution": "network",
             "curl: (6) Could not resolve host: example.com": "network",
+            # What it says when a firewall is in the way, or a proxy that isn't running.
+            "curl: (7) Failed to connect to example.com port 443 after 3 ms: Couldn't connect to server": "network",
             # Offline. Vimeo then goes on to gallery-dl, which doesn't know the site.
             "Failed to resolve 'player.vimeo.com' ([Errno 8] nodename nor servname provided, or not known)\n"
             "[gallery-dl][error] Unsupported URL 'https://vimeo.com/1'": "network",

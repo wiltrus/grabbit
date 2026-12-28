@@ -1607,8 +1607,8 @@ FAILURES = [
     ("drm", r"\bDRM\b", LOCKED),
     ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded", NO_ROOM),
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
-    ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host",
-     UNREACHABLE),
+    ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host|"
+                r"failed to connect to", UNREACHABLE),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),
@@ -4548,7 +4548,7 @@ def save_post(url):
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
             other = None if first else named_post(page)
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
-                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing")):
+                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network")):
             # An address the site left behind and no longer serves. Its player has another one.
             other = generic(post["referer"])
         else:
