@@ -4552,11 +4552,13 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             else ["--parallel", "--parallel-max", str(most), "--retry", "1", "--retry-max-time", "14"])
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff"] + pace + ["--connect-timeout", "15",
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G"]
-           + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
-    with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
+           + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{stderr}%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
+    # On stderr, among what went wrong. What curl says on stdout is kept until there is a lot of it, and the bar stands still.
+    with tempfile.TemporaryFile() as told, downloader(cmd, tmp, told, told) as proc:
         while True:
             ended = proc.poll() is not None
-            lines = os.pread(out.fileno(), 1 << 22, 0).decode(errors="replace").split("\n")[:-1]
+            said = os.pread(told.fileno(), 1 << 22, 0).decode(errors="replace")
+            lines = re.findall(r"^\d+ /.*(?=\n)", said, re.M)
             percent = min(100, 100 * (before + len(lines)) // max(total, 1))
             if percent > furthest:  # The next round can find that there are more of them. The bar doesn't go back.
                 furthest = percent
@@ -4565,8 +4567,7 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
                 break
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
-        errors.seek(0)
-        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], errors.read()[-4000:].decode(errors="replace")
+        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
     gave = {urlsplit(links[name]).hostname for name in came}
     missed = {name: link for name, link in links.items() if urlsplit(link).hostname not in gave}
     if missed and not again and NO_ANSWER.search(said):

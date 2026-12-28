@@ -2857,9 +2857,11 @@ class AsBrowser(unittest.TestCase):
             ran.append((how, links))
             for link, name in zip(links, re.findall(r'^output = "(.+)"$', (Path(tmp) / "links").read_text(), re.M)):
                 refused = link == no and (how == "--http1.1" or "never" in ran[0])
-                out.write(f"{22 if refused else 0} {name}\n".encode())
+                # On stdout curl keeps them until the end, and the bar stands still.
+                self.assertEqual(cmd[cmd.index("-w") + 1][:9], "%{stderr}")
+                errors.write(f"{22 if refused else 0} {name}\n".encode())
                 errors.write(b"curl: (22) The requested URL returned error: 403\n" if refused else b"")
-            out.flush()
+            errors.flush()
             yield mock.Mock(poll=lambda: 0)
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", downloader), mock.patch.object(save, "tell"):
@@ -2869,6 +2871,7 @@ class AsBrowser(unittest.TestCase):
             ran[:] = ["never"]
             came, said = save.fetch_pictures({"0": yes, "1": no}, self.PAGE, tmp, 0, 2)
         self.assertEqual((came, ran[1:]), (["0"], [("--http1.1", [yes, no]), ("--http2", [no])]))
+        self.assertEqual(said, "curl: (22) The requested URL returned error: 403\n")  # Only what went wrong.
         self.assertEqual(save.explain([said], [])[0], "refused")
         # In the next round there can be more of them, and the bar still doesn't go back.
         told = []
