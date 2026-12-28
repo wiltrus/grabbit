@@ -1647,7 +1647,8 @@ FAILURES = [
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
-    ("ratelimit", r"error:? 50[024]\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
+    # 520 to 530 are Cloudflare's, for a site it can't get hold of.
+    ("ratelimit", r"error:? 5\d\d\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
      "The site has trouble right now. Try again in a few minutes."),
     ("local", r"from this Mac or your local network",
      "Grabbit only saves from the web, not from this Mac or your local network."),
@@ -4548,7 +4549,7 @@ def save_post(url):
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
             other = None if first else named_post(page)
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
-                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network")):
+                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network", "ratelimit")):
             # An address the site left behind and no longer serves. Its player has another one.
             other = generic(post["referer"])
         else:

@@ -90,6 +90,7 @@ class Sites(unittest.TestCase):
             # A post with only text. Reddit's own address said so, and gallery-dl was then turned away.
             "Found no pictures or videos in this post\nYou've been blocked by network security.": "nomedia",
             "HTTP Error 429: Too Many Requests": "ratelimit",
+            "curl: (22) The requested URL returned error: 522": "ratelimit",
             "Temporary failure in name resolution": "network",
             "curl: (6) Could not resolve host: example.com": "network",
             # What it says when a firewall is in the way, or a proxy that isn't running.
