@@ -389,15 +389,26 @@ var logins = 0
 welcome.startAtLogin = { logins += 1 }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
 let first = History(file: samples.appendingPathComponent("first.json"), grabs: [])
+/// The buttons Tab goes to, in that order, for those who have turned on Keyboard navigation in System Settings.
+func tabs(_ window: NSWindow?) -> [String] {
+    guard let window, var at = window.initialFirstResponder ?? window.contentView else { return [] }
+    window.selectNextKeyView(nil)
+    var ring: [NSView] = []
+    while let next = at.nextKeyView, !ring.contains(next) { ring.append(next); at = next }
+    return ring.compactMap { ($0 as? NSButton)?.isHidden == false ? ($0 as? NSButton)?.title : nil }
+}
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
+welcome.window?.recalculateKeyViewLoop()  // AppKit does this when a window is shown, and then never again by itself.
 snap(welcome.window!, "welcome-1-hello")
 welcome.goNext()
+check(tabs(welcome.window) == ["Change…", "Start Grabbit when I log in", "Back", "Continue"], "Tab reaches the buttons of the next step: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-2-folder")
 welcome.goNext()
 snap(welcome.window!, "welcome-3-browser")
 welcome.goNext()
 check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
+check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-3-guide")
 check(welcome.restartHint?.isHidden == true, "no advice to restart the browser right away")
 welcome.restartHint?.isHidden = false
