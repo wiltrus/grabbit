@@ -9,6 +9,7 @@ Install Grabbit
      Security and click Open Anyway next to Grabbit. The button is
      there for about an hour after you tried to open it.
    - Click Open Anyway once more and type your Mac password.
+   On macOS 13 and 14, click Cancel first and Open last.
 4. Choose where to save your files. You can skip browser setup for now.
 
 Your first grab
