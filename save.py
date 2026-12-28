@@ -481,8 +481,8 @@ def over_http2(cmd):
     return ["--http2" if part == "--http1.1" else part for part in cmd]
 
 
-# What curl says when a server refuses, or takes the question and never answers.
-NO_ANSWER = re.compile(r"curl: \((?:(?:22|56)\) The requested URL returned error: 403|28\) Operation too slow|52\)|56\) Recv failure)")
+# What curl says when a server refuses, or takes the question and never answers, or hangs up in the middle of it.
+NO_ANSWER = re.compile(r"curl: \((?:(?:22|56)\) The requested URL returned error: 403|28\) Operation too slow|52\)|18\)|56\) Recv failure)")
 
 
 def turned_away(cmd, err):
@@ -1033,6 +1033,39 @@ if ask:
 """
 
 
+# When a piece of a film doesn't come, yt-dlp stops, and is asked to go on from there without it. With several pieces at
+# once it gets that wrong, since all of them share one note about how far the film has come. The note then says how many
+# have come, not how many are put together, and those in between are left out without a word. A piece that didn't come can
+# get the name of another one, or close the film while the others are being put in. Here each piece has a note of its own.
+# When going on, yt-dlp also counts from nought again, and on some films that number is part of the lock.
+GO_ON = """
+import types
+try:
+    from yt_dlp.downloader.fragment import FragmentFD as Pieces
+    from yt_dlp.downloader.hls import HlsFD as List
+    start, fetch = List._start_frag_download, Pieces.download_and_append_fragments
+except (ImportError, AttributeError):
+    pass  # A later yt-dlp, which does it in another way.
+else:
+    class Note(dict):
+        def copy(self):
+            return {**self, "fragment_filename_sanitized": None, "dest_stream": types.SimpleNamespace(close=lambda: None)}
+
+    # yt-dlp is updated every week. One that counts in another way still gets every piece.
+    def count(self, note, *args, **more):
+        started = start(self, note, *args, **more)
+        if "fragment_index" in note:
+            note["had"], note["fragment_index"] = note["fragment_index"], 0
+        return started
+
+    def fetch_the_rest(self, note, pieces, *args, **more):
+        had = note.get("had", 0)
+        return fetch(self, Note(note), (x for x in pieces if x.get("frag_index", had + 1) > had), *args, **more)
+
+    List._start_frag_download, Pieces.download_and_append_fragments = count, fetch_the_rest
+"""
+
+
 # YouTube sets a puzzle for each film. Four of the five seconds that takes go to reading YouTube's player, which is the
 # same for days. yt-dlp can keep what it has read, but has that turned off, since nothing takes the old ones away.
 PLAYERS_KEPT = 4  # 5 MB each. YouTube can use a few at the same time.
@@ -1085,7 +1118,7 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 
 
 def package_in(folder, package):
-    more = UNLOCK + UNMARK + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + GO_ON + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -1597,8 +1630,8 @@ FAILURES = [
     ("drm", r"\bDRM\b", LOCKED),
     ("full", r"No space left on device|Failure writing output to destination|Disk quota exceeded", NO_ROOM),
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
-    ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host",
-     UNREACHABLE),
+    ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host|"
+                r"failed to connect to", UNREACHABLE),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),
@@ -1637,12 +1670,13 @@ FAILURES = [
      "The post is gone or unavailable."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
-    ("ratelimit", r"error:? 50[024]\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
+    # 520 to 530 are Cloudflare's, for a site it can't get hold of.
+    ("ratelimit", r"error:? 5\d\d\b|\bInternal Server Error|\bBad Gateway|\bGateway Time-?out",
      "The site has trouble right now. Try again in a few minutes."),
     ("local", r"from this Mac or your local network",
      "Grabbit only saves from the web, not from this Mac or your local network."),
-    ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error)|"
-                r"getaddrinfo|name or service|\bssl\b", UNREACHABLE),
+    ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error|broken)|"
+                r"transfer closed|more expected|getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
@@ -1753,7 +1787,7 @@ def downloader(cmd, tmp, out, errors):
         if proc is not None and proc.poll() is None:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # What macOS says about one that has just ended by itself.
                 pass
             proc.wait()
 
@@ -1780,10 +1814,28 @@ def download_sizes(tmp):
             yield stat.st_ino, stat.st_size
 
 
+def last_answer(answer):
+    """What the server that has the file said. The ones before it sent curl on."""
+    return re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]
+
+
+# How a radio station answers, and a camera that sends one picture after the other.
+NO_END = re.compile(r"^icy-(?:br|name|genre):|^content-type: *multipart/x-mixed-replace", re.I | re.M)
+LIVE = "does not pass filter (!is_live)"  # In the words of yt-dlp, which only sees it for some.
+
+
+def never_ends(answer):
+    """Whether what curl fetches goes on until someone stops it."""
+    with contextlib.suppress(OSError):
+        last = last_answer(answer)
+        return bool(NO_END.search(last)) and not re.search(r"^content-length:", last, re.I | re.M)
+    return False
+
+
 def arrived(answer, file):
     """How much of a file curl has fetched, in percent. Only the server's answer says how large it is, and not all do."""
     try:
-        last = re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]  # The ones before it sent curl on.
+        last = last_answer(answer)
         size = re.search(r"^content-length: *(\d+)", last, re.I | re.M)
         if not size or not re.match(r"HTTP/\S+ 2", last) or re.search(r"^content-encoding:", last, re.I | re.M):
             return None
@@ -1801,6 +1853,8 @@ def run_download(cmd, tmp, deadline):
     can use, so what has arrived is compared with what the server said."""
     if time.monotonic() >= deadline:
         raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS)
+    # curl needs a little longer than that to see that a picture has stopped, and page_main() then goes on with the others.
+    idle = IDLE_SECONDS * (2 if PAGE_RUNNER in cmd else 1)
     file, began = None, time.monotonic()
     if cmd[:2] == ["/usr/bin/curl", "-q"] and cmd.count("-o") == 1:
         answer, file = Path(tmp) / "answer", Path(cmd[cmd.index("-o") + 1])
@@ -1841,13 +1895,15 @@ def run_download(cmd, tmp, deadline):
             for inode, size in download_sizes(tmp):
                 if size > sizes.get(inode, 0):
                     sizes[inode] = size
-                    deadline = time.monotonic() + IDLE_SECONDS
+                    deadline = time.monotonic() + idle
             progress()
             if working:
-                deadline = time.monotonic() + IDLE_SECONDS
+                deadline = time.monotonic() + idle
             if proc.poll() is not None:
                 progress()
                 return proc.returncode, deadline, output()
+            if file and never_ends(answer):
+                return 1, deadline, LIVE
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=output().encode())
@@ -3935,9 +3991,23 @@ LOST_PIECE = r"fragment \d+ not found|No such file or directory: '[^'\n]*-Frag\d
 GAP = "Skipping fragment"
 
 
+def without_it(cmd, err):
+    """How to go on from where it was, without the piece that didn't come. A server that couldn't keep up gets to send one
+    piece at a time, as it does to a browser."""
+    cmd = [x for x in cmd if x != WHOLE]
+    return cmd if re.search(r"HTTP Error 4(?:0\d|10)\b", err) else cmd[:-1] + ["--concurrent-fragments", "1"] + cmd[-1:]
+
+
+def put_together(folder, err):
+    """True when yt-dlp made a film of the pieces that did come. It can still say that it failed, since some didn't."""
+    names = [p.name for p in folder.glob(SHOWN) if "-Frag" not in p.name]
+    return GAP in err and "Postprocessing" not in err and all(re.fullmatch(r"\d+\.\w+", x) for x in names) and names != []
+
+
 # What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
 # it calls films from some cameras application/octet-stream.
 NO_FILM = re.compile(r"text/.+|application/(?:json|xml|pdf|zip|gzip)|inode/x-empty")
+NO_PICTURE = re.compile(r"text/(?:html|xml)|application/(?:json|xml)")
 
 
 def place_in_post(folder):
@@ -4161,6 +4231,8 @@ def download(post):
                         deadline = time.monotonic() + IDLE_SECONDS
                     if not (code and flaky(sub, err) and not any((Path(tmp) / sub).glob(SHOWN))):
                         break
+                if sub == "f" and err == LIVE:  # yt-dlp would fetch it for as long as it's allowed to.
+                    return result(False, explain([err], [])[1], reason="live", **about)
                 if sub == "f" and code == 28 and post.get("referer"):  # It took too long.
                     raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=err.encode())
                 if sub == "s":
@@ -4187,10 +4259,11 @@ def download(post):
                     return {**result(False, "", reason="elsewhere", **about), "elsewhere": (Path(tmp) / ELSEWHERE_FILE).read_text()}
                 # gallery-dl exits non-zero when one file of many fails. Keep what arrived.
                 # Other tools can leave partial intermediate files, so they must succeed.
-                if code and sub != "g":
-                    if sub == "v" and WHOLE in cmd and re.search(LOST_PIECE, err):
-                        # Better with a gap than not at all, when that is said. It goes on from where it was.
-                        commands.insert(at + 1, ([x for x in cmd if x != WHOLE], sub))
+                if code and sub != "g" and not (sub == "v" and put_together(Path(tmp) / "v", err)):
+                    if (sub == "v" and WHOLE in cmd and re.search(LOST_PIECE, err)
+                            and any(p.stat().st_size for p in (Path(tmp) / "v").glob("*.part*"))):
+                        # Better with a gap than not at all, when that is said. It goes on from where it was, if anything came.
+                        commands.insert(at + 1, (without_it(cmd, err), sub))
                     elif sub == "v":  # The next one must not go on from half a video.
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                         # yt-dlp knows some video servers by name, and looks for a page there (Screen9, on DN). This is the list itself.
@@ -4249,6 +4322,10 @@ def download(post):
                 if not files:
                     errors.append("Unsupported URL")
                     continue
+            if sub == "g" and (pages := [p for p in (Path(tmp) / "g").glob(SHOWN) if p.suffix != ".json" and NO_PICTURE.fullmatch(mime_type(p))]):
+                # gallery-dl does the same with pictures, and doesn't say that one is missing.
+                files, code = [p for p in files if p not in pages], code or 1
+                errors.append("Found another kind of file")
             if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
@@ -4391,10 +4468,10 @@ def download(post):
     if cookie_problem:
         errors.insert(0, cookie_problem)
     if post.get("live"):
-        errors.append("does not pass filter (!is_live)")
-    reason, message = explain(errors, missing)
-    if reason == "full" and not ROOT.is_dir():  # curl says the same when the drive is gone.
+        errors.append(LIVE)
+    if not ROOT.is_dir():  # The drive was taken out, and each downloader has its own words for that.
         return result(False, NO_FOLDER, reason="folder", **about)
+    reason, message = explain(errors, missing)
     # A tool that doesn't know the site finds nothing there, and that isn't why. Other sites can cut off all but browsers.
     if reason in ("failed", "unsupported") and post["site"].get("key") != "Web" and re.search(CUT_OFF, "\n".join(errors), re.I):
         reason, message = "network", UNREACHABLE
@@ -4528,7 +4605,7 @@ def save_post(url):
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
             other = None if first else named_post(page)
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
-                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing")):
+                and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network", "ratelimit")):
             # An address the site left behind and no longer serves. Its player has another one.
             other = generic(post["referer"])
         else:
@@ -4557,6 +4634,8 @@ def save_post(url):
     except FileNotFoundError as e:
         if e.filename and Path(e.filename).name in ("ffmpeg", "ffprobe"):
             return result(False, REINSTALL, reason="ffmpeg")
+        if not ROOT.is_dir():
+            raise
         return result(False, "Could not download this post.", reason="failed")
     except OSError as e:
         if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.EDQUOT):

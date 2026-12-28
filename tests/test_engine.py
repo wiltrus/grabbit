@@ -276,6 +276,14 @@ class Progress(unittest.TestCase):
                     child.kill()
                     child.wait()
 
+    def test_cancel_just_as_the_download_ends(self):
+        # macOS then says that Grabbit isn't allowed to stop it. That came instead of the cancel, and the next tool was started.
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(save.Stopped):
+            with save.downloader(["/usr/bin/true"], tmp, None, None) as proc:
+                time.sleep(0.3)
+                proc.poll = lambda: None  # It hadn't ended when Grabbit looked.
+                raise save.Stopped()
+
     def test_cancel_while_reading_the_login(self):
         # Reading cookies can wait for the Keychain, and goes on without them after an error.
         with mock.patch.object(save, "has_cookies", return_value=True), \
@@ -310,6 +318,17 @@ class Progress(unittest.TestCase):
                 # Progress lines alone are not progress: no file grows.
                 save.run_download(["/bin/sh", "-c", "while :; do echo 'GRABBIT-PROGRESS 1'; sleep 0.1; done"],
                                   tmp, time.monotonic() + 0.5)
+
+    def test_a_picture_that_stops_does_not_take_the_others_with_it(self):
+        """The reader of a post's page gives up on it by itself, a little later than for one file alone."""
+        wait = "import time; open('a', 'w').write('x'); time.sleep(0.8)"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 0.5):
+            with self.assertRaises(save.subprocess.TimeoutExpired):
+                save.run_download([sys.executable, "-c", wait], tmp, time.monotonic() + 0.5)
+            Path(tmp, "a").unlink()
+            code, _, _ = save.run_download([sys.executable, "-c", wait, save.PAGE_RUNNER], tmp, time.monotonic() + 0.5)
+            self.assertEqual(code, 0)
+        self.assertIn(save.PAGE_RUNNER, save.page_command("mastodon", "https://mastodon.social/@a/1", "/nowhere", []))
 
     def test_engine_prints_progress_on_stderr_only(self):
         code = ("import importlib.util, sys\n"
@@ -418,6 +437,19 @@ class Results(unittest.TestCase):
         # It only took its time.
         answer, texts, _ = self.shell((first + "mv v/1.part v/1.mp4", "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], answer["message"][:7]), (True, None, "Saved 1"))
+        # yt-dlp says that it failed when a piece didn't come, also after it made a film of the rest.
+        answer, texts, _ = self.shell((gap + "; exit 1", "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"], texts), (True, "partial", ["half\n"]))
+        for left in "mv v/1.mp4 v/1.f1.mp4", 'echo "ERROR: Postprocessing: Conversion failed!" >&2':
+            answer, texts, _ = self.shell((f"{gap}; {left}; exit 1", "v", "x", save.WHOLE), kinds=kinds)
+            self.assertEqual((answer["ok"], texts), (False, []))
+        # Nothing came, and nothing will.
+        nothing = first.replace("echo half >", ": >") + "echo film > v/1.mp4"
+        self.assertFalse(self.shell((nothing, "v", "x", save.WHOLE), kinds=kinds)[0]["ok"])
+        # One that couldn't keep up gets to send them one at a time.
+        cmd = ["yt-dlp", "--concurrent-fragments", "8", save.WHOLE, "link"]
+        self.assertEqual(save.without_it(cmd, "HTTP Error 404: Not Found"), ["yt-dlp", "--concurrent-fragments", "8", "link"])
+        self.assertEqual(save.without_it(cmd, "HTTP Error 503: Busy")[-3:], ["--concurrent-fragments", "1", "link"])
         with mock.patch.object(save, "ytdlp_command", return_value=["yt-dlp"]):
             commands = save.build_commands(save.generic("https://example.com/film"), "/nowhere", {})[0]
         self.assertEqual([save.WHOLE in cmd for cmd, sub in commands if sub == "v"], [True])
@@ -443,8 +475,15 @@ class Results(unittest.TestCase):
         self.assertEqual(self.shell((said, "f"))[0]["reason"], "full")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "drive"
-            folder.mkdir()
-            self.assertEqual(self.shell((f"rm -r '{folder}'; {said}", "f"), folder=folder)[0]["reason"], "folder")
+            for words, sub in (said, "f"), ("echo 'ERROR: unable to write data' >&2; exit 1", "v"):
+                with self.subTest(sub):
+                    folder.mkdir()
+                    self.assertEqual(self.shell((f"rm -r '{folder}'; {words}", sub), folder=folder)[0]["reason"], "folder")
+            # What had come can be gone too, and then the file isn't there.
+            with mock.patch.multiple(save, ROOT=folder, download=mock.Mock(side_effect=FileNotFoundError(2, "No such file", str(folder / "1.mp4")))):
+                self.assertRaises(FileNotFoundError, save.save_post, "https://example.com/film.mp4")
+                folder.mkdir()
+                self.assertEqual(save.save_post("https://example.com/film.mp4")["reason"], "failed")
 
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
@@ -598,8 +637,8 @@ class PartialPosts(unittest.TestCase):
         self.folder = Path(temp.name)
         self.post = save.parse("https://instagram.com/p/abc/")
 
-    def grab(self, numbers, count=None, code=0, day="2026-12-21", error=None):
-        script = "mkdir -p g; "
+    def grab(self, numbers, count=None, code=0, day="2026-12-21", error=None, junk={}):
+        script = "mkdir -p g; " + "".join(f"printf '%s' '{text}' > g/{name}; " for name, text in junk.items())
         if error:
             script += f"echo '{error}' >&2; "
         for n in numbers:
@@ -631,6 +670,18 @@ class PartialPosts(unittest.TestCase):
         self.assertEqual(sorted(whole["files"]), sorted(str(p) for p in self.folder.iterdir()))
         self.assertEqual(sorted(p.stem[-2:] for p in self.folder.iterdir()), ["01", "02", "03", "04", "05"])
         self.assertTrue(self.grab([1], count=5)["message"].startswith("Already in"))
+
+    def test_a_few_words_instead_of_a_picture(self):
+        """Some servers call that a picture, and gallery-dl then does too, or gives it another ending and says nothing."""
+        page, words = "<!doctype html><title>Log in</title><h1>Log in</h1>", '{"error": "expired"}'
+        for junk in ({"2.jpg": words}, {"2.html": page}, {"2.jpg": page}):
+            with self.subTest(junk=junk):
+                out = self.grab([1, 3], count=3, junk=junk)
+                self.assertEqual((out["reason"], out["message"]), ("partial", f"Saved 2 of 3 from Instagram to {self.folder.name}. Grab it again to try the rest."))
+                self.assertEqual(self.saved(), ["picture 1", "picture 3"])
+                self.setUp()
+        self.assertEqual(self.grab([], junk={"1.jpg": words})["reason"], "filetype")
+        self.assertEqual(self.saved(), [])
 
     def test_the_files_have_the_order_of_the_post(self):
         """Facebook's and Instagram's are named by a number that isn't their place."""
@@ -1354,8 +1405,9 @@ class PageAgain(unittest.TestCase):
         # The page's player has the video, or says why it can't be had.
         player = {"media": "https://player.example.net/1"}
         self.assertEqual(grab(page, {player["media"]: "Saved the video."}, player=player)[:3], ([page, player["media"]], True, "Saved the video."))
-        # A file that is gone: the page first, and then what the browser can get.
-        self.assertEqual(grab(film, {page: "Saved the video."}, "missing"), ([film, page], True, "Saved the video.", None, None))
+        # A file that is gone, or its server: the page first, and then what the browser can get.
+        for reason in "missing", "network", "ratelimit":
+            self.assertEqual(grab(film, {page: "Saved the video."}, reason), ([film, page], True, "Saved the video.", None, None))
         self.assertEqual(grab(film, {}, "missing"), ([film, page], False, "No video here.", "missing", [film, still]))
         self.assertEqual(grab(film, {still: "Saved the picture."}, "drm")[1:4], (True, "No video here. Saved its picture instead.", "still"))
 
@@ -1465,6 +1517,46 @@ class PageAgain(unittest.TestCase):
                 threads = [threading.Thread(target=go, args=(n,)) for n in names]
                 [t.start() for t in threads], [t.join() for t in threads]
                 self.assertEqual([w for _, w in order] == ["in", "out", "in", "out"], apart, order)
+
+    def test_a_radio_station_is_a_live_stream(self):
+        """It sends sound for as long as someone listens, as some cameras do with pictures. Fetched, it would go on for three hours."""
+        heads = {"/radio": {"Content-Type": "audio/mpeg", "icy-br": "128"}, "/camera": {"Content-Type": "multipart/x-mixed-replace; boundary=x"},
+                 "/file": {"Content-Type": "audio/mpeg", "icy-name": "Radio", "Content-Length": "40014"}}
+
+        class Station(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                for name, value in heads[self.path].items():
+                    self.send_header(name, value)
+                self.end_headers()
+                with contextlib.suppress(OSError):  # Grabbit hung up.
+                    self.wfile.write(b"ID3\3\0\0\0\0\0\0\xff\xfb\x90\x64")
+                    for _ in range(4 if self.path == "/file" else 100):
+                        self.wfile.write(bytes(10000))
+                        time.sleep(.1)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Station)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        post = save.generic("https://example.com/p1.mp3#grabbit-from=https%3A%2F%2Fexample.com%2F")
+        for path, reason in (("/radio", "live"), ("/camera", "live"), ("/file", None)):
+
+            def commands(post, tmp, config):
+                Path(tmp, "f").mkdir()
+                return [(["/usr/bin/curl", "-q", "-fsS", "-o", tmp + "/f/download", f"http://127.0.0.1:{server.server_port}{path}"], "f"),
+                        (["/bin/sh", "-c", "echo 'ERROR: yt-dlp was asked too' >&2; exit 1"], "v")], []
+
+            with self.subTest(path), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "build_commands", commands), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                began = time.monotonic()
+                answer = save.download(post)
+                self.assertEqual((answer["ok"], answer["reason"], len(list(Path(tmp).iterdir()))), (not reason, reason, 0 if reason else 1), answer)
+                self.assertLess(time.monotonic() - began, 5)
 
     def test_a_live_stream_is_explained(self):
         script = "echo '[download] x does not pass filter (!is_live), skipping ..'"
@@ -2893,6 +2985,7 @@ class AsBrowser(unittest.TestCase):
             "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 8 seconds\n")
         for said, expected in ((no * 2, True), (no + slow, True), (no, False), (no + no.replace("403", "404"), False), ("", False),
                                ("curl: (52) Empty reply from server\ncurl: (56) Recv failure: Connection reset by peer\n", True),
+                               ("curl: (18) transfer closed with 5 bytes remaining to read\n" * 2, True),
                                (no.replace("22", "56") * 2, True), ("curl: (6) Could not resolve host: a\n" * 2, False)):
             self.assertEqual(save.turned_away(cmd, said), expected, said)
 

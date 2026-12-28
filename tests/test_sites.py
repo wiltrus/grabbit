@@ -90,8 +90,15 @@ class Sites(unittest.TestCase):
             # A post with only text. Reddit's own address said so, and gallery-dl was then turned away.
             "Found no pictures or videos in this post\nYou've been blocked by network security.": "nomedia",
             "HTTP Error 429: Too Many Requests": "ratelimit",
+            "curl: (22) The requested URL returned error: 522": "ratelimit",
             "Temporary failure in name resolution": "network",
             "curl: (6) Could not resolve host: example.com": "network",
+            # What it says when a firewall is in the way, or a proxy that isn't running.
+            "curl: (7) Failed to connect to example.com port 443 after 3 ms: Couldn't connect to server": "network",
+            # What curl, yt-dlp and gallery-dl say when it ends in the middle of a file.
+            "curl: (18) transfer closed with 726674 bytes remaining to read": "network",
+            "ERROR: [download] Got error: 443634 bytes read, 1069779 more expected. Giving up after 1 retries": "network",
+            "[downloader.http][warning] ('Connection broken: IncompleteRead(5 bytes read)', IncompleteRead(5 bytes read))": "network",
             # Offline. Vimeo then goes on to gallery-dl, which doesn't know the site.
             "Failed to resolve 'player.vimeo.com' ([Errno 8] nodename nor servname provided, or not known)\n"
             "[gallery-dl][error] Unsupported URL 'https://vimeo.com/1'": "network",
