@@ -104,7 +104,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
 - **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
-- **Updates:** Grabbit checks daily for a new version, and weekly for download fixes. **Check for Updates** and **Update** do it right away.
+- **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. **Check for Updates** and **Update** do it right away.
 
 ## Limits
 
