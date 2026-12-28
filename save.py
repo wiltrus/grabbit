@@ -3573,13 +3573,16 @@ def one_by_gallery(cmd, one, tmp, deadline):
     """Has gallery-dl list the files of a post, and returns (the command for the one that was pointed at, or for all of
     them, and what pick() said, an error and the new deadline)."""
     file = Path(tmp) / "list.json"
+    now = together(cmd)
     for _ in range(2):
-        code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *together(cmd)[:-1], "-j", cmd[-1]],
+        code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *now[:-1], "-j", cmd[-1]],
                                            tmp, deadline)
         parts, wrong = listed_by_gallery(file.read_text(errors="replace"))
         err = "\n".join(filter(None, (err, wrong)))
         if parts or not flaky("g", err):
             break
+        if re.search(OTHER_CODE, err):  # Then as gallery-dl does it by itself.
+            now = cmd
     if not parts:
         return None, ALL, err or "Found no pictures or videos", deadline
     picked = pick(parts, one, tmp)
@@ -3836,13 +3839,17 @@ def pass_check(config, source, again):
     return answer
 
 
+# What Python says when a later gallery-dl, from the weekly update, isn't made the way TOGETHER expects.
+OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import)Error\b"
+
+
 def flaky(sub, err):
     """Failures that often go away on the next try. Facebook answers now and then with a page
     gallery-dl can't read, and crashes on. Vimeo's player page answers 401 for about a third of
     the requests, also for public videos. ArtStation turns one away now and then. And a connection that
     went silent says nothing about the next one."""
     silent = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
-    often = {"g": silent + r"|An unexpected error occurred|Traceback|403 Forbidden\W+for 'https://www\.artstation\.com/",
+    often = {"g": silent + "|" + OTHER_CODE + r"|An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
              "v": silent + r"|Unable to download webpage: HTTP Error 401", "p": silent}
     return sub in often and re.search(often[sub], err) is not None
 

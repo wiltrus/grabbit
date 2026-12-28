@@ -240,6 +240,13 @@ mkdir -p g; '''
     def names(self):
         return {p.name.removeprefix("2026-12-28_IG_DgqSvVqn29N_"): p.read_text() for p in sorted(self.folder.iterdir())}
 
+    def test_a_later_gallery_dl_made_in_another_way(self):
+        # The weekly update can bring one that TOGETHER doesn't fit. By itself it still knows the post.
+        crash = lambda cmd: ["/bin/sh", "-c", "echo \"AttributeError: module 'extractor' has no attribute 'modules'\" >&2; exit 1", *cmd[3:]]
+        with mock.patch.object(save, "together", crash):
+            answer = self.grab(at(self.post, 2, self.pictures[1]))
+        self.assertEqual((answer["ok"], self.names()), (True, {"02.jpg": "file 2"}))
+
     def test_two_and_then_eight_and_then_all(self):
         second = self.grab(at(self.post, 2, self.pictures[1]))
         self.assertEqual((second["message"], second["reason"]), ("Saved 1 from Instagram to Refs", None))
