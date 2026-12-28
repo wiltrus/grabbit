@@ -243,9 +243,14 @@ func button(_ title: String, in view: NSView?) -> NSButton? {
 func shows(_ text: String, in view: NSView?) -> Bool {
     (view as? NSTextField)?.stringValue.hasPrefix(text) == true || view?.subviews.contains { shows(text, in: $0) } == true
 }
+/// What VoiceOver calls a button, for those who don't see the line it's on.
+func spoken(_ title: String) -> String? { button(title, in: settings.window!.contentView)?.accessibilityLabel() }
+check(spoken("⌃⌥S") == "Shortcut: Control-Option-S" && spoken("Choose…") == "Choose the folder to save to" && spoken("Set Up…") == "Set up a browser",
+      "VoiceOver says what the buttons in Settings are for")
 settings.notificationsBlocked = { $0(true) }
 settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()
+check(spoken("Open Page") == "Open the page with the browser’s extensions", "and when one of them does something else")
 snap(settings.window!, "settings-attention")
 check(shows("Turned off for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
 check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView),
@@ -330,6 +335,7 @@ check(pageGrab.credit == "Photo: Kari Nordmann / NTB", "the credit is the page's
 let shortcutButton = button(Config.shared.shortcut.display, in: settings.window!.contentView)
 shortcutButton?.performClick(nil)
 check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: settings.window!.contentView), "a click on the shortcut waits for keys")
+check(spoken("Press Keys…") == "Press the new keys", "and VoiceOver says so")
 shortcutButton?.performClick(nil)
 check(shows("Click the keys to change them.", in: settings.window!.contentView), "another click cancels")
 // With Control held, a key can arrive as a control character. ⇧ makes another character of it.

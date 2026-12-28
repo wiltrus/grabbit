@@ -174,6 +174,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         ])
         groups.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
         groups.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
+        choose.setAccessibilityLabel("Choose the folder to save to")
+        resetButton.setAccessibilityLabel("Reset the shortcut")
         notifyButton.setAccessibilityLabel("Open notification settings")
         momentSwitch.setAccessibilityLabel("Shortcut for the picture a video shows")
         soundSwitch.setAccessibilityLabel("Shortcut for the sound of a video")
@@ -317,6 +319,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 : Notifier.reloadAdvice(old)
             self?.oldBrowser = old.first
             self?.browserButton.title = old.isEmpty ? "Set Up…" : "Open Page"
+            self?.browserButton.setAccessibilityLabel(old.isEmpty ? "Set up a browser" : "Open the page with the browser’s extensions")
             self?.fit()
         }
     }
@@ -358,6 +361,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if recording { refresh(); return }
         recording = true
         shortcutButton.title = "Press Keys…"
+        shortcutButton.setAccessibilityLabel("Press the new keys")
         shortcutNote.stringValue = "Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels."
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.recording else { return event }
@@ -411,6 +415,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         monitor = nil
         shortcutNote.textColor = .secondaryLabelColor
         shortcutButton.title = Config.shared.shortcut.display
+        shortcutButton.setAccessibilityLabel("Shortcut: " + Onboarding.spoken(Config.shared.shortcut))
     }
 
     @objc private func chooseFolder() {
