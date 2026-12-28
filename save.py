@@ -4308,10 +4308,14 @@ def page_links(entries):
     return found
 
 
+furthest = -1  # How many percent of a page's pictures the app has been told about.
+
+
 def fetch_pictures(links, referer, tmp, before, total, again=False):
     """Downloads {name: link} into tmp, some at a time. Returns the names that came, and what went wrong.
     curl gives up on one that stalls by itself, so the others go on. before is how many are done already. again:
     these are from servers that gave nothing the usual way."""
+    global furthest
     for apart in (on_wikimedia, wants_http2):  # Those are asked in their own way.
         some = {name: link for name, link in links.items() if apart(link)}
         if some and len(some) < len(links):
@@ -4330,13 +4334,12 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G"]
            + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
-        shown = None
         while True:
             ended = proc.poll() is not None
             lines = os.pread(out.fileno(), 1 << 22, 0).decode(errors="replace").split("\n")[:-1]
             percent = min(100, 100 * (before + len(lines)) // max(total, 1))
-            if percent != shown:
-                shown = percent
+            if percent > furthest:  # The next round can find that there are more of them. The bar doesn't go back.
+                furthest = percent
                 tell(PROGRESS, str(percent))
             if ended:
                 break
@@ -4428,6 +4431,8 @@ def page_folder(page, title, host):
 def save_page(data):
     """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
     main() gets here by the mode "page" alone, never by a link."""
+    global furthest
+    furthest = -1
     try:
         about = json.loads(data)
         page, title, entries = str(about["page"]), str(about.get("title") or ""), list(about["links"])

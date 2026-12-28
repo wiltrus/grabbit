@@ -2667,6 +2667,13 @@ class AsBrowser(unittest.TestCase):
             came, said = save.fetch_pictures({"0": yes, "1": no}, self.PAGE, tmp, 0, 2)
         self.assertEqual((came, ran[1:]), (["0"], [("--http1.1", [yes, no]), ("--http2", [no])]))
         self.assertEqual(save.explain([said], [])[0], "refused")
+        # In the next round there can be more of them, and the bar still doesn't go back.
+        told = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", downloader), mock.patch.object(save, "furthest", -1), \
+                mock.patch.object(save, "tell", lambda kind, value: told.append(int(value))):
+            for before, total in ((0, 2), (1, 4), (3, 4)):
+                save.fetch_pictures({"0": yes}, self.PAGE, tmp, before, total)
+        self.assertEqual(told, [50, 100])
 
     def test_a_picture_that_does_not_say_so(self):
         """The server isn't asked first. And a web page is not the picture, so nothing is taken from it: the browser is next."""
