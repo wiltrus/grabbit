@@ -47,7 +47,7 @@ lipo -create -output "$APP/Contents/MacOS/grabbit-host" $host_parts
 
 echo "▸ Resources"
 RES=$APP/Contents/Resources
-cp save.py capture.js LICENSE THIRD_PARTY_NOTICES.md "$RES/"
+cp save.py guard.py capture.js LICENSE THIRD_PARTY_NOTICES.md "$RES/"
 cp -R sites "$RES/sites"
 cp -R assets/news "$RES/news"  # The films about what is new, made by scripts/news.sh.
 /usr/bin/python3 -I scripts/build-extension.py "$RES/extension" >/dev/null

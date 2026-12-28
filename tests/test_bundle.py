@@ -1,5 +1,6 @@
 """The DMG must not rely on the build machine's download tools."""
 import importlib.util
+import re
 import shutil
 import tempfile
 import time
@@ -39,6 +40,13 @@ class Bundle(unittest.TestCase):
             (folder / "vendor" / package / "version.py").write_text(f"__version__ = '{version}'\n")
         if solver and folder != self.app:
             shutil.copytree(self.app / "vendor/yt_dlp_ejs", folder / "vendor/yt_dlp_ejs", dirs_exist_ok=True)
+
+    def test_the_app_has_every_file_of_the_engine(self):
+        copied = re.search(r"^cp (.+) \"\$RES/\"$", (ROOT / "scripts/build-app.sh").read_text(), re.M)[1].split()
+        self.assertLessEqual({path.name for path in ROOT.glob("*.py")} | {"capture.js"}, set(copied))
+        self.make_vendor(self.app, "2026.12.12")
+        for command in (save.ytdlp_command(), save.gallery_command()):
+            self.assertIn(str(self.app / "guard.py"), command[3])
 
     def test_local_runtime_with_bundled_and_updated_downloader(self):
         self.make_vendor(self.app, "2026.12.12")
