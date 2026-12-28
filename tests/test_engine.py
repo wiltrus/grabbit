@@ -1604,12 +1604,30 @@ HTTPAdapter.send = send
             with self.subTest(early=early, gone=gone), tempfile.TemporaryDirectory() as tmp:
                 told = ["-o", "early=https://i.pinimg.com/originals/" + early] if early else []
                 run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(self.PINTEREST + save.TOGETHER), str(vendor), "--config-ignore",
-                                      "-D", tmp + "/out", *told, "https://www.pinterest.com/pin/5/"], capture_output=True, text=True,
+                                      "-D", tmp + "/out", *told, "https://www.pinterest.com/pin/5/"], capture_output=True, text=True, cwd=tmp,
                                      env={"HOME": tmp, "ASKED": tmp + "/asked", "GONE": gone})
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual([p.read_bytes() == picture for p in Path(tmp, "out").iterdir()], [True])  # To the last byte.
                 said = Path(tmp, "asked").read_text().splitlines()
                 self.assertEqual([x[:len(y)] for x, y in zip(said, order, strict=True)], order)
+
+    def test_a_picture_that_comes_slowly_is_waited_for(self):
+        """What comes early must be seen coming, or it is taken for a server that says nothing."""
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "gallery_dl").is_dir():
+            self.skipTest("only with the Python and the gallery-dl inside Grabbit")
+        slow = self.PINTEREST.replace("io.BytesIO(body or b\"no\")", "Slow(body or b\"no\")") + """
+class Slow(io.BytesIO):
+    def read(self, size=-1):
+        if len(self.getvalue()) > 1 << 20: time.sleep(0.1)
+        return super().read(size)
+"""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 2), \
+                mock.patch.dict(os.environ, {"HOME": tmp, "ASKED": tmp + "/asked", "GONE": "-"}):
+            code, _, err = save.run_download([sys.executable, "-IB", "-c", save.guarded(slow + save.TOGETHER), str(vendor), "--config-ignore", "-D", tmp + "/out",
+                                              "-o", "early=https://i.pinimg.com/originals/a.png", "https://www.pinterest.com/pin/5/"], tmp, time.monotonic() + 2)
+            self.assertEqual((code, [p.name for p in Path(tmp, "out").iterdir()]), (0, ["pinterest_5.png"]), err)
+            self.assertEqual(Path(tmp, "asked").read_text().count("asked a.png"), 1)
 
     def test_which_picture_from_pinterest_comes_early(self):
         link, own = "https://www.pinterest.com/pin/5/", "https://i.pinimg.com/originals/ab/cd/ef/x.png"
