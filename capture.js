@@ -1442,9 +1442,11 @@ const pick = asked => {
 
         // Web components keep their content in a shadow root, where :hover on the page only finds the
         // component itself. Goes to the element inside, and tries each component on the way out.
-        function anywhere(element, pageAllowed) {
-            const outer = element
-            for (let inner = element, root; (root = shadowOf(inner));) {
+        function anywhere(pointed, pageAllowed) {
+            // One without a box of its own can still have the picture inside.
+            const outer = withBox(pointed)
+            let element = outer
+            for (let inner = pointed, root; (root = shadowOf(inner));) {
                 inner = inside(root)
                 if (inner) element = withBox(inner)
             }
@@ -1632,7 +1634,7 @@ const pick = asked => {
         // Inside the frame of a cookie box. The page around it says so as well, when it knows that the pointer is there.
         if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
-        let found = post || anywhere(withBox(pointed), !site)
+        let found = post || anywhere(pointed, !site)
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.

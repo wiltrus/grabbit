@@ -611,6 +611,9 @@ test("Any site: a picture inside a web component", () => {
     const find = shadow.querySelectorAll.bind(shadow)
     shadow.querySelectorAll = s => find(s === ":hover:not(x-none)" ? "img" : s)
     assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
+    // The component itself often has no box.
+    host.style.display = "contents"
+    assert.equal(resolve(sites, location, document, host), "https://example.com/inside.jpg" + FROM)
 })
 
 test("TikTok: a grid item, and the For You feed, which only names the video's id", () => {
