@@ -336,6 +336,18 @@ mkdir -p g; '''
         self.grab(self.post + "?img_index=3", ON)
         self.assertEqual(len(self.names()), 10)
 
+    def test_a_number_the_post_does_not_go_to(self):
+        """Then it is about all of it, and that isn't saved once more when it's here."""
+        said = [self.grab(self.post + "?img_index=12")["message"] for _ in range(2)]
+        self.assertEqual((said, len(self.names())), (["Saved 10 from Instagram to Refs", "Already in Refs"], 10))
+
+    def test_the_song_of_a_post_is_saved_once(self):
+        """The only sound there is, so it is saved whichever of the pictures is pointed at."""
+        files = [*self.pictures[:3], "https://scontent.cdninstagram.com/v/t39/a_song_from_the_radio.m4a"]
+        with mock.patch.object(save, "sound_in", return_value=True), mock.patch.object(save, "just_sound", lambda path, *_: path):
+            said = [self.grab(at(self.post, n, files[n - 1]), files=files, mode="sound")["message"] for n in (2, 2, 3)]
+        self.assertEqual((said, len(self.names())), (["Saved the sound from Instagram to Refs"] + ["Already in Refs"] * 2, 1))
+
     def test_a_link_without_a_number_is_the_post(self):
         self.grab(self.post)
         self.assertEqual(len(self.names()), 10)

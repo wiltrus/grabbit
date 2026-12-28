@@ -4077,6 +4077,8 @@ def download(post):
                         return cant_tell()
                     if picked != ALL and picked["here"]:
                         return already([numbered[picked["number"]]])
+                    if cmd and picked == ALL and whole:
+                        return already(existing)
                     if cmd is None:
                         errors.append(err)
                         continue
