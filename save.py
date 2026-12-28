@@ -3683,7 +3683,7 @@ def pick(parts, one, tmp):
     if one.get("sound"):
         if not videos and len(shown) < len(parts):
             return ALL
-        number = videos.index(shown[at]) + 1 if shown[at] in videos else at + 1
+        number = videos.index(shown[at]) + 1 if shown[at] in videos else 0  # A picture has none, and isn't here either.
     else:
         number = at + 1
     others = set().union(*(parts[i]["names"] for i in shown if i != shown[at]))

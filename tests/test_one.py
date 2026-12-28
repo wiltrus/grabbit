@@ -391,6 +391,16 @@ mkdir -p g; '''
         self.assertEqual((answer["reason"], answer["message"]), ("nosound", save.NO_SOUND))
         self.assertEqual(self.names(), {})
 
+    def test_only_the_sound_of_a_picture_next_to_saved_ones(self):
+        """The sounds are numbered by the videos, so number two isn't about picture two."""
+        for n in (1, 2):
+            (self.folder / f"2026-12-28_IG_DgqSvVqn29N_Sound_{n:02}.m4a").write_text(f"sound {n}")
+        files = self.pictures[:2] + [f"https://scontent.cdninstagram.com/o1/v/t2/f2/m86/A{n}QOh7hjCy3nXw5vHsZ{n}.mp4" for n in (1, 2)]
+        answer = self.grab(at(self.post, 2, files[1]), files=files, mode="sound")
+        self.assertEqual((answer["reason"], answer["message"]), ("nosound", save.NO_SOUND))
+        answer = self.grab(at(self.post, 4, files[3], video=True), files=files, mode="sound")
+        self.assertEqual((answer["message"], [Path(f).name[-6:] for f in answer["files"]]), ("Already in Refs", ["02.m4a"]))
+
     def test_when_nobody_can_tell_it_is_the_picture_itself(self):
         """The picture under the pointer, and neither another one nor the whole post."""
         alone, save_generic = [], save.generic
