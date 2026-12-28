@@ -1509,3 +1509,10 @@ test("One of a post: on the words it is the only picture that shows, and otherwi
 test("One of a post: a site with only one in a post gives the link as it was", () => {
     assert.deepEqual(one("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "<video id=x poster='https://i.ytimg.com/a.jpg'></video>", { x: BIG }, "x"), { post: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" })
 })
+
+test("One of a post: on a list of posts, a video that is in none of them gives no half a link", () => {
+    const { window } = new JSDOM(`<video id=x poster="https://i.pinimg.com/a.jpg" width=300 height=500></video>`, { url: "https://www.pinterest.com/ideas/" })
+    const x = window.document.querySelector("#x")
+    x.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 500, width: 300, height: 500 })
+    assert.equal(resolve(sites, window.location, window.document, x, { one: true }), "")
+})

@@ -1575,7 +1575,7 @@ const pick = asked => {
         }
         const shown = !post && taken || pointed
         let part = null
-        try { part = task?.one && site?.several && found === post && pointed ? partAt() : null } catch (e) {}
+        try { part = task?.one && site?.several && post && found === post && pointed ? partAt() : null } catch (e) {}
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
         // Grabbit has drawn a ring around it already when it was let go there. The rest of the post stays out of it when only
         // this one is saved.
@@ -1584,7 +1584,7 @@ const pick = asked => {
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
         const about = told ? saidAbout(shown, own) : ""
-        if (task?.one && site?.several && own === post) {
+        if (task?.one && site?.several && post && own === post) {
             let one = ""
             try { one = pointed ? oneOf(post, part) : "" } catch (e) {}  // Then it's the whole post.
             return one ? post + FROM + encodeURIComponent(post) + one : post
