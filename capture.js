@@ -1680,7 +1680,7 @@ const pick = asked => {
         for (let a = on; a && !own.has(a); a = out(a)) {
             const style = a.ownerDocument.defaultView.getComputedStyle(a)
             solid ||= !CLEAR.test(style.backgroundColor)
-            if (solid && /^(?:fixed|sticky)$/.test(style.position)) return a
+            if (solid && (/^(?:fixed|sticky)$/.test(style.position) || a.matches("dialog[open], [aria-modal=true]"))) return a
         }
         return null
     }

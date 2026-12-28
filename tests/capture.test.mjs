@@ -1584,3 +1584,10 @@ test("One of a post: on a list of posts, a video that is in none of them gives n
     x.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 500, width: 300, height: 500 })
     assert.equal(resolve(sites, window.location, window.document, x, { one: true }), "")
 })
+
+test("Any site: a box that says it shuts off the page isn't the video behind it, also when it isn't fixed", () => {
+    const boxed = says => layered(`<video id=film src="/film.mp4"></video><div ${says} style="position: relative"><div style="background: rgb(255, 255, 255)"><span id=words>Words</span></div></div>`,
+        { film: [0, 0, 400, 300], words: [20, 100, 350, 80] }).at("words")
+    assert.equal(boxed("aria-modal=true"), "")
+    assert.match(boxed(""), /film\.mp4/, "without that, it's a caption")
+})
