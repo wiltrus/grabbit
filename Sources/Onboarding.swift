@@ -37,6 +37,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private var startedAt = Date()
     private var observer: NSObjectProtocol?
     private var celebrated: Grab?
+    /// What Grabbit said when not all of the first grab came the way it should.
+    private var remark: String?
     private var poll: Timer?
 
     private var poster: PeekView!
@@ -107,7 +109,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         // Safari needs nothing, so without another browser there's nothing to ask about.
         steps = onlySetup ? [.browser] : browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
         index = 0
-        celebrated = nil
+        (celebrated, remark) = (nil, nil)
         startedAt = Date()
         build()
         render()
@@ -219,7 +221,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let peeks: [Step: CGFloat] = [.hello: 0.95, .folder: 0.74, .browser: 0.56, .grab: 0.36]
         let happy = step == .grab ? celebrated != nil : step == .browser && guideDone
         poster.move(to: happy ? 0.95 : guiding ? 0.4 : peeks[step]!, pop: happy)
-        poster.cheering = happy
+        poster.cheering = happy && (step != .grab || remark == nil)
         showButtons()
         dots.current = index
         if let forward {
@@ -504,7 +506,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
         }
         picture.setAccessibilityLabel(grab.title)
         let folder = grab.urls.first?.deletingLastPathComponent().lastPathComponent ?? "Grabbit"
-        let stack = column("Clean getaway!", "It’s in the \(folder) folder.\nClick the rabbit and choose Recent to find it again.", [picture])
+        picture.whole = remark == nil
+        let stack = column(remark == nil ? "Clean getaway!" : "Not bad for a first try!",
+                           remark ?? "It’s in the \(folder) folder.\nClick the rabbit and choose Recent to find it again.", [picture])
         stack.setCustomSpacing(16, after: stack.arrangedSubviews[1])
         return stack
     }
@@ -519,10 +523,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     /// What Grabbit is doing, or why a grab didn't work, while the last step waits for one.
-    func status(_ message: String, failed: Bool) {
-        guard window != nil, step == .grab, celebrated == nil else { return }
+    func status(_ message: String, _ mark: MenuBarRabbit.Mark = .none) {
+        guard window != nil, celebrated == nil else { return }
+        remark = mark == .note("!") ? message : nil
+        guard step == .grab else { return }
         hint.stringValue = message
-        hint.textColor = failed ? .labelColor : .secondaryLabelColor
+        hint.textColor = mark == .failed ? .labelColor : .secondaryLabelColor
     }
 
     private func refreshFolder() {
@@ -884,6 +890,7 @@ private final class KeyCap: NSView {
 private final class CaughtView: NSView {
     private let picture = CALayer()
     private let mark = NSImageView()
+    var whole = true { didSet { mark.isHidden = !whole } }
     private var fitted = NSSize(width: 144, height: 108) { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
 
     init() {

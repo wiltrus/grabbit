@@ -83,7 +83,7 @@ func showProgress() {
     status = message
     refreshStatus()
     item.button?.toolTip = message
-    Onboarding.shared.status(message, failed: false)
+    Onboarding.shared.status(message)
 }
 
 /// Shows a message in the menu and a mark on the icon.
@@ -96,14 +96,14 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
     refreshStatus()
     item.button?.toolTip = message
     item.button?.setAccessibilityValue(message)
-    if mark == .saved || mark == .failed {
+    if [.saved, .failed, .note("!")].contains(mark) {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         // Two in a row should both move.
         rabbit.show(.none)
     }
     rabbit.show(mark)
-    Onboarding.shared.status(message, failed: mark == .failed)
+    Onboarding.shared.status(message, mark)
     // Whatever is being worked on says so itself when it's done.
     if case .busy = mark { return }
     markHeldUntil = Date().addingTimeInterval(1.2)
@@ -684,7 +684,7 @@ class Actions: NSObject {
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
         show([joke, message].compactMap { $0 }.joined(separator: " "),
-             !ok ? .failed : ["partial", "first", "still"].contains(reason) ? .note("!") : .saved)
+             !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved)
         if ok {
             History.shared.record(files: files,
                                   page: page,

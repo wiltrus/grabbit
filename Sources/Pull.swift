@@ -295,7 +295,7 @@ final class Pull: NSObject, NSDraggingSource {
 
     private func speak(_ place: CGPoint) {
         guard below(place) > 30 else { return heist.say(nil) }
-        if let thing = over?.thing { return heist.say("Let go to grab the \(thing.kind)") }
+        if let thing = over?.thing { return heist.say("Let go to grab " + (alone(thing) ? "this one" : "the \(thing.kind)")) }
         let window = lookout?.window(at: place), page = safari(window)
         heist.light(page)
         if page != nil {
@@ -330,9 +330,12 @@ final class Pull: NSObject, NSDraggingSource {
         min(thing.box.width, thing.box.height) < 48 && lookout?.speed ?? 0 > 200
     }
 
+    /// With "Save every picture in a post" off, it only takes the one it's over.
+    private func alone(_ thing: Lookout.Thing) -> Bool { thing.kind == "post" && !Config.shared.wholePosts }
+
     private func target(_ thing: Lookout.Thing) -> Heist.Target {
         let symbols = ["video": "play.fill", "sound": "waveform", "post": "text.below.photo"]
-        return Heist.Target(key: thing.key, box: thing.box, round: thing.round, behind: thing.behind, note: "IOU 1 \(thing.kind)",
+        return Heist.Target(key: thing.key, box: thing.box, round: thing.round, behind: thing.behind, note: alone(thing) ? "IOU 1" : "IOU 1 \(thing.kind)",
                             symbol: symbols[thing.kind] ?? "photo")
     }
 
