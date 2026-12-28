@@ -1609,6 +1609,18 @@ class Tumblr(unittest.TestCase):
         done, left, _, asked = self.read(self.URL, tumblr_page([self.YOUTUBE]))
         self.assertEqual((done, left["elsewhere"], asked), (1, self.YOUTUBE["url"], 1))
 
+    def test_page_main_was_sent_to_a_login_page(self):
+        """Threads and LinkedIn do that also when the post is gone, so it can't be said that it has no pictures."""
+        for reader, url, landed in (("threads", "https://www.threads.com/@nasa/post/AAAAAAAAAAA", "https://www.threads.com/login/"),
+                                    ("linkedin", "https://www.linkedin.com/feed/update/urn:li:activity:7000000000000000000/",
+                                     "https://www.linkedin.com/signup/cold-join?session_redirect=https%3A%2F%2Fwww%2Elinkedin%2Ecom%2Ffeed")):
+            for landed, reason in ((landed, "hidden"), (url, "nomedia")):
+                with self.subTest(landed), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save.time, "sleep"), \
+                        mock.patch.object(save, "page_as_it_comes", lambda *_: (None, f"<html></html>\n200 {landed}", 0, "")), \
+                        mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+                    self.assertEqual(save.page_main([reader, url, tmp + "/p"]), 1)
+                    self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
+
     def test_page_main_only_uses_the_login_when_it_must(self):
         done, _, said, asked = self.read("https://www.tumblr.com/login_required/nasa", "<html></html>")
         self.assertEqual((done, asked, save.explain([said], [])[0]), (1, 1, "login"))

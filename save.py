@@ -1481,14 +1481,19 @@ FAILURES = [
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     ("blocked", r"blocked by network security",
      "Reddit is turning Grabbit away. In Grabbit's settings, pick the browser you're logged in to Reddit with."),
+    # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
+    ("hidden", r"The site only answered with its login page", "The post is gone, or only for those who are logged in."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
-    ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
+    ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age|log into an account",
      "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
     ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy",
      "The site doesn't show this in the country you are in."),
-    ("private", r"private|members only|only available to|not available in your",
+    ("private", r"private|members.only|protected by a password|only available to|not available in your",
      "This post is private or not available to you."),
+    # Said about the post itself. What comes after it is from a tool that knew less.
+    ("missing", r"Requested post not available|Video not available, status code|^\[\w+\]\[error\] HttpError: '404 Not Found' for",
+     "The post is gone or unavailable."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
@@ -1537,7 +1542,7 @@ def explain(errors, missing_tools):
     text = re.sub(r"https?://[^\s'\"<>]+", lambda m: "log in" if LOGIN_PAGE.search(m[0]) else "", text)
     text = re.sub(LOST_PIECE + "|ffprobe not found", "", text)
     for reason, pattern, message in FAILURES:
-        if re.search(pattern, text, re.I):
+        if re.search(pattern, text, re.I | re.M):
             return reason, message
     if said := SAID.search(text):
         words = textwrap.shorten(re.sub(r"<[^>]*>", " ", said[2]).strip(". "), 140, placeholder="…")
@@ -3353,6 +3358,8 @@ WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
 LOGIN_FIRST = re.compile(r"login_required|blog_auth")
+# And Threads and LinkedIn, also for one that is gone.
+SENT_AWAY = re.compile(r"https://www\.(?:threads\.(?:com|net)/login|linkedin\.com/(?:signup|login|authwall|uas/login))\b")
 # For a post with several: what a page may show of each one instead of the file, like the still of a video. In the same order.
 STILLS = {"threads": lambda text, url: [images for videos, images in threads_items(text, url)],
           "mastodon": lambda text, url: [[item["preview_url"]] if isinstance(item.get("preview_url"), str) else []
@@ -3411,6 +3418,9 @@ def page_main(args):
             return 1
         if LOGIN_FIRST.search(landed):
             print("The site wants you to log in to see this", file=sys.stderr)
+            return 1
+        if not login and SENT_AWAY.match(landed):
+            print("The site only answered with its login page", file=sys.stderr)
             return 1
         page.write_text(text)
         try:

@@ -1855,6 +1855,20 @@ class WhatCame(unittest.TestCase):
         self.assertEqual(save.explain(["ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available."], [])[0], "missing")
         self.assertEqual(save.explain(["ERROR: [bbc] c3n0019vj08do: Unable to extract playlist data; please report this issue"], [])[0], "unsupported")
         self.assertEqual(save.explain(["ERROR: [Tumblr] 837046255090810881: No video could be found in this post"], [])[0], "unsupported")
+        # What was wrong with the post itself counts, and not what the next tool then says. All of these are from real links.
+        for reason, *said in (
+                ("missing", "ERROR: [TikTok] 7000000000000000000: Your IP address is blocked from accessing this post",
+                 "[tiktok][error] https://www.tiktok.com/@nasa/video/7000000000000000000: Requested post not available\n"
+                 "[tiktok][info] No results for https://www.tiktok.com/@nasa/video/7000000000000000000"),
+                ("missing", "[behance][error] HttpError: '404 Not Found' for 'https://www.behance.net/gallery/999999999/a'",
+                 "ERROR: [generic] 999999999: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)"),
+                ("missing", "ERROR: [TikTok] 1: Video not available, status code 10204"),
+                ("login", "ERROR: [TikTok] 1: You do not have permission to view this post. Log into an account that has access"),
+                ("private", "ERROR: [youtube] a: Join this channel to get access to members-only content like this video, and other exclusive perks."),
+                ("private", "ERROR: [vimeo] 1: This video is protected by a password, use the --video-password option"),
+                ("nomedia", "[twitter][info] No results for https://x.com/a/status/1", "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found")):
+            with self.subTest(said[0]):
+                self.assertEqual(save.explain(said, [])[0], reason)
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_what_quicktime_cannot_open_is_put_in_something_it_can(self):
