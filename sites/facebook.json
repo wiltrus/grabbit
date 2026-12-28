@@ -1,6 +1,7 @@
 {
   "name": "Facebook",
   "key": "FB",
+  "several": true,
   "download": {
     "methods": ["gallery", "video"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]

@@ -1,6 +1,7 @@
 {
   "name": "Bluesky",
   "key": "Bluesky",
+  "several": true,
   "download": {
     "methods": ["gallery", "page", "video"],
     "page": "bluesky",
