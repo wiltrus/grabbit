@@ -910,7 +910,9 @@ const pick = asked => {
         // Whether the background is drawn in its own size, or much smaller than the element. In a link over all of a picture
         // that is an arrow at the edge, or a magnifying glass.
         function isSmallOn(element) {
-            const { backgroundImage, backgroundRepeat, backgroundSize = "" } = styleOf(element) || {}, r = element.getBoundingClientRect()
+            const { backgroundImage, backgroundPosition, backgroundRepeat, backgroundSize = "" } = styleOf(element) || {}, r = element.getBoundingClientRect()
+            // One that starts at the corner or outside is the large picture, that a shop moves along with the pointer.
+            if (/^-\S+px|px -\S+px$|^0px 0px$/.test(backgroundPosition)) return false
             const [width, height = width] = /^[\d.]+px(?: [\d.]+px)?$/.test(backgroundSize) ? backgroundSize.split(" ").map(parseFloat) : /^(?:auto(?: auto)?)?$/.test(backgroundSize) ? [0] : []
             return /url\(/.test(backgroundImage) && backgroundRepeat === "no-repeat" && width * 2 < r.width && height * 2 < r.height
         }

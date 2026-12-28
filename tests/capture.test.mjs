@@ -1672,6 +1672,13 @@ test("Any site: a sign in its own size, in a link over all of a picture", () => 
     for (const picture of ["cover", "100%", "520px 600px"]) {
         assert.equal(at(`background-image: url(/other.jpg); background-repeat: no-repeat; background-size: ${picture}`), "https://example.com/other.jpg", picture)
     }
+    // So is the large picture that shops move around on top of the small one (ElevateZoom, Magnify).
+    for (const place of ["-600px -750px", "0px 0px", "40px -750px"]) {
+        assert.equal(at(`background-image: url(/large.jpg); background-repeat: no-repeat; background-position: ${place}`), "https://example.com/large.jpg", place)
+    }
+    for (const place of ["100% 48%", "center", "12px 12px"]) {
+        assert.equal(at(`background-image: url(/next.png); background-repeat: no-repeat; background-position: ${place}`), "https://example.com/photo.jpg", place)
+    }
     // And with nothing under it, it is what was pointed at.
     assert.equal(layered(`<a id=link style="background-image: url(/logo.png); background-repeat: no-repeat"></a>`, { link: [0, 0, 300, 100] }).at("link"), "https://example.com/logo.png")
 })
