@@ -2061,6 +2061,7 @@ class ToolUpdate(unittest.TestCase):
         if "pip" not in cmd:  # Whether the new tools start.
             return self.run(cmd, **kwargs)
         self.assertGreater(kwargs["timeout"], 0)
+        self.assertIn("--no-cache-dir", cmd)  # It would stay in the home folder when Grabbit goes.
         target = Path(cmd[cmd.index("--target") + 1])
         self.installed.append(cmd[cmd.index("--target") + 2:])
         for package in ("yt_dlp", "gallery_dl", "yt_dlp-2027.1.2.dist-info"):
