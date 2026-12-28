@@ -30,7 +30,7 @@ You get the same file as with ⌃⌥S, in the same browsers. In Safari, open the
 
 Any website: point at a picture, a video or an SVG drawing and that file is saved, at the largest size Grabbit can find. A YouTube or Vimeo player inside an article works too.
 
-On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Programmes on NRK TV are saved whole.
+On Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation the whole post is saved, with every picture of a carousel. If only some of them come through, Grabbit says so, and grabbing the post again tries the rest. Want only one of the pictures? Turn off **Save every picture in a post** in [Settings](#settings). Programmes on NRK TV are saved whole.
 
 Pictures keep full resolution. Video is saved as H.264 MP4, so it opens in Premiere and QuickTime. Old films too, like the AVI and OGV files on Wikipedia and the Internet Archive.
 
@@ -96,6 +96,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
+- **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
 - **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default.
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.

@@ -82,7 +82,7 @@ HOST_PREFIX = re.compile(r"^(?:www|mobile|old|new|m)\.")
 # ---------------------------------------------------------------- configuration
 
 def load_config():
-    config = {"folder": "~/Documents/Grabbit", "quality": "compatible"}
+    config = {"folder": "~/Documents/Grabbit", "quality": "compatible", "wholePosts": True}
     try:
         saved = json.loads((SUPPORT / "config.json").read_text())
         config.update(saved if isinstance(saved, dict) else {})
@@ -146,6 +146,7 @@ def check_site(site):
         re.compile(rule["host"]), re.compile(rule["url"])
         if not isinstance(rule["canonical"] + rule["id"], str):
             raise TypeError
+    re.compile(site.get("place", ""))
     for link in [*site.get("short", []), *site.get("many", [])]:
         re.compile(link["host"]), re.compile(link["url"])
 
@@ -1353,6 +1354,11 @@ def another_stream(post, existing):
         links, whole, _ = matching_streams(post["streams"], post["length"], post["media"], folder)
     mark = whole and not links[0].startswith("/") and stream_mark(links[0])
     return mark if mark and mark not in known else None
+
+
+def number_of(path):
+    """The number at the end of a saved file's name."""
+    return int(path.stem.rsplit("_", 1)[1])
 
 
 def expected_files(tmp, sub):
@@ -2892,6 +2898,11 @@ def linkedin_video(text, content_url):
 def threads_media(text, url):
     """Threads puts the post into its page as JSON, with each picture in several sizes and each
     video in several qualities. A carousel holds the pictures and videos of a post."""
+    return [videos or images for videos, images in threads_items(text, url)]
+
+
+def threads_items(text, url):
+    """(The links of the video, those of the picture) for each of them. A video has its still as the picture."""
     m = re.search(r"/post/([\w-]+)", urlsplit(url).path)
     code = m[1] if m else ""
     for data in page_json(text, '"' + code + '"'):
@@ -2903,7 +2914,7 @@ def threads_media(text, url):
                 videos = by_size(item.get("video_versions") or [])
                 images = by_size((item.get("image_versions2") or {}).get("candidates") or [])
                 if videos or images:
-                    found.append(videos or images)
+                    found.append((videos, images))
             return found
     return []
 
@@ -3257,27 +3268,37 @@ WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
 LOGIN_FIRST = re.compile(r"login_required|blog_auth")
+# For a post with several: what a page may show of each one instead of the file, like the still of a video. In the same order.
+STILLS = {"threads": lambda text, url: [images for videos, images in threads_items(text, url)],
+          "mastodon": lambda text, url: [[item["preview_url"]] if isinstance(item.get("preview_url"), str) else []
+                                         for item in json.loads(text).get("media_attachments") or []
+                                         if any(isinstance(item.get(k), str) for k in ("url", "remote_url"))]}
 PAGE_RUNNER = ("import importlib.util, sys; "
                "spec = importlib.util.spec_from_file_location('grabbit_save', sys.argv[1]); "
                "save = importlib.util.module_from_spec(spec); spec.loader.exec_module(save); "
                "sys.exit(save.page_main(sys.argv[2:]))")
 
 
-def page_command(reader, url, folder, jar):
+def page_command(reader, url, folder, jar, one=None):
     """Runs page_main in its own process, so it can be stopped and watched like the downloaders.
-    -B: a compiled save.py inside the app would break its signature."""
-    return [sys.executable, "-IB", "-c", PAGE_RUNNER, str(Path(__file__).resolve()), reader, url, folder] + jar
+    -B: a compiled save.py inside the app would break its signature. one: see asked_one()."""
+    return ([sys.executable, "-IB", "-c", PAGE_RUNNER, str(Path(__file__).resolve()), reader, url, folder] + jar
+            + ([json.dumps(one)] if one else []))
 
 
 def page_main(args):
     """Reads a post's page and saves what it names into a folder. Arguments: the reader, the link,
     the folder, then a cookies.txt if there is one. The caller makes that file, since this process
-    can be killed and would leave the login behind. Errors go to stderr, for explain()."""
-    reader, folder, jar = args[0], Path(args[2]), args[3:]
+    can be killed and would leave the login behind. Errors go to stderr, for explain(). Last, which one
+    of them it is about, as JSON, when it isn't all."""
+    reader, folder, jar = args[0], Path(args[2]), [x for x in args[3:] if not x.startswith("{")]
+    one = next((json.loads(x) for x in args[3:] if x.startswith("{")), None)
     url = args[1].partition("#")[0]
     read, login = PAGES[reader]
-    if login == "later" and jar and (not page_main(args[:3]) or (folder.parent / ELSEWHERE_FILE).exists()):
-        return 0 if any(folder.glob(SHOWN)) else 1
+    if login == "later" and jar:
+        done = page_main([x for x in args if x not in jar])
+        if not done or (folder.parent / ELSEWHERE_FILE).exists():
+            return done
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
     address = page_address(reader, url)
@@ -3325,19 +3346,193 @@ def page_main(args):
     if reader in PAGE_WORDS:
         with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError):  # The files are what counts.
             (folder.parent / WORDS_FILE).write_text(json.dumps(PAGE_WORDS[reader](text, url)))
+    wanted = range(1, len(items) + 1)
+    if one:
+        stills = STILLS[reader](text, url) if reader in STILLS else []
+        parts = [part_of(links + (stills[i] if len(stills) == len(items) else [])) for i, links in enumerate(items)]
+        picked = pick(parts, one, folder.parent)
+        if picked != ALL:
+            wanted = [picked["at"]] if picked and not picked["here"] else []
+            if not wanted:
+                return 0
 
-    def fetch(number, links):
+    def fetch(number):
         target = folder / f"{number:03}"
-        for link in links:
+        for link in items[number - 1]:
             if link.startswith("https://") and subprocess.run(file_command(link, url, target)).returncode == 0:
                 return True
             target.unlink(missing_ok=True)
         return False
 
     with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
-        saved = sum(pool.map(fetch, range(1, len(items) + 1), items))
+        saved = sum(pool.map(fetch, wanted))
     name_by_type(folder)
     return 0 if saved else 1
+
+
+# ---------------------------------------------------------------- one from a post
+
+# With "Save every picture in a post" off (config.json "wholePosts"), only what was pointed at is saved. capture.js says
+# what that is after the post's own address: #grabbit-from=<the post>&grabbit-one=<its place, when the page tells>
+# &grabbit-image=<the picture, as the page shows it>, and &grabbit-video for a video.
+POINTED = re.compile(r"&grabbit-one(?:=(\d{1,3}))?(?=&|$)")
+# A file saved that way has this note, with the names its picture goes by, and PARTIAL as well: the rest of the post isn't here.
+ALONE = "no.wiltrus.grabbit.one"
+PICKED = "one.json"  # What pick() found out, for download().
+ALL = "all"
+CANT_TELL = "Grabbit couldn't tell which one of the post that is. Open the post itself, and point at it there."
+
+
+def asked_one(url, site):
+    """Which one of a post it is about: {"place", "shown", "video"}. None for all of it, as when the setting is on, or
+    nothing was pointed at. A link can say it too: a site file has the pattern for its number under "place"."""
+    if load_config().get("wholePosts") is not False or not site.get("several"):
+        return None
+    link, _, extras = url.partition(FROM_PAGE)
+    said = POINTED.search(extras)
+    if not said and "place" in site:
+        said = re.search(site["place"], link.split("#")[0])
+        extras = ""
+    if not said:
+        return None
+    return {"place": int(said[1] or 0), "shown": shown_picture(url) if extras else None,
+            "video": "&grabbit-video" in extras or not extras and "/video" in said[0], "pointed": bool(extras)}
+
+
+def names_in(links):
+    """What tells a picture from others in the addresses of it. A site has it in many sizes, and the name of the file,
+    or a long number on the way to it, is the same in all of them."""
+    found = set()
+    for link in links:
+        u = urlsplit(link)
+        # ArtStation and Mastodon write the number 105035100 as 105/035/100.
+        path = re.sub(r"(?<=\d)/(?=\d{3}/)", "", unquote(u.path)) + "/" + "".join(parse_qs(u.query).get("cid", []))  # Bluesky.
+        for name in re.findall(r"[\w-]{8,}", path):
+            found.add(name)
+            # Reddit puts the title in front of it in some.
+            found.update(x for x in re.findall(r"[^\W_]{10,}", name) if re.search(r"\d", x) and re.search(r"[a-z]", x, re.I))
+    return found
+
+
+def part_of(links, kind=None):
+    """One of a post's pictures or videos, for pick(): its names, and what it is."""
+    return {"names": names_in(links), "kind": kind or next(filter(None, (media_kind(urlsplit(x).path) for x in links)), "image")}
+
+
+def which(parts, one):
+    """The one of these that was pointed at, counted from 0, or None when that can't be told. The picture itself is the
+    surest, and only by a name that none of the others has. Then its place in the post."""
+    if len(parts) == 1:
+        return 0
+    own = names_in([one["shown"]]) if one["shown"] else set()
+    found = [i for i, part in enumerate(parts) if own & part["names"].difference(*(x["names"] for x in parts if x is not part))]
+    if len(found) == 1:
+        return found[0]
+    videos = [i for i, part in enumerate(parts) if part["kind"] == "video"]
+    at = one["place"] - 1
+    if 0 <= at < len(parts) and (not one["video"] or not videos or at in videos):
+        return at
+    return videos[0] if one["video"] and len(videos) == 1 else None
+
+
+def pick(parts, one, tmp):
+    """Finds the one that was pointed at, and writes it to PICKED: which it is ("at", from 1), the number its file gets,
+    the names of its picture, and whether it's here already. ALL when it is about the whole post after all, and None
+    when nobody knows. Music isn't a part of the post, but it can be all the sound there is."""
+    (Path(tmp) / PICKED).unlink(missing_ok=True)
+    shown = [i for i, part in enumerate(parts) if part["kind"] != "audio"]
+    at = which([parts[i] for i in shown], one) if shown else None
+    if at is None:
+        # A link can have a number that the post doesn't go to.
+        return ALL if not one["pointed"] or not shown else None
+    videos = [i for i in shown if parts[i]["kind"] == "video"]
+    if one.get("sound"):
+        if not videos and len(shown) < len(parts):
+            return ALL
+        number = videos.index(shown[at]) + 1 if shown[at] in videos else at + 1
+    else:
+        number = at + 1
+    others = set().union(*(parts[i]["names"] for i in shown if i != shown[at]))
+    picked = {"at": shown[at] + 1, "number": number, "names": sorted(parts[shown[at]]["names"] - others), "of": len(shown),
+              "here": number in one.get("here", [])}
+    (Path(tmp) / PICKED).write_text(json.dumps(picked))
+    return picked
+
+
+def picked_in(tmp):
+    try:
+        return json.loads((Path(tmp) / PICKED).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def listed_by_gallery(text):
+    """The parts of a post in what gallery-dl -j wrote: [3, <link>, <what is known about it>] for each file. And what
+    went wrong, which it only writes there, as [-1, {"error", "message"}], and not to stderr."""
+    try:
+        said = json.loads(text)
+        files = [x for x in said if x[0] == 3]
+        errors = [f"[error] {x[1].get('error')}: {x[1].get('message')}" for x in said if x[0] == -1]
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return [], ""
+    parts = []
+    for _, link, meta in files:
+        extension = "." + str(meta.get("extension") or "").lower()
+        kind = "video" if link.startswith("ytdl:") else "audio" if extension in SOUND else media_kind("x" + extension)
+        # Instagram has the still of a video there.
+        parts.append(part_of([link.removeprefix("ytdl:")] + [x for x in meta.values() if isinstance(x, str) and x.startswith("https://")], kind))
+    return parts, "\n".join(errors)
+
+
+def one_by_gallery(cmd, one, tmp, deadline):
+    """Has gallery-dl list the files of a post, and returns (the command for the one that was pointed at, or for all of
+    them, and what pick() said, an error and the new deadline)."""
+    file = Path(tmp) / "list.json"
+    for _ in range(2):
+        code, deadline, err = run_download(["/bin/sh", "-c", 'file=$1; shift; exec "$@" > "$file"', "sh", str(file), *cmd[:-1], "-j", cmd[-1]],
+                                           tmp, deadline)
+        parts, wrong = listed_by_gallery(file.read_text(errors="replace"))
+        err = "\n".join(filter(None, (err, wrong)))
+        if parts or not flaky("g", err):
+            break
+    if not parts:
+        return None, ALL, err or "Found no pictures or videos", deadline
+    picked = pick(parts, one, tmp)
+    return cmd if picked == ALL or not picked else cmd[:-1] + ["--range", str(picked["at"]), cmd[-1]], picked, err, deadline
+
+
+# What yt-dlp knows about the videos it took, to tell which is which.
+VIDEOS_FILE = "videos.json"
+VIDEOS_ARGS = ["--print-to-file", "video:%(.{thumbnail,playlist_index})j", VIDEOS_FILE]
+
+
+def one_by_ytdlp(files, one, tmp, sure):
+    """The one of these videos that was pointed at, or None. yt-dlp only knows of the videos in a post, and doesn't say
+    where in it they are. sure: it is for this kind of post, and not only for what gallery-dl can't get."""
+    if len(files) == 1 and (sure or one["video"]):
+        return files[0]
+    try:
+        about = [json.loads(line) for line in (Path(tmp) / VIDEOS_FILE).read_text().splitlines()]
+    except (OSError, ValueError):
+        about = []
+    if len(files) == 1 or len(about) != len(files):
+        return None
+    # Its place isn't known here, only the still.
+    at = which([part_of([str(x.get("thumbnail"))], "video") for x in about], {**one, "place": 0})
+    return None if at is None else files[at]
+
+
+def shown_alone(post, out):
+    """The picture under the pointer, as from any other page, when it can't be told which one of the post it is."""
+    one = post["one"]
+    if ONLY_SOUND or not one["shown"] or one["video"] and media_kind(urlsplit(one["shown"]).path) != "video":
+        return out
+    link = one["shown"] + FROM_PAGE + quote(post["source"], safe="") + ("" if one["video"] else EXTRA + "picture")
+    alone = generic(link)
+    out = download_alone(alone)
+    if not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(alone, link)):
+        out["ask"] = links
+    return out
 
 
 def build_commands(post, tmp, config):
@@ -3401,7 +3596,7 @@ def build_commands(post, tmp, config):
                 continue
             jar = cookie_args(config, post["source"])[1:] if PAGES[reader][1] else []
             shown = SHOWN_PICTURE + quote(post["on_page"], safe="") if post.get("on_page") else ""
-            commands.append((page_command(reader, post["source"] + (FROM_PAGE + shown if shown else ""), tmp + "/p", jar), "p"))
+            commands.append((page_command(reader, post["source"] + (FROM_PAGE + shown if shown else ""), tmp + "/p", jar, post.get("one")), "p"))
         elif method in ("video", "stream"):
             ytdlp = ytdlp_command()
             if ytdlp is None:
@@ -3575,8 +3770,18 @@ def download(post):
         key += "_" + another
         existing = already_saved(ROOT, key, titled=bool(post.get("only_sound")))
     notes = {p: note(p, "-p") for p in existing}
-    if existing and not any(notes.values()):
-        return result(True, f"Already in {folder_name()}", existing, **about)
+    alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
+    already = lambda files: result(True, f"Already in {folder_name()}", files, **about)
+    one, whole = post.get("one"), bool(existing) and not any(notes.values())
+    if one:
+        own = names_in([one["shown"]]) if one["shown"] else set()
+        if there := [p for p, names in alone.items() if own & set((names or "").split())]:
+            return already(there)
+        # Only these are known to have the number they have in the post.
+        numbered = {number_of(p): p for p in existing if whole or alone[p]}
+        one = post["one"] = {**one, "sound": bool(post.get("only_sound")), "here": sorted(numbered)}
+    elif whole:
+        return already(existing)
     config = load_config()
     errors = []
     sweep()
@@ -3595,6 +3800,9 @@ def download(post):
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
         only_sound = post.get("only_sound")
         wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
+        cant_tell = lambda: result(False, CANT_TELL, reason="which", **about)
+        if one and one["video"] and facebook and len({sub for _, sub in commands}) > 1:
+            return cant_tell()  # Its pictures and its videos are fetched apart, and nothing says which video it is.
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
@@ -3602,6 +3810,17 @@ def download(post):
             # Whatever answered before this, this one gets its own time to start.
             deadline = max(deadline, time.monotonic() + (START_SECONDS if sub in ("g", "v", "p") else IDLE_SECONDS))
             try:
+                if one and sub == "g":
+                    cmd, picked, err, deadline = one_by_gallery(cmd, one, tmp, deadline)
+                    if picked is None:
+                        return cant_tell()
+                    if picked != ALL and picked["here"]:
+                        return already([numbered[picked["number"]]])
+                    if cmd is None:
+                        errors.append(err)
+                        continue
+                if one and sub == "v":
+                    cmd = cmd[:-1] + VIDEOS_ARGS + cmd[-1:]
                 if http2 and sub in ("s", "f"):
                     cmd = over_http2(cmd)
                 for attempt in range(3):
@@ -3624,7 +3843,7 @@ def download(post):
                         def again():
                             jar = cookie_args(config, source)[1:]
                             reader = post["site"]["download"]["page"]
-                            code, _, err = run_download(page_command(reader, source, tmp + "/p", jar), tmp,
+                            code, _, err = run_download(page_command(reader, source, tmp + "/p", jar, one), tmp,
                                                         time.monotonic() + 2 * IDLE_SECONDS)
                             return code, err
 
@@ -3732,11 +3951,24 @@ def download(post):
                               else "Found another kind of file")
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
                 continue
+            picked = picked_in(tmp) if one and sub in ("g", "p") else None
+            if one and sub == "p" and not code and not files:
+                return already([numbered[picked["number"]]]) if picked else cant_tell()
+            if one and sub == "v" and files:
+                video = one_by_ytdlp(files, one, tmp, commands[0][1] == "v")
+                if not video:
+                    if one["shown"]:
+                        return cant_tell()
+                    shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                    continue
+                files, picked = [video], {"number": one["place"] or 1, "names": [], "of": 1 if len(files) == 1 else 0}
             silent = [p for p in files if p.suffix.lower() in GENERIC_IMAGE or not sound_in(p)] if only_sound else []
             if silent:  # Pictures in the same post, and videos without sound.
                 files = [p for p in files if p not in silent]
                 if not files:
                     errors.append("Found no sound")
+                    if picked and all(p.suffix.lower() in GENERIC_IMAGE for p in silent):
+                        break  # A picture was pointed at. The next one would find the sound of something else.
                     for p in silent:  # The next one must not go on from this one.
                         p.unlink()
                     continue
@@ -3744,14 +3976,25 @@ def download(post):
                 account = account_from(tmp, sub) or (account_in_link(source) if sub == "p" else None)
                 # Files that are here from last time, when only part of the post came through.
                 prints = {p: fingerprint(p) for p in files}
-                files = [p for p in files if prints[p] not in notes.values()]
+                # The number each has in the post, when some were saved one by one. A page reader names its files by it.
+                sure = sub == "p" and not only_sound or sub == "g" and code == 0 and not only_sound
+                numbers = {}
+                if picked or any(alone.values()):
+                    place = place_in_post(Path(tmp) / sub)
+                    for i, p in enumerate(files, 1):
+                        numbers[p] = (picked["number"] if picked else int(p.stem) if sub == "p" and not only_sound
+                                      else place(p)[0] if code and place(p)[0] < math.inf else i)
+                taken = {number_of(p) for p in existing if alone[p]} if sure and not picked else ()
+                if picked and (there := [p for p in existing if notes[p] == prints[files[0]]]):
+                    return already(there)
+                files = [p for p in files if prints[p] not in notes.values() and numbers.get(p) not in taken]
                 total = len(existing) + len(files)
                 expected = max(0, expected_files(tmp, sub) - len(silent))
                 # gallery-dl's count includes parts it skips on purpose, such as embeds. Only an error
                 # means something is missing. A page reader exits 0 as long as one file came.
                 failed = code != 0 or sub == "p"
                 gaps = sub == "v" and GAP in err
-                partial = gaps or failed and (total < expected if expected else code != 0)
+                partial = gaps or not picked and failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 ready, original, known = [], False, known_about(post, tmp, sub, files, account)
@@ -3776,17 +4019,23 @@ def download(post):
                     titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
                 if config.get("details") is not False:
                     write_in(details)
+                # The rest of the post can come later. Not when this is all there is, or was here and has been thrown away.
+                apart = picked and picked["of"] != 1 and not whole
                 for p, downloaded in zip(ready, map(prints.get, files)):
-                    if partial:
+                    if partial or apart:
                         note(p, "-w", downloaded)
+                    if apart:
+                        note(p, "-w", " ".join(picked["names"]) or "-", name=ALONE)
                     if post.get("moment"):
                         note(p, "-w", post["moment"], name=ORIGINAL)
                     if post.get("stream") == cmd[-1]:
                         note(p, "-w", stream_mark(cmd[-1]), name=STREAM)
                 saved = []
-                number = max((int(p.stem.rsplit("_", 1)[1]) for p in existing), default=0)
+                number = last = max(map(number_of, existing), default=0)
                 with defer_stop(committing=True):
-                    for p, title in zip(ready, titles):
+                    for p, title, came in zip(ready, titles, files):
+                        if came in numbers:  # Unless another one has it already.
+                            number = numbers[came] - 1 if numbers[came] not in map(number_of, existing) else max(last, *numbers.values(), picked["of"] if picked else 0)
                         # On a case-insensitive volume, IG_Abc and IG_abc can collide.
                         while True:
                             number += 1
@@ -3796,10 +4045,18 @@ def download(post):
                                 break
                         saved.append(dest)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
-                    if not partial:
+                    if not partial and not picked:
                         for p, noted in notes.items():
                             if noted:
                                 note(p, "-d")
+                            if alone[p]:
+                                note(p, "-d", name=ALONE)
+                if picked:
+                    existing, total = [], 1
+                elif any(alone.values()):
+                    existing, new, saved = sorted(existing + saved, key=number_of), saved, []
+                    if not new and not partial:
+                        return already(existing)
                 if partial:
                     count = f"{total} of {expected}" if expected else str(total)
                     missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
@@ -3916,6 +4173,8 @@ def save_post(url):
             post["embedded"] = split_page(url)[1]
         if post and "page" in post["methods"]:
             post["on_page"] = shown_picture(url)
+        if post and (one := asked_one(url, post["site"])):
+            post["one"] = one
         if not post and is_local(urlsplit(split_page(url)[0]).hostname):
             return result(False, "Grabbit only saves from the web, not from this Mac or your local network.",
                           reason="local")
@@ -3942,6 +4201,8 @@ def save_post(url):
         out = download_alone(named or post)
         if link := out.pop("elsewhere", None):
             return save_post(link)
+        if out["reason"] == "which":
+            return shown_alone(post, out)
         if named:
             other = None
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):

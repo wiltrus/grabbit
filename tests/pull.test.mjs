@@ -822,3 +822,15 @@ test("Aside: the shortcut doesn't take the page behind a private window", async 
         [here, used, { closed: true }, "GRABBIT-UNREADABLE"], [null, none, {}, ""], [both, null, {}, ""], [both, [{ active: true }], {}, ""],
     ]) assert.equal(await said(front, tabs, how), expected, JSON.stringify([front, tabs, how]))
 })
+
+test("let go on a picture in a post, the link says which one, for when only that one is to be saved", () => {
+    const { window, drag } = page(`<body id=body><img id=x src="https://files.mastodon.social/a/42fe06f0e16a1403.jpeg"></body>`,
+        { body: [0, 0, 1000, 800], x: [0, 0, 600, 600] }, "https://mastodon.social/@Gargron/117836567239385294")
+    const mastodon = JSON.parse(readFileSync(root + "sites/mastodon.json", "utf8")), post = "https://mastodon.social/@Gargron/117836567239385294"
+    window.document.elementsFromPoint = (x, y) => [window.document.elementFromPoint(x, y)]
+    window.pull("a", [mastodon])
+    drag("dragover", 200, 200)
+    drag("drop", 200, 200)
+    assert.equal(window.grabbitGot().link, post + "#grabbit-from=" + encodeURIComponent(post) + "&grabbit-one&grabbit-image="
+        + encodeURIComponent("https://files.mastodon.social/a/42fe06f0e16a1403.jpeg"))
+})

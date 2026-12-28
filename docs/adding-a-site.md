@@ -43,6 +43,8 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `download.soundArgs` | Extra yt-dlp arguments for **Save Sound Only**. TikTok lists the song a video uses as a sound of its own, without what is said in the video, so there Grabbit takes the sound out of the video. |
 | `short` | Short links and share links that lead to a post, such as `pin.it/…`: a list of `{ "host": …, "url": … }`, matched like the rules below. Grabbit asks where they lead first, and then uses the rules. |
 | `at` | How a link to the post says where in the video to start, with `$1` for the seconds: `&t=$1s` on YouTube. **Save Video Frame** saves that link with the picture. |
+| `several` | `true` when a post can hold several pictures. With **Save every picture in a post** off, only the one under the pointer is saved. Without this the site always gives the whole post. |
+| `place` | How a link to the post says which one it is about, with the number as group 1: `[?&]img_index=(\\d+)` on Instagram. |
 | `many` | Pages with many posts, such as a profile or a playlist: a list like `short`. When someone pastes one, Grabbit asks them to open the post they want instead of taking the first one. |
 
 ### `rules`
@@ -69,7 +71,7 @@ When you press the shortcut, Grabbit looks at the page you're on, in this order:
 3. The post container ("card") under the pointer. `cards` are CSS selectors for it. Inside the card, `cardAttribute` (an attribute holding the link) is tried, then each of `links`.
 4. The open page.
 
-A `links` entry is a CSS selector, or `{ "sel": "...", "up": "a" }` to take the closest `a` around the match. Set `singleLinkInCard` to `true` to save only when the card holds exactly one post link (used for Instagram).
+A `links` entry is a CSS selector, or `{ "sel": "...", "up": "a" }` to take the closest `a` around the match. Set `singleLinkInCard` to `true` to save only when the card holds exactly one post link (used for Instagram). `slides` is the element around each picture of a carousel, for a site that moves them sideways with `translateX`: then its place in the post can be counted.
 
 A `links` entry can also have `"attr"` with `"match"` and `"url"`, to build the link from an attribute: the first group of `match` goes into `url` as `$1`. With `"own": true` only links to the same host count, for blogs that also link to the posts they got from others.
 
@@ -114,6 +116,7 @@ A found file gets the page added as `#grabbit-from=<page>`, and after it what el
 | `&grabbit-at=<seconds>` | **Save Video Frame**: how far into the video the picture is. With `&grabbit-live` it is the time of day, `&grabbit-auto` means the player picks the quality, `&grabbit-late=<seconds>` that the page was busy and answered that long after the shortcut. |
 | `&grabbit-locked` | The browser holds the key to the video (DRM). `save.py` gives the page a chance, since some players ask for a key they never use, and says that the video is locked if nothing is there. **Save Video Frame** says so at once. |
 | `&grabbit-heavy=<MB>` | Only the page has the file, and it is too large for the browser to hand over. `save.py` looks for it on the page, and says why if it isn't there. |
+| `&grabbit-one=<number>` | The one of the post's pictures that is under the pointer, and its place if the page tells. The picture itself is in `&grabbit-image`, and `&grabbit-video` means it is a video. `save.py` only cares when **Save every picture in a post** is off. It lists the post, finds the picture by a name in its address that none of the others has, or else by its place, and downloads that one. If neither tells, it saves the picture under the pointer as from any other page. |
 | `&grabbit-frame`, `&grabbit-more` | For the extension, which then looks further: inside the frame under the pointer, or once more as part of the page, where it can read what the player keeps. |
 
 ### Videos in pieces

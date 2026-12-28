@@ -47,7 +47,8 @@ const pick = asked => {
     // tests/capture.test.mjs runs everything between the core markers.
     // task is only for the commands apart from the shortcut. true is Save All Pictures on Page: then the answer is
     // {title, links} for every picture, and the pointer doesn't matter. {moment} is Save Video Frame, see moment().
-    // {at} is where the rabbit was let go, and with {live} it's still on its way: see follow().
+    // {at} is where the rabbit was let go, and with {live} it's still on its way: see follow(). With {one}, what the
+    // pointer is on in a post comes after its link: see oneOf().
     function resolve(SITES, location, document, pointed, task) {
         const PREFIX = /^(?:www|mobile|old|new|m)\./
         const full = (pattern, text) => new RegExp("^(?:" + pattern + ")$").test(text)
@@ -135,6 +136,45 @@ const pick = asked => {
 
             // 3. The page itself.
             return current
+        }
+
+        // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
+        // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
+        function oneOf(post) {
+            if (!pointed) return ""
+            const element = innermost(pointed), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
+            const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
+            const media = [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
+            const said = site.place && [pointed.closest("a[href]")?.href, location.href]
+                .map(href => normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]).find(Boolean)
+            const place = said || (media && slideOf(media)) || ""
+            const film = media?.tagName === "VIDEO"
+            const shown = !media ? "" : film ? withPage(media.poster) || withPage(media.currentSrc || media.src) : bestImage(media)
+            if (!media && !place) return ""
+            return "&grabbit-one" + (place && "=" + place) + (film ? "&grabbit-video" : "")
+                + (/^https:/.test(shown) ? "&grabbit-image=" + encodeURIComponent(shown.split("#")[0]) : "")
+        }
+        // X puts the picture behind an <img> that can be seen through.
+        function shows(e) {
+            const same = one => e.currentSrc && document.defaultView.getComputedStyle(one).backgroundImage.includes(e.currentSrc)
+            return isShowing(e) || [...e.parentElement?.children || []].some(same)
+        }
+        // On the words of a post: the only large picture that shows there, like the one a carousel is at.
+        function onlyLarge(element) {
+            for (const box of around(element, 12)) {
+                const all = [...box.querySelectorAll("img, video")].filter(e => {
+                    const r = e.getBoundingClientRect()
+                    return Math.min(r.width, r.height) >= 200 && shows(e) && stack(...middle(r)).includes(e)
+                })
+                if (all.length) return all.length === 1 ? all[0] : null
+            }
+            return null
+        }
+        // Instagram has only a few of the pictures in the page at a time, each moved to its place in the row.
+        function slideOf(media) {
+            const slide = site.capture?.slides && media.closest(site.capture.slides), width = slide?.getBoundingClientRect().width
+            const at = /translateX\((\d+(?:\.\d+)?)px\)/.exec(slide?.getAttribute("style") || "")?.[1] / width
+            return Math.abs(at - Math.round(at)) < 0.05 ? Math.round(at) + 1 : 0
         }
 
         // Any other site: the picture or video under the pointer. Never just the page, unless a
@@ -1538,6 +1578,11 @@ const pick = asked => {
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
         const about = told ? saidAbout(shown, own) : ""
+        if (task?.one && site?.several && own === post) {
+            let one = ""
+            try { one = oneOf(post) } catch (e) {}  // Then it's the whole post.
+            return one ? post + FROM + encodeURIComponent(post) + one : post
+        }
         // Too large to hand over. save.py looks for it on the page, and says why when it isn't there.
         return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
     }
@@ -1872,7 +1917,7 @@ const pick = asked => {
             const got = globalThis.grabbitGot = () => {
                 if (kept) return kept
                 let link = ""
-                try { link = on ? resolve(SITES, location, document, on, { at: { x, y } }) : "" } catch (e) {}
+                try { link = on ? resolve(SITES, location, document, on, { at: { x, y }, one: true }) : "" } catch (e) {}
                 return kept = { link, own: playsHere(document, link) }
             }
             // null when it's gone, or out of the window.
@@ -2044,7 +2089,7 @@ const pick = asked => {
     // was let go, or true for the one that follow() remembers. That has kept what was there, too.
     const place = at === true ? globalThis.grabbitAt : at, got = at === true && globalThis.grabbitGot?.()
     const hovered = at ? place && document.elementFromPoint(place.x, place.y) : hoveredIn(document)
-    if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, place ? { at: place } : outside)
+    if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, outside || { ...(place && { at: place }), one: true })
     // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
     // its own can be in the way, so then it is about the video that fills the frame.
     let depth = 0
@@ -2055,7 +2100,7 @@ const pick = asked => {
         return r.width * r.height * 2 > innerWidth * innerHeight
     })
     const on = hovered || filling
-    const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, place && { at: place }) : ""
+    const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, { ...(place && { at: place }), one: true }) : ""
     // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
     // when there is no video there.
     const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)

@@ -1,6 +1,7 @@
 {
   "name": "ArtStation",
   "key": "ArtStation",
+  "several": true,
   "download": { "methods": ["gallery"] },
   "many": [{ "host": "artstation\\.com", "url": "/(?:[\\w-]+/?)?" }],
   "rules": [

@@ -1,6 +1,7 @@
 {
   "name": "Tumblr",
   "key": "Tumblr",
+  "several": true,
   "download": { "methods": ["page"], "page": "tumblr", "sound": true },
   "short": [{ "host": "tmblr\\.co|at\\.tumblr\\.com", "url": "/.+" }],
   "many": [

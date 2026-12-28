@@ -1,6 +1,7 @@
 {
   "name": "TikTok",
   "key": "TikTok",
+  "several": true,
   "download": {
     "methods": ["video", "gallery"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"],

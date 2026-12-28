@@ -1,6 +1,8 @@
 {
   "name": "Instagram",
   "key": "IG",
+  "several": true,
+  "place": "[?&]img_index=(\\d+)",
   "short": [{ "host": "instagram\\.com", "url": "/share/.+" }],
   "many": [{ "host": "instagram\\.com", "url": "/(?:[\\w.]+/?)?|/[\\w.]+/(?:reels|tagged)/?|/explore/.*" }],
   "rules": [
@@ -12,6 +14,7 @@
     }
   ],
   "capture": {
+    "slides": "li",
     "preferCurrent": true,
     "cards": ["article"],
     "links": ["a[href]"],

@@ -1,6 +1,7 @@
 {
   "name": "Mastodon",
   "key": "Mastodon",
+  "several": true,
   "download": {
     "methods": [
       "page",
