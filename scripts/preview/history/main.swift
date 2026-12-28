@@ -290,6 +290,7 @@ do {
     settings.onChange()
     let more = config.shortcut.withOneMore!, sound = config.shortcut.forSound!
     check(Hotkey.moment.held == more && Hotkey.sound.held == sound, "both are on until someone turns them off")
+    check(News.all.contains { $0.text.contains("press \(sound.display).") }, "the news names the keys this Mac has for the sound")
     check(Hotkey.grab.register(more) == OSStatus(eventHotKeyExistsErr), "and then the keys are taken")
     let first = toggle("Shortcut for the picture a video shows", in: settings.window!.contentView)
     let second = toggle("Shortcut for the sound of a video", in: settings.window!.contentView)
@@ -300,6 +301,7 @@ do {
     first?.performClick(nil)
     second?.performClick(nil)
     check(config.momentShortcut && !config.soundShortcut && Hotkey.moment.held == more && Hotkey.sound.held == nil, "and the other one")
+    check(!News.all.contains { $0.text.contains("⌘") } && News.all.contains { $0.text.contains("Save Sound Only") }, "and then the news names the menu instead")
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey), label: "F19")
     settings.onChange()
     settings.refresh()
