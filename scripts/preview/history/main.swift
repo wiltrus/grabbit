@@ -422,6 +422,10 @@ snap(welcome.window!, "welcome-3-guide")
 check(welcome.restartHint?.isHidden == true, "no advice to restart the browser right away")
 welcome.restartHint?.isHidden = false
 snap(welcome.window!, "welcome-3-guide-late")
+// Chrome opens the folder in a tab when it's dropped with the switch off. Seen in 159.
+check(shows("Nothing happens when you let go? Click Load unpacked on the page, drag the folder into the window that opens, and confirm. "
+            + "A list of files opens? Then Developer mode is off.", in: welcome.window!.contentView), "someone who missed the switch is told why a list of files opened")
+check(welcome.restartHint.map { $0.convert($0.bounds, to: nil).minY > button("Back", in: welcome.window!.contentView)!.frame.maxY } == true, "and all of it fits above the buttons")
 check(BrowserBridge.browser("at.studio.AsideBrowser") == nil, "Aside is asked directly, without the extension")
 connect(["Chrome"])
 wait(2)  // Longer than the window waits between looks.
