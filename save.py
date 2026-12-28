@@ -1029,9 +1029,13 @@ def read_once():
 
     def solved(self, requests):
         # Another version can read the player in another way, so each has a folder of its own.
-        self._CACHE_SECTION, self._ENABLE_PREPROCESSED_PLAYER_CACHE = "grabbit-" + version, True
-        kept = {{pathlib.Path(place(self.ie.cache, self._CACHE_SECTION, "player:" + x.input.player_url, "json")) for x in requests}}
-        old = [x for x in kept if x.is_file()]
+        section = "grabbit-" + version
+        try:
+            kept = {{pathlib.Path(place(self.ie.cache, section, "player:" + x.input.player_url, "json")) for x in requests}}
+            old = [x for x in kept if x.is_file()]
+        except Exception:
+            return solve(self, requests)  # A later yt-dlp here too. It reads the player each time.
+        self._CACHE_SECTION, self._ENABLE_PREPROCESSED_PLAYER_CACHE = section, True
         try:
             answers = list(solve(self, requests))
             if old and any(x.error for x in answers):

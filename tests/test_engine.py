@@ -1785,6 +1785,17 @@ for player in eval(sys.argv[1]):
             # Not for others: it takes time to read all that yt-dlp has about YouTube.
             self.assertEqual(solve("five", link="https://vimeo.com/76979871"), [right + " read"])
 
+    def test_a_later_yt_dlp_that_keeps_the_player_in_another_way(self):
+        """The weekly update can bring one. Then the player is read each time, and the puzzle is still solved."""
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "yt_dlp").is_dir():
+            self.skipTest("only with the Python and the yt-dlp inside Grabbit")
+        later = "from yt_dlp.cache import Cache\nCache._get_cache_fn = lambda self, section, key: ''\n"
+        with tempfile.TemporaryDirectory() as home:
+            run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(later + save.READ_ONCE + self.PUZZLE), str(vendor), "['one', 'one']",
+                                  "https://www.youtube.com/watch?v=jNQXAC9IVRw"], capture_output=True, text=True, env={"HOME": home})
+        self.assertEqual(run.stdout.splitlines(), ["[{'a': 'b'}] read"] * 2, run.stderr)
+
     def test_what_the_quick_way_says_does_not_count(self):
         """It has no login and few videos for children. The usual way answers for both, and is only made ready when it's needed."""
         for first, then, ok, reason in (("mkdir v; printf '\\0film' > v/1.mp4", None, True, None),
