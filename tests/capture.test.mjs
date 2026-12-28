@@ -1625,3 +1625,16 @@ test("One of a post: on the words of one with several pictures, never the pictur
     const boxes = { words: [0, 0, 600, 40], p1: [0, 40, 290, 160], p2: [300, 40, 290, 160], p3: [0, 240, 580, 380] }
     assert.deepEqual(one("https://mastodon.social/@Gargron", html, boxes, "words"), { post: "https://mastodon.social/@Gargron/116906260093183230" })
 })
+
+test("Any site: slides that lie over each other, each with a link on top of it", () => {
+    const slides = [1, 2].map(n => `<div><img id=p${n} src="/${n}.jpg"><a id=link${n} href="/story/${n}"></a></div>`).join("")
+    // The middle of the first is under the second.
+    const first = [0, 0, 400, 300], second = [180, 0, 400, 300], boxes = { p1: first, link1: first, p2: second, link2: second }
+    const page = layered(slides, boxes)
+    assert.deepEqual(["link1", "link2"].map(id => page.at(id)), ["https://example.com/1.jpg", "https://example.com/2.jpg"])
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", post = slides.replaceAll("/story", url).replaceAll('src="', 'src="https://cdn.bsky.app/img')
+    assert.equal(one(url, `<article>${post}</article>`, boxes, "link1").image, "https://cdn.bsky.app/img/1.jpg")
+    // A picture on top of what dims the page is the one that shows.
+    const box = layered(`<main><img id=page src="/page.jpg"></main><div id=dim></div><img id=large src="/large.jpg">`, { page: [0, 0, 1000, 700], dim: [0, 0, 1000, 700], large: [100, 50, 800, 600] })
+    assert.equal(box.at("dim"), "https://example.com/large.jpg")
+})

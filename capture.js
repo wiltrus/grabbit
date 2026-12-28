@@ -142,7 +142,8 @@ const pick = asked => {
         // the browser knows where on it the pointer is.
         function partAt() {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
-            const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
+            const all = document.elementsFromPoint ? stack(...spotIn(box)) : []
+            const under = beneath(element, all, all.filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)))
             const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
             if (found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e))) return null
             // One that the page is about to show is there already, and the others that show are its neighbours.
@@ -1045,6 +1046,16 @@ const pick = asked => {
 
         const middle = box => [box.left + box.width / 2, box.top + box.height / 2]
 
+        // Of pictures in the same place, one on top of the element doesn't count when there is one below that is closer to it
+        // in the page: a slide that comes in over the next one has its own picture.
+        function beneath(element, all, found) {
+            const at = all.indexOf(element), own = []
+            for (let e = element; e; e = outOf(e)) own.push(e)
+            const far = e => { while (e && !own.includes(e)) e = outOf(e); return own.indexOf(e) }
+            const least = Math.min(...found.filter(e => all.indexOf(e) > at).map(far))
+            return found.filter(e => all.indexOf(e) > at || far(e) <= least)
+        }
+
         // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
         function seen(e) {
             const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
@@ -1087,11 +1098,12 @@ const pick = asked => {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            return stack(...spotIn(box)).filter(e => {
+            const all = stack(...spotIn(box))
+            return beneath(element, all, all.filter(e => {
                 if (!/^(?:IMG|VIDEO|IFRAME|image)$/.test(e.tagName) || !isShowing(e) || barOver(e, element)) return false
                 const own = e.getBoundingClientRect()
                 return own.width * own.height * 2 >= box.width * box.height
-            })
+            }))
         }
 
         // The box a layer covers: its own, or that of the card it is in. A link in a card often covers
@@ -1671,17 +1683,18 @@ const pick = asked => {
     }
 
     const parentOf = e => e.parentElement || e.getRootNode().host || null
+    // The same, but what a page puts in a web component is inside the boxes of that, as it shows.
+    const outOf = e => e.assignedSlot || parentOf(e)
     // Can be seen through, as browsers write colours.
     const CLEAR = /^transparent$|^rgba\(.*, 0(?:\.[0-4]\d*)?\)$|\/ 0(?:\.[0-4]\d*)?\)$/
 
     // A header stays where it is when the page is scrolled, and hides what goes under it. So does a box with a question.
     // That one, when on is a part of it. on is what lies on top of e.
     function barOver(e, on) {
-        // What a page puts in a web component shows inside the boxes of that.
-        const own = new Set(), out = a => a.assignedSlot || parentOf(a)
-        for (let a = e; a; a = out(a)) own.add(a)
+        const own = new Set()
+        for (let a = e; a; a = outOf(a)) own.add(a)
         let solid = false
-        for (let a = on; a && !own.has(a); a = out(a)) {
+        for (let a = on; a && !own.has(a); a = outOf(a)) {
             const style = a.ownerDocument.defaultView.getComputedStyle(a)
             solid ||= !CLEAR.test(style.backgroundColor)
             if (solid && (/^(?:fixed|sticky)$/.test(style.position) || a.matches("dialog[open], [aria-modal=true]"))) return a
