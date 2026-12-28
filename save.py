@@ -3584,6 +3584,8 @@ def download(post):
                 files = [p for p in files if p not in silent]
                 if not files:
                     errors.append("Found no sound")
+                    if picked and all(p.suffix.lower() in GENERIC_IMAGE for p in silent):
+                        break  # A picture was pointed at. The next one would find the sound of something else.
                     for p in silent:  # The next one must not go on from this one.
                         p.unlink()
                     continue

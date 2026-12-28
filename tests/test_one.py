@@ -309,6 +309,13 @@ mkdir -p g; '''
         self.grab(at(post, None, shown[2], video=True), files=files[:1] + ["https://video.twimg.com/ext_tw_video/1577855447914409984/a.mp4"])
         self.assertEqual([p.name[-6:] for p in self.folder.iterdir()], ["02.mp4"])
 
+    def test_only_the_sound_of_a_picture(self):
+        """The video next to it has sound, but nobody pointed at that one."""
+        video = (["/bin/sh", "-c", "mkdir -p v; echo film > v/1.mp4", "yt-dlp", self.post], "v")
+        answer = self.grab(at(self.post, 2, self.pictures[1]), mode="sound", commands=[(self.stand_in(self.pictures), "g"), video])
+        self.assertEqual((answer["reason"], answer["message"]), ("nosound", save.NO_SOUND))
+        self.assertEqual(self.names(), {})
+
     def test_when_nobody_can_tell_it_is_the_picture_itself(self):
         """The picture under the pointer, and neither another one nor the whole post."""
         alone, save_generic = [], save.generic
