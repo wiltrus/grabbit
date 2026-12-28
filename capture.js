@@ -140,7 +140,7 @@ const pick = asked => {
 
         // The picture or video of a post that the pointer is on.
         function partAt() {
-            const element = innermost(pointed), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
+            const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
             const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
             return [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
         }
@@ -1357,7 +1357,7 @@ const pick = asked => {
             const outer = element
             for (let inner = element, root; (root = shadowOf(inner));) {
                 inner = inside(root)
-                if (inner) element = inner
+                if (inner) element = withBox(inner)
             }
             while (element) {
                 const found = generic(element, pageAllowed)
@@ -1543,7 +1543,7 @@ const pick = asked => {
         // Inside the frame of a cookie box. The page around it says so as well, when it knows that the pointer is there.
         if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
-        let found = post || anywhere(pointed, !site)
+        let found = post || anywhere(withBox(pointed), !site)
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
@@ -1612,6 +1612,12 @@ const pick = asked => {
         if (!last) return [...root.querySelectorAll("*")].find(e => shadowOf(e) && hoveredIn(shadowOf(e)))
         const other = last?.labels?.length ? all.filter(e => !e.contains(last)).pop() : null
         return other && [...last.labels].some(label => label.contains(other)) ? other : last
+    }
+
+    // Words can be in an element without a box of its own (display: contents). Then the one around it has the place.
+    function withBox(e) {
+        while (e?.parentElement && !e.matches("a[href]") && e.ownerDocument.defaultView?.getComputedStyle(e).display === "contents") e = e.parentElement
+        return e
     }
 
     // The picture that an area of an image map is on.

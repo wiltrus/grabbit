@@ -1524,6 +1524,13 @@ test("What the pointer is on: a box that shuts off the page, inside web componen
     assert.match(resolve(sites, window.location, document, outer), /^https:\/\/example\.com\/large\.jpg#/)
 })
 
+test("Any site: words without a box of their own, on top of a picture", () => {
+    const page = layered(`<div id=card><img id=photo src="/photo.jpg"><div id=bar><span id=words style="display: contents">Title</span></div></div>
+        <a id=film href="/film.mp4" style="display: contents">Film</a>`, { card: [0, 0, 400, 300], photo: [0, 0, 400, 300], bar: [0, 240, 400, 60], words: [0, 0, 0, 0] })
+    assert.equal(page.at("words"), "https://example.com/photo.jpg")
+    assert.equal(page.at("film"), "https://example.com/film.mp4", "a link is still a link")
+})
+
 test("A cookie box in the way: Cookie Information's is long, and says so only in its names", () => {
     const news = "https://news.example.com/1", { window } = new JSDOM(`<div id=coiOverlay style="position: fixed"><div id=coi-banner-wrapper aria-modal=true>
         <p id=x class=coi-banner__maintext>Vi bruker cookies</p><button>Godta alle</button><p>${"Informasjonskapsel fra en leverandør. ".repeat(200)}</p></div></div>`, { url: news })
