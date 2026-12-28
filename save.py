@@ -1006,8 +1006,55 @@ if missing:
 """
 
 
+# YouTube sets a puzzle for each film. Four of the five seconds that takes go to reading YouTube's player, which is the
+# same for days. yt-dlp can keep what it has read, but has that turned off, since nothing takes the old ones away.
+PLAYERS_KEPT = 4  # 5 MB each. YouTube can use a few at the same time.
+READ_ONCE = f"""
+def read_once():
+    import contextlib, pathlib, shutil
+    try:
+        from yt_dlp.cache import Cache
+        from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP as Puzzle
+        from yt_dlp.version import __version__ as version
+        solve, place, off = Puzzle._real_bulk_solve, Cache._get_cache_fn, Puzzle._ENABLE_PREPROCESSED_PLAYER_CACHE is False
+    except (ImportError, AttributeError):
+        off = False  # A later yt-dlp, which does it in another way.
+    if not off:
+        return
+
+    def solved(self, requests):
+        # Another version can read the player in another way, so each has a folder of its own.
+        self._CACHE_SECTION, self._ENABLE_PREPROCESSED_PLAYER_CACHE = "grabbit-" + version, True
+        kept = {{pathlib.Path(place(self.ie.cache, self._CACHE_SECTION, "player:" + x.input.player_url, "json")) for x in requests}}
+        old = [x for x in kept if x.is_file()]
+        try:
+            answers = list(solve(self, requests))
+            if old and any(x.error for x in answers):
+                raise ValueError
+        except Exception:
+            if not old:
+                raise
+            for x in old:  # What was kept can be the reason. Read it again.
+                x.unlink(missing_ok=True)
+            answers = list(solve(self, requests))
+        with contextlib.suppress(OSError):
+            folder = next(iter(kept)).parent
+            for x in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime)[:-{PLAYERS_KEPT}]:
+                x.unlink(missing_ok=True)
+            for x in folder.parent.glob("grabbit-*"):
+                if x != folder:
+                    shutil.rmtree(x, ignore_errors=True)
+        return answers
+
+    Puzzle._real_bulk_solve = solved
+
+if sys.argv[-1].startswith("https://www.youtube.com/"):
+    read_once()
+"""
+
+
 def package_in(folder, package):
-    more = UNLOCK if package == "yt_dlp" else ""
+    more = UNLOCK + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -3759,10 +3806,11 @@ def build_commands(post, tmp, config):
                                      "--match-filters", "!is_live", "-o", tmp + "/v/%(autonumber)s.%(ext)s"]
                             + args + [*more, link])
 
-                # With a login, the best can be something only that gives.
-                compatible = config.get("quality", "compatible") == "compatible"
-                if post["site"].get("key") == "YT" and (compatible or not config.get("cookiesFrom")):
-                    commands.append((film(*(UNASKED if compatible or post.get("only_sound") else UNASKED_BEST)), "v"))
+                # The best has all the sound there is, and the quick way doesn't have surround sound. With a login, the best
+                # can be something only that gives.
+                if post["site"].get("key") == "YT" and (config.get("quality", "compatible") == "compatible"
+                                                        or post.get("only_sound") and not config.get("cookiesFrom")):
+                    commands.append((film(*UNASKED), "v"))
                     commands.append((lambda film=film: film(*login()), "v"))
                 else:
                     commands.append((film(*login()), "v"))
@@ -3774,7 +3822,6 @@ def build_commands(post, tmp, config):
 # yt-dlp goes on to a player with a puzzle of its own (web_embedded), and there the usual way is better. It also asks
 # an iPhone app, which has the children's films without a puzzle, but none above 1080p.
 UNASKED = ["--extractor-args", "youtube:player_client=visionos,-web_embedded"]
-UNASKED_BEST = [UNASKED[0], UNASKED[1] + ",-ios_producer"]
 
 
 def unasked(cmd):

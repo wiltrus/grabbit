@@ -1670,20 +1670,74 @@ class Slow(io.BytesIO):
 
     def test_youtube_is_asked_the_quick_way_first(self):
         link = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
-        for config, way in (({}, save.UNASKED), ({"cookiesFrom": "chrome"}, save.UNASKED), ({"quality": "best"}, save.UNASKED_BEST)):
+        for config in ({}, {"cookiesFrom": "chrome"}):
             (quick, _, _), (usual, _, later) = self.commands(link, config)
-            self.assertEqual((quick[-3:], later), ([*way, link], True))  # The login isn't read until it's needed.
-            self.assertEqual([x for x in quick if x not in way], [x for x in usual if x not in ("--cookies", "c.txt")])
+            self.assertEqual((quick[-3:], later), ([*save.UNASKED, link], True))  # The login isn't read until it's needed.
+            self.assertEqual([x for x in quick if x not in save.UNASKED], [x for x in usual if x not in ("--cookies", "c.txt")])
             self.assertEqual("--cookies" in usual, "cookiesFrom" in config)
             self.assertEqual((save.unasked(quick), save.unasked(usual)), (True, False))
-        # The iPhone app has no film above 1080p, but all of the sound.
         (quick, *_), _ = self.commands(link, {"quality": "best"}, only_sound=True)
         self.assertEqual(quick[-3:-1], save.UNASKED)
-        # With a login, the best can be something only that gives.
-        (only, *_), = self.commands(link, {"quality": "best", "cookiesFrom": "chrome"})
-        self.assertTrue("--cookies" in only and not save.unasked(only))
+        # The quick way has no surround sound, and with a login, the best can be something only that gives.
+        for config in ({"quality": "best"}, {"quality": "best", "cookiesFrom": "chrome"}):
+            (only, *_), = self.commands(link, config)
+            self.assertEqual(("--cookies" in only, save.unasked(only)), ("cookiesFrom" in config, False))
         (only, *_), = [c for c in self.commands("https://vimeo.com/1231885912") if c[1] == "v"]
         self.assertFalse(save.unasked(only))
+
+    # yt-dlp's own way of asking, with another program to solve the puzzle: it says whether it had to read the player.
+    PUZZLE = """
+import json, types
+from yt_dlp import YoutubeDL
+from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+from yt_dlp.extractor.youtube.jsc.provider import JsChallengeRequest, JsChallengeType, NChallengeInput
+class Solver(EJSBaseJCP):
+    JS_RUNTIME_NAME = PROVIDER_NAME = "test"
+    ie, logger, asked = YoutubeDL({"quiet": True}).get_info_extractor("Youtube"), types.SimpleNamespace(info=lambda text: None), []
+    def __init__(self): pass
+    def _get_player(self, video_id, player_url): return player_url
+    def _construct_stdin(self, player, preprocessed, requests): return json.dumps([player, preprocessed])
+    def _run_js_runtime(self, text):
+        player, kept = json.loads(text)
+        self.asked.append(["read", "kept"][kept])
+        if player.endswith("bad") and kept: return '{"type": "result", "responses": [{"type": "error", "error": "no"}]}'
+        if player.endswith("worse") and kept: return '{"type": "error", "error": "no"}'
+        if player.endswith("never"): return '{"type": "error", "error": "no"}'
+        return json.dumps({"type": "result", "responses": [{"type": "result", "data": {"a": "b"}}], "preprocessed_player": player})
+for player in eval(sys.argv[1]):
+    try: print([x.response.output.results for x in Solver()._real_bulk_solve([JsChallengeRequest(JsChallengeType.N, NChallengeInput(player, ["a"]))])], end=" ")
+    except Exception as e: print(type(e).__name__, end=" ")
+    print(*Solver.asked); Solver.asked.clear()
+"""
+
+    def test_youtubes_player_is_read_once(self):
+        vendor = Path(sys.executable).parents[3] / "vendor"
+        if not (vendor / "yt_dlp").is_dir():
+            self.skipTest("only with the Python and the yt-dlp inside Grabbit")
+        right = "[{'a': 'b'}]"
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, ".cache/yt-dlp/grabbit-2020.01.01").mkdir(parents=True)
+            Path(home, ".cache/yt-dlp/youtube-nsig").mkdir()
+            def solve(*players, link="https://www.youtube.com/watch?v=jNQXAC9IVRw"):
+                run = subprocess.run([sys.executable, "-IB", "-c", save.guarded(save.READ_ONCE + self.PUZZLE), str(vendor), repr(players), link],
+                                     capture_output=True, text=True, env={"HOME": home})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                return run.stdout.splitlines()
+
+            self.assertEqual(solve("one", "one"), [right + " read", right + " kept"])
+            self.assertEqual(solve("one", "two"), [right + " kept", right + " read"])  # Also the next time Grabbit is asked.
+            # When what was kept is of no use, the player is read again.
+            self.assertEqual(solve("bad", "bad", "worse", "worse"), [right + " read", right + " kept read"] * 2)
+            self.assertEqual(solve("never", "never"), ["JsChallengeProviderError read"] * 2)
+            folder, = Path(home, ".cache/yt-dlp").glob("grabbit-*")  # The one for the older version is gone.
+            self.assertTrue(Path(home, ".cache/yt-dlp/youtube-nsig").is_dir())
+            solve("three", "four", "five")
+            self.assertEqual(len(list(folder.iterdir())), save.PLAYERS_KEPT)
+            self.assertEqual(solve("five", "one"), [right + " kept", right + " read"])
+            next(folder.glob("*five*")).write_text("{")  # Half a file.
+            self.assertEqual(solve("five", "five"), [right + " read", right + " kept"])
+            # Not for others: it takes time to read all that yt-dlp has about YouTube.
+            self.assertEqual(solve("five", link="https://vimeo.com/76979871"), [right + " read"])
 
     def test_what_the_quick_way_says_does_not_count(self):
         """It has no login and few videos for children. The usual way answers for both, and is only made ready when it's needed."""
