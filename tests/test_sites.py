@@ -256,6 +256,18 @@ class Extension(unittest.TestCase):
             for name in names:
                 self.assertIn(f'"name": "{name}"', sites)
 
+    def test_a_release_stops_when_the_extension_has_another_version(self):
+        import shutil, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("scripts/release.sh", "extension/manifest.json", "Sources/News.swift"):
+                (Path(tmp) / name).parent.mkdir(exist_ok=True)
+                shutil.copy(ROOT / name, Path(tmp) / name)
+            for version, said in (("99.10.0", "extension/manifest.json says"), ((ROOT / "VERSION").read_text().strip(), "build-app.sh")):
+                (Path(tmp) / "VERSION").write_text(version + "\n")
+                run = subprocess.run(["/bin/zsh", "-f", str(Path(tmp) / "scripts/release.sh")], capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0)  # There is nothing to build there.
+                self.assertIn(said, run.stdout + run.stderr)
+
     def test_firefox_build(self):
         import subprocess, sys, tempfile, zipfile
         with tempfile.TemporaryDirectory() as tmp:

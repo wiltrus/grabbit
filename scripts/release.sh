@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 version=$(<VERSION)
+# An open browser finds out from this whether it still runs the extension from before the update.
+extension=$(sed -n 's/.*"version": "\([0-9.]*\)".*/\1/p' extension/manifest.json)
+[[ $extension == $version ]] || { echo "extension/manifest.json says $extension, but this is $version."; exit 1; }
 # What the window after the update shows. Something meant for a later version would never be seen.
 for new in $(sed -n 's/.*News(version: "\([0-9.]*\)".*/\1/p' Sources/News.swift); do
     if [[ $(printf '%s\n' $new $version | sort -V | tail -1) != $version ]]; then

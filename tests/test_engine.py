@@ -945,6 +945,8 @@ class PageAgain(unittest.TestCase):
         for sub, err, again in (("g", f"[artstation][error] HttpError: '403 Forbidden' {page}", True),
                                 ("g", f"[artstation][error] ChallengeError: Cloudflare challenge (403 Forbidden) {page}", True),
                                 ("g", "[bluesky][error] HttpError: '403 Forbidden' for 'https://example.com/a'", False),
+                                # One file of several, in a later gallery-dl that is made in another way.
+                                ("g", "[pinterest][error] AttributeError: 'dict' object has no attribute 'find'", True),
                                 ("v", "Unable to download webpage: HTTP Error 401: Unauthorized", True),
                                 ("v", "Unable to download webpage: HTTPSConnectionPool(host='x'): Read timed out. (read timeout=12.0)", True),
                                 ("v", "Unable to download webpage: [Errno 8] nodename nor servname provided", False),
