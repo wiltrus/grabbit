@@ -998,9 +998,10 @@ if missing:
         size, out = ctypes.c_size_t(len(data)), ctypes.create_string_buffer(len(data))
         if cipher(1, 0, 0, bytes(key), ctypes.c_size_t(len(key)), bytes(iv), bytes(data), size, out, size, ctypes.byref(size)):
             raise ValueError("The key doesn't fit.")
-        # It ends in how much was filled in: 1 to 16. With the wrong key it ends in anything, and starts in anything. Some don't
-        # fill in, and then yt-dlp gets something to take away.
-        if b"\\0" < out.raw[-1:] <= b"\\x10":
+        # It ends in how much was filled in: 1 to 16, that many times. With the wrong key it ends in anything, and starts in
+        # anything. Some don't fill in, and then yt-dlp gets something to take away.
+        filled = out.raw[-1:]
+        if b"\\0" < filled <= b"\\x10" and out.raw.endswith(filled * filled[0]):
             return out.raw
         if out.raw[:1] not in (b"G", b"\\0", b"I", b"\\xff"):  # What films and sounds start with.
             raise ValueError("The key doesn't fit.")
@@ -1920,7 +1921,9 @@ def compatible_copy(path, target):
     audio_args = ["-c:a", "copy"] if all(c == "aac" for c in audio) else ["-c:a", "aac", "-b:a", "320k"]
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
-    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told):  # Only what it comes in has to be another.
+    # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
+    # and copied over, the film jumps back and forth.
+    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
                         *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
                         "-movflags", "+faststart", str(target)], check=True)
@@ -4568,11 +4571,13 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             else ["--parallel", "--parallel-max", str(most), "--retry", "1", "--retry-max-time", "14"])
     cmd = (["/usr/bin/curl", "-q", "-fsSL", "--globoff"] + pace + ["--connect-timeout", "15",
             "--speed-limit", "1", "--speed-time", "15", "--max-filesize", "2G"]
-           + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
-    with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
+           + (over_http2 if again else list)(as_browser(referer, *links.values())) + ["-w", "%{stderr}%{exitcode} %{filename_effective}\\n", "-K", str(setup)])
+    # On stderr, among what went wrong. What curl says on stdout is kept until there is a lot of it, and the bar stands still.
+    with tempfile.TemporaryFile() as told, downloader(cmd, tmp, told, told) as proc:
         while True:
             ended = proc.poll() is not None
-            lines = os.pread(out.fileno(), 1 << 22, 0).decode(errors="replace").split("\n")[:-1]
+            said = os.pread(told.fileno(), 1 << 22, 0).decode(errors="replace")
+            lines = re.findall(r"^\d+ /.*(?=\n)", said, re.M)
             percent = min(100, 100 * (before + len(lines)) // max(total, 1))
             if percent > furthest:  # The next round can find that there are more of them. The bar doesn't go back.
                 furthest = percent
@@ -4581,8 +4586,7 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
                 break
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
-        errors.seek(0)
-        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], errors.read()[-4000:].decode(errors="replace")
+        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
     gave = {urlsplit(links[name]).hostname for name in came}
     missed = {name: link for name, link in links.items() if urlsplit(link).hostname not in gave}
     if missed and not again and NO_ANSWER.search(said):

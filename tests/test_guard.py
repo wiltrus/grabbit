@@ -265,7 +265,7 @@ class Downloaders(Guarded):
         self.assertEqual((self.folder / "v.mp4").read_bytes(), film + PIECE * 50)
         (self.folder / "v.mp4").unlink()
         # Not filled in at the end, as a few do. It comes whole.
-        for start, end in (b"G", b"a"), (b"ID3", b"\0"), (b"\xff\xf1", b"a"), (b"\0\0", b"\0"):
+        for start, end in (b"G", b"a"), (b"ID3", b"\0"), (b"\xff\xf1", b"a"), (b"\0\0", b"\0"), (b"G", b"\x10"):
             with self.subTest(start=start):
                 whole = start + bytes(range(256)) * 9 + end * (16 - len(start))
                 locked("bare", bytes(16), film=whole, more=["-nopad"])

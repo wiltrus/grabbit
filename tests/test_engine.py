@@ -2025,6 +2025,13 @@ class WhatCame(unittest.TestCase):
                 if codecs[0]:  # The picture is the same, frame by frame.
                     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/{name}"], check=True)
                     self.assertEqual(whole(saved), whole(f"{tmp}/{name}"))
+        for name in ("1.avi", "1.wmv"):  # These don't say when each picture is shown.
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                saved, = self.grab(tmp, {name: film})["files"]
+                pictures = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", saved, "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framecrc", "-"],
+                                          capture_output=True, text=True, check=True).stdout
+                times = [int(line.split(",")[2]) for line in pictures.splitlines() if not line.startswith("#")]
+                self.assertEqual((len(times), {b - a for a, b in zip(times, times[1:])}), (25, {times[1] - times[0]}))
         with tempfile.TemporaryDirectory() as tmp:  # "Best available" is whatever came.
             self.assertEqual(Path(self.grab(tmp, {"1.mkv": film}, config=lambda: {**AS_IT_CAME(), "quality": "best"})["files"][0]).suffix, ".mkv")
 
@@ -2859,9 +2866,11 @@ class AsBrowser(unittest.TestCase):
             ran.append((how, links))
             for link, name in zip(links, re.findall(r'^output = "(.+)"$', (Path(tmp) / "links").read_text(), re.M)):
                 refused = link == no and (how == "--http1.1" or "never" in ran[0])
-                out.write(f"{22 if refused else 0} {name}\n".encode())
+                # On stdout curl keeps them until the end, and the bar stands still.
+                self.assertEqual(cmd[cmd.index("-w") + 1][:9], "%{stderr}")
+                errors.write(f"{22 if refused else 0} {name}\n".encode())
                 errors.write(b"curl: (22) The requested URL returned error: 403\n" if refused else b"")
-            out.flush()
+            errors.flush()
             yield mock.Mock(poll=lambda: 0)
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "downloader", downloader), mock.patch.object(save, "tell"):
@@ -2871,6 +2880,7 @@ class AsBrowser(unittest.TestCase):
             ran[:] = ["never"]
             came, said = save.fetch_pictures({"0": yes, "1": no}, self.PAGE, tmp, 0, 2)
         self.assertEqual((came, ran[1:]), (["0"], [("--http1.1", [yes, no]), ("--http2", [no])]))
+        self.assertEqual(said, "curl: (22) The requested URL returned error: 403\n")  # Only what went wrong.
         self.assertEqual(save.explain([said], [])[0], "refused")
         # In the next round there can be more of them, and the bar still doesn't go back.
         told = []
