@@ -532,6 +532,13 @@ const pick = asked => {
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
+            const own = ownImage(img), instead = drawnOn(img), name = link => link.split(/[?#]/)[0].split("/").pop()
+            // The style sheet can show another one in its place. Often it's the same in a smaller size, as on CNN, or only
+            // something that turns while the page waits with the real one.
+            return instead && !(own && (name(own) === name(instead) || img.hasAttribute("data-src") || img.hasAttribute("data-srcset"))) ? instead : own
+        }
+
+        function ownImage(img) {
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
@@ -808,20 +815,42 @@ const pick = asked => {
             return [named, ...words].some(text => PLAY.test(text || ""))
         }
 
-        function backgroundOf(element) {
+        function styleOf(element) {
             const view = document.defaultView
-            const style = view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
-            const image = /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
+            return view && view.getComputedStyle ? view.getComputedStyle(element) : element.style
+        }
+
+        function backgroundOf(element) {
+            const style = styleOf(element)
+            const image = () => /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
+            const found = tooSmall(element) ? "" : drawnOn(element, style) || inStyle(image())
+            if (!found || !isPlay(element, found)) return found
+            arrow = arrow || found
+            return ""
+        }
+
+        // The picture that a style sheet puts in place of what is in an element, or in the box before or after it. With
+        // words next to it, it's a sign that belongs to them.
+        function drawnBy(style) {
+            const content = style?.content || ""
+            return /^(?:url|(?:-webkit-)?image-set)\(/.test(content)
+                && !/\)\s*(?:url\(|"|[a-z-]+\()/.test(content.replace(/"(?:[^"\\]|\\.)*"/g, '""')) ? content : ""
+        }
+
+        // An icon that is hidden has no size, so it has to be known.
+        function drawnOn(element, style = styleOf(element)) {
+            const image = drawnBy(style), box = image && element.getBoundingClientRect?.()
+            return box && Math.min(box.width, box.height) >= 64 ? inStyle(image) : ""
+        }
+
+        function inStyle(image) {
             const m = /url\(\s*(['"]?)(.*?)\1\s*\)/.exec(image)
-            if (!m || tooSmall(element)) return ""
+            if (!m) return ""
             // image-set() holds the same picture for screens with more and more dots.
             const set = [...image.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*([\d.]+)(?:dppx|x)/g)].sort((a, b) => b[3] - a[3])
             const link = set[0]?.[2] || m[2]
             // Icons and patterns are often written into the style sheet too, but they are short.
-            const found = asPicture(withPage(link)) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
-            if (!found || !isPlay(element, found)) return found
-            arrow = arrow || found
-            return ""
+            return asPicture(withPage(link)) || svgData(link) || (ONLY_HERE.test(link) && (link.startsWith("blob:") || link.length > 20000) ? link : "")
         }
 
         // Many pages put it on the empty box before or after what is in an element, to shade or move it on its own.
@@ -829,9 +858,13 @@ const pick = asked => {
         function onEmpty(element) {
             const view = document.defaultView, r = element.getBoundingClientRect?.()
             if (!view?.getComputedStyle || !r?.width) return ""
-            return ["::before", "::after"].map(name => view.getComputedStyle(element, name)).find(style =>
-                /url\(/.test(style.backgroundImage) && style.content !== "none" && style.opacity !== "0" && fills(style)
-                && parseFloat(style.width) * parseFloat(style.height) * 2 > r.width * r.height)?.backgroundImage
+            const boxes = ["::before", "::after"].map(name => view.getComputedStyle(element, name))
+            const most = style => parseFloat(style.width) * parseFloat(style.height) * 2 > r.width * r.height
+            // In a line of text the browser doesn't tell how large it is, and then it is nearly always an icon.
+            const drawn = boxes.find(style => drawnBy(style) && style.opacity !== "0" && style.display !== "none" && style.visibility !== "hidden"
+                && most(style) && Math.min(parseFloat(style.width), parseFloat(style.height)) >= 64)
+            if (drawn && inStyle(drawn.content)) return drawn.content
+            return boxes.find(style => /url\(/.test(style.backgroundImage) && style.content !== "none" && style.opacity !== "0" && fills(style) && most(style))?.backgroundImage
         }
 
         // One picture, and not a pattern.

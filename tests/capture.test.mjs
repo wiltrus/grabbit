@@ -330,6 +330,41 @@ test("Any site: a picture on the empty box before or after what is in an element
     assert.deepEqual(["a", "b", "c", "d"].map(id => page.at(id)), ["https://example.com/a.jpg", "", "", ""])
 })
 
+// As layered(), with what the style sheet says about content too. jsdom doesn't know that.
+function styled(html, boxes, content, styles = {}) {
+    const page = layered(html, boxes, styles), view = page.document.defaultView, plain = view.getComputedStyle
+    view.getComputedStyle = (e, pseudo) => pseudo || !content[e.id] ? plain(e, pseudo) : new Proxy(plain(e), { get: (style, name) => name === "content" ? content[e.id] : style[name] })
+    return { ...page, all: () => resolve(sites, view.location, page.document, null, true).links.map(link => link.split("#")[0]) }
+}
+const block = { opacity: "1", display: "block", visibility: "visible", width: "400px", height: "300px" }
+
+test("Any site: a picture that the style sheet draws in place of an element", () => {
+    const box = n => [0, n * 300, 400, 300]
+    const page = styled(`<div id=a></div><img id=b src="/other.jpg"><div id=c></div><div id=d></div><div id=e></div><div id=icon></div><div id=hidden></div>`,
+        { a: box(0), b: box(1), c: box(2), d: box(3), e: box(4), icon: [0, 1500, 32, 32], hidden: [0, 0, 0, 0] },
+        { a: 'url("https://example.com/a.jpg")', b: 'url("https://example.com/b.jpg") / "A boat, seen \\"from\\" above (1)"', c: 'image-set(url("https://example.com/c.jpg") 1x, url("https://example.com/c2.jpg") 2x)',
+          d: 'url("https://example.com/d.jpg") " Read more"', e: '"Only words"', icon: 'url("https://example.com/icon.png")', hidden: 'url("https://example.com/arrow.svg")' })
+    assert.deepEqual(["a", "b", "c", "d", "e", "icon"].map(id => page.at(id)), ["https://example.com/a.jpg", "https://example.com/b.jpg", "https://example.com/c2.jpg", "", "", ""])
+    assert.deepEqual(page.all(), ["https://example.com/a.jpg", "https://example.com/b.jpg", "https://example.com/c2.jpg"])
+})
+
+test("Any site: a picture that the style sheet draws in the box before or after what is in an element", () => {
+    const box = n => [0, n * 300, 400, 300], of = name => `url("https://example.com/${name}.jpg")`, line = { ...block, display: "inline", width: "auto", height: "auto" }
+    const page = styled(`<div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f>Words</div><div id=row></div>`,
+        { a: box(0), b: box(1), c: box(2), d: box(3), e: box(4), f: box(5), row: [0, 1800, 400, 30] },
+        {}, { "a::before": { ...block, content: of("a") }, "b::after": { ...block, content: of("icon"), width: "24px", height: "24px" }, "c::before": { ...block, content: of("hover"), opacity: "0" },
+              "d::after": { ...line, content: of("gone"), display: "none" }, "e::before": { ...line, content: of("unknown") }, "f::before": { ...line, content: of("sign") }, "row::before": { ...line, content: of("arrow") } })
+    assert.deepEqual(["a", "b", "c", "d", "e", "f", "row"].map(id => page.at(id)), ["https://example.com/a.jpg", "", "", "", "", "", ""])
+    assert.deepEqual(page.all(), ["https://example.com/a.jpg"])
+})
+
+test("Any site: the largest version of a picture wins over a smaller one that the style sheet shows in its place", () => {
+    const box = [0, 0, 400, 300], at = (img, drawn) => styled(img, { a: box }, { a: `url("https://example.com/${drawn}")` }).at("a")
+    assert.equal(at(`<img id=a src="/boat.jpg?w=1280" srcset="/boat.jpg?w=3840 3840w">`, "boat.jpg?w=480"), "https://example.com/boat.jpg?w=3840")
+    assert.equal(at(`<img id=a data-src="/real.jpg">`, "spinner.gif"), "https://example.com/real.jpg")
+    assert.equal(at(`<img id=a>`, "only.jpg"), "https://example.com/only.jpg")
+})
+
 test("Any site: under a layer it's the picture where the pointer is", () => {
     const page = layered(`<div id=box><img id=before src="/before.jpg"><img id=after src="/after.jpg"><div id=layer></div></div>`,
         { before: [0, 0, 300, 400], after: [300, 0, 300, 400], layer: [0, 0, 600, 400] })
