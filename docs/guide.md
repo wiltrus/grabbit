@@ -52,7 +52,7 @@ Does another app use the same keys? Turn them off in **Settings…**. The choice
 
 Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound Only** works too. These keys can also be turned off in **Settings…**.
 
-The sound is in stereo and exactly as the site has it when that is AAC or MP3, which opens everywhere. Anything else becomes AAC, or WAV when nothing was compressed. The file name has the title, or the start of the caption when there is none, and ends in `_Sound_01`: `2026-12-28_Me_at_the_zoo_YT_jNQXAC9IVRw_Sound_01.m4a`. So you can save the video as well.
+The sound is exactly as the site has it when that is AAC or MP3, which opens everywhere. Surround sound becomes stereo. Anything else becomes AAC, or WAV when nothing was compressed. The file name has the title, or the start of the caption when there is none, and ends in `_Sound_01`: `2026-12-28_Me_at_the_zoo_YT_jNQXAC9IVRw_Sound_01.m4a`. So you can save the video as well.
 
 ## All pictures on a page
 
