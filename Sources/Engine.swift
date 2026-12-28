@@ -135,11 +135,13 @@ func pageBehind(_ link: String?) -> String? {
 
 /// Runs a save.py: `python -IB script mode`, with input on stdin. -B keeps Python from writing into
 /// the signed app. Calls back on the main queue with the JSON on the last line of its output, or nil
-/// if it could not run or failed. progress is called on the main queue for each progress line it
+/// if it could not run (python is nil when it's missing) or failed. progress is called on the main queue for each progress line it
 /// prints on stderr. A job lets Cancel stop it, also while it still waits for the queue.
-func runScript(python: String, script: String, _ mode: String, input: Data, timeout: TimeInterval,
+func runScript(python: String?, script: String, _ mode: String, input: Data, timeout: TimeInterval,
                on queue: DispatchQueue, job: EngineJob? = nil, progress: ((EngineProgress) -> Void)? = nil,
                done: @escaping ([String: Any]?) -> Void) {
+    // Not at once: whoever asked says that it's saving after this, and that would be the last word.
+    guard let python else { return DispatchQueue.main.async { done(nil) } }
     queue.async {
         // Cancelled while it waited its turn.
         if job?.isCancelled == true { DispatchQueue.main.async { done(nil) }; return }

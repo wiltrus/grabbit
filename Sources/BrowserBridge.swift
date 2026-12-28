@@ -137,6 +137,8 @@ enum BrowserBridge {
             return true
         case .wrong: return false
         case .missing:
+            // Without a key nobody can sign, as when the disk was full. grabbit-host does the same.
+            guard center.hasKey else { return true }
             let strict = UserDefaults.standard.string(forKey: allSign) == UpdateFiles.current
             guard name == "no.wiltrus.grabbit.pong", let browser else { return !strict && (browser.map(old.contains) ?? !old.isEmpty) }
             if !strict, !signing.contains(browser) { old.insert(browser); return true }
@@ -258,9 +260,10 @@ enum BrowserBridge {
         observe()
         let id = UUID().uuidString
         waiting[id] = Question(browser: bundleID, moment: moment, done: done)
+        // Before the question: a helper from before an update has to say that it's old, or its answer doesn't count.
+        wait(for: bundleID, atMost: 6) { answer(id, waiting[id].flatMap { $0.working ? nil : $0.spare } ?? .noAnswer) }
         center.postNotificationName(.init("no.wiltrus.grabbit." + (moment ? "askMoment" : "grab")), object: nil,
                                     userInfo: Config.shared.wholePosts ? ["id": id] : ["id": id, "alone": true], deliverImmediately: true)
-        wait(for: bundleID, atMost: 6) { answer(id, waiting[id].flatMap { $0.working ? nil : $0.spare } ?? .noAnswer) }
         // Without the extension, the browser may run its script when Grabbit asks. See PageScript. A helper would have
         // answered the ping by now, and Safari has none. Done before wait() gives up, which goes on as if this wasn't here.
         let safari = browsers[bundleID]?.family == .safari
@@ -365,12 +368,12 @@ enum BrowserBridge {
             if !error.isEmpty { return finish(.unreadable) }
             finish(.page(Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [])))
         }
-        center.postNotificationName(.init("no.wiltrus.grabbit.askPictures"), object: nil, userInfo: ["id": id],
-                                    deliverImmediately: true)
-        // A long page takes a moment to go through.
+        // A long page takes a moment to go through. Before the question, as in grab().
         wait(for: bundleID, atMost: 8) {
             if hidden { finish(.hidden) } else if case .busy = silence(bundleID) { finish(.busy) } else { finish(.noAnswer) }
         }
+        center.postNotificationName(.init("no.wiltrus.grabbit.askPictures"), object: nil, userInfo: ["id": id],
+                                    deliverImmediately: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if hidden { finish(.hidden) } }
     }
 

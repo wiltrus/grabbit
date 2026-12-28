@@ -41,8 +41,12 @@ final class SignedCenter {
     /// Whether an app that signs has ever run here.
     var hasKey: Bool { FileManager.default.fileExists(atPath: file.path) }
 
+    /// Set in the program that makes the keys, which is the app.
+    private var makes = false
+
     /// Makes a new key. Only the app does. Messages somebody kept from before are worth nothing after this.
     func renewKey() {
+        makes = true
         let folder = file.deletingLastPathComponent(), new = folder.appendingPathComponent(".bridge.key-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Closed to others from the start, and in place all at once.
@@ -79,6 +83,8 @@ final class SignedCenter {
 
     /// The message with a signature. Without a key it goes as it is, as in earlier versions.
     func signed(_ name: String, _ info: [String: Any], at time: Double = SignedCenter.now) -> [String: Any] {
+        // Someone can have cleaned up the folder while the app runs.
+        if makes, !hasKey { renewKey() }
         guard let key else { return info }
         let info = info.merging([Self.time: time, Self.number: UUID().uuidString]) { $1 }
         return info.merging([Self.mark: Self.code(name, info, key).base64EncodedString()]) { $1 }

@@ -55,6 +55,13 @@ blocker.cancel()
 wait(10) { waited }
 check(waited, "a waiting download that was cancelled never runs")
 
+// 4. Without Python, as when an antivirus program took it.
+var missing = 0
+runScript(python: nil, script: script, "progress", input: Data(), timeout: 30, on: queue) { missing = $0 == nil ? 1 : 2 }
+check(missing == 0, "a part that is missing isn't told about before the download has begun")
+wait(5) { missing != 0 }
+check(missing == 1, "but right after")
+
 let asking = EngineJob()
 var heard = 0
 asking.onCancel = { heard += 1 }

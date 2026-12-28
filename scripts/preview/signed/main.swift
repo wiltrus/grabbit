@@ -113,6 +113,7 @@ for token in tokens { everyone.removeObserver(token) }
 // MARK: The app
 
 let current = UpdateFiles.current, pong = "no.wiltrus.grabbit.pong", result = "no.wiltrus.grabbit.result", file = "no.wiltrus.grabbit.file"
+UserDefaults.standard.removeObject(forKey: "helpersSignSince")  // Left when this stopped halfway.
 var told = 0
 BrowserBridge.tellToReload = { told += 1 }
 let chrome: [AnyHashable: Any] = ["browser": "com.google.Chrome", "extension": "0.9.0"], brave: [AnyHashable: Any] = ["browser": "com.brave.Browser"]
@@ -128,6 +129,29 @@ BrowserBridge.noneLeft()
 check(!BrowserBridge.accepts(pong, brave.merging(["extension": current]) { $1 }, .missing) && !BrowserBridge.accepts(file, [:], .missing) && told == 0, "and so do all others")
 check(BrowserBridge.accepts(pong, brave.merging(["extension": "0.9.0"]) { $1 }, .missing) && told == 1 && !BrowserBridge.accepts(result, brave, .missing),
       "one that turns up late is told to read the new extension")
+// Someone can clean up the folder while Grabbit runs. take() names this helper too.
+BrowserBridge.center.renewKey()
+try! FileManager.default.removeItem(at: SignedCenter.keyFile)
+asked = []
+var link = "", page = Lookout.Page(browser: "com.google.Chrome", host: Int(host.processIdentifier), tab: 7)
+BrowserBridge.take(page, pull: "p") { if case .link(let found, _) = $0 { link = found } }
+wait(0.4)
+let id = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
+say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused": true])
+wait(0.4)
+check(link == "https://example.com/2.jpg", "the shortcut works also when the key has been cleaned away")
+let folder = SignedCenter.keyFile.deletingLastPathComponent()
+try! FileManager.default.removeItem(at: SignedCenter.keyFile)
+try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+(asked, link) = ([], "")
+BrowserBridge.take(page, pull: "p") { if case .link(let found, _) = $0 { link = found } }
+wait(0.4)
+let next = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
+say(["type": "result", "id": next, "link": "https://example.com/3.jpg", "focused": true])
+wait(0.4)
+let right3 = link == "https://example.com/3.jpg"
+try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+check(right3, "and when no new one can be written")
 UserDefaults.standard.removeObject(forKey: "helpersSignSince")
 print("ok   signed messages")
 host.terminate()
