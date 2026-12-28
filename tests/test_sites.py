@@ -97,6 +97,8 @@ class Sites(unittest.TestCase):
             "Found only sound": "sound",
             "ERROR: [youtube] x: Video unavailable. The uploader has not made this video available in your country": "geo",
             "ERROR: [x] 1: This video is not available from your location due to geo restriction": "geo",
+            "ERROR: [generic] a: Unable to download webpage: HTTP Error 451: Forbidden (caused by <HTTPError 451: Forbidden>)": "geo",
+            "curl: (22) The requested URL returned error: 451": "geo",
             "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
             "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
             "something else": "failed",
@@ -198,6 +200,8 @@ class Cookies(unittest.TestCase):
         self.assertEqual(save.explain(gone, [])[0], "missing")
         # A login problem stays a login problem.
         self.assertEqual(save.explain(["No results for https://x.com/a", "HttpError: '401 Unauthorized'"], [])[0], "login")
+        gone = "[tiktok][error] https://www.tiktok.com/@a/video/7: Requested post not available\n[tiktok][info] No results for https://www.tiktok.com/@a/video/7"
+        self.assertEqual(save.explain([gone, "ERROR: [TikTok] 7: Your IP address is blocked from accessing this post"], [])[0], "missing")
 
     def test_letters_in_a_video_id_are_not_drm(self):
         text = "ERROR: [youtube] a1DrmXyz_90: Video unavailable"
@@ -978,6 +982,7 @@ class MoreSites(unittest.TestCase):
             "https://live.staticflickr.com/65535/557_75ee_w.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://live.staticflickr.com/65535/557_75ee.jpg": "https://live.staticflickr.com/65535/557_75ee_b.jpg",
             "https://i.imgur.com/abc_d.webp?maxwidth=520": "https://i.imgur.com/abc.jpg",
+            "https://images-assets.nasa.gov/image/PIA12235/PIA12235~thumb.jpg": "https://images-assets.nasa.gov/image/PIA12235/PIA12235~orig.jpg",
             "https://miro.medium.com/v2/resize:fit:700/format:webp/1*a.png": "https://miro.medium.com/v2/1*a.png",
             "https://res.cloudinary.com/x/image/upload/f_auto,w_300/t_Big/v17/Dir/a.jpg":
                 "https://res.cloudinary.com/x/image/upload/v17/Dir/a.jpg",
@@ -1451,6 +1456,16 @@ class PageReaders(unittest.TestCase):
                     mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
+
+    def test_mastodon_hears_who_asks(self):
+        """infosec.exchange and chaos.social turn away a program that says it is Chrome. The other sites want a browser."""
+        for reader, url, name in (("mastodon", "https://chaos.social/@ordnung/116962465947247583", "Grabbit"),
+                                  ("dribbble", "https://dribbble.com/shots/1", save.PAGE_AGENT)):
+            asked = []
+            with self.subTest(reader), tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stderr"), \
+                    mock.patch.object(save, "page_as_it_comes", lambda cmd, found: asked.append(cmd) or (None, "\n404", 0, "")):
+                save.page_main([reader, url, tmp + "/p"])
+            self.assertEqual(asked[0][asked[0].index("-A") + 1], name)
 
 
 def flickr_page(*parts):

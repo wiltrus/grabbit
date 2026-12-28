@@ -238,6 +238,14 @@ class Progress(unittest.TestCase):
         self.assertIn("ERROR: something", err)
         self.assertNotIn("GRABBIT-PROGRESS", err)
 
+    def test_the_percentage_never_goes_back(self):
+        """yt-dlp fetches the sound after the picture, and changes its mind about how large a video in pieces is."""
+        script = "for p in 7.1 1.7 38.4 37.2 100.0 0.2 60.0 100.0; do echo \"GRABBIT-PROGRESS $p\"; done"
+        told = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "tell", lambda kind, value="": told.append(value)):
+            save.run_download(["/bin/sh", "-c", script], tmp, time.monotonic() + 10)
+        self.assertEqual(told, ["7.1", "38.4", "100.0"])
+
     def test_cancel_during_launch_reaps_the_child(self):
         launch = subprocess.Popen
         children = []

@@ -527,6 +527,7 @@ SIZED_BY_PATH = [
     (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
     (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
     (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
+    (r"images-assets\.nasa\.gov", r"^(/image/.+)~(?:thumb|small|medium|large)(\.\w+)$", r"\1~orig\2"),
     (r"assets\.awwwards\.com", r"^/awards/media/cache/[^/]+/", "/awards/"),
     (r"media\d*\.giphy\.com", r"^(/media/.+)/[^/]+\.webp$", r"\1/giphy.gif"),  # Few programs open moving WebP.
     (r"media\d*\.tenor\.com", r"^((?:/m)?/[\w-]{11})AA[AP]\w{2}/([^/.]+)\.\w+$", r"\1AAAAC/\2.gif"),
@@ -1496,10 +1497,13 @@ FAILURES = [
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age",
      "This post needs a login. In Grabbit's settings, pick the browser you're logged in with."),
-    ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy",
+    # 451 is what many American papers answer in Europe.
+    ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),
     ("private", r"private|members only|only available to|not available in your",
      "This post is private or not available to you."),
+    # TikTok, before gallery-dl adds that there were no results.
+    ("missing", r"Requested \w+ not available", "The post is gone or unavailable."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
@@ -1683,7 +1687,7 @@ def run_download(cmd, tmp, deadline):
         cmd = cmd[:2] + ["-D", str(answer)] + cmd[2:]
     sizes = dict(download_sizes(tmp))  # A previous attempt's files aren't progress.
     with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as out, downloader(cmd, tmp, out, errors) as proc:
-        read, partial, shown, working, gap = 0, b"", None, False, ""
+        read, partial, shown, working, gap = 0, b"", -1, False, ""
 
         def output():
             errors.seek(0)
@@ -1693,7 +1697,8 @@ def run_download(cmd, tmp, deadline):
             return text + (skipped[0].decode(errors="replace") if skipped else "") + gap
 
         def progress():
-            # Only whole lines, and only when the whole percent changes, so the app isn't flooded.
+            # Only whole lines, and only when the whole percent goes up, so the app isn't flooded. It goes back when the
+            # sound comes after the picture, and when yt-dlp guesses how large a video in pieces is.
             # pread, not seek and read: the downloader writes through the same file offset.
             nonlocal read, partial, shown, working, gap
             chunk = os.pread(out.fileno(), 1 << 20, read)
@@ -1707,7 +1712,7 @@ def run_download(cmd, tmp, deadline):
             # Most files are there within a second.
             known = [arrived(answer, file)] if file and time.monotonic() - began > 1 else progress_values(text)
             for value in known:
-                if value is not None and int(value) != shown:
+                if value is not None and int(value) > shown:
                     shown = int(value)
                     tell(PROGRESS, f"{value:.1f}")
 
@@ -3398,13 +3403,14 @@ def page_main(args):
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
     address = page_address(reader, url)
+    # Mastodon's address is made for programs, and some servers (infosec.exchange) turn away one that says it's Chrome.
     # LinkedIn answers now and then with another version of the page, without the post's pictures.
     for attempt in range(3):
         if attempt:
             time.sleep(1)
         items, text, failed, errors = page_as_it_comes(
             ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1", "--speed-time",
-             str(ANSWER_SECONDS), "--max-time", "30", "-A", PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
+             str(ANSWER_SECONDS), "--max-time", "30", "-A", "Grabbit" if reader == "mastodon" else PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
             + ["-w", "\n%{http_code} %{url_effective}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
         if items:
             break
