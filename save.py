@@ -1179,11 +1179,20 @@ if "facebook.com/" in sys.argv[-1]:
     import re
     from gallery_dl.extractor.facebook import FacebookExtractor as facebook, FacebookSetExtractor as several, FacebookPhotoExtractor as single, Message
     read_set, read_photo, photos, coming = facebook.parse_set_page, facebook.photo_page_request_wrapper, ThreadPoolExecutor(4), {{}}
-    all_of_them, only_one = several.items, single.items
+    all_of_them, only_one, refused = several.items, single.items, []
+
+    def read_early(self, url):
+        if refused:  # Then it doesn't help to ask for more.
+            raise refused[0]
+        try:
+            return read_photo(self, url)
+        except Exception as e:
+            refused.append(e)
+            raise
 
     def ahead(self, ids, post):
         for url in [f"{{self.root}}/photo/?fbid={{photo}}&set={{post}}" for photo in dict.fromkeys(ids)][:40]:
-            coming[url] = coming.get(url) or photos.submit(read_photo, self, url)
+            coming[url] = coming.get(url) or photos.submit(read_early, self, url)
 
     def items(self):
         told = re.search(r"&photos=([\\d,]+)$", sys.argv[-1])

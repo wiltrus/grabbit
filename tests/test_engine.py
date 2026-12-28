@@ -1561,7 +1561,7 @@ def request(self, url, **more):
     with open(os.environ["ASKED"], "a") as f: f.write(url + "\\n")
     time.sleep(0.2)
     photo = url.partition("fbid=")[2].partition("&")[0]
-    if photo and photo + "\\n" in os.environ["GONE"] and open(os.environ["ASKED"]).read().count(url) == 1: url = self.root + "/login/"
+    if photo and (os.environ["GONE"] == "all" or photo + "\\n" in os.environ["GONE"] and open(os.environ["ASKED"]).read().count(url) == 1): url = self.root + "/login/"
     n = int(photo or 0)
     text = '"mediaSetToken":"pcb.5"{"__typename":"Photo","id":"1"' + "".join(f'photo\\\\/?fbid={x}' for x in (1, 2, 3)) if not photo else (
         f'"__isNode":"Photo","id":"{n}" "url":"https:\\\\/\\\\/www.facebook.com\\\\/photo\\\\/?fbid={n}&set=pcb.5" ,"image":{{"uri":"https://a.example/{n}.jpg","'
@@ -1595,6 +1595,9 @@ facebook.FacebookExtractor.request = request
         # One that is turned away is asked for once more, on its own, and the ones after it aren't asked for in vain.
         found, asked, _ = self.facebook(link + "&photos=1,2,3,4,5,6", gone="2\n")
         self.assertEqual((found, asked.count("/photo/?fbid=2&set=pcb.5")), (every, 2))
+        # When Facebook wants a login, that is said after the four that were on their way, and not after forty.
+        found, asked, _ = self.facebook(link + "&photos=" + ",".join(map(str, range(1, 40))), gone="all")
+        self.assertEqual((found, len(asked) <= 7), ([], True), asked)
 
     def test_one_picture_on_facebook_takes_one_page(self):
         link = "https://www.facebook.com/photo/?fbid=4"
