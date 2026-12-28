@@ -138,18 +138,29 @@ const pick = asked => {
             return current
         }
 
-        // The picture or video of a post that the pointer is on.
+        // The picture or video of a post that the pointer is on. null when a layer lies on several side by side, since only
+        // the browser knows where on it the pointer is.
         function partAt() {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
             const under = document.elementsFromPoint ? stack(...spotIn(box)).filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)) : []
-            return [element.closest("img, video"), ...under, covered(element)].find(e => large(e) && shows(e)) || onlyLarge(element)
+            const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
+            return found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e)) ? null : found || onlyLarge(element)
+        }
+        // Whether there is another one next to it in that box.
+        function besides(found, box, counts) {
+            const a = seen(found)
+            return around(found, 12).some(near => [...near.querySelectorAll("img, video")].some(e => {
+                if (e === found || !counts(e)) return false
+                const b = seen(e)
+                return Math.min(b.right, box.left + box.width) - Math.max(b.left, box.left) >= 24 && Math.min(b.bottom, box.top + box.height) - Math.max(b.top, box.top) >= 24
+                    && (Math.min(a.right, b.right) - Math.max(a.left, b.left) < 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 2)
+            }))
         }
         // Which of a post's pictures and videos the pointer is on, for whoever wants only that one: the picture as the page
         // shows it, whether it's a video, and its place in the post when the page says so. save.py knows whether to use it.
         function oneOf(post, media) {
-            const said = site.place && [pointed.closest("a[href]")?.href, location.href]
-                .map(href => normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]).find(Boolean)
-            const place = said || (media && slideOf(media)) || ""
+            const said = href => site.place && normalize(site, href) === post && new RegExp(site.place).exec(href)?.[1]
+            const place = said(pointed.closest("a[href]")?.href) || (media && slideOf(media)) || said(location.href) || ""
             const film = media?.tagName === "VIDEO"
             const shown = !media ? "" : film ? withPage(media.poster) || withPage(media.currentSrc || media.src) : bestImage(media)
             if (!media && !place) return ""

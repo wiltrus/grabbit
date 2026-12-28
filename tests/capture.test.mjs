@@ -1562,6 +1562,22 @@ test("A cookie box in the way: Cookie Information's is long, and says so only in
     assert.equal(resolve(sites, window.location, window.document, on), news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent")
 })
 
+test("One of a post: several under one layer, and only the browser knows where on it the pointer is", () => {
+    const url = "https://bsky.app/profile/a.com/post/3n5dq3lamd22r", img = n => `<img id=p${n} src="https://cdn.bsky.app/img/${n}.jpg">`
+    const html = `<article><div id=row style="overflow-x: hidden">${img(1)}${img(2)}<div id=layer></div><button id=next></button></div></article>`
+    const boxes = { row: [0, 0, 800, 300], layer: [0, 0, 800, 300], next: [750, 130, 40, 40], p1: [0, 0, 600, 300], p2: [600, 0, 600, 300] }
+    assert.deepEqual(one(url, html, boxes, "layer"), { post: url })
+    // The arrow is on one of them. And one that is cut off isn't there.
+    assert.equal(one(url, html, boxes, "next").image, "https://cdn.bsky.app/img/2.jpg")
+    assert.equal(one(url, html, { ...boxes, row: [0, 0, 600, 300], layer: [0, 0, 600, 300] }, "layer").image, "https://cdn.bsky.app/img/1.jpg")
+})
+
+test("One of a post: the place of the picture itself goes before the one in the page's address", () => {
+    const html = `<article><ul>${[1, 2].map(n => `<li id=l${n} style="transform: translateX(${(n - 1) * 600}px)"><img id=p${n} src="https://scontent.cdninstagram.com/${n}_n.jpg"></li>`).join("")}</ul></article>`
+    const got = one("https://www.instagram.com/p/DgqSvVqn29N/?img_index=1", html, { l1: [-600, 0, 600, 600], p1: [-600, 0, 600, 600], l2: BIG, p2: BIG }, "p2")
+    assert.equal(got.place, "2")
+})
+
 test("One of a post: on a list of posts, a video that is in none of them gives no half a link", () => {
     const { window } = new JSDOM(`<video id=x poster="https://i.pinimg.com/a.jpg" width=300 height=500></video>`, { url: "https://www.pinterest.com/ideas/" })
     const x = window.document.querySelector("#x")
