@@ -409,6 +409,9 @@ class Results(unittest.TestCase):
         answer, texts, _ = self.shell((gap, "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], texts), (True, "partial", ["half\n"]))
         self.assertIn("Some of the video didn't come through.", answer["message"])
+        said = "Unable to download video: [Errno 2] No such file or directory: 'v/1.part-Frag2'"
+        answer, *_ = self.shell((gap.replace("fragment 3 not found, unable to continue", said), "v", "x", save.WHOLE), kinds=kinds)
+        self.assertEqual((answer["ok"], answer["reason"]), (True, "partial"))
         # It only took its time.
         answer, texts, _ = self.shell((first + "mv v/1.part v/1.mp4", "v", "x", save.WHOLE), kinds=kinds)
         self.assertEqual((answer["ok"], answer["reason"], answer["message"][:7]), (True, None, "Saved 1"))

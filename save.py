@@ -3905,7 +3905,8 @@ def unasked(cmd):
 
 # yt-dlp otherwise leaves out the pieces of a video that don't come, and calls that a success.
 WHOLE = "--abort-on-unavailable-fragments"
-LOST_PIECE = r"fragment \d+ not found"
+# With several at once, yt-dlp can instead look for the file of one it's done with, and say that.
+LOST_PIECE = r"fragment \d+ not found|No such file or directory: '[^'\n]*-Frag\d+'"
 GAP = "Skipping fragment"
 
 
