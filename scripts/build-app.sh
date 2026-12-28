@@ -39,7 +39,7 @@ echo "▸ Compiling for ${ARCHES[*]}"
 app_parts=() host_parts=()
 for arch in $ARCHES; do
     swiftc -O -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch"
-    swiftc -O -target "$arch-apple-macos13" Host/main.swift -o "$BUILD/obj/grabbit-host-$arch"
+    swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch"
     app_parts+=("$BUILD/obj/Grabbit-$arch") host_parts+=("$BUILD/obj/grabbit-host-$arch")
 done
 lipo -create -output "$APP/Contents/MacOS/Grabbit" $app_parts

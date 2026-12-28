@@ -35,6 +35,8 @@
 // {file} instead of {link}: where the link is written down. The app removes it. An answer that comes when the
 // app has stopped waiting is removed here.
 //
+// Both sides sign what they say, see Sources/SignedCenter.swift.
+//
 // It quits when the browser closes the connection.
 //
 // Browsers pass arguments: Chromium the extension's origin (and on Windows a window handle),
@@ -44,7 +46,15 @@ import AppKit
 import Foundation
 
 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-let center = DistributedNotificationCenter.default()
+/// Any program can post a question. Only those the app has signed get an answer, and only once each. An app from before
+/// it signed (someone went back to it) may still ask who is here, and for the extension that belongs to it.
+let center = SignedCenter { center, name, info, seal in
+    switch seal {
+    case .right: return center.isNew(info)
+    case .wrong: return false
+    case .missing: return !center.hasKey || name == "no.wiltrus.grabbit.ping" || name == "no.wiltrus.grabbit.reload"
+    }
+}
 let output = FileHandle.standardOutput
 let writeLock = NSLock()
 
