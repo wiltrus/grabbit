@@ -241,6 +241,13 @@ class Downloaders(Guarded):
         self.assertEqual(self.gallery("http://8.8.8.8/picture.jpg").returncode, 0)
         self.assertEqual([p.read_bytes() for p in (self.folder / "g").glob("*")], [b"\xff\xd8public"])
 
+    def test_a_list_that_begins_with_a_mark(self):
+        """Format, where many photographers have their page, begins its lists with a BOM. yt-dlp then saw no list there."""
+        self.web.pages["/marked.m3u8"] = "application/x-mpegURL", b"\xef\xbb\xbf" + self.web.pages["/good.m3u8"][1]
+        run = self.ytdlp("http://8.8.8.8/marked.m3u8", "--fixup", "never")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((self.folder / "v.mp4").read_bytes(), PIECE * 50)
+
     def test_locked_pieces(self):
         """Films locked with an ordinary key. macOS unlocks them, so that ffmpeg isn't needed (here there is none)."""
         film, key = PIECE * 500, bytes(range(16))

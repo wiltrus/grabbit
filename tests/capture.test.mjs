@@ -264,6 +264,19 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: a link stretched over its card with an empty element, and not an ::after", () => {
+    // A story with its picture beside the words, as on ABC in Australia and with Tailwind.
+    const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><h3><a id=link href="/story/1"><span id=layer style="position: absolute"></span>Title</a></h3></div>
+        <div id=pair style="position: relative"><img id=one src="/one.jpg"><img id=two src="/two.jpg"><a id=both href="/story/2"><span id=over style="position: absolute"></span>Two</a></div>
+        <div id=line><img id=logo src="/logo.png"><a id=menu href="/menu"><span id=dot></span>Menu</a></div>`,
+        { card: [0, 0, 960, 330], photo: [16, 16, 368, 246], link: [400, 20, 500, 60], layer: [0, 0, 960, 330],
+          pair: [0, 400, 960, 330], one: [0, 400, 300, 200], two: [600, 400, 300, 200], both: [320, 420, 200, 30], over: [0, 400, 960, 330],
+          line: [0, 800, 960, 120], logo: [0, 800, 200, 100], menu: [600, 840, 60, 30], dot: [600, 840, 10, 10] })
+    assert.equal(page.at("layer"), "https://example.com/photo.jpg" + FROM)
+    // Words are still only words. So is a small sign next to them, and of two pictures nobody knows which one is meant.
+    for (const id of ["link", "over", "dot"]) assert.equal(page.at(id), "", id)
+})
+
 test("Any site: a background picture under a layer next to it, or further out", () => {
     const deep = html => "<div>".repeat(6) + html + "</div>".repeat(6)
     const page = placed(`<div><div id=visual style="background: url(/visual.jpg) center / cover no-repeat"></div><div id=text>Title</div></div>
@@ -916,6 +929,38 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     // The newest first. A piece names its list, and a counter that mentions a list isn't one.
     assert.deepEqual(page.streams(link), ["https://cdn.example.com/a.mpd?t=1", "https://cdn.example.com/film.m3u8", "https://cdn.example.com/other.m3u8?a=1&b=2"])
     assert.ok(!link.includes("&grabbit-more"))
+})
+
+test("Any site: the address of a list ends where the quote does, also in an attribute", () => {
+    // Players are often told what to play in an attribute, and there the page has &quot; for a quote.
+    const lists = ["https://cdn.example.com/one.m3u8?key=1&id=2", "https://cdn.example.com/two.m3u8"]
+    const told = JSON.stringify({ sources: lists.map(src => ({ src, duration: "PT1M", title: "Film" })) }).replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+    const page = playing(`<div data-setup="${told}"><video id=x src="blob:https://example.com/1"></video></div>`, { x: BOX })
+    assert.deepEqual(page.streams(page.at("x")), lists)
+})
+
+test("Any site: on a page that names many videos, the list that was loaded still comes along", () => {
+    // A front page can name all the films in a row. Only 16 lists go along, and the one that plays must be one of them.
+    const others = Array.from({ length: 40 }, (_, i) => `https://cdn.example.com/other-${i}.m3u8`)
+    const row = `<div id=player><video id=x src="blob:https://example.com/1"></video></div><script type="application/json">${JSON.stringify(others)}</script>`
+    const mine = "https://cdn.example.com/mine.m3u8", quality = "https://cdn.example.com/mine/720.m3u8"
+    const page = playing(row, { x: BOX }, [mine, quality])
+    assert.deepEqual(page.streams(page.at("x")), [quality, mine, ...others.slice(0, 14)])
+    // What the player says it plays comes first, also when the page names it far down.
+    const full = [mine, ...Array.from({ length: 249 }, (_, i) => `https://cdn.example.com/${i}.js`)]
+    const script = `document.getElementById("player").player = { source: "${others[30]}" }`
+    const told = playing(row, { x: BOX }, full, script)
+    assert.deepEqual(told.streams(told.at("x")), [others[30], mine, ...others.slice(0, 14)])
+})
+
+test("Any site: a video that names its own list is told from others that are just as long", () => {
+    // The last list loaded is most often the one being watched, but not for someone who goes back to an earlier film.
+    const [one, two, last] = ["one.m3u8?key=1&id=2", "two.m3u8", "last.m3u8"].map(name => "https://cdn.example.com/" + name)
+    const page = playing(`<video id=x data-hls="${one.replace("&", "&amp;")}" src="blob:https://example.com/1"></video>
+        <x-player src="${two}" data-more='["${last}"]'><div><video id=y src="blob:https://example.com/2"></video></div></x-player>`,
+        { x: BOX, y: { ...BOX, box: [0, 500, 800, 450] } }, [one, two, last])
+    assert.deepEqual(page.streams(page.at("x")), [one, last, two])
+    assert.deepEqual(page.streams(page.at("y")), [two, last, one])
 })
 
 test("Any site: a locked video says that it is locked, and brings no lists", () => {

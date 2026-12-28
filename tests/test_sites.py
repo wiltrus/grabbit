@@ -1107,6 +1107,13 @@ class MoreSites(unittest.TestCase):
         several = {
             "https://images.finncdn.no/dynamic/480w/item/1/a-b": ["https://images.finncdn.no/dynamic/original/item/1/a-b",
                                                                   "https://images.finncdn.no/dynamic/1600w/item/1/a-b"],
+            # The same servers as Finn's, in Sweden, Denmark and Finland.
+            "https://images.blocketcdn.se/dynamic/480x480c/item/1/a-b": ["https://images.blocketcdn.se/dynamic/original/item/1/a-b",
+                                                                         "https://images.blocketcdn.se/dynamic/1600w/item/1/a-b"],
+            "https://images.dbastatic.dk/dynamic/480x480c/item/1/a-b": ["https://images.dbastatic.dk/dynamic/original/item/1/a-b",
+                                                                        "https://images.dbastatic.dk/dynamic/1600w/item/1/a-b"],
+            "https://img.tori.net/dynamic/default/item/1/a-b": ["https://img.tori.net/dynamic/original/item/1/a-b",
+                                                                "https://img.tori.net/dynamic/1600w/item/1/a-b"],
             "https://i.scdn.co/image/ab67616d00001e020017d5726d9b61484d120d8a": [
                 "https://i.scdn.co/image/ab67616d000082c10017d5726d9b61484d120d8a",
                 "https://i.scdn.co/image/ab67616d0000b2730017d5726d9b61484d120d8a"],

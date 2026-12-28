@@ -526,7 +526,7 @@ LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.o
 # or the largest size, best first. One that starts with "//" is on another host, and one that ends with "?" keeps the query.
 SIZED_BY_PATH = [
     (r"(?:m\.media-amazon\.com|images-\w+\.ssl-images-amazon\.com|i\.gr-assets\.com)", r"\._[^/]*_(\.\w+)$", r"\1"),  # Also IMDb and Goodreads.
-    (r"images\.finncdn\.no", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
+    (r"images\.(?:finncdn\.no|blocketcdn\.se|dbastatic\.dk)|img\.tori\.net", r"^/dynamic/\w+/", "/dynamic/original/", "/dynamic/1600w/"),
     (r"live\.staticflickr\.com", r"^(/\d+/\d+_[0-9a-f]+)(?:_[a-z])?(\.jpg)$", r"\1_b\2"),
     (r"miro\.medium\.com", r"^/v2/(?:[^/]+/)+", "/v2/"),
     (r"i\.imgur\.com", r"^(/\w+)_d\.\w+$", r"\1.jpg"),
@@ -1011,6 +1011,28 @@ if missing:
 """
 
 
+# Some servers begin the list of a film's pieces with a mark that only tells how it's written (a BOM), like the one that
+# Format's portfolios have their films on. yt-dlp then says that it's no list.
+UNMARK = """
+try:
+    from yt_dlp import YoutubeDL
+    ask = YoutubeDL.urlopen
+except (ImportError, AttributeError):
+    ask = None  # A later yt-dlp, which does it in another way.
+if ask:
+    def answer(self, *args, **more):
+        found = ask(self, *args, **more)
+        if ".m3u8" in found.url or "mpegurl" in str(found.headers.get("Content-Type")).lower():
+            read = found.read
+            def unmarked(*size):
+                data = read(*size)
+                return data[3:] if data.startswith(b"\\xef\\xbb\\xbf#EXTM3U") else data
+            found.read = unmarked
+        return found
+    YoutubeDL.urlopen = answer
+"""
+
+
 # YouTube sets a puzzle for each film. Four of the five seconds that takes go to reading YouTube's player, which is the
 # same for days. yt-dlp can keep what it has read, but has that turned off, since nothing takes the old ones away.
 PLAYERS_KEPT = 4  # 5 MB each. YouTube can use a few at the same time.
@@ -1063,7 +1085,7 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 
 
 def package_in(folder, package):
-    more = UNLOCK + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -4171,6 +4193,9 @@ def download(post):
                         commands.insert(at + 1, ([x for x in cmd if x != WHOLE], sub))
                     elif sub == "v":  # The next one must not go on from half a video.
                         shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                        # yt-dlp knows some video servers by name, and looks for a page there (Screen9, on DN). This is the list itself.
+                        if post.get("streams") and cmd[-1] != post["video_url"] and re.search(r"^ERROR: \[(?!generic\])", err, re.M):
+                            commands.insert(at + 1, (cmd[:-1] + ["--ies", "generic", cmd[-1]], sub))
                     continue
             except subprocess.TimeoutExpired as e:
                 # When not even the quick way to YouTube got an answer, the other one won't either.

@@ -689,6 +689,12 @@ const pick = asked => {
                         && u.href.length < 3000 && !AD_PATH.test(u.href)) lists.add(u.href)
                 } catch (e) {}
             }
+            // A video can name its own list in an attribute, or its player can. That one goes first: the page can have
+            // another film just as long.
+            for (let e = video, n = 0; e && n < 8; n++) {
+                for (const a of e.attributes || []) if (/^(?:https:)?\/\/\S+$/.test(a.value)) add(a.value)
+                e = e.parentElement || e.getRootNode?.().host
+            }
             let full = false
             try {
                 // The newest first: the video being watched was most likely the last to start.
@@ -698,16 +704,18 @@ const pick = asked => {
             } catch (e) {}
             // Pages with a lot in them fill up the browser's memory of what was loaded.
             const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
-                .replace(/\\u0026|&amp;/gi, "&")
+                .replace(/\\u0026|&amp;/gi, "&").replace(/&quot;/g, '"')  // In an attribute, an address ends there.
             for (const m of text.matchAll(/https:\/\/[^\s"'<>\\]{1,2000}?\.(?:m3u8|mpd)\b[^\s"'<>\\]*/gi)) add(m[0])
-            const named = [...lists].slice(0, 12)
+            const named = [...lists]
             const unsure = full || !named.length
-            // The player itself knows what it plays. The extension's script can't see it, and runs once more
-            // as part of the page when it sees &grabbit-more.
+            // The player itself knows what it plays, so that comes first. The extension's script can't see it, and
+            // runs once more as part of the page when it sees &grabbit-more.
+            lists.clear()
             if (unsure && video) for (const url of askPlayer(video)) add(url)
-            const all = [...new Set([...[...lists].slice(named.length), ...named])].slice(0, 16)
+            // Then what was loaded, and last what the page only names: a front page can name all its films, and only 16 go along.
+            for (const url of named) lists.add(url)
             return from + "&grabbit-length=" + seconds.toFixed(2)
-                + all.map(url => "&grabbit-stream=" + encodeURIComponent(url)).join("") + (unsure ? "&grabbit-more" : "")
+                + [...lists].slice(0, 16).map(url => "&grabbit-stream=" + encodeURIComponent(url)).join("") + (unsure ? "&grabbit-more" : "")
         }
 
         // Addresses of streams in what a player keeps on its own elements, or in the page's variables that
@@ -1143,6 +1151,12 @@ const pick = asked => {
             return element.getBoundingClientRect()
         }
 
+        // The box a link covers when it does that with an empty element in it, and not an ::after. Then the pointer is on that one.
+        function stretchedIn(link, element) {
+            const own = link.getBoundingClientRect(), box = element.getBoundingClientRect()
+            return box.width * box.height > own.width * own.height * 1.5 && !element.textContent.trim() && !element.querySelector("img, video, picture") ? box : null
+        }
+
         // The browser leaves out what doesn't react to the pointer.
         function isSilent(e) {
             return document.defaultView?.getComputedStyle(e).pointerEvents === "none" || Boolean(e.closest("[inert]"))
@@ -1183,9 +1197,9 @@ const pick = asked => {
             const view = document.defaultView
             const link = element.closest?.("a[href]")
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
-            const box = covers(link), own = link.getBoundingClientRect()
+            const empty = stretchedIn(link, element), box = empty || covers(link), own = link.getBoundingClientRect()
             // Not an underline or an arrow drawn the same way.
-            const stretched = box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
+            const stretched = empty || box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
                 const style = view.getComputedStyle(link, pseudo)
                 return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
             })
@@ -1412,7 +1426,7 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), all = card && covers(element.closest("a[href]")), own = card?.getBoundingClientRect()
+            const card = ofCard(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""

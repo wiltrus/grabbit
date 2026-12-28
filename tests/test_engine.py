@@ -422,6 +422,16 @@ class Results(unittest.TestCase):
             commands = save.build_commands(save.generic("https://example.com/film"), "/nowhere", {})[0]
         self.assertEqual([save.WHOLE in cmd for cmd, sub in commands if sub == "v"], [True])
 
+    def test_a_list_on_a_server_that_yt_dlp_knows(self):
+        # It looks for a page with a video there, and finds none. The list was read already, and is all it needs.
+        page, a_list = "https://example.com/page", "https://cdn.screen9.example/a.m3u8"
+        link = page + "#grabbit-from=" + urllib.parse.quote(page, safe="") + "&grabbit-length=15.00&grabbit-stream=" + urllib.parse.quote(a_list, safe="")
+        script = 'case "$*" in "--ies generic https:"*) echo film > v/1.mp4;; *) echo "ERROR: [{}] t: Failed to obtain m3u8 URL" >&2; exit 1;; esac'
+        for name, asked, ok in (("Screen9", a_list, True), ("generic", a_list, False), ("Screen9", page, False)):
+            with self.subTest(name=name, asked=asked), mock.patch.object(save, "video_codec", return_value="h264"):
+                answer, texts, _ = self.shell((script.format(name), "v", "x", asked), link=link, kinds=lambda p: "video/mp4")
+                self.assertEqual((answer["ok"], texts), (ok, ["film\n"] if ok else []))
+
     def test_a_link_that_does_not_say_what_it_holds(self):
         for kind, ok in (("video/mp4", True), ("image/png", True), ("application/pdf", False)):
             with self.subTest(kind=kind):
