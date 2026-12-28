@@ -11,14 +11,19 @@ struct Shortcut: Equatable {
 
     /// The same with another key held down, for the picture a video shows: ⌃⌥⇧S. At least three of them,
     /// and ⌃ among them, since the apps use the others: ⌥⇧⌘S is Save for Web. nil when all four are in use already.
-    var withOneMore: Shortcut? {
-        var all = modifiers, count = modifiers.nonzeroBitCount
-        let least = max(3, count + 1)
-        for key in [controlKey, shiftKey, optionKey, cmdKey] where count < least && all & UInt32(key) == 0 {
-            all |= UInt32(key)
-            count += 1
-        }
-        return count == least ? Shortcut(keyCode: keyCode, modifiers: all, label: label) : nil
+    var withOneMore: Shortcut? { held(max(3, modifiers.nonzeroBitCount + 1), [controlKey, shiftKey, optionKey, cmdKey]) }
+
+    /// The same for the sound of a video, with ⌘ first: ⌃⌥⌘S. With all four when the picture has that one.
+    var forSound: Shortcut? {
+        [max(3, modifiers.nonzeroBitCount + 1), 4].lazy.compactMap { held($0, [controlKey, cmdKey, optionKey, shiftKey]) }
+            .first { $0 != withOneMore && $0 != self }
+    }
+
+    /// With this many modifier keys, the first of these that it doesn't have yet. nil when it has too many already.
+    private func held(_ number: Int, _ order: [Int]) -> Shortcut? {
+        var all = modifiers
+        for key in order where all.nonzeroBitCount < number { all |= UInt32(key) }
+        return all.nonzeroBitCount == number ? Shortcut(keyCode: keyCode, modifiers: all, label: label) : nil
     }
 
     /// For a menu.

@@ -4,6 +4,7 @@ Run as `python3 -I save.py <mode>`, with input on stdin and one line of JSON on 
 
 Modes:
   url     stdin is text with one link: a post, a picture or video file, or a page. Downloads it.
+  sound   The same, but saves only the sound of a video.
   png     stdin is a PNG. Saves it.
   doctor  Checks the tools Grabbit needs.
   update  Updates the download tools.
@@ -92,6 +93,8 @@ def root_folder():
 
 
 ROOT = root_folder()
+# Save Sound Only: the sound of a video, and not the picture. Set by main().
+ONLY_SOUND = False
 
 
 def folder_name():
@@ -989,6 +992,11 @@ FILMS = "bv*[ext!~='^(?:mpd|m3u8)$']+ba/b[ext!~='^(?:mpd|m3u8)$']"
 # The Internet Archive and a few others offer a film from before mp4 next to a newer one.
 NEWER = "[ext!~='^(?:mpd|m3u8|avi|ogv|flv|f4v|wmv|asf|mpe?g|m2v|vob|3gp|rm|rmvb|divx)$']"
 NEWER_FILMS = f"bv*{NEWER}+ba/b{NEWER}/{FILMS}"
+# For Save Sound Only. AAC in stereo needs no conversion. YouTube also has surround sound, with a higher bitrate, so that
+# would win otherwise. Sites that only have both in one file give the video, and the sound is taken out of it. The last
+# one is for a video without sound: a small file, to see that it has none.
+SOUND_FORMATS = ("ba[acodec^=mp4a][audio_channels<=?2]/ba[audio_channels<=?2]/ba/"
+                 "b[height<=?720][ext!~='^(?:mpd|m3u8)$']/b[ext!~='^(?:mpd|m3u8)$']/b/w*")
 
 
 def place_on_page(tmp):
@@ -1208,6 +1216,7 @@ SILENT = "Nothing is coming through. Check your connection. If you use a firewal
 LOCKED = "This video is DRM protected, so it can't be downloaded."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 NO_FOLDER = "Grabbit couldn't save here. Choose another folder under Save To in the menu bar."
+NO_SOUND = "There is no sound here to save. Point at a video with sound."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
     ("drm", r"\bDRM\b", LOCKED),
@@ -1217,6 +1226,7 @@ FAILURES = [
      UNREACHABLE),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
+    ("nosound", r"Found no sound", NO_SOUND),
     ("check", r"asked for a browser check",
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
@@ -1493,12 +1503,37 @@ def needs_conversion(path):
 OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
 
 
-def compatible_sound(path, target):
+def compatible_sound(path, target, more=()):
     if Path(target).suffix == ".wav":
         codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|24 bit)\b", probe(path)) else "pcm_s16le"]
     else:
         codec = ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
-    subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", *codec, str(target)], check=True)
+    subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", *codec, *more, str(target)], check=True)
+
+
+def sound_in(path):
+    """The first sound in a file: its codec, and how many channels it has (6 for all kinds of surround). None without sound."""
+    m = re.search(r"Stream #\S+.*?: Audio: (\w+)([^\n]*)", probe(path))
+    return m and (m[1], 1 if re.search(r"\bmono\b", m[2]) else 2 if re.search(r"\bstereo\b|\b2 channels", m[2]) else 6)
+
+
+def just_sound(path, folder, number):
+    """The sound of a video, in a file of its own. As it came when QuickTime and Premiere can open that, and in stereo."""
+    codec, channels = sound_in(path)
+    lossless = codec.startswith("pcm_") or codec == "flac"
+    kept = channels <= 2 and codec in ("aac", "alac", "mp3")
+    target = Path(folder) / f"sound-{number}{'.wav' if lossless else '.mp3' if kept and codec == 'mp3' else '.m4a'}"
+    if kept:
+        run = subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-xerror", "-i", str(path), "-map", "0:a:0", "-c", "copy",
+                              *([] if codec == "mp3" else ["-movflags", "+faststart"]), str(target)], capture_output=True)
+        if run.returncode == 0:
+            return target
+        target.unlink(missing_ok=True)
+        target = target.with_suffix(".m4a")
+    tell(STAGE, "convert")
+    with only_one("convert.lock"):
+        compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [])
+    return target
 
 
 def compatible_copy(path, target):
@@ -1887,7 +1922,7 @@ def write_in(files):
             said.pop("credit", None)  # The page and the file don't say the same. Then the file knows best.
         fresh = path.with_name(path.name + ".new")
         try:
-            if path.suffix.lower() in (".mp4", ".m4v"):
+            if path.suffix.lower() in (".mp4", ".m4v") or ONLY_SOUND and path.suffix.lower() == ".m4a":
                 film_with(path, said)
             elif path in pictures and (writer := WRITERS.get(mime_type(path))) and (data := writer(path.read_bytes(), said)):
                 fresh.write_bytes(data)
@@ -2921,7 +2956,9 @@ def build_commands(post, tmp, config):
                 missing.append("yt-dlp")
                 continue
             args = download.get("videoArgs", []) + login()
-            if config.get("quality", "compatible") == "compatible":
+            if post.get("only_sound"):  # The other arguments below are about the picture.
+                args += ["-f", SOUND_FORMATS] + download.get("soundArgs", [])
+            elif config.get("quality", "compatible") == "compatible":
                 args += download.get("compatibleArgs", [])
             if post.get("embedded"):
                 # Some Vimeo videos only play on the pages they were made for.
@@ -2934,7 +2971,7 @@ def build_commands(post, tmp, config):
                          "--concurrent-fragments", "4"]
             for link in links:
                 if link.startswith("/"):  # What join_parts() wrote.
-                    args, link = args + ["-f", "picture+sound"], "--load-info-json=" + link
+                    args, link = args + ["-f", "sound" if post.get("only_sound") else "picture+sound"], "--load-info-json=" + link
                 commands.append((ytdlp + ["--ignore-config", "--no-playlist", WHOLE, "--socket-timeout", str(ANSWER_SECONDS),
                                   "-R", "1", "--merge-output-format", "mp4", "--match-filters", "!is_live",
                                   "-o", tmp + "/v/%(autonumber)s.%(ext)s"] + args + [link], "v"))
@@ -3066,7 +3103,8 @@ def download(post):
             if not commands and not missing:
                 errors.append("Found no pictures or videos")
         deadline = time.monotonic() + (YOUTUBE_START_SECONDS if youtube else IDLE_SECONDS)
-        wanted = MEDIA | SOUND if post["site"].get("download", {}).get("sound") else MEDIA
+        only_sound = post.get("only_sound")
+        wanted = MEDIA | SOUND if only_sound or post["site"].get("download", {}).get("sound") else MEDIA
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
         for at, (cmd, sub) in enumerate(commands):
             # Whatever answered before this, this one gets its own time to start.
@@ -3163,9 +3201,9 @@ def download(post):
                             break
                         if any(found.parent.glob(SHOWN)):
                             break
-            files = sorted(p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file()
-                           and p.suffix.lower() in wanted and p.stat().st_size > 0)
-            if sub == "v" and files and post.get("streams") and tool("ffmpeg") and not video_codec(files[0]):
+            files = sorted(p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file() and p.stat().st_size > 0
+                           and (p.suffix.lower() in wanted or only_sound and sub == "v"))
+            if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                 continue
@@ -3181,13 +3219,21 @@ def download(post):
                               else "Found another kind of file")
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
                 continue
+            silent = [p for p in files if p.suffix.lower() in GENERIC_IMAGE or not sound_in(p)] if only_sound else []
+            if silent:  # Pictures in the same post, and videos without sound.
+                files = [p for p in files if p not in silent]
+                if not files:
+                    errors.append("Found no sound")
+                    for p in silent:  # The next one must not go on from this one.
+                        p.unlink()
+                    continue
             if files:
                 account = account_from(tmp, sub) or (account_in_link(source) if sub == "p" else None)
                 # Files that are here from last time, when only part of the post came through.
                 prints = {p: fingerprint(p) for p in files}
                 files = [p for p in files if prints[p] not in notes.values()]
                 total = len(existing) + len(files)
-                expected = expected_files(tmp, sub)
+                expected = max(0, expected_files(tmp, sub) - len(silent))
                 # gallery-dl's count includes parts it skips on purpose, such as embeds. Only an error
                 # means something is missing. A page reader exits 0 as long as one file came.
                 failed = code != 0 or sub == "p"
@@ -3196,7 +3242,8 @@ def download(post):
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 ready, original, known = [], False, known_about(post, tmp, sub, files, account)
-                everyday = everyday_pictures(files) if config.get("commonPictures") is not False else {}
+                everyday = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)} if only_sound
+                            else everyday_pictures(files) if config.get("commonPictures") is not False else {})
                 for i, p in enumerate(files, 1):
                     downloaded, said = prints[p], known[p]
                     p = everyday.get(p, p)
@@ -3243,7 +3290,8 @@ def download(post):
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = ". A file couldn't be converted, so you got the original." if original else ""
                 first = place_on_page(tmp) if sub == "v" else ""
-                return result(True, f"Saved {total} from {name} to {folder_name()}{kept or first and '.'}{first}",
+                count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
+                return result(True, f"Saved {count} from {name} to {folder_name()}{kept or first and '.'}{first}",
                               existing + saved, reason="first" if first else "original" if original else None,
                               account=account, credit=credit, **about)
     if cookie_problem:
@@ -3253,6 +3301,8 @@ def download(post):
     reason, message = explain(errors, missing)
     if reason == "full" and not ROOT.is_dir():  # curl says the same when the drive is gone.
         return result(False, NO_FOLDER, reason="folder", **about)
+    if post.get("only_sound") and reason in ("unsupported", "nomedia"):
+        message = NO_SOUND
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
 
@@ -3316,11 +3366,16 @@ def for_browser(post, url):
         return []
     if re.search(r"&grabbit-(?:frame|length|locked)", url):
         return []
-    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") else [])
+    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") and not ONLY_SOUND else [])
     return list(dict.fromkeys(links))
 
 
 def download_alone(post):
+    if ONLY_SOUND and post.get("kind") == "image":
+        return result(False, NO_SOUND, reason="nosound", page=post["source"], site=post["site"]["name"])
+    if ONLY_SOUND and post.get("kind") != "audio":  # That is a sound already, and saved as one.
+        # With a name of its own. The video can be here too, or come later.
+        post = {**post, "only_sound": True, "key": post["key"] + "_Sound"}
     with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
         return download(post)
 
@@ -3370,7 +3425,7 @@ def save_post(url):
         if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
         # The still of a video that waited for someone to press play. Better than nothing.
-        if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"]:
+        if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:
             link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
             # In a frame it may have been no more than a picture all along.
@@ -3865,6 +3920,8 @@ def update():
 # ---------------------------------------------------------------- entry point
 
 def main(mode, data=b""):
+    global ONLY_SOUND
+    ONLY_SOUND = mode == "sound"
     if mode == "doctor":
         return doctor()
     if mode == "update":
@@ -3912,10 +3969,10 @@ if __name__ == "__main__":
     mode = sys.argv[1]
     try:
         # The app snapshots Save To when a grab joins the queue. Older callers use config.json.
-        if mode in ("url", "png", "page") and len(sys.argv) == 3:
+        if mode in ("url", "sound", "png", "page") and len(sys.argv) == 3:
             ROOT = Path(sys.argv[2])
-        with tool_lock(fcntl.LOCK_SH) if mode in ("url", "doctor") else nullcontext():
-            out = main(mode, sys.stdin.buffer.read() if mode in ("url", "png", "page") else b"")
+        with tool_lock(fcntl.LOCK_SH) if mode in ("url", "sound", "doctor") else nullcontext():
+            out = main(mode, sys.stdin.buffer.read() if mode in ("url", "sound", "png", "page") else b"")
     except Stopped:
         out = result(False, "This took too long, so Grabbit stopped it.", reason="stopped")
     except OSError as e:

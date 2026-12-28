@@ -6,10 +6,13 @@ final class Hotkey {
     static let grab = Hotkey(1)
     /// The same with one more key held down: only the picture a video shows.
     static let moment = Hotkey(2)
+    /// And with another one: only the sound of a video.
+    static let sound = Hotkey(3)
 
     private let id: UInt32
     private var ref: EventHotKeyRef?
-    private var current: Shortcut?
+    /// The keys it has now, if macOS gave it any.
+    private(set) var held: Shortcut?
     private static var installed = false
     var onPress: () -> Void = {}
 
@@ -19,14 +22,14 @@ final class Hotkey {
     func release() {
         if let old = ref { UnregisterEventHotKey(old) }
         ref = nil
-        current = nil
+        held = nil
     }
 
     /// Returns noErr, or the error from macOS (for example when another app owns the shortcut).
     @discardableResult
     func register(_ shortcut: Shortcut) -> OSStatus {
         // Registering the shortcut Grabbit already holds fails as "already used". It isn't, by anyone else.
-        if ref != nil, current?.keyCode == shortcut.keyCode, current?.modifiers == shortcut.modifiers {
+        if ref != nil, held?.keyCode == shortcut.keyCode, held?.modifiers == shortcut.modifiers {
             return noErr
         }
         if !Hotkey.installed {
@@ -35,7 +38,7 @@ final class Hotkey {
                 var pressed = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                   MemoryLayout<EventHotKeyID>.size, nil, &pressed)
-                (pressed.id == Hotkey.moment.id ? Hotkey.moment : Hotkey.grab).onPress()
+                ([Hotkey.moment, Hotkey.sound].first { $0.id == pressed.id } ?? Hotkey.grab).onPress()
                 return noErr
             }, 1, &event, nil, nil)
             if status != noErr { return status }
@@ -48,7 +51,7 @@ final class Hotkey {
         if status == noErr {
             if let old = ref { UnregisterEventHotKey(old) }
             ref = next
-            current = shortcut
+            held = shortcut
         }
         return status
     }

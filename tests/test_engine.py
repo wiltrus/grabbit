@@ -1648,6 +1648,140 @@ class SaidAboutFiles(unittest.TestCase):
             self.assertEqual(out["credit"], "Kari Nordmann / NTB")  # The history says so either way.
 
 
+class OnlySound(unittest.TestCase):
+    """Save Sound Only: the sound of a video, and never the picture."""
+    POST = b"https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+    def commands(self, link, **more):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
+                mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), mock.patch.object(save, "cookie_args", lambda *a: []):
+            return [cmd for cmd, sub in save.build_commands({**save.parse(link), **more}, tmp, {})[0] if sub == "v"]
+
+    def test_only_the_sound_is_asked_for(self):
+        last = lambda cmd: cmd[len(cmd) - cmd[::-1].index("-f")] if "-f" in cmd else None
+        youtube, tiktok = self.POST.decode(), "https://www.tiktok.com/@nasa/video/7720719284049022221"
+        sound, = self.commands(youtube, only_sound=True)
+        self.assertEqual((last(sound), "-S" in sound), (save.SOUND_FORMATS, False))
+        # The song a TikTok video uses is a sound of its own there, without what is said in the video.
+        self.assertEqual(last(self.commands(tiktok, only_sound=True)[0]), "b/ba")
+        for link in (youtube, tiktok):  # The usual shortcut is as it was.
+            video, = self.commands(link)
+            self.assertEqual((last(video), "-S" in video), (None, True))
+
+    def grab(self, root, files, link=POST, mode="sound", config=AS_IT_CAME):
+        """files: what the downloader leaves, as {name: ffmpeg arguments or bytes}. Returns the answer and what was asked for."""
+        asked = []
+
+        def run(cmd, tmp, deadline):
+            asked.append(cmd[-1])
+            folder = Path(tmp, "v" if "yt-dlp" in cmd else "g" if "gallery-dl" in cmd else "f")
+            folder.mkdir(exist_ok=True)
+            for name, made in files.items():
+                path = folder / ("download" if folder.name == "f" else name)
+                if isinstance(made, bytes):
+                    path.write_bytes(made)
+                else:
+                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, "-f", Path(name).suffix[1:], str(path)], check=True)
+            return 0, deadline, ""
+
+        with mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", config), \
+                mock.patch.object(save, "run_download", run), mock.patch.object(save, "is_local", lambda host: False), \
+                mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), \
+                mock.patch.object(save, "cookie_args", lambda *a: []), mock.patch.object(save, "ONLY_SOUND", False), \
+                mock.patch.object(save, "youtube_ready", lambda: True):
+            return save.main(mode, link), asked
+
+    PICTURE = ["-f", "lavfi", "-i", "testsrc=s=320x240:r=25:d=1"]
+    FILM = PICTURE + ["-f", "lavfi", "-i", "sine=d=1", "-c:v", "libx264"]
+    SURROUND = PICTURE + ["-f", "lavfi", "-i", "anoisesrc=d=1", "-ac", "6", "-c:v", "libx264"]
+
+    @staticmethod
+    def heard(path):
+        """The sound itself, as a number, and whether the file has a picture."""
+        run = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy", "-f", "md5", "-"],
+                             capture_output=True, text=True, check=True)
+        return run.stdout, bool(save.video_codec(path))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_what_comes_out(self):
+        for name, made, ending, codec in (
+                ("1.mp4", self.FILM + ["-c:a", "aac", "-ac", "2"], ".m4a", ("aac", 2)),
+                ("1.mp4", self.FILM + ["-c:a", "aac", "-ac", "1"], ".m4a", ("aac", 1)),
+                ("1.mp4", self.SURROUND + ["-c:a", "aac"], ".m4a", ("aac", 2)),
+                ("1.mp4", self.FILM + ["-c:a", "libmp3lame", "-ac", "2"], ".mp3", ("mp3", 2)),
+                ("1.mov", self.FILM + ["-c:a", "pcm_s24le", "-ac", "2"], ".wav", ("pcm_s24le", 2)),
+                ("1.webm", ["-f", "lavfi", "-i", "sine=d=1", "-c:a", "libopus", "-ac", "2"], ".m4a", ("aac", 2))):
+            with self.subTest(name=name, codec=codec, made=made[-1]), tempfile.TemporaryDirectory() as root:
+                answer, _ = self.grab(root, {name: made})
+                self.assertEqual(answer["message"], f"Saved the sound from YouTube to {Path(root).name}")
+                saved, = map(Path, answer["files"])
+                self.assertEqual((saved.name[10:], save.sound_in(saved), save.video_codec(saved)),
+                                 ("_YT_jNQXAC9IVRw_Sound_01" + ending, codec, ""))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_the_sound_is_the_same_as_in_the_video(self):
+        """Bit for bit, also with what is known about it written in the file."""
+        film = {"1.mp4": self.FILM + ["-c:a", "aac", "-ac", "2"]}
+        with tempfile.TemporaryDirectory() as root:
+            for config in (AS_IT_CAME, lambda: {"commonPictures": False}):
+                sound, video = (self.grab(tempfile.mkdtemp(dir=root), film, mode=mode, config=config)[0]["files"][0] for mode in ("sound", "url"))
+                self.assertEqual((self.heard(sound), self.heard(video)), ((self.heard(video)[0], False), (self.heard(sound)[0], True)))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_the_video_and_its_sound_can_both_be_here(self):
+        film = {"1.mp4": self.FILM + ["-c:a", "aac", "-ac", "2"]}
+        with tempfile.TemporaryDirectory() as root:
+            for modes in (("url", "sound"), ("sound", "url")):
+                folder = tempfile.mkdtemp(dir=root)
+                first, second, again = (self.grab(folder, film, mode=mode)[0] for mode in (*modes, modes[1]))
+                said = {"url": "Saved 1 from YouTube", "sound": "Saved the sound from"}
+                self.assertEqual([x["message"][:20] for x in (first, second)], [said[mode] for mode in modes])
+                self.assertEqual(again["message"][:10], "Already in")
+                self.assertEqual(sorted(p.suffix for p in Path(folder).iterdir()), [".m4a", ".mp4"])
+                self.assertEqual(again["files"], second["files"])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_nothing_is_saved_without_sound(self):
+        jpeg = b"\xff\xd8\xff\xe0" + bytes(99)
+        post = b"https://x.com/NASA/status/2135098332821311956"
+        for link, files in ((self.POST, {"1.mp4": self.PICTURE + ["-c:v", "libx264"]}), (post, {"1.jpg": jpeg, "2.jpg": jpeg})):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as root:
+                answer, _ = self.grab(root, files, link)
+                self.assertEqual((answer["ok"], answer["reason"], answer["message"]), (False, "nosound", save.NO_SOUND))
+                self.assertEqual(list(Path(root).iterdir()), [])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_post_with_pictures_and_videos(self):
+        film = self.FILM + ["-c:a", "aac", "-ac", "2"]
+        with tempfile.TemporaryDirectory() as root:
+            answer, _ = self.grab(root, {"1.jpg": b"\xff\xd8\xff\xe0" + bytes(99), "2.mp4": film, "3.mp4": self.PICTURE + ["-c:v", "libx264"], "4.mp4": film},
+                                  b"https://x.com/NASA/status/2135098332821311956")
+            self.assertEqual(answer["message"], f"Saved the sound of 2 videos from X (Twitter) to {Path(root).name}")
+            self.assertEqual([Path(f).suffix for f in answer["files"]], [".m4a", ".m4a"])
+
+    def test_a_picture_is_not_fetched(self):
+        picture = b"https://example.com/a.jpg#grabbit-from=https%3A%2F%2Fexample.com%2Fp"
+        with tempfile.TemporaryDirectory() as root:
+            answer, asked = self.grab(root, {}, picture)
+        self.assertEqual((answer["reason"], asked, answer.get("ask")), ("nosound", [], None))
+
+    def test_the_still_of_a_video_is_no_help(self):
+        """The usual shortcut saves it when there is no video to get."""
+        link = b"https://example.com/film#grabbit-from=https%3A%2F%2Fexample.com%2Fp&grabbit-image=https%3A%2F%2Fexample.com%2Fstill.jpg"
+        with tempfile.TemporaryDirectory() as root:
+            answer, asked = self.grab(root, {}, link)
+        self.assertEqual((answer["ok"], answer["message"]), (False, save.NO_SOUND))
+        self.assertFalse([x for x in asked if "still" in x])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_sound_is_saved_as_always(self):
+        link = b"https://example.com/door_slam.wav#grabbit-from=https%3A%2F%2Fexample.com%2Fp"
+        with tempfile.TemporaryDirectory() as root:
+            sound, usual = (self.grab(root, {"1.wav": ["-f", "lavfi", "-i", "sine=d=1"]}, link, mode)[0] for mode in ("sound", "url"))
+            self.assertEqual((sound["files"], usual["message"][:7]), (usual["files"], "Already"))
+            self.assertNotIn("_Sound", sound["files"][0])
+
+
 class LargestVersion(unittest.TestCase):
     """The step that fetches guesses together with the picture on the page, and keeps the best that shows the same."""
     PAGE = "https://example.com/thumb/a.png?w=240"

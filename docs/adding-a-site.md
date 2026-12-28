@@ -40,6 +40,7 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `download.sound` | `true` to also save sound, when a post holds no picture or video. |
 | `download.videoArgs` | Extra yt-dlp arguments, for example a `--referer`. |
 | `download.compatibleArgs` | Extra yt-dlp arguments used when Settings has "Compatible" quality. |
+| `download.soundArgs` | Extra yt-dlp arguments for **Save Sound Only**. TikTok lists the song a video uses as a sound of its own, without what is said in the video, so there Grabbit takes the sound out of the video. |
 | `short` | Short links and share links that lead to a post, such as `pin.it/…`: a list of `{ "host": …, "url": … }`, matched like the rules below. Grabbit asks where they lead first, and then uses the rules. |
 | `at` | How a link to the post says where in the video to start, with `$1` for the seconds: `&t=$1s` on YouTube. **Save Video Frame** saves that link with the picture. |
 | `many` | Pages with many posts, such as a profile or a playlist: a list like `short`. When someone pastes one, Grabbit asks them to open the post they want instead of taking the first one. |

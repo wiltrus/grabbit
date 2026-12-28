@@ -207,4 +207,11 @@ let more = [Shortcut.standard, keys(cmdKey, shiftKey), keys(cmdKey, optionKey), 
 check(more == ["⌃⌥⇧S", "⌃⇧⌘S", "⌃⌥⌘S", "⌃⇧⌘S", "⌃⌥⇧S", "⌃⌥⇧⌘S", "none"], "the shortcut for a video's picture: \(more)")
 check(Shortcut.standard.withOneMore?.flags == [.control, .option, .shift], "the menu shows the same keys")
 
+// And the one for its sound, which is never the same as either of the others.
+let held = [Shortcut.standard, keys(cmdKey, shiftKey), keys(cmdKey, optionKey), keys(cmdKey), keys(), keys(controlKey), keys(controlKey, cmdKey),
+            keys(controlKey, optionKey, shiftKey), keys(controlKey, optionKey, shiftKey, cmdKey)]
+let sounds = held.map { $0.forSound?.display ?? "none" }
+check(sounds == ["⌃⌥⌘S", "⌃⌥⇧⌘S", "⌃⌥⇧⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "none", "none"], "the shortcut for a video's sound: \(sounds)")
+check(held.allSatisfy { $0.forSound == nil || $0.forSound != $0.withOneMore && $0.forSound != $0 }, "every shortcut does one thing")
+
 exit(failures == 0 ? 0 : 1)

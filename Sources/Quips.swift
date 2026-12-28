@@ -22,6 +22,7 @@ enum Quips {
         "login": ["Locked door.", "Members only. The rabbit isn't a member."],
         "private": ["Locked door.", "Members only. The rabbit isn't a member."],
         "geo": ["The rabbit was stopped at the border."],
+        "nosound": ["The rabbit's all ears, and heard nothing.", "Quiet in there."],
         "ratelimit": ["The guards spotted us.", "Too many trips. The guards are watching."],
         "drm": ["This one's in a safe.", "Vault-grade lock. The rabbit knows its limits."],
         "missing": ["Someone got there first.", "The loot is gone."],

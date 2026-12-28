@@ -264,6 +264,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         shortcutButton.title = config.shortcut.display
         shortcutNote.stringValue = "Click the keys to change them."
             + (config.shortcut.withOneMore.map { " \($0.display) saves the picture a video shows." } ?? "")
+            + (config.shortcut.forSound.map { " \($0.display) saves only its sound." } ?? "")
         resetButton.isHidden = config.shortcut == .standard
         folderLabel.stringValue = (config.saveFolder.path as NSString).abbreviatingWithTildeInPath
         qualityPopup.selectItem(at: config.quality == "best" ? 1 : 0)

@@ -202,41 +202,55 @@ class Actions: NSObject {
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func quit() { app.terminate(nil) }
 
-    /// Save Video Frame in the menu.
-    @objc func saveMoment() { capture(moment: true) }
+    /// What to take of the thing under the pointer. Each has its own shortcut.
+    enum Part: String {
+        case all = "shortcut"
+        /// Save Video Frame: only the picture that the video shows right now.
+        case moment = "video frame"
+        /// Save Sound Only. The browser is asked the same as for the video, and save.py leaves out the picture.
+        case sound = "sound"
 
-    /// When the browser found nothing to give.
-    private func nothing(_ moment: Bool) -> String {
-        Quips.say("nothing", moment ? "Press play on a video first. Grabbit saves the picture it shows."
-                                    : "Point right at the picture or video.")
+        /// What save.py is asked to do with the link.
+        var mode: String { self == .sound ? "sound" : "url" }
     }
 
-    /// moment: only the picture that the video under the pointer shows right now.
-    func capture(moment: Bool = false) {
+    @objc func saveMoment() { capture(.moment) }
+    @objc func saveSound() { capture(.sound) }
+
+    /// When the browser found nothing to give.
+    private func nothing(_ part: Part) -> String {
+        switch part {
+        case .all: return Quips.say("nothing", "Point right at the picture or video.")
+        case .moment: return Quips.say("nothing", "Press play on a video first. Grabbit saves the picture it shows.")
+        case .sound: return Quips.say("nothing", "Point right at the video" + (Hotkey.sound.held.map { ", and press \($0.display)." } ?? "."))
+        }
+    }
+
+    func capture(_ part: Part = .all) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let front, BrowserBridge.browser(front) != nil {
-            captureFromBrowser(front, moment: moment)
+            captureFromBrowser(front, part)
             return
         }
         guard front == Lookout.aside else {
-            Misses.note(how(moment), "not a browser", app: front)
-            show(moment ? "Open the video in your browser first."
+            Misses.note(part.rawValue, "not a browser", app: front)
+            show(part != .all ? "Open the video in your browser first."
                         : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
         }
-        guard FileManager.default.isExecutableFile(atPath: asideCLI.path), let script = captureScript(moment: moment) else {
-            Misses.note(how(moment), "no connection", app: "Aside")
+        guard FileManager.default.isExecutableFile(atPath: asideCLI.path), let script = captureScript(moment: part == .moment) else {
+            Misses.note(part.rawValue, "no connection", app: "Aside")
             show("Grabbit can’t connect to Aside. Copy the link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
         }
-        guard !capturing else { return stillLooking(moment) }
+        guard !capturing else { return stillLooking(part) }
         capturing = true
         asked = Date()
         show("Looking in Aside…", .busy(nil))
         // Read the pointer right away, even while the previous download is running.
-        askAside(script, for: moment ? 10 : 6) { answer in
+        askAside(script, for: part == .moment ? 10 : 6) { answer in
             self.capturing = false
             let outcome: BrowserBridge.Outcome
             switch answer {
@@ -246,17 +260,16 @@ class Actions: NSObject {
             case .busy: outcome = .busy(nil)
             case .silent: outcome = .noAnswer
             }
-            self.received(outcome, from: Lookout.aside, moment: moment)
+            self.received(outcome, from: Lookout.aside, part)
         }
     }
 
     /// When the browser was asked.
     private var asked: Date?
-    private func how(_ moment: Bool) -> String { moment ? "video frame" : "shortcut" }
 
     /// Pressed again before the browser has answered.
-    private func stillLooking(_ moment: Bool) {
-        Misses.note(how(moment), "pressed again while looking", since: asked)
+    private func stillLooking(_ part: Part) {
+        Misses.note(part.rawValue, "pressed again while looking", since: asked)
         NSSound.beep()
     }
 
@@ -330,10 +343,10 @@ class Actions: NSObject {
     }
 
     /// Chrome, Arc, Brave, Edge and others through the extension. Safari gives the page in front.
-    func captureFromBrowser(_ bundleID: String, moment: Bool = false) {
-        guard !capturing else { return stillLooking(moment) }
+    func captureFromBrowser(_ bundleID: String, _ part: Part = .all) {
+        guard !capturing else { return stillLooking(part) }
         let name = BrowserBridge.browser(bundleID)?.name ?? "the browser"
-        if moment, BrowserBridge.browser(bundleID)?.family == .safari {
+        if part == .moment, BrowserBridge.browser(bundleID)?.family == .safari {
             show(Quips.say("noAnswer", "Safari only tells Grabbit which page is open. Open the video in Chrome, Firefox or another "
                 + "browser with Grabbit’s extension."), .failed)
             NSSound.beep()
@@ -342,32 +355,32 @@ class Actions: NSObject {
         capturing = true
         asked = Date()
         show("Looking in \(name)…", .busy(nil))
-        BrowserBridge.grab(from: bundleID, moment: moment) { outcome in
+        BrowserBridge.grab(from: bundleID, moment: part == .moment) { outcome in
             self.capturing = false
-            self.received(outcome, from: bundleID, moment: moment)
+            self.received(outcome, from: bundleID, part)
         }
     }
 
     /// What a browser answered, about what the pointer was on, or (pulled) what the rabbit was let go on.
-    func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, moment: Bool = false, pulled: Bool = false) {
+    func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, _ part: Part = .all, pulled: Bool = false) {
         let aside = bundleID == Lookout.aside, name = aside ? "Aside" : BrowserBridge.browser(bundleID)?.name ?? "the browser"
         // tip: what the rabbit says when it's back, for those who watched it go.
         func fail(_ reason: String, _ message: String, tip: String, page: String? = nil, seen: String? = nil) {
-            Misses.note(pulled ? "rabbit" : how(moment), reason, app: name, page: page, seen: seen, since: pulled ? nil : asked)
+            Misses.note(pulled ? "rabbit" : part.rawValue, reason, app: name, page: page, seen: seen, since: pulled ? nil : asked)
             show(message, .failed)
             NSSound.beep()
             if pulled { pull.say(tip) }
         }
         switch outcome {
         case .link(let link, let grab):
-            enqueue(Data(link.utf8), mode: "url", link: link, ask: aside ? askAsideForFile : { BrowserBridge.file($0, grab: grab, done: $1) })
+            enqueue(Data(link.utf8), mode: part.mode, link: link, ask: aside ? askAsideForFile : { BrowserBridge.file($0, grab: grab, done: $1) })
         case .page(let page):
             // save.py knows this ending, and explains it when there was nothing to save on the page.
             let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
             let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
-            enqueue(Data(address.utf8), mode: "url", link: page)
+            enqueue(Data(address.utf8), mode: part.mode, link: page)
         case .nothing(let page, let seen):
-            fail("nothing", pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(moment), tip: emptyHanded, page: page, seen: seen)
+            fail("nothing", pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(part), tip: emptyHanded, page: page, seen: seen)
         case .asksFirst(let page):
             fail("cookie box", Quips.say("consent", "A cookie box is in the way. Answer it first, then try again."),
                 tip: "A cookie box is in the way. Answer it first.", page: page)
@@ -378,7 +391,7 @@ class Actions: NSObject {
             fail("hidden window", Quips.say("unreadable", hiddenWindow(aside: aside)),
                 tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
-            Misses.note(pulled ? "rabbit" : how(moment), "no extension", app: name)
+            Misses.note(pulled ? "rabbit" : part.rawValue, "no extension", app: name)
             show("\(name) needs the Grabbit extension first.", .note("!"))
             Onboarding.shared.setUp(bundleID)
         case .noAnswer:
@@ -388,7 +401,7 @@ class Actions: NSObject {
             fail("no answer", Quips.say("noAnswer", help), tip: "\(name) didn't answer. Click me to read why.")
         case .busy(let page?):
             // save.py goes by the address if that is a post, and says that the page is busy if not.
-            enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
+            enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: part.mode, link: page)
         case .busy:
             let why = "The page is busy. Give it a moment, and try again."
             fail("busy", Quips.say("timeout", why), tip: why)
@@ -672,17 +685,23 @@ cancelItem.isHidden = true
 menu.addItem(.separator())
 _ = add("Save from Clipboard", #selector(Actions.save))
 let momentItem = add("Save Video Frame", #selector(Actions.saveMoment))
+let soundItem = add("Save Sound Only", #selector(Actions.saveSound))
 _ = add("Save All Pictures on Page…", #selector(Actions.savePage))
 
-/// The shortcut for a video's picture is the other one with a key more, and follows it. When another app has it,
-/// the menu is still there, without the keys.
-func registerMoment() {
-    let keys = Config.shared.shortcut.withOneMore, free = keys.map { Hotkey.moment.register($0) == noErr } ?? false
-    if !free { Hotkey.moment.release() }
-    // Only a letter or a number looks right here. The others are told about in Settings.
-    momentItem.keyEquivalent = free && keys?.label.count == 1 ? keys!.label.lowercased() : ""
-    momentItem.keyEquivalentModifierMask = keys?.flags ?? []
+/// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. When another app
+/// has one of them, the menu is still there, without the keys.
+func registerOthers() {
+    let shortcut = Config.shared.shortcut
+    // Both let go first. The new one for the picture can be what the sound had.
+    releaseOthers()
+    for (hotkey, keys, entry) in [(Hotkey.moment, shortcut.withOneMore, momentItem), (Hotkey.sound, shortcut.forSound, soundItem)] {
+        let free = keys.map { hotkey.register($0) == noErr } ?? false
+        // Only a letter or a number looks right here. The others are told about in Settings.
+        entry.keyEquivalent = free && keys?.label.count == 1 ? keys!.label.lowercased() : ""
+        entry.keyEquivalentModifierMask = keys?.flags ?? []
+    }
 }
+func releaseOthers() { [Hotkey.moment, Hotkey.sound].forEach { $0.release() } }
 
 /// Fills the Save To and Recent submenus each time one opens.
 final class SubmenuFiller: NSObject, NSMenuDelegate {
@@ -730,16 +749,16 @@ refreshStatus()
 
 let settings = SettingsWindow.shared
 settings.tryShortcut = { shortcut in
-    // Someone can want that one for this.
-    Hotkey.moment.release()
+    // Someone can want one of those for this.
+    releaseOthers()
     let status = Hotkey.grab.register(shortcut)
     if status == noErr { return nil }
-    registerMoment()
+    registerOthers()
     return status == OSStatus(eventHotKeyExistsErr)
         ? "\(shortcut.display) is already used by another app or by macOS. Pick another."
         : "That shortcut can't be used (error \(status))."
 }
-settings.onChange = { refreshStatus(); registerMoment() }
+settings.onChange = { refreshStatus(); registerOthers() }
 settings.notificationsBlocked = Notifier.shared.blocked
 settings.runDoctor = { done in runEngine("doctor", timeout: 60, on: .global()) { done(($0?["checks"] as? [[String: Any]]) ?? []) } }
 settings.onUpdateTools = { done in
@@ -808,14 +827,15 @@ pull.answered = { browser, outcome in
 }
 pull.lost = actions.droppedOutside
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
-Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(moment: true) } }
+Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(.moment) } }
+Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
     actions.jobs.forEach { $0.cancel() }
     pull.stop()
 }
 let registered = Hotkey.grab.register(Config.shared.shortcut)
-registerMoment()
+registerOthers()
 if registered != noErr {
     show("\(Config.shared.shortcut.display) is taken. Open Settings to pick another.", .failed)
 }

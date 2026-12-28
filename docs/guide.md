@@ -46,6 +46,12 @@ Press **⌃⌥⇧S** (your shortcut with one more key), or choose rabbit → **S
 
 It is as large as the video plays, so pick a higher quality in the player for a sharper one. It works on live broadcasts, but not on DRM-protected video. It needs Aside or the browser extension.
 
+## Only the sound of a video
+
+Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound Only** works too.
+
+The sound is in stereo and exactly as the site has it when that is AAC or MP3, which opens everywhere. Anything else becomes AAC, or WAV when nothing was compressed. The file name ends in `_Sound_01`, so you can save the video as well.
+
 ## All pictures on a page
 
 Rabbit → **Save All Pictures on Page…**. Grabbit counts the pictures and asks before it saves anything. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
@@ -79,13 +85,13 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
+The browser extension only talks to Grabbit on your Mac. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture to your own browser. Then it fetches the one you pointed at, and passes it on.
 
 ## Settings
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** has the same one with one more key.
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save WebP as JPEG or PNG:** most sites send WebP, which many programs can't open. PNG for pictures you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
