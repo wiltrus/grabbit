@@ -979,6 +979,15 @@ class PageAgain(unittest.TestCase):
                                 ("p", "An unexpected error occurred", False)):
             self.assertEqual(save.flaky(sub, err), again, err)
 
+    def test_a_connection_that_is_cut_is_named_as_the_reason(self):
+        """Two tools are asked about Vimeo, and one of them doesn't know it. On other sites that can be the answer to all but browsers."""
+        cut = "ERROR: [vimeo] 1: Unable to download JSON metadata: ('Connection aborted.', RemoteDisconnected('Remote end closed connection'))"
+        for link, reason in ("https://vimeo.com/1231885912", "network"), ("https://www.example.com/a-boat", "unsupported"):
+            with self.subTest(link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "run_download", lambda cmd, tmp, deadline: (1, deadline, cut + "\n[gallery-dl][error] Unsupported URL 'x'")), \
+                    mock.patch.object(save, "build_commands", return_value=([(["v"], "v")], [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                self.assertEqual(save.download(save.parse(link) or save.generic(link))["reason"], reason)
+
     def test_there_is_time_to_ask_twice(self):
         """For the ones that read a page first. A file that says nothing is left to the browser sooner."""
         given = {}
@@ -2473,7 +2482,8 @@ class OnlySound(unittest.TestCase):
                 ({"title": "x36xhzz"}, web, None, "a_boat_at_sea_1"),  # What a player calls its list of pieces.
                 ({"title": "master"}, {**web, "source": "https://example.com/demo/"}, None, None),
                 ({}, {**web, "source": "https://example.com/news/index.html"}, None, None),
-                ({"title": "Brendan - Make It Clap"}, web, None, "Brendan_Make_It_Clap")):
+                ({"title": "Brendan - Make It Clap"}, web, None, "Brendan_Make_It_Clap"),
+                ({"title": "A boat in the wind (1)"}, web, None, "A_boat_in_the_wind"), ({"title": "🐇 (1)"}, web, None, "a_boat_at_sea_1")):
             with self.subTest(said=said):
                 self.assertEqual(save.title_tag(said, post, account), tag)
 

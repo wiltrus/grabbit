@@ -1425,6 +1425,7 @@ def title_tag(said, post, account=None):
     """What the sound of a video is about, for its file name: the title, or else the start of the caption, the words in
     the page's address, or who posted it. None when nothing says it in letters a file name here can have."""
     web, title = post["site"].get("key") == "Web", said.get("title") or ""
+    title = re.sub(r" \(1\)$", "", title) if web else title  # yt-dlp counts what it finds on a page.
     own = re.sub(r"\.\w+$|[-_+]", " ", unquote(urlsplit(post["source"]).path).rstrip("/").rsplit("/", 1)[-1]) if web else ""
     for text in ("" if web and NO_TITLE.fullmatch(title) else title, said.get("caption"),
                  own if len(re.findall(r"[a-z]{3,}", own, re.I)) > 1 else "", account):
@@ -3986,14 +3987,16 @@ def pass_check(config, source, again):
 OTHER_CODE = r"Traceback|\b(?:Attribute|Type|Name|Import)Error\b"
 
 
+CUT_OFF = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
+
+
 def flaky(sub, err):
     """Failures that often go away on the next try. Facebook answers now and then with a page
     gallery-dl can't read, and crashes on. Vimeo's player page answers 401 for about a third of
     the requests, also for public videos. ArtStation turns one away now and then. And a connection that
     went silent says nothing about the next one."""
-    silent = r"timed out|Operation too slow|Connection (?:reset|aborted)|Remote end closed"
-    often = {"g": silent + "|" + OTHER_CODE + r"|An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
-             "v": silent + r"|Unable to download webpage: HTTP Error 401", "p": silent}
+    often = {"g": CUT_OFF + "|" + OTHER_CODE + r"|An unexpected error occurred|403 Forbidden\W+for 'https://www\.artstation\.com/",
+             "v": CUT_OFF + r"|Unable to download webpage: HTTP Error 401", "p": CUT_OFF}
     return sub in often and re.search(often[sub], err) is not None
 
 
@@ -4335,6 +4338,9 @@ def download(post):
     reason, message = explain(errors, missing)
     if reason == "full" and not ROOT.is_dir():  # curl says the same when the drive is gone.
         return result(False, NO_FOLDER, reason="folder", **about)
+    # A tool that doesn't know the site finds nothing there, and that isn't why. Other sites can cut off all but browsers.
+    if reason in ("failed", "unsupported") and post["site"].get("key") != "Web" and re.search(CUT_OFF, "\n".join(errors), re.I):
+        reason, message = "network", UNREACHABLE
     if post.get("only_sound") and reason in ("unsupported", "nomedia"):
         message = NO_SOUND
     # On a site Grabbit doesn't know, 401 can also be the answer to anything that isn't a browser.
