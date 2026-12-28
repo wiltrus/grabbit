@@ -81,8 +81,10 @@ enum BrowserBridge {
         case link(String, grab: String)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
-        /// The extension answered, but found nothing to save.
-        case nothing
+        /// The extension answered, but found nothing to save. The page, and what the pointer was on there.
+        case nothing(page: String? = nil, seen: String? = nil)
+        /// A box that asks about cookies is in the way there.
+        case asksFirst(page: String)
         /// The page can't be read (for example the browser's own pages).
         case unreadable
         /// The window in front is one the extension can't see, such as a private window.
@@ -130,7 +132,7 @@ enum BrowserBridge {
             else if !from.isEmpty ? from != front : !focused { return }
             let error = info["error"] as? String ?? ""
             let outcome: Outcome
-            if let link = link(in: info) { outcome = .link(link, grab: id) }
+            if let link = link(in: info) { outcome = found(link, grab: id) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
@@ -138,7 +140,7 @@ enum BrowserBridge {
                 // The address is no help when what a video shows was asked for.
                 outcome = .busy((info["page"] as? String).flatMap { !asked.moment && $0.hasPrefix("https://") ? $0 : nil })
             }
-            else { outcome = error.isEmpty ? .nothing : .unreadable }
+            else { outcome = error.isEmpty ? .nothing(page: info["page"] as? String, seen: info["seen"] as? String) : .unreadable }
             if focused { return answer(id, outcome) }
             // With two profiles open, both answer, and the one behind can be first. Give the window with
             // the keyboard a moment. If it stays quiet, the pointer decides.
@@ -149,6 +151,12 @@ enum BrowserBridge {
                 }
             } else if case .link = outcome { waiting[id]?.spare = outcome }
         }
+    }
+
+    /// What capture.js found. It marks the page's address when a cookie box was in the way.
+    static func found(_ link: String, grab: String) -> Outcome {
+        guard !link.hasPrefix(itself), link.hasSuffix("&grabbit-consent") else { return .link(link, grab: grab) }
+        return .asksFirst(page: String(link.prefix { $0 != "#" }))
     }
 
     /// The link in an answer. A long one is written down in a file, see Host/main.swift.
@@ -347,7 +355,7 @@ enum BrowserBridge {
                 let text = String(decoding: answer.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 ask.waitUntilExit()
                 let page = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if ask.terminationStatus == 0 { outcome = page.hasPrefix("https://") ? .page(page) : .nothing }
+                if ask.terminationStatus == 0 { outcome = page.hasPrefix("https://") ? .page(page) : .nothing() }
             }
             DispatchQueue.main.async { done(outcome) }
         }

@@ -153,6 +153,12 @@ async function findLink(tabId, page, pulled = false) {
     return link
 }
 
+// What the pointer was on when there was nothing to take, for Grabbit's log on this Mac.
+async function sight(tabId, pulled) {
+    const [page] = await ext.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: grabbitSeen, args: [pulled] })
+    return page?.result
+}
+
 // Save Video Frame. Every frame of the page tells about its video, and the one that was meant takes the picture.
 async function findMoment(tabId, page) {
     const asked = Date.now()
@@ -229,6 +235,7 @@ async function onHostMessage(message) {
             const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled))
             if (link === null) reply.error = BUSY
             else if (link) { reply.link = link; answered = message.id }
+            else if (message.type === "grab") reply.seen = await within(400, sight(tab.id, pulled)).catch(() => "") || ""
         }
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.

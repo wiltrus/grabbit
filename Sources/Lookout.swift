@@ -178,9 +178,12 @@ final class Lookout {
         guard line != nil else { return answer(.noAnswer) }
         questions.append(("await grab(\(page.tab))", { [weak self] lines in
             guard let lines else { return answer(.noAnswer) }
-            guard let (link, length) = self?.link(in: lines) else { return answer(.busy(nil)) }
+            guard let (link, length, about) = self?.link(in: lines) else { return answer(.busy(nil)) }
             // Everything but the first part takes its time when it's the file itself.
-            self?.rest(of: link, length) { answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? .link($0, grab: "") : .nothing) }
+            self?.rest(of: link, length) {
+                answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? BrowserBridge.found($0, grab: "")
+                    : .nothing(page: about["page"] as? String, seen: about["seen"] as? String))
+            }
         }))
         // A file may take longer than that, as long as more of it keeps coming.
         partAt = ProcessInfo.processInfo.systemUptime
@@ -327,12 +330,12 @@ final class Lookout {
     }
 
     /// Aside cuts off an answer that is long. Then the first part comes on the line after its length.
-    private func link(in lines: [String]) -> (first: String, length: Int)? {
+    private func link(in lines: [String]) -> (first: String, length: Int, about: [String: Any])? {
         let start = "GRABBIT-LINK:"
         guard let n = lines.firstIndex(where: { $0.hasPrefix(start) }),
               let about = try? JSONSerialization.jsonObject(with: Data(lines[n].dropFirst(start.count).utf8)) as? [String: Any],
               let length = about["length"] as? Int else { return nil }
-        return (length > 0 && n + 1 < lines.count ? lines[n + 1] : "", length)
+        return (length > 0 && n + 1 < lines.count ? lines[n + 1] : "", length, about)
     }
 
     private func rest(of text: String, _ length: Int, done: @escaping (String) -> Void) {

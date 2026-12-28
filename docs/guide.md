@@ -101,11 +101,15 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Live streams can be saved when the broadcast is over.
 - Reddit pictures need **Use login**.
 - DRM-protected video and some streamed video can't be saved.
-- Close a cookie box first. Grabbit can't see what is behind it.
+- Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px).
+
+## When something doesn't work
+
+Grabbit keeps a short log on your Mac of the grabs that failed: when, in which browser, on which page (without what comes after the `?`), and why. The last 200 are in `~/Library/Application Support/Grabbit/misses.log`. It is never sent anywhere. Look through it before you paste lines from it in an issue.
 
 ## Uninstall
 

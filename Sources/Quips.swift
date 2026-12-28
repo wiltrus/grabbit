@@ -12,6 +12,8 @@ enum Quips {
             "Nothing to grab here.",
             "Something's in the way of the loot.",
         ],
+        // The page asks about cookies, on top of what was meant.
+        "consent": ["The rabbit doesn't take cookies.", "Stopped at the cookie jar."],
         "unsupported": ["The rabbit came back empty-handed.", "Not a crumb."],
         "unreadable": ["Bars on the windows.", "This one's locked up tight."],
         "page": ["The rabbit only sees the front door.", "No lookout in this browser yet."],

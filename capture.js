@@ -2,6 +2,7 @@
 // Prints GRABBIT:<link> for the post, picture or video under the pointer, or nothing if there is none.
 // GRABBIT-UNREADABLE if Aside doesn't let anyone read the page.
 // GRABBIT-HIDDEN if it's in a private window. Aside then gives the page in the window behind.
+// GRABBIT-SEEN:{page, seen} when there is nothing to take, for Grabbit's log on this Mac. See Sources/Misses.swift.
 // The link is https, or data: for what has no address on the web: a drawing that is part of the page, or a
 // picture that only this page has.
 // For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
@@ -1246,6 +1247,12 @@ const pick = asked => {
             return hidden ? fromVideo(hidden, pageAllowed, true) : ""
         }
 
+        // What the pointer is on, inside the web components there.
+        function innermost(element) {
+            for (let inner; (inner = element?.shadowRoot && inside(element.shadowRoot));) element = inner
+            return element
+        }
+
         // The only video under the pointer in a player built from web components, each inside the next.
         function videoInside(element) {
             if (!element?.getBoundingClientRect) return null
@@ -1397,10 +1404,16 @@ const pick = asked => {
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         if (task?.moment) return moment(task)
         if (isAd(location.href)) return ""  // Inside the advertising player's own frame.
+        // Inside the frame of a cookie box. The page around it says so.
+        if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return ""
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
+        // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
+        if (!post && !(found && taken) && asksFirst(innermost(pointed), found)) {
+            return task?.live || !page.startsWith("https:") ? "" : page + from + "&grabbit-consent"
+        }
         // The browser doesn't tell the page when the pointer goes on into another site's player: the page
         // still thinks it is on what it passed last. So the extension looks inside there too.
         if (!post && found.includes(FROM) && !found.includes(IN_FRAME) && pointed.tagName !== "IFRAME"
@@ -1444,6 +1457,41 @@ const pick = asked => {
         }
         return null
     }
+
+    // Whether e is part of a box that asks about cookies. Most of them say so in a name. When nothing was found, the
+    // words will do, with a button to answer. found: that is what would be taken, and then only the frame of such a
+    // box counts, or a small sign in it. A page can have such a name on all of it, long after the question was answered.
+    function asksFirst(e, found) {
+        if (!e) return false
+        if (e.tagName === "IFRAME" && (asksIn(e.src) || ASKS.test([e.id, e.name, e.title].join(" ")))) return true
+        if (found) {
+            const r = e.getBoundingClientRect()
+            if (Math.max(r.width, r.height) > 200) return false
+        }
+        const page = e.ownerDocument, whole = a => !a || a === page.body || a === page.documentElement
+        const named = a => !whole(a) && ASKS.test([a.localName, a.id, a.getAttribute("class"), a.getAttribute("aria-label")].join(" "))
+        let sure = false
+        for (let a = e; !whole(a); a = parentOf(a)) {
+            sure ||= named(a)
+            const style = page.defaultView.getComputedStyle(a)
+            if (!/^(?:fixed|sticky)$/.test(style.position) && !a.matches("dialog[open], [aria-modal=true]")) continue
+            // What dims the page is often next to the box, in something with the name.
+            if (sure || named(a.parentElement) || named(a.getRootNode().host)) return true
+            return !found && COOKIES.test(a.textContent) && [...a.querySelectorAll("button, [role=button], input[type=button], input[type=submit], a")]
+                .some(b => ANSWER.test((b.value || b.textContent).trim().slice(0, 60)) && b.checkVisibility?.() !== false)
+        }
+        return false
+    }
+    // Whether the page in a frame is such a box. What comes after the ? says nothing: players are told about consent too.
+    function asksIn(href) {
+        try {
+            const { hostname, pathname } = new URL(href)
+            return /(?:^|[./])(?:cmp|(?:cookie-?)?consent|privacy-?(?:mgmt|manager|center))(?=[./]|$)|\b(?:trustarc|cookiebot|privacy-mgmt)\./i.test(hostname + pathname)
+        } catch (e) { return false }
+    }
+    const ASKS = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|borlabs|cookie-?law|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)/i
+    const COOKIES = /cookie|informasjonskaps|samtykke|consent/i
+    const ANSWER = /accept|agree|allow|reject|decline|refuse|got it|^ok\b|godta|aksepter|avvis|avslå|tillat|samtykk|godkänn|tillåt|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut/i
 
     // The link is the file one of the videos here plays.
     function playsHere(document, link) {
@@ -1902,6 +1950,21 @@ function grabbitShowing(frames) {
     const found = frames.map((video, at) => ({ ...video, at })).filter(video => video.size)
     return found.sort((a, b) => b.over - a.over || (a.over && b.depth - a.depth) || b.size - a.size)[0]?.at ?? -1
 }
+// There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
+// page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
+function grabbitSeen(put) {
+    const at = put && globalThis.grabbitAt
+    let on = at ? document.elementFromPoint(at.x, at.y) : [...document.querySelectorAll(":hover:not(x-none)")].pop()
+    for (let inner; (inner = on?.shadowRoot && (at ? on.shadowRoot.elementFromPoint(at.x, at.y) : [...on.shadowRoot.querySelectorAll(":hover")].pop())) && inner !== on;) on = inner
+    if (!on) return "the pointer wasn't on the page"
+    const name = e => [e.localName, ...[e.id && "#" + e.id, ...[...e.classList].slice(0, 2).map(c => "." + c)].filter(Boolean)].join("").slice(0, 60)
+    const size = e => { const r = e.getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height) }
+    const around = []
+    for (let e = on; e && around.length < 4; e = e.parentElement || e.getRootNode().host) around.push(name(e))
+    const r = on.getBoundingClientRect(), under = document.elementsFromPoint(at ? at.x : r.left + r.width / 2, at ? at.y : r.top + r.height / 2)
+        .filter(e => e !== on && /^(?:img|video|canvas|iframe|svg)$/.test(e.localName)).slice(0, 3)
+    return size(on) + " " + around.join(" < ") + (under.length ? ", over " + under.map(e => size(e) + " " + name(e)).join(" and ") : "")
+}
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
@@ -1916,6 +1979,9 @@ const find = async (tab, at) => {
     } catch (e) {}  // Another player in the way must never stop the grab.
     return link
 }
+
+// For the log, when that was nothing.
+const seen = async (tab, put) => ({ page: tab.url(), seen: await Promise.race([tab.evaluate(grabbitSeen, put), sleep(400)]).catch(() => "") || "" })
 
 const files = /*FILES*/null
 const videoFrame = /*MOMENT*/false
@@ -2003,8 +2069,9 @@ if (pull) {
     const MOST = 32000
     globalThis.piece = from => console.log(text.slice(from, from + MOST))
     globalThis.grab = async n => {
-        text = await find(watched[n].tab, true) || ""
-        console.log("GRABBIT-LINK:" + JSON.stringify({ length: text.length }) + "\n" + text.slice(0, MOST))
+        const { tab } = watched[n]
+        text = await find(tab, true) || ""
+        console.log("GRABBIT-LINK:" + JSON.stringify({ length: text.length, ...(!text && await seen(tab, true)) }) + "\n" + text.slice(0, MOST))
     }
     globalThis.leave = () => Promise.all([...photos.map(file => fs.rm(file, { force: true }).catch(() => null)), ...watched.map(async ({ tab }) => {
         const bye = id => { globalThis.grabbitLeave?.(id); delete globalThis.grabbitHeard }
@@ -2031,6 +2098,9 @@ if (pull) {
         console.log("GRABBIT:data:" + type + ";base64," + Buffer.from(bytes).toString("base64"))
         break
     }
-} else link = await find(tab)
+} else {
+    link = await find(tab)
+    if (!link) console.log("GRABBIT-SEEN:" + JSON.stringify(await seen(tab)))
+}
 if (typeof link === "string" && link.startsWith("PAGE:")) console.log("GRABBIT-" + link)
 if (typeof link === "string" && /^(?:https:\/\/|data:)/.test(link)) console.log("GRABBIT:" + link)

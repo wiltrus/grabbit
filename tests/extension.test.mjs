@@ -177,6 +177,10 @@ test("a player in a frame, and a player that has to be asked", async () => {
         [inside + "&grabbit-stream=y", ["page ISOLATED", "frames ISOLATED", "frame 2 MAIN"]])
     // A picture or a known post is never looked up again.
     assert.deepEqual(await grab(() => "https://vimeo.com/2"), ["https://vimeo.com/2", ["page ISOLATED"]])
+    assert.equal(chrome.sent.at(-1).seen, undefined)
+    // Nothing at all: what the pointer was on goes along for the log.
+    await grab((frames, world, outside) => frames ? [] : outside === undefined ? "10x10 div" : "")
+    assert.deepEqual([chrome.sent.at(-1).link, chrome.sent.at(-1).seen], ["", "10x10 div"])
 })
 
 test("a frame that hangs doesn't keep the others quiet", async () => {

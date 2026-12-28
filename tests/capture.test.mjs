@@ -1185,3 +1185,45 @@ test("The whole page: what it says comes last, after the picture as shown", () =
     assert.deepEqual(resolve(sites, location, document, null, true).links, [
         at + "large.jpg#" + at + "small.jpg#&grabbit-caption=Foto%3A%20Kari%20Nordmann", at + "b.jpg", at + "c.jpg##&grabbit-caption=En%20hund%20p%C3%A5%20stranda"])
 })
+
+test("A cookie box in the way: says so instead of taking the box, or nothing", () => {
+    const news = "https://news.example.com/1", asks = news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent"
+    const at = (html, on, live) => {
+        const { window } = new JSDOM(html, { url: news }), e = window.document.querySelector(on)
+        e.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1400, bottom: 900, width: 1400, height: 900 })
+        const found = resolve(sites, window.location, window.document, e, live && { at: { x: 5, y: 5 }, live: true })
+        return live && found ? found.link : found
+    }
+    const picture = "<figure><img src='/a.jpg' width='900' height='600'></figure>"
+    // The frame VG and many others have, with the pointer anywhere in it.
+    const frame = `${picture}<div style="position:fixed"><iframe id="sp_message_iframe_1" src="https://cmp.vg.no/index.html?consentUUID=1"></iframe></div>`
+    assert.equal(at(frame, "iframe"), asks)
+    assert.equal(at(frame, "iframe", true), "", "nothing lights up under the rabbit")
+    assert.equal(at(frame, "img"), "https://news.example.com/a.jpg#grabbit-from=" + encodeURIComponent(news))
+    // By its name, on the box and on what dims the page.
+    const named = `${picture}<div id="onetrust-consent-sdk"><div class="dark" style="position:fixed"></div><div style="position:fixed"><p>We value you</p></div></div>`
+    assert.equal(at(named, ".dark"), asks)
+    assert.equal(at(named, "p"), asks)
+    // By its words and a button to answer.
+    const words = answer => `${picture}<div style="position:fixed"><p>Vi bruker informasjonskapsler</p><button>${answer}</button></div>`
+    assert.equal(at(words("Godta alle"), "p"), asks)
+    assert.equal(at(words("Meny"), "p"), "")
+    // Not a player that is told about consent, a menu, words in the page itself, or a page with such a name on all of it.
+    assert.match(at(`<iframe class="cookieconsent-optin" src="https://player.example.org/embed/1?gdpr_consent=1"></iframe>`, "iframe"), /^https:\/\/player\.example\.org\/embed\/1/)
+    assert.equal(at(`<nav style="position:sticky"><a href="/c">Cookies</a><button>Menu</button></nav>`, "nav"), "")
+    assert.equal(at("<p>We bake cookies</p><button>Accept</button>", "p"), "")
+    assert.match(at(`<div class="has-consent" style="position:fixed">${picture}</div>`, "img"), /\/a\.jpg#/)
+    // A picture shown large, with cookies in it.
+    assert.match(at(`<div style="position:fixed"><img src='/cookies.jpg' width='900' height='600'><p>Cookies</p><button>Accept</button></div>`, "img"), /cookies\.jpg#/)
+})
+
+test("What the pointer was on, for the log: names and sizes, never words", () => {
+    const { window } = new JSDOM(`<figure class="lead wide third"><div id="cover">Secret words</div></figure>`, { url: "https://news.example.com/1?key=1" })
+    const cover = window.document.querySelector("#cover")
+    window.document.elementFromPoint = () => cover
+    window.document.elementsFromPoint = () => [cover]
+    const seen = new Function("document", script.split("// <inside>")[1].split("// </inside>")[0] + "; return grabbitSeen")(window.document)
+    globalThis.grabbitAt = { x: 1, y: 1 }
+    try { assert.equal(seen(true), "0x0 div#cover < figure.lead.wide < body < html") } finally { delete globalThis.grabbitAt }
+    assert.equal(seen(false), "the pointer wasn't on the page")
+})

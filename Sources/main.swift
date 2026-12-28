@@ -218,36 +218,46 @@ class Actions: NSObject {
             captureFromBrowser(front, moment: moment)
             return
         }
-        guard front == "at.studio.AsideBrowser" else {
+        guard front == Lookout.aside else {
+            Misses.note(how(moment), "not a browser", app: front)
             show(moment ? "Open the video in your browser first."
                         : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
         }
         guard FileManager.default.isExecutableFile(atPath: asideCLI.path), let script = captureScript(moment: moment) else {
+            Misses.note(how(moment), "no connection", app: "Aside")
             show("Grabbit can’t connect to Aside. Copy the link and choose Save from Clipboard.", .failed)
             NSSound.beep()
             return
         }
-        guard !capturing else { NSSound.beep(); return }
+        guard !capturing else { return stillLooking(moment) }
         capturing = true
+        asked = Date()
         show("Looking in Aside…", .busy(nil))
         // Read the pointer right away, even while the previous download is running.
         askAside(script, for: moment ? 10 : 6) { answer in
             self.capturing = false
-            guard let link = answer.link else {
-                switch answer {
-                case .lines: show(self.nothing(moment), .failed)
-                case .unreadable: show(Quips.say("unreadable", "Aside doesn't let Grabbit read this page."), .failed)
-                case .hidden: show(Quips.say("unreadable", hiddenWindow(aside: true)), .failed)
-                case .busy: show(Quips.say("timeout", "The page is busy. Give it a moment, and press again."), .failed)
-                case .silent: show(Quips.say("noAnswer", asideSilent), .failed)
-                }
-                NSSound.beep()
-                return
+            let outcome: BrowserBridge.Outcome
+            switch answer {
+            case .lines: outcome = answer.link.map { BrowserBridge.found($0, grab: "") } ?? .nothing(page: answer.seen["page"], seen: answer.seen["seen"])
+            case .unreadable: outcome = .unreadable
+            case .hidden: outcome = .hidden
+            case .busy: outcome = .busy(nil)
+            case .silent: outcome = .noAnswer
             }
-            self.enqueue(Data(link.utf8), mode: "url", link: link, ask: self.askAsideForFile)
+            self.received(outcome, from: Lookout.aside, moment: moment)
         }
+    }
+
+    /// When the browser was asked.
+    private var asked: Date?
+    private func how(_ moment: Bool) -> String { moment ? "video frame" : "shortcut" }
+
+    /// Pressed again before the browser has answered.
+    private func stillLooking(_ moment: Bool) {
+        Misses.note(how(moment), "pressed again while looking", since: asked)
+        NSSound.beep()
     }
 
     private func askAsideForFile(_ links: [String], done: @escaping (String?) -> Void) {
@@ -266,6 +276,12 @@ class Actions: NSObject {
         case busy
         /// Something is wrong between Aside and its command line tool.
         case silent
+
+        /// The page, and what the pointer was on there, when there was no link.
+        var seen: [String: String] {
+            guard case .lines(let lines) = self, let line = lines.first(where: { $0.hasPrefix("GRABBIT-SEEN:") }) else { return [:] }
+            return (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(13).utf8))) as? [String: String] ?? [:]
+        }
 
         /// The link among the lines.
         var link: String? {
@@ -315,7 +331,7 @@ class Actions: NSObject {
 
     /// Chrome, Arc, Brave, Edge and others through the extension. Safari gives the page in front.
     func captureFromBrowser(_ bundleID: String, moment: Bool = false) {
-        guard !capturing else { NSSound.beep(); return }
+        guard !capturing else { return stillLooking(moment) }
         let name = BrowserBridge.browser(bundleID)?.name ?? "the browser"
         if moment, BrowserBridge.browser(bundleID)?.family == .safari {
             show(Quips.say("noAnswer", "Safari only tells Grabbit which page is open. Open the video in Chrome, Firefox or another "
@@ -324,6 +340,7 @@ class Actions: NSObject {
             return
         }
         capturing = true
+        asked = Date()
         show("Looking in \(name)…", .busy(nil))
         BrowserBridge.grab(from: bundleID, moment: moment) { outcome in
             self.capturing = false
@@ -335,7 +352,8 @@ class Actions: NSObject {
     func received(_ outcome: BrowserBridge.Outcome, from bundleID: String, moment: Bool = false, pulled: Bool = false) {
         let aside = bundleID == Lookout.aside, name = aside ? "Aside" : BrowserBridge.browser(bundleID)?.name ?? "the browser"
         // tip: what the rabbit says when it's back, for those who watched it go.
-        func fail(_ message: String, tip: String) {
+        func fail(_ reason: String, _ message: String, tip: String, page: String? = nil, seen: String? = nil) {
+            Misses.note(pulled ? "rabbit" : how(moment), reason, app: name, page: page, seen: seen, since: pulled ? nil : asked)
             show(message, .failed)
             NSSound.beep()
             if pulled { pull.say(tip) }
@@ -348,33 +366,38 @@ class Actions: NSObject {
             let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
             let address = String(page.prefix { $0 != "#" }) + "#grabbit-page" + (hasExtension ? "=extension" : "")
             enqueue(Data(address.utf8), mode: "url", link: page)
-        case .nothing:
-            fail(pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(moment), tip: emptyHanded)
+        case .nothing(let page, let seen):
+            fail("nothing", pulled ? emptyHanded + " Drop it right on a picture or video." : nothing(moment), tip: emptyHanded, page: page, seen: seen)
+        case .asksFirst(let page):
+            fail("cookie box", Quips.say("consent", "A cookie box is in the way. Answer it first, then try again."),
+                tip: "A cookie box is in the way. Answer it first.", page: page)
         case .unreadable:
             let why = "\(name) doesn't let \(aside ? "Grabbit" : "extensions") read this page."
-            fail(Quips.say("unreadable", why), tip: why)
+            fail("unreadable", Quips.say("unreadable", why), tip: why)
         case .hidden:
-            fail(Quips.say("unreadable", hiddenWindow(aside: aside)),
+            fail("hidden window", Quips.say("unreadable", hiddenWindow(aside: aside)),
                 tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
+            Misses.note(pulled ? "rabbit" : how(moment), "no extension", app: name)
             show("\(name) needs the Grabbit extension first.", .note("!"))
             Onboarding.shared.setUp(bundleID)
         case .noAnswer:
             let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
                 ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."
                 : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
-            fail(Quips.say("noAnswer", help), tip: "\(name) didn't answer. Click me to read why.")
+            fail("no answer", Quips.say("noAnswer", help), tip: "\(name) didn't answer. Click me to read why.")
         case .busy(let page?):
             // save.py goes by the address if that is a post, and says that the page is busy if not.
             enqueue(Data((String(page.prefix { $0 != "#" }) + "#grabbit-page=busy").utf8), mode: "url", link: page)
         case .busy:
             let why = "The page is busy. Give it a moment, and try again."
-            fail(Quips.say("timeout", why), tip: why)
+            fail("busy", Quips.say("timeout", why), tip: why)
         }
     }
 
     /// It was let go where there is no page.
     func droppedOutside() {
+        Misses.note("rabbit", "not on a page")
         show(emptyHanded + " Drop it on a picture or video in your browser.", .failed)
         NSSound.beep()
         pull.say(emptyHanded)
@@ -390,6 +413,7 @@ class Actions: NSObject {
         let browser = NSWorkspace.shared.frontmostApplication
         let id = browser?.bundleIdentifier ?? ""
         func fail(_ reason: String, _ message: String) {
+            Misses.note("all pictures", reason, app: BrowserBridge.browser(id)?.name ?? id, message: message)
             show(Quips.say(reason, message), .failed)
             NSSound.beep()
         }
@@ -432,6 +456,7 @@ class Actions: NSObject {
 
     private func confirm(_ page: BrowserBridge.Page, from browser: NSRunningApplication?) {
         guard !page.links.isEmpty else {
+            Misses.note("all pictures", "nothing", app: browser?.localizedName, page: page.address)
             show(Quips.say("nothing", "Found no pictures on this page. Scroll down first if they show up on the way."), .failed)
             NSSound.beep()
             return
@@ -575,6 +600,7 @@ class Actions: NSObject {
         guard let answer else {
             let message = Runtime.bundled ? Runtime.reinstall : "Grabbit couldn't run. Try reopening it."
             let joke = Quips.line("crash")
+            Misses.note("download", "crash", page: link, message: message)
             queue.failures.append(message)
             show([joke, message].compactMap { $0 }.joined(separator: " "), .failed)
             Notifier.shared.failed(message, link: link, title: joke)
@@ -596,6 +622,7 @@ class Actions: NSObject {
                                   by: answer["credit"] as? String)
             Notifier.shared.saved(message, files: files, title: joke)
         } else {
+            Misses.note("download", reason ?? "failed", page: answer["page"] as? String ?? link, message: message)
             queue.failures.append(message)
             Notifier.shared.failed(message, link: link, title: joke)
             NSSound.beep()

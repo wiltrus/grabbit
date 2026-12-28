@@ -175,7 +175,7 @@ Thread.detachNewThread {
                                                  "tab": message["tab"] as? Int ?? 0, "key": message["key"] as? String ?? ""].merging(linkInfo(message)) { $1 })
             case "result":
                 var info: [String: Any] = ["browser": browser, "host": Int(getpid())]
-                for key in ["id", "page", "error"] { info[key] = message[key] as? String ?? "" }
+                for key in ["id", "page", "error", "seen"] { info[key] = message[key] as? String ?? "" }
                 info["focused"] = message["focused"] as? Bool ?? false
                 post("no.wiltrus.grabbit.result", info.merging(linkInfo(message)) { $1 })
             case "file":
