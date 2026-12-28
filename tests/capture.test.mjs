@@ -759,6 +759,59 @@ test("Bluesky and Mastodon: the post under the pointer in a feed", () => {
     assert.equal(run("https://mastodon.social/explore", fresh, "#y"), "https://mastodon.social/@q/117836567239385111")
 })
 
+test("Flickr: the picture under the pointer, and the larger one the browser shows", () => {
+    const feed = `<div class="photo-list-photo-view"><img id=x src="//live.staticflickr.com/1/55706818220_ab_n.jpg">
+        <a class="overlay" href="/photos/nasahqphoto/55706818220/in/photostream/"></a><a href="/photos/nasahqphoto/">by NASA</a></div>
+        <div class="photo-list-photo-view"><img id=y><a class="overlay" href="/photos/15014093@N08/55730297409/"></a></div>`
+    assert.equal(run("https://www.flickr.com/explore", feed, "#x"), "https://www.flickr.com/photos/nasahqphoto/55706818220/")
+    assert.equal(run("https://www.flickr.com/explore", feed, "#y"), "https://www.flickr.com/photos/15014093@N08/55730297409/")
+    const url = "https://www.flickr.com/photos/nasahqphoto/55706818220/"
+    const shown = size => {
+        const { window } = new JSDOM("<img id=x>", { url }), img = window.document.querySelector("#x")
+        Object.defineProperty(img, "currentSrc", { value: `https://live.staticflickr.com/1/55706818220_ab_${size}.jpg` })
+        return resolve(sites, window.location, window.document, img)
+    }
+    assert.equal(shown("b"), url)
+    assert.equal(shown("3k"), url + "#grabbit-from=" + encodeURIComponent(url) + "&grabbit-image="
+        + encodeURIComponent("https://live.staticflickr.com/1/55706818220_ab_3k.jpg"))
+})
+
+test("Tumblr: the post you see, in the dashboard, in a blog and in a reblog", () => {
+    const home = `<div data-id="836268728316559360"><article><a href="https://maker.tumblr.com/post/1111111111">maker</a><img id=x>
+        <a aria-label="Permalink" href="https://www.tumblr.com/nasa/836268728316559360/title">1h</a></article></div>`
+    assert.equal(run("https://www.tumblr.com/dashboard", home, "#x"), "https://www.tumblr.com/nasa/836268728316559360")
+    // The label is in the language of the page. Then the only post on the same site counts.
+    assert.equal(run("https://www.tumblr.com/dashboard", home.replace("Permalink", "Permalenke"), "#x"), "https://www.tumblr.com/nasa/836268728316559360")
+    // Blogs look how their owners want. Many only have the number of the post in its id.
+    const blog = `<div id="post-836268728316559360"><img id=x><a href="https://maker.tumblr.com/post/1111111111">via maker</a></div>
+        <div class="post"><img id=y><a href="https://maker.tumblr.com/post/1111111111">via maker</a><a href="/post/836716196088905728/title">2h</a></div>`
+    assert.equal(run("https://nasa.tumblr.com/", blog, "#x"), "https://nasa.tumblr.com/post/836268728316559360")
+    assert.equal(run("https://nasa.tumblr.com/", blog, "#y"), "https://nasa.tumblr.com/post/836716196088905728")
+})
+
+test("Tumblr: a blog with an address of its own", () => {
+    const blog = `<link rel="alternate" href="android-app://com.tumblr/tumblr/x-callback-url/blog?blogName=nevver">
+        <div class="post"><img id=x src="https://64.media.tumblr.com/a.jpg"><a href="/post/837180140905775104/title">2h</a></div>`
+    assert.equal(run("https://thisisnthappiness.com/", blog, "#x"), "https://nevver.tumblr.com/post/837180140905775104")
+    assert.equal(run("https://thisisnthappiness.com/post/837180140905775104/title", blog.replace("<a ", "<b "), "#x"), "https://nevver.tumblr.com/post/837180140905775104")
+    // The same page without the tag is any site.
+    assert.match(run("https://thisisnthappiness.com/", blog.replace("com.tumblr/", "com.other/"), "#x"), /^https:\/\/64\.media\.tumblr\.com\/a\.jpg#/)
+    // Tumblr's own pages for a blog have the tag too, and links there are what they say.
+    const own = blog.replace("/post/837180140905775104", "/nevver/837180140905775104")
+    assert.equal(run("https://www.tumblr.com/nevver", own, "#x"), "https://www.tumblr.com/nevver/837180140905775104")
+})
+
+test("Tumblr: a video from YouTube in a post", () => {
+    const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    const post = `<article><p id=text>Words</p><div id=box><iframe id=film src="https://www.tumblr.com/svc/embed/inline/${encodeURIComponent(video)}#embed-1"></iframe></div>
+        <a aria-label="Permalink" href="/nasa/836716196088905728">1h</a></article>`
+    const link = "https://www.tumblr.com/nasa/836716196088905728"
+    assert.equal(run("https://www.tumblr.com/nasa", post, "#film"), video)
+    assert.equal(run("https://www.tumblr.com/nasa", post, "#text"), link)
+    // Around it: the post, and the extension asks the frame whether the pointer was in it.
+    assert.equal(run("https://www.tumblr.com/nasa", post, "#box"), link + "#grabbit-from=" + encodeURIComponent("https://www.tumblr.com/nasa") + "&grabbit-frame")
+})
+
 test("Any site: an arrow on a video is part of it, a logo on a picture is a drawing", () => {
     const page = placed(`<div><video id=film src="/film.mp4"></video><svg id=play><path id=arrow d="M0 0h9"/></svg></div>
         <div><img id=photo src="/photo.jpg"><svg id=logo><path id=letter d="M0 0h9"/></svg></div>

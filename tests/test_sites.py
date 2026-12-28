@@ -64,7 +64,7 @@ class Sites(unittest.TestCase):
                     self.assertTrue(isinstance(link, str) or "sel" in link)
                     if isinstance(link, dict) and "attr" in link:
                         re.compile(link.get("match", "^(.+)$"))
-                        self.assertTrue(link["url"].startswith("https://"))
+                        self.assertTrue(link["url"].startswith(("https://", "/")))  # "/" is on the page's own site.
 
     def test_every_site_has_a_test_case(self):
         covered = {save.parse(c["url"])["site"]["name"] for c in CASES if c["key"]}
@@ -1431,6 +1431,200 @@ class PageReaders(unittest.TestCase):
                     mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
+
+
+def flickr_page(*parts):
+    export = {"main": [{"id": "9", "_flickrModelRegistry": "photo-models", "secret": "other"}, *parts,
+                       {"_flickrModelRegistry": "license-models", "id": 7, "name": "No known copyright restrictions"}]}
+    return "<script>var x = { modelExport: " + json.dumps(export) + ", auth: {} };</script>"
+
+
+def flickr_photo(**more):
+    return {"id": "14958818815", "_flickrModelRegistry": "photo-models", "secret": "abc", "title": "First Flight", "license": 7,
+            "description": "In <a href='/x'>1903</a> &amp; later", "mediaType": "photo", "owner": {"id": "o", "username": "NASA on The Commons"},
+            "sizes": {"data": {"n": {"data": {"url": "//live.staticflickr.com/1/14958818815_abc_n.jpg", "width": 320}},
+                               "b": {"data": {"url": "//live.staticflickr.com/1/14958818815_abc_b.jpg", "width": 1024}},
+                               "m": {"data": {"url": "//live.staticflickr.com/1/14958818815_abc.jpg", "width": 500}}}}, **more}
+
+
+class Flickr(unittest.TestCase):
+    URL = "https://www.flickr.com/photos/nasacommons/14958818815/"
+    PICTURE = "https://live.staticflickr.com/1/14958818815_"
+    MAY = {"id": "14958818815", "_flickrModelRegistry": "photo-engagement-models", "canDownload": True}
+
+    def links(self, *parts, url=URL):
+        """What the reader finds, and the pages it asked for."""
+        asked = []
+        embed = f'<img src="{self.PICTURE}abc_b.jpg"><img src="{self.PICTURE}def_6k.jpg"><img src="{self.PICTURE}def_k.jpg"><img src="{self.PICTURE[:-12]}9_x_6k.jpg">'
+        with mock.patch.object(save, "read_page", lambda link: asked.append(link) or embed):
+            return save.flickr_media(flickr_page(*parts), url), asked
+
+    def test_the_largest_picture_first(self):
+        links, asked = self.links(flickr_photo(), self.MAY)
+        self.assertEqual(links, [[self.PICTURE + x for x in ("def_6k.jpg", "def_k.jpg", "abc_b.jpg", "abc.jpg", "abc_n.jpg")]])
+        self.assertEqual(asked, ["https://embedr.flickr.com/photos/14958818815"])
+
+    def test_only_what_the_page_shows_when_the_owner_says_no_to_downloads(self):
+        for engagement in ({**self.MAY, "canDownload": False}, {**self.MAY, "id": "9"}):
+            links, asked = self.links(flickr_photo(), engagement)
+            self.assertEqual((links[0][0], asked), (self.PICTURE + "abc_b.jpg", []))
+        # The browser showed a larger one. One of another picture doesn't count.
+        shown = self.URL + "#grabbit-from=x&grabbit-image=" + save.quote(self.PICTURE + "def_h.jpg", safe="")
+        self.assertEqual(self.links(flickr_photo(), url=shown)[0][0][0], self.PICTURE + "def_h.jpg")
+        self.assertEqual(self.links(flickr_photo(), url=shown.replace("14958818815_", "9_"))[0][0][0], self.PICTURE + "abc_b.jpg")
+
+    def test_a_video(self):
+        links, asked = self.links(flickr_photo(mediaType="video"), self.MAY)
+        self.assertEqual(links, [[self.URL + f"play/{size}/abc/" for size in ("1080p", "720p", "360p")]])
+        self.assertEqual(asked, [])
+
+    def test_a_private_picture(self):
+        for page in (flickr_page(), "<html></html>", "modelExport: {broken"):
+            with self.assertRaises(save.CantRead) as said:
+                save.flickr_media(page, self.URL)
+            self.assertEqual(save.explain([str(said.exception)], [])[0], "login")
+
+    def test_words(self):
+        dates = {"id": "14958818815", "_flickrModelRegistry": "photo-stats-models", "datePosted": "1409227200"}
+        words = save.flickr_words(flickr_page(flickr_photo(), dates), self.URL)
+        self.assertEqual({k: " ".join(v.split()) for k, v in words.items()},
+                         {"uploader": "NASA on The Commons", "title": "First Flight", "description": "In 1903 & later",
+                          "license": "No known copyright restrictions", "upload_date": "2014-08-28"})
+        self.assertEqual(save.flickr_words(flickr_page(), self.URL)["uploader"], "nasacommons")
+
+    def test_its_picture_server_is_told_that_curl_asks(self):
+        self.assertEqual(save.agent(self.PICTURE + "def_6k.jpg"), [])
+        self.assertEqual(save.agent(self.URL), ["-A", save.USER_AGENT])
+
+
+def tumblr_image(name, *widths, **more):
+    return {"type": "image", "media": [{"url": f"https://64.media.tumblr.com/{name}/s{w}.jpg", "width": w, "height": w} for w in widths], **more}
+
+
+def tumblr_page(content, trail=(), layout=(), **more):
+    post = {"objectType": "post", "id": "836268728316559360", "blog": {"name": "nasa"}, "timestamp": 1787702400,
+            "content": content, "trail": list(trail), "layout": list(layout), **more}
+    other = {"objectType": "post", "id": "1111111111", "blog": {"name": "b"}, "content": [tumblr_image("other", 500)]}
+    state = {"PeeprRoute": {"initialTimeline": {"objects": [other, post]}}}
+    return f'<script type="application/json" id="___INITIAL_STATE___">{json.dumps(state)}</script>'
+
+
+class Tumblr(unittest.TestCase):
+    URL = "https://www.tumblr.com/nasa/836268728316559360"
+    TEXT = {"type": "text", "text": "Hello"}
+    YOUTUBE = {"type": "video", "provider": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+               "poster": [{"url": "https://64.media.tumblr.com/still.jpg", "width": 480, "height": 360}]}
+    FILM = {"type": "video", "provider": "tumblr", "url": "https://va.media.tumblr.com/a_480.mp4", "media": {"url": "https://va.media.tumblr.com/a_720.mp4"}}
+    SOUND = {"type": "audio", "provider": "tumblr", "url": "https://a.tumblr.com/a.mp3", "media": {"url": "https://a.tumblr.com/a.mp3"}}
+
+    def first(self, content, **more):
+        return [links[0].split("tumblr.com/")[1] for links in save.tumblr_media(tumblr_page(content, **more), self.URL)]
+
+    def test_all_pictures_and_videos_in_the_order_they_are_shown(self):
+        content = [tumblr_image("a", 100, 2048, 540), self.TEXT, self.FILM, tumblr_image("b", 1280), self.YOUTUBE]
+        self.assertEqual(self.first(content), ["a/s2048.jpg", "a_720.mp4", "b/s1280.jpg"])
+        rows = [{"type": "rows", "display": [{"blocks": [3, 0]}, {"blocks": [1]}, {"blocks": [2, 99]}]}]
+        self.assertEqual(self.first(content, layout=rows), ["b/s1280.jpg", "a/s2048.jpg", "a_720.mp4"])
+
+    def test_a_reblog_has_what_it_shows(self):
+        trail = [{"blog": {"name": "maker"}, "content": [tumblr_image("theirs", 500)], "post": {"timestamp": 1700000000}}]
+        self.assertEqual(self.first([self.TEXT], trail=trail), ["theirs/s500.jpg"])
+        self.assertEqual(self.first([tumblr_image("own", 500)], trail=trail), ["theirs/s500.jpg", "own/s500.jpg"])
+        self.assertEqual(save.tumblr_words(tumblr_page([self.TEXT], trail=trail), self.URL),
+                         {"uploader": "maker", "title": None, "description": "", "upload_date": "2023-11-14"})
+
+    def test_without_pictures(self):
+        for content in ([self.YOUTUBE], [self.TEXT, {"type": "link", "url": self.YOUTUBE["url"]}]):
+            with self.assertRaises(save.Elsewhere) as at:
+                self.first(content)
+            self.assertEqual(str(at.exception), self.YOUTUBE["url"])
+        card = {"type": "link", "url": "https://www.npr.org/1", "poster": [{"url": "https://64.media.tumblr.com/card.jpg", "width": 540, "height": 304}]}
+        self.assertEqual(self.first([self.TEXT, card]), ["card.jpg"])
+        self.assertEqual(self.first([card, self.SOUND]), ["a.mp3"])
+        with self.assertRaises(save.CantRead) as said:
+            self.first([self.TEXT])
+        self.assertEqual(save.explain([str(said.exception)], [])[0], "nomedia")
+        self.assertEqual(save.tumblr_media("<html></html>", self.URL), [])
+
+    def test_words(self):
+        content = [{**self.TEXT, "subtype": "heading1", "text": "Title"}, tumblr_image("a", 500), self.TEXT, {**self.TEXT, "text": "Bye"}]
+        self.assertEqual(save.tumblr_words(tumblr_page(content), self.URL),
+                         {"uploader": "nasa", "title": "Title", "description": "Hello\nBye", "upload_date": "2026-08-26"})
+
+    def test_the_page_that_is_the_same_for_all_blogs(self):
+        self.assertEqual(save.page_address("tumblr", "https://nasa.tumblr.com/post/836268728316559360"), self.URL)
+        self.assertEqual(save.page_address("tumblr", self.URL), self.URL)
+
+    def test_a_blog_with_an_address_of_its_own(self):
+        tag = '<link rel="alternate" href="android-app://com.tumblr/tumblr/x-callback-url/blog?blogName=nevver%26postID=8371" />'
+        link, asked = "https://thisisnthappiness.com/post/837180140905775104", []
+
+        def on(url, page):
+            with mock.patch.object(save, "read_page", lambda x: asked.append(x) or page):
+                return save.on_tumblr(url)
+        self.assertEqual(on(link + "/done-and-dusted", tag), "https://nevver.tumblr.com/post/837180140905775104")
+        self.assertEqual(on(link, "<html></html>"), link)
+        self.assertEqual(len(asked), 2)
+        for other in ("https://example.com/post/12", "https://example.com/a/post/837180140905775104", "https://example.com/837180140905775104"):
+            self.assertEqual(on(other, tag), other)
+        self.assertEqual(len(asked), 2)  # Nobody else is asked.
+
+    def read(self, landed, page, *jar, visitors=False):
+        """page_main() with one answer from the web. Returns its exit code, what it left, what it said and how often it asked."""
+        asked = []
+
+        def run(cmd, **kwargs):
+            if "-w" in cmd:
+                asked.append(cmd)
+                let_in = visitors or "-b" in cmd or not jar
+                Path(cmd[cmd.index("-o") + 1]).write_text(page if let_in else "")
+                return mock.Mock(returncode=0, stdout=f"200 {landed if let_in else 'https://www.tumblr.com/login_required/nasa'}", stderr="")
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(b"x")
+            return mock.Mock(returncode=0)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save.subprocess, "run", run), mock.patch.object(save, "name_by_type"), \
+                mock.patch.object(save.time, "sleep"), mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            done = save.page_main(["tumblr", self.URL, tmp + "/p", *jar])
+            left = {p.name: p.read_text() for p in Path(tmp).iterdir() if p.is_file() and "page" not in p.name}
+        return done, left, err.getvalue(), len(asked)
+
+    def test_page_main_keeps_the_words(self):
+        done, left, _, _ = self.read(self.URL, tumblr_page([tumblr_image("a", 500), self.TEXT]))
+        self.assertEqual((done, json.loads(left["words.json"])["uploader"]), (0, "nasa"))
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "words.json").write_text(left["words.json"])
+            path = Path(tmp, "p", "001.jpg")
+            known = save.known_about(save.parse(self.URL), tmp, "p", [path], save.account_from(tmp, "p"))[path]
+        self.assertEqual(known, {"caption": "Hello", "date": "2026-08-26", "credit": "@nasa / Tumblr", "page": self.URL})
+
+    def test_page_main_with_a_video_from_another_site(self):
+        done, left, _, asked = self.read(self.URL, tumblr_page([self.YOUTUBE]))
+        self.assertEqual((done, left["elsewhere"], asked), (1, self.YOUTUBE["url"], 1))
+
+    def test_page_main_only_uses_the_login_when_it_must(self):
+        done, _, said, asked = self.read("https://www.tumblr.com/login_required/nasa", "<html></html>")
+        self.assertEqual((done, asked, save.explain([said], [])[0]), (1, 1, "login"))
+        done, _, _, asked = self.read(self.URL, tumblr_page([tumblr_image("a", 500)]), "/cookies.txt")
+        self.assertEqual((done, asked), (0, 2))
+        done, _, _, asked = self.read(self.URL, tumblr_page([tumblr_image("a", 500)]), "/cookies.txt", visitors=True)
+        self.assertEqual((done, asked), (0, 1))
+
+    def test_the_link_is_followed_to_the_other_site(self):
+        asked = []
+
+        def alone(post):
+            asked.append(post["key"])
+            return save.result(False, "", reason="elsewhere") | {"elsewhere": self.YOUTUBE["url"]} if len(asked) == 1 else save.result(True, "Saved")
+        with mock.patch.object(save, "download_alone", alone):
+            self.assertEqual(save.save_post(self.URL)["message"], "Saved")
+        self.assertEqual(asked, ["Tumblr_836268728316559360", "YT_dQw4w9WgXcQ"])
+
+    def test_pages_with_many_posts(self):
+        for link in ("https://www.flickr.com/", "https://www.flickr.com/photos/gsfc/albums/72177720307039066", "https://www.flickr.com/search/?text=x",
+                     "https://www.flickr.com/groups/central/pool/", "https://www.tumblr.com/", "https://www.tumblr.com/nasa", "https://www.tumblr.com/dashboard",
+                     "https://www.tumblr.com/nasa/archive", "https://www.tumblr.com/tagged/space", "https://nasa.tumblr.com/", "https://nasa.tumblr.com/tagged/space"):
+            with self.subTest(link=link), mock.patch.object(save, "download_alone", side_effect=AssertionError):
+                self.assertEqual(save.save_post(link)["message"], "This page has many posts. Open the one you want first.")
 
 
 class Overrides(unittest.TestCase):
