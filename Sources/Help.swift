@@ -62,10 +62,12 @@ enum Help {
             // A path can have spaces in it, so nobody knows where it ends.
             return remove(#"(file:/|(?<![\w/:.%~-])(~|/(Users|Volumes|private|var|tmp|Library|Applications|System|opt|usr))/).*"#, part, "(a file)")
         }
-        // The whole name first, or the last one would be left of it.
-        let line = names.filter { $0.count > 2 }.sorted { $0.count > $1.count }.reduce(parts.joined(separator: " | ")) {
-            remove(#"(?<!\w)"# + NSRegularExpression.escapedPattern(for: $1) + #"(?!\w)"#, $0, "(name)")
-        }
+        // The whole name first, or the last one would be left of it. In an address it can be kari-nordmann or bj%C3%B8rn_moe.
+        let line = names.filter { $0.trimmingCharacters(in: .whitespaces).count > 2 }.sorted { $0.count > $1.count }.flatMap { [$0, encoded($0), encoded($0.lowercased())] }
+            .reduce(parts.joined(separator: " | ")) {
+                let words = $1.replacingOccurrences(of: "%20", with: " ").split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }
+                return remove(#"(?<![\p{L}\p{N}])"# + words.joined(separator: "([ ._+-]|%20)+") + #"(?![\p{L}\p{N}])"#, $0, "(name)")
+            }
         return cut(line, to: longest - 1000)
     }
 

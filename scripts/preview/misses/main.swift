@@ -40,9 +40,12 @@ let shared = [
     "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png": "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png",
 ]
 for (line, clean) in shared {
-    let got = Help.shareable(line, names: ["kari", "Kari Nordmann", ""])
+    let got = Help.shareable(line, names: ["kari", "Kari Nordmann", "", "   "])
     check(got == clean, "shared as: \(got)")
 }
+let site = "https://a.example/", ways = ["bj%C3%B8rn-%C3%A5moe-12", "Bj%C3%B8rn%20%C3%85moe", "bj%c3%b8rn.%c3%a5moe", "personal/bj%C3%B8rn_%C3%A5moe_firm", "Bjørn Åmoe", "bam_1", "bambus"]
+check(ways.map { Help.shareable(site + $0, names: ["bam", "Bjørn Åmoe"]) } == ["(name)-12", "(name)", "(name)", "personal/(name)_firm", "(name)", "(name)_1", "bambus"].map { site + $0 },
+      "nor the name the way an address has it: \(ways.map { Help.shareable(site + $0, names: ["bam", "Bjørn Åmoe"]) })")
 
 func query(_ link: URL) -> [String: String] {
     Dictionary(uniqueKeysWithValues: (URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
