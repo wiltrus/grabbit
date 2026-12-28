@@ -178,6 +178,16 @@ class Which(unittest.TestCase):
         story = [save.part_of([f"https://v1.pinimg.com/videos/mc/hls/b707094737465004380648820255f7a{n}.m3u8", cover], "video") for n in range(3)]
         self.assertIsNone(self.pick(story, shown=cover, video=True))
 
+    def test_a_size_is_not_a_name(self):
+        """A picture from another post, which Tumblr shows below this one. Both have a folder called s2048x3072."""
+        stranger = "https://64.media.tumblr.com/6a7eaa92184ef92aa941b8383dce7ca4/f614df2607a4953f-c2/s2048x3072/5662589f8898cc03807e2c9f7d6ec07f48fc151d.jpg"
+        parts = [save.part_of([x]) for x in SITES["tumblr"][1]]
+        self.assertIsNone(self.pick(parts, shown=stranger))
+        linkedin = [save.part_of([x]) for x in (SITES["linkedin"][1][0], SITES["linkedin"][1][1].replace("shrink_1280", "shrink_800"))]
+        self.assertIsNone(self.pick(linkedin, shown="https://media.licdn.com/dms/image/v2/D4E10AQXXXXXXXXXXXXX/image-shrink_800/B4EaXXXXXXXXXX-/0/1700000000000?e=9"))
+        for names in (save.names_in([stranger]), save.names_in(SITES["linkedin"][1])):
+            self.assertFalse([x for x in names if "x3072" in x or "shrink" in x])
+
     def test_a_video_among_pictures(self):
         picture, video = (save.part_of([x]) for x in SITES["x"][1])
         self.assertEqual(self.pick([picture, picture, video], video=True)["number"], 3)  # Without a still, but there is only one.

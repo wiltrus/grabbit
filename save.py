@@ -3484,6 +3484,11 @@ def asked_one(url, site):
             "video": "&grabbit-video" in extras or not extras and "/video" in said[0], "pointed": bool(extras)}
 
 
+# Words in an address that say which size it is, or what the folder is for: s2048x3072, image-shrink_1280, t51.82787-15.
+# A stranger can have the same, and then it would be taken for a picture of the post.
+NO_NAME = re.compile(r"[a-z]{0,2}\d{2,4}x\d{2,4}(?:_\w{1,4})*|\d{4,6}-\d{1,2}|[a-z]+(?:[-_][a-z]+)*(?:_\d{2,4}(?:_[a-z]+)?)*")
+
+
 def names_in(links):
     """What tells a picture from others in the addresses of it. A site has it in many sizes, and the name of the file,
     or a long number on the way to it, is the same in all of them."""
@@ -3493,6 +3498,8 @@ def names_in(links):
         # ArtStation and Mastodon write the number 105035100 as 105/035/100.
         path = re.sub(r"(?<=\d)/(?=\d{3}/)", "", unquote(u.path)) + "/" + "".join(parse_qs(u.query).get("cid", []))  # Bluesky.
         for name in re.findall(r"[\w-]{8,}", path):
+            if NO_NAME.fullmatch(name):
+                continue
             found.add(name)
             # Reddit puts the title in front of it in some.
             found.update(x for x in re.findall(r"[^\W_]{10,}", name) if re.search(r"\d", x) and re.search(r"[a-z]", x, re.I))
