@@ -624,8 +624,8 @@ class PartialPosts(unittest.TestCase):
         self.folder = Path(temp.name)
         self.post = save.parse("https://instagram.com/p/abc/")
 
-    def grab(self, numbers, count=None, code=0, day="2026-12-21", error=None):
-        script = "mkdir -p g; "
+    def grab(self, numbers, count=None, code=0, day="2026-12-21", error=None, junk={}):
+        script = "mkdir -p g; " + "".join(f"printf '%s' '{text}' > g/{name}; " for name, text in junk.items())
         if error:
             script += f"echo '{error}' >&2; "
         for n in numbers:
@@ -657,6 +657,18 @@ class PartialPosts(unittest.TestCase):
         self.assertEqual(sorted(whole["files"]), sorted(str(p) for p in self.folder.iterdir()))
         self.assertEqual(sorted(p.stem[-2:] for p in self.folder.iterdir()), ["01", "02", "03", "04", "05"])
         self.assertTrue(self.grab([1], count=5)["message"].startswith("Already in"))
+
+    def test_a_few_words_instead_of_a_picture(self):
+        """Some servers call that a picture, and gallery-dl then does too, or gives it another ending and says nothing."""
+        page, words = "<!doctype html><title>Log in</title><h1>Log in</h1>", '{"error": "expired"}'
+        for junk in ({"2.jpg": words}, {"2.html": page}, {"2.jpg": page}):
+            with self.subTest(junk=junk):
+                out = self.grab([1, 3], count=3, junk=junk)
+                self.assertEqual((out["reason"], out["message"]), ("partial", f"Saved 2 of 3 from Instagram to {self.folder.name}. Grab it again to try the rest."))
+                self.assertEqual(self.saved(), ["picture 1", "picture 3"])
+                self.setUp()
+        self.assertEqual(self.grab([], junk={"1.jpg": words})["reason"], "filetype")
+        self.assertEqual(self.saved(), [])
 
     def test_the_files_have_the_order_of_the_post(self):
         """Facebook's and Instagram's are named by a number that isn't their place."""

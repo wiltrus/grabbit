@@ -3964,6 +3964,7 @@ def put_together(folder, err):
 # What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
 # it calls films from some cameras application/octet-stream.
 NO_FILM = re.compile(r"text/.+|application/(?:json|xml|pdf|zip|gzip)|inode/x-empty")
+NO_PICTURE = re.compile(r"text/(?:html|xml)|application/(?:json|xml)")
 
 
 def place_in_post(folder):
@@ -4273,6 +4274,10 @@ def download(post):
                 if not files:
                     errors.append("Unsupported URL")
                     continue
+            if sub == "g" and (pages := [p for p in (Path(tmp) / "g").glob(SHOWN) if p.suffix != ".json" and NO_PICTURE.fullmatch(mime_type(p))]):
+                # gallery-dl does the same with pictures, and doesn't say that one is missing.
+                files, code = [p for p in files if p not in pages], code or 1
+                errors.append("Found another kind of file")
             if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
