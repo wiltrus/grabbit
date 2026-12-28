@@ -241,8 +241,9 @@ class Actions: NSObject {
         }
         guard front == Lookout.aside else {
             Misses.note(part.rawValue, "not a browser", app: front)
-            show(part != .all ? "Open the video in your browser first."
-                        : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard.", .failed)
+            show(BrowserBridge.noWay(into: NSWorkspace.shared.frontmostApplication?.bundleURL, video: part != .all)
+                 ?? (part != .all ? "Open the video in your browser first."
+                        : "Press the shortcut in your browser, or copy a link and choose Save from Clipboard."), .failed)
             NSSound.beep()
             return
         }
@@ -417,9 +418,10 @@ class Actions: NSObject {
     }
 
     /// It was let go where there is no page.
-    func droppedOutside() {
+    func droppedOutside(_ app: String) {
         Misses.note("rabbit", "not on a page")
-        show(emptyHanded + " Drop it on a picture or video in your browser.", .failed)
+        show(emptyHanded + " " + (BrowserBridge.noWay(into: NSWorkspace.shared.urlForApplication(withBundleIdentifier: app))
+                                  ?? "Drop it on a picture or video in your browser."), .failed)
         NSSound.beep()
         pull.say(emptyHanded)
     }

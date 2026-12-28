@@ -75,6 +75,16 @@ enum BrowserBridge {
 
     static func browser(_ bundleID: String?) -> Browser? { bundleID.flatMap { browsers[$0] } }
 
+    /// What to do in a browser that isn't one of those, like Zen or DuckDuckGo. nil in any other app.
+    static func noWay(into app: URL?, video: Bool = false,
+                      among all: [URL] = NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!)) -> String? {
+        guard let app, let id = Bundle(url: app)?.bundleIdentifier, browser(id) == nil, id != Lookout.aside,
+              all.contains(where: { Bundle(url: $0)?.bundleIdentifier == id }) else { return nil }
+        return "Grabbit can't see into \(app.deletingPathExtension().lastPathComponent). " + (video
+            ? "Open the video in Chrome, Firefox or another browser with Grabbit’s extension."
+            : "Copy a picture or link there, and choose Save from Clipboard.")
+    }
+
     /// How a link that is the file itself begins: a drawing that is part of the page, or a picture only the
     /// browser has. Every other link is https.
     static let itself = "data:"

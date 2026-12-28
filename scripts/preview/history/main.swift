@@ -392,6 +392,7 @@ welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true
 var connected: [String] = []
 welcome.findConnected = { $0(connected) }
 welcome.hasAside = { false }
+welcome.usual = { "com.google.Chrome" }
 var logins = 0
 welcome.startAtLogin = { logins += 1 }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
@@ -469,6 +470,22 @@ check(shows("Not bad for a first try!", in: welcome.window!.contentView) && show
 snap(welcome.window!, "welcome-5-some")
 welcome.window?.close()
 wait(0.2)
+// A browser that Grabbit has no way into.
+put(Data(#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>app.zen-browser.zen</string></dict></plist>"#.utf8), "Zen.app/Contents/Info.plist")
+let zen = samples.appendingPathComponent("Zen.app"), safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")!
+check(BrowserBridge.noWay(into: zen, among: [safari, zen]) == "Grabbit can't see into Zen. Copy a picture or link there, and choose Save from Clipboard.",
+      "someone who presses the shortcut in Zen isn't told to do it in their browser")
+check(BrowserBridge.noWay(into: zen, among: [safari]) == nil && BrowserBridge.noWay(into: safari, among: [safari]) == nil && BrowserBridge.noWay(into: nil) == nil,
+      "only in a browser, and not in one that works")
+connect([])
+welcome.usual = { "app.zen-browser.zen" }
+welcome.prepare(history: first)
+check(shows("Open a post or video in Safari\nand press", in: welcome.window!.contentView), "with Zen as the usual browser, the welcome says where the shortcut works")
+for _ in 0..<2 { welcome.goNext() }
+check(shows("Open a post or video in Safari and press", in: welcome.window!.contentView), "also in the last step")
+welcome.window?.close()
+wait(0.2)
+
 // Set Up in Settings, with the extension in another profile of the same browser.
 func holds(_ kind: NSView.Type, in view: NSView?) -> Bool { view?.isKind(of: kind) == true || view?.subviews.contains { holds(kind, in: $0) } == true }
 connect([])

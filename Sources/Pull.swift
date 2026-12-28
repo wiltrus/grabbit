@@ -14,7 +14,7 @@ final class Pull: NSObject, NSDraggingSource {
     /// What came of it, as when the shortcut was pressed.
     var answered: (_ browser: String, BrowserBridge.Outcome) -> Void = { _, _ in }
     /// It was let go where there is no page.
-    var lost: () -> Void = {}
+    var lost: (_ app: String) -> Void = { _ in }
 
     /// loose: out of the menu bar, but not a drag yet. letGo: until the page has said what is there.
     private enum Phase { case idle, pressed, loose, dragging, letGo }
@@ -553,7 +553,7 @@ final class Pull: NSObject, NSDraggingSource {
             // A private window. There can be one the browser does tell about right behind it, and that isn't what was meant.
             // taken says nothing here: Chrome says so in a private window too, where nobody took it.
             if long > 0.3, told?.browser != app, !theirs.isEmpty, there == nil {
-                return empty(window.floats ? lost : { [answered] in answered(app, .hidden) })
+                return empty { [answered, lost] in window.floats ? lost(app) : answered(app, .hidden) }
             }
             if needsExtension(app) != nil {
                 // Nothing went wrong, so it doesn't shake its head.
@@ -568,7 +568,7 @@ final class Pull: NSObject, NSDraggingSource {
             }
             if long > 5 { empty { [answered] in answered(app, .busy(nil)) } }
         } else if !it.taken || long > 0.3 {
-            empty(lost)
+            empty { [lost] in lost(app) }
         }
     }
 

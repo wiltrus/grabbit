@@ -24,6 +24,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// Which browsers have the extension right now.
     var findConnected: (@escaping ([String]) -> Void) -> Void = BrowserBridge.connectedBrowsers
+    /// The browser links open in.
+    var usual = Onboarding.usualBrowser
     /// Aside needs no extension.
     var hasAside = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Lookout.aside) != nil }
     /// Makes Grabbit start at login.
@@ -339,7 +341,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func hello() -> NSStackView {
         // Safari doesn't say what the pointer is on, and with no other browser there is nothing to set up.
         column("Meet Grabbit",
-               (browsers.isEmpty && !points ? "Open a post or video" : "Point at a picture or video") + " in your browser\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
+               (browsers.isEmpty && !points ? "Open a post or video in \(place)" : "Point at a picture or video in your browser") + "\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
                "down from the menu bar and drop it there.\nIt runs off with the original.", big: true)
     }
 
@@ -486,7 +488,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         keys.setAccessibilityLabel(Onboarding.spoken(Config.shared.shortcut))
         showHint()
         let stack = column("Your first heist", points ? "Point at a picture or video in your browser and press"
-                                                      : "Open a post or video in your browser and press", [keys, hint])
+                                                      : "Open a post or video in \(place) and press", [keys, hint])
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
         stack.setCustomSpacing(16, after: keys)
         return stack
@@ -494,6 +496,11 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// Without the extension, Grabbit only knows which page is open.
     private var points: Bool { !linked.isEmpty || hasAside() }
+
+    /// Where that works. Firefox doesn't say which page it is, and nor does a browser Grabbit doesn't know.
+    private var place: String {
+        usual().map { BrowserBridge.browser($0)?.urlScript != nil } ?? true ? "your browser" : "Safari"
+    }
 
     private func showHint() {
         hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."
@@ -569,9 +576,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
         showButtons()
     }
 
-    static func installedBrowsers() -> [InstalledBrowser] {
-        let main = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
+    private static func usualBrowser() -> String? {
+        NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
             .flatMap { Bundle(url: $0)?.bundleIdentifier }
+    }
+
+    static func installedBrowsers() -> [InstalledBrowser] {
+        let main = usualBrowser()
         let found = ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac",
                      "com.vivaldi.Vivaldi", "org.chromium.Chromium", "org.mozilla.firefox", "com.google.Chrome.beta",
                      "com.google.Chrome.dev", "com.google.Chrome.canary", "com.operasoftware.Opera", "com.operasoftware.OperaGX",
