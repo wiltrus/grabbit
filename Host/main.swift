@@ -101,6 +101,15 @@ func readExactly(_ count: Int) -> Data? {
     return data
 }
 
+/// A message from the extension. A browser can cut an emoji in two, as at the end of a long title, and JSONSerialization
+/// takes nothing of a message with half a letter in it. So the half is left out.
+func read(_ body: Data) -> [String: Any]? {
+    if let message = try? JSONSerialization.jsonObject(with: body) { return message as? [String: Any] }
+    let half = #"(\\\\|\\u[dD][89abAB]\w\w\\u[dD][c-fC-F]\w\w)|\\u[dD][89a-fA-F]\w\w"#
+    let whole = String(decoding: body, as: UTF8.self).replacingOccurrences(of: half, with: "$1", options: .regularExpression)
+    return try? JSONSerialization.jsonObject(with: Data(whole.utf8)) as? [String: Any]
+}
+
 func post(_ name: String, _ info: [String: Any]) {
     center.postNotificationName(.init(name), object: nil, userInfo: info, deliverImmediately: true)
 }
@@ -171,8 +180,7 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.reload"), object: nil, que
 Thread.detachNewThread {
     while let header = readExactly(4) {
         let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian)
-        guard length > 0, length < 64 << 20, let body = readExactly(length),
-              let message = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { break }
+        guard length > 0, length < 64 << 20, let body = readExactly(length), let message = read(body) else { break }
         DispatchQueue.main.async {
             switch message["type"] as? String {
             case "hello":

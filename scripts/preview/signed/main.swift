@@ -61,8 +61,8 @@ Thread.detachNewThread {
         if let one = try? JSONSerialization.jsonObject(with: body) as? [String: Any] { DispatchQueue.main.async { asked.append(one) } }
     }
 }
-func say(_ message: [String: Any]) {
-    let body = try! JSONSerialization.data(withJSONObject: message)
+func say(_ message: [String: Any]) { say(try! JSONSerialization.data(withJSONObject: message)) }
+func say(_ body: Data) {
     var length = UInt32(body.count)
     answers.fileHandleForWriting.write(Data(bytes: &length, count: 4) + body)
 }
@@ -113,6 +113,12 @@ wait(0.5)
 check(results.count == 1 && center.seal("no.wiltrus.grabbit.result", results[0]) == .right && results[0]["link"] as? String == "https://example.com/1.jpg",
       "the answer is signed, and has what an older app reads")
 check(pongs == 1, "an older app can still see who is there")
+// The way a browser writes a text that was cut in the middle of an emoji. The others are whole.
+say(Data(#"{"type":"result","id":"half","link":"https://example.com/4.jpg","page":"\ud83d\ude00 \\ud83d","seen":"a \ud83d","error":"\ude00 b"}"#.utf8))
+wait(0.4)
+let half = results.last ?? [:]
+check(host.isRunning && half["link"] as? String == "https://example.com/4.jpg" && half["page"] as? String == "😀 \\ud83d"
+      && half["seen"] as? String == "a " && half["error"] as? String == " b", "half an emoji doesn't stop the helper")
 for token in tokens { everyone.removeObserver(token) }
 
 // MARK: The app
