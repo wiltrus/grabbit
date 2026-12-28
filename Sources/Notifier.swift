@@ -60,12 +60,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// How to say something without a notification.
     var instead: (String) -> Void = { _ in }
 
-    /// Until someone has answered whether Grabbit may send notifications, macOS shows none of them. Its question is easy
-    /// to miss, and then the first grab that doesn't work would only be a small ! in the menu bar.
+    /// macOS shows none of Grabbit's notifications before someone has allowed them. Its question is easy to miss, and one
+    /// that nobody has answered counts as a no, also the next time Grabbit opens. Then the first grab that doesn't work
+    /// would only be a small ! in the menu bar. Not for those who have turned notifications off in Grabbit.
     func unheard(_ message: String) {
         guard Config.shared.notifications else { return }
         center.getNotificationSettings { [self] settings in
-            guard settings.authorizationStatus == .notDetermined else { return }
+            guard ![.authorized, .provisional].contains(settings.authorizationStatus) else { return }
             DispatchQueue.main.async { self.instead(message) }
         }
     }
