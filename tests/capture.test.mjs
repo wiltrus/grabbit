@@ -1638,3 +1638,16 @@ test("Any site: slides that lie over each other, each with a link on top of it",
     const box = layered(`<main><img id=page src="/page.jpg"></main><div id=dim></div><img id=large src="/large.jpg">`, { page: [0, 0, 1000, 700], dim: [0, 0, 1000, 700], large: [100, 50, 800, 600] })
     assert.equal(box.at("dim"), "https://example.com/large.jpg")
 })
+
+test("Any site: a layer on a picture, with its middle below the window", () => {
+    const at = (html, boxes, id) => {
+        const page = layered(html, boxes), { document } = page, all = document.elementsFromPoint, { innerWidth, innerHeight } = document.defaultView
+        document.elementsFromPoint = (x, y) => x < innerWidth && y < innerHeight ? all(x, y) : []  // As browsers do.
+        return page.at(id)
+    }
+    const low = [0, 500, 600, 600], picture = n => `<div><img id=p${n} src="/${n}.jpg"></div>`
+    assert.equal(at(`<div><div id=photo style="background: url(/photo.jpg) no-repeat"></div><div id=layer></div></div>`, { photo: low, layer: low }, "layer"), "https://example.com/photo.jpg")
+    // One that is larger than the window, with several in it. The first is in the middle of what shows, and the pointer can be on the next.
+    const all = { all: [0, 0, 1000, 2100], p1: [-1000, 0, 3000, 690], p2: [-1000, 705, 3000, 690], p3: [-1000, 1410, 3000, 690] }
+    assert.equal(at(`<section id=all>${[1, 2, 3].map(picture).join("")}</section>`, all, "all"), "")
+})

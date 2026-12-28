@@ -420,8 +420,8 @@ const pick = asked => {
         // The <canvas> under the pointer, and others that lie on it or under it: many draw a chart or a map in
         // layers. Not one that is far larger than what the pointer is on, like the pattern behind a page.
         function canvases(element) {
-            const box = element.getBoundingClientRect(), area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
-            const here = document.elementsFromPoint?.(box.left + box.width / 2, box.top + box.height / 2) || [element]
+            const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
+            const here = document.elementsFromPoint?.(...middleShown(element.getBoundingClientRect())) || [element]
             const alike = e => e === element || (area(e) < area(element) * 2 && area(element) < area(e) * 2)
             return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
         }
@@ -1086,10 +1086,18 @@ const pick = asked => {
             return Boolean(b) && level(a) > level(b)
         }
 
-        // Where the pointer is in a box, or the middle of it when only the browser knows.
+        // The middle of a box, or of what shows of it when that is outside the window: the browser finds nothing there.
+        function middleShown(box) {
+            const { innerWidth, innerHeight } = document.defaultView, [x, y] = middle(box)
+            const shown = (at, from, to, most) => (at < 0 || at >= most) && from < most && to > 0 ? (Math.max(from, 0) + Math.min(to, most)) / 2 : at
+            return [shown(x, box.left, box.left + box.width, innerWidth), shown(y, box.top, box.top + box.height, innerHeight)]
+        }
+        // Where the pointer is in a box, or the middle of it when only the browser knows. One that is larger than the window
+        // can have several pictures, and then the middle of what shows is rather another one.
         function spotIn(box) {
-            const { x, y } = task?.at || {}
-            return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? [x, y] : middle(box)
+            const { x, y } = task?.at || {}, { innerWidth, innerHeight } = document.defaultView
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return [x, y]
+            return box.width <= innerWidth && box.height <= innerHeight ? middleShown(box) : middle(box)
         }
 
         // A picture or player under a layer on top of it (a caption, a play button, a shade).
@@ -1435,7 +1443,7 @@ const pick = asked => {
         // Whether an element can be part of the player there: on the video, or on a bar with buttons just above or below it.
         // On a small page, the box around them both can be the whole article. A drawing is something of its own.
         function isNear(video, element, around) {
-            const r = video.getBoundingClientRect(), [x, y] = spotIn(element.getBoundingClientRect())
+            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own) : middle(own)
             if (!r.width || !r.height) {  // One that waits. Then the box tells how far away it can be.
                 const box = around.getBoundingClientRect(), view = document.defaultView
                 return box.width * box.height * 2 <= view?.innerWidth * view?.innerHeight
