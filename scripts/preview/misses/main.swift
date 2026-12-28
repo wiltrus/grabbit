@@ -36,11 +36,16 @@ let shared = [
     "https://me:pw@a.example/p/1?key=secret#frag, and http://b.example/Users/tmp/2#x=1 end": "https://a.example/p/1 and http://b.example/Users/tmp/2 end",
     "https://a.example/p;session=1 Is it gone? Yes; try again.": "https://a.example/p Is it gone? Yes; try again.",
     "Kari Nordmann at https://a.example/kari/karins": "(name) at https://a.example/(name)/karins",
+    "https://mail.example.com/mail/ola.n+x@post.example.com/inbox, https://a.example/stop/ola%40example.com and Ola@example.com": "https://mail.example.com/mail/(an email)/inbox, https://a.example/stop/(an email) and (an email)",
+    "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png": "https://mastodon.example/@ola@example.com/1 https://a.example/photos/123@N00/2 https://a.example/logo@2x.png",
 ]
 for (line, clean) in shared {
-    let got = Help.shareable(line, names: ["kari", "Kari Nordmann", ""])
+    let got = Help.shareable(line, names: ["kari", "Kari Nordmann", "", "   "])
     check(got == clean, "shared as: \(got)")
 }
+let site = "https://a.example/", ways = ["bj%C3%B8rn-%C3%A5moe-12", "Bj%C3%B8rn%20%C3%85moe", "bj%c3%b8rn.%c3%a5moe", "personal/bj%C3%B8rn_%C3%A5moe_firm", "Bjørn Åmoe", "bam_1", "bambus"]
+check(ways.map { Help.shareable(site + $0, names: ["bam", "Bjørn Åmoe"]) } == ["(name)-12", "(name)", "(name)", "personal/(name)_firm", "(name)", "(name)_1", "bambus"].map { site + $0 },
+      "nor the name the way an address has it: \(ways.map { Help.shareable(site + $0, names: ["bam", "Bjørn Åmoe"]) })")
 
 func query(_ link: URL) -> [String: String] {
     Dictionary(uniqueKeysWithValues: (URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
@@ -88,6 +93,8 @@ check(!UpdateFiles.clear(left) && there(left), "a new update folder is left alon
 check(UpdateFiles.clear(left, now: now.addingTimeInterval(2 * 86400)) && !there(left), "an old one is removed")
 check(UpdateFiles.clear(left), "and it can be gone already")
 check(UpdateFiles.clear(other, now: now.addingTimeInterval(2 * 86400)) && there(other), "nothing else is removed")
+
+check((try? UpdateFiles.swap(folder.appendingPathComponent("Moved.app"), staging: left)) == nil, "nor is Grabbit updated where it no longer is")
 
 // A browser without the extension, that ran its script. See PageScript.
 let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, .chromium, moment: moment) }

@@ -134,6 +134,8 @@ enum UpdateFiles {
 
     // Pass paths as arguments. Keep the previous copy until Launch Services accepts the new one.
     static func swap(_ installed: URL, staging: URL) throws {
+        // Moved while it was open. Grabbit would quit, and the script find nothing to put the new one in place of.
+        guard FileManager.default.fileExists(atPath: installed.path) else { throw Failure(Runtime.reinstall) }
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = ["-c", """

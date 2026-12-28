@@ -38,8 +38,8 @@ final class SignedCenter {
         return SymmetricKey(data: data)
     }
 
-    /// Whether an app that signs has ever run here.
-    var hasKey: Bool { FileManager.default.fileExists(atPath: file.path) }
+    /// Whether an app that signs has ever run here. A file that is empty or can't be read is no key: nobody can sign with it.
+    var hasKey: Bool { key != nil }
 
     /// Set in the program that makes the keys, which is the app.
     private var makes = false

@@ -36,6 +36,11 @@ check(center.seal("a", message.merging(["more": 1]) { $1 }) == .wrong, "nothing 
 check(center.seal("a", center.signed("a", fields, at: SignedCenter.now - 31)) == .wrong, "not an old one")
 center.renewKey()
 check(try! Data(contentsOf: SignedCenter.keyFile) != first && center.seal("a", message) == .wrong, "a new key each time Grabbit starts")
+for (what, spoil) in [("is empty", { try! Data().write(to: SignedCenter.keyFile) }),
+                      ("can't be read", { try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: SignedCenter.keyFile.path) })] {
+    spoil()
+    check(!center.hasKey && center.seal("a", center.signed("a", fields)) == .right, "a new key also when the file \(what)")
+}
 let many = center.signed("a", ["links": (0..<500).map { "https://example.com/pictures/\($0)/" + String(repeating: "x", count: 150) }])
 let began = Date()
 for _ in 0..<20 { _ = center.seal("a", many) }
@@ -56,8 +61,8 @@ Thread.detachNewThread {
         if let one = try? JSONSerialization.jsonObject(with: body) as? [String: Any] { DispatchQueue.main.async { asked.append(one) } }
     }
 }
-func say(_ message: [String: Any]) {
-    let body = try! JSONSerialization.data(withJSONObject: message)
+func say(_ message: [String: Any]) { say(try! JSONSerialization.data(withJSONObject: message)) }
+func say(_ body: Data) {
     var length = UInt32(body.count)
     answers.fileHandleForWriting.write(Data(bytes: &length, count: 4) + body)
 }
@@ -108,6 +113,12 @@ wait(0.5)
 check(results.count == 1 && center.seal("no.wiltrus.grabbit.result", results[0]) == .right && results[0]["link"] as? String == "https://example.com/1.jpg",
       "the answer is signed, and has what an older app reads")
 check(pongs == 1, "an older app can still see who is there")
+// The way a browser writes a text that was cut in the middle of an emoji. The others are whole.
+say(Data(#"{"type":"result","id":"half","link":"https://example.com/4.jpg","page":"\ud83d\ude00 \\ud83d","seen":"a \ud83d","error":"\ude00 b"}"#.utf8))
+wait(0.4)
+let half = results.last ?? [:]
+check(host.isRunning && half["link"] as? String == "https://example.com/4.jpg" && half["page"] as? String == "😀 \\ud83d"
+      && half["seen"] as? String == "a " && half["error"] as? String == " b", "half an emoji doesn't stop the helper")
 for token in tokens { everyone.removeObserver(token) }
 
 // MARK: The app
@@ -129,6 +140,10 @@ BrowserBridge.noneLeft()
 check(!BrowserBridge.accepts(pong, brave.merging(["extension": current]) { $1 }, .missing) && !BrowserBridge.accepts(file, [:], .missing) && told == 0, "and so do all others")
 check(BrowserBridge.accepts(pong, brave.merging(["extension": "0.9.0"]) { $1 }, .missing) && told == 1 && !BrowserBridge.accepts(result, brave, .missing),
       "one that turns up late is told to read the new extension")
+let mine: [AnyHashable: Any] = ["browser": "com.example.browser", "host": 1]
+check(BrowserBridge.counts(mine, browser: "com.example.browser") && !BrowserBridge.counts(mine, browser: "com.google.Chrome"),
+      "the browser that was asked answers, also when another app has come in front since")
+check(BrowserBridge.counts(mine, browser: "com.google.Chrome", host: 1) && !BrowserBridge.counts(mine, browser: "com.example.browser", host: 2), "and for the rabbit that one helper")
 // Someone can clean up the folder while Grabbit runs. take() names this helper too.
 BrowserBridge.center.renewKey()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
