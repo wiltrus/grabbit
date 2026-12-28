@@ -652,8 +652,7 @@ class Actions: NSObject {
                 ask(links, done)
                 return
             }
-            // Why the site said no is of more use than what was wrong with the browser's file.
-            self.finish(job, answer?["ok"] as? Bool == true ? answer : before ?? answer, mode: mode, link: link)
+            self.finish(job, wiser(answer, than: before), mode: mode, link: link)
         }
     }
 

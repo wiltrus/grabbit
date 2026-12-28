@@ -55,6 +55,11 @@ blocker.cancel()
 wait(10) { waited }
 check(waited, "a waiting download that was cancelled never runs")
 
+// When the browser had to fetch the file, and that didn't help either.
+let refused: [String: Any] = ["ok": false, "reason": "refused"]
+let told = [["ok": true], ["ok": false, "reason": "nosound"], ["ok": false, "reason": "unsupported"], nil].map { wiser($0, than: refused)?["reason"] as? String }
+check(told == [nil, "nosound", "refused", "refused"] && wiser(refused, than: nil) != nil, "a film without sound is said to be that, also when the browser fetched it: \(told)")
+
 // 4. Without Python, as when an antivirus program took it.
 var missing = 0
 runScript(python: nil, script: script, "progress", input: Data(), timeout: 30, on: queue) { missing = $0 == nil ? 1 : 2 }

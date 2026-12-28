@@ -127,6 +127,13 @@ enum EngineProgress {
     }
 }
 
+/// What to say when the browser had to fetch the file. Why the site said no is of more use than what was wrong with
+/// the browser's file, unless that came whole: a film can be without sound, and the disk full.
+func wiser(_ answer: [String: Any]?, than before: [String: Any]?) -> [String: Any]? {
+    if answer?["ok"] as? Bool == true || ["nosound", "full", "folder"].contains(answer?["reason"] as? String) { return answer }
+    return before ?? answer
+}
+
 /// The page a link is from. capture.js adds it to the link of a file. A page is its own.
 func pageBehind(_ link: String?) -> String? {
     guard let link, let mark = link.range(of: "#grabbit-from=") else { return link }
