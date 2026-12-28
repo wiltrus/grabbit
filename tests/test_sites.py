@@ -607,13 +607,12 @@ class Generic(unittest.TestCase):
 
     def test_curl_stays_on_the_web(self):
         curl = self.commands(self.FROM)["f"]
-        self.assertEqual(curl[curl.index("--proto") + 1], "=https")
-        self.assertEqual(curl[curl.index("--proto-redir") + 1], "=http,https")
+        self.assertEqual(curl[curl.index("--proto") + 1], "=https")  # Counts for where it is sent on to as well.
         from unittest import mock
         seen = []
         with mock.patch.object(save.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or mock.Mock(stdout="200 image/png")):
             save.content_type(self.IMAGE)
-        self.assertIn("--proto-redir", seen[0])
+        self.assertEqual(seen[0][seen[0].index("--proto") + 1], "=https")
 
 
 class Links(unittest.TestCase):

@@ -249,11 +249,12 @@ MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked
 # Some servers refuse downloads that don't look like they come from a browser.
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.2 Safari/605.1.15")
-# curl follows redirects to FTP and other protocols by default. Links from pages may only go to the web.
+# curl follows redirects to http, FTP and more by default. Links from pages may only go to https, also when they are sent
+# on: that is what keeps curl away from routers and other things on the local network (see guard.py).
 # Some sites (VisitNorway, Pixabay, ArtStation) turn curl away over HTTP/2, and answer it over HTTP/1.1. Of 173
 # hosts, none did the opposite. Of 500 others three did, so what is turned away gets another try over HTTP/2.
 # And it reads [1-9] and {a,b} in one as many.
-WEB_ONLY = ["--globoff", "--proto", "=https", "--proto-redir", "=http,https", "--http1.1"]
+WEB_ONLY = ["--globoff", "--proto", "=https", "--http1.1"]
 HTTP2_ONLY = re.compile(r"(?:.+\.)?asos(?:-media)?\.com")  # Doesn't say no, but never answers.
 # Wikipedia and its kin do the opposite: they turn away a program that calls itself a browser, and one that asks for
 # more than about ten pictures in ten seconds. https://wikitech.wikimedia.org/wiki/Robot_policy
