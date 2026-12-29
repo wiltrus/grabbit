@@ -707,6 +707,16 @@ do {
     welcome.window?.close()
     wait(0.2)
     check(logins == before + 1, "so Grabbit is there after a restart")
+    connect([])
+    welcome.prepare(history: empty)
+    welcome.turnToSetup("com.google.Chrome")
+    for _ in 0..<2 { welcome.goBack() }
+    check(welcome.steps[welcome.index] == .folder, "back from there comes to the folder")
+    welcome.goNext()
+    check(welcome.steps[welcome.index] == .browser, "and the browser that still has to be set up comes after it again")
+    welcome.goNext()
+    welcome.window?.close()
+    wait(0.2)
     logins = before
     config.setupDone = false
     connect([])

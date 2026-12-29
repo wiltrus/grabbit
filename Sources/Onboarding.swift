@@ -653,6 +653,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             return
         }
         guard index > 0 else { return }
+        // The browser comes after the folder again then.
+        if step == .browser { passedBy = false }
         index -= 1
         guide = nil
         render(forward: false)
