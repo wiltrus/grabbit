@@ -518,7 +518,7 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
                   "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
-                  "dynamic-media-cdn.tripadvisor.com"}
+                  "dynamic-media-cdn.tripadvisor.com", "m.itsnicethat.com"}
 # … and those that send a small one then.
 LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200",  # DigitaltMuseum.
                     "next-media.elkjop.com": "w=3840&q=75"}
@@ -553,6 +553,9 @@ SIZED_BY_PATH = [
     (r"shared\.\w+\.steamstatic\.com", r"(/ss_[0-9a-f]+)\.\d+x\d+(\.\w+)$", r"\1.1920x1080\2"),
     (r"i\.guim\.co\.uk", r"^/img/media/([0-9a-f]+/[\d_]+)/(?:master/)?(\d+\.\w+)$", r"//media.guim.co.uk/\1/\2"),  # The Guardian.
     (r"ichef\.bbci\.co\.uk", r"^/(?:news|ace/\w+)/\d+/(.+?\.(?:jpe?g|png))(?:\.webp)?$", r"/news/raw/\1", r"/news/2048/\1"),
+    (r"assets\.mubicdn\.net", r"^(/images/film/\d+/image)-w\d+\w*(\.\w+)$", r"\1-original\2"),
+    (r"assets\.fontsinuse\.com", r"^(/static/use-media-items/\d+/\d+)/(?!full)[\w-]+/(\w+)/(?:@\dx/)?", r"\1/full-1000x1000/\2/"),
+    (r"media\.springernature\.com", r"^/(?!full/)\w+/(?=springer-static/)", "/full/"),  # Also Nature and BMC.
     (r"static\.nike\.com", r"^/a/images/.+/([0-9a-f-]{36}/[^/]+)$", r"/a/images/\1"),
     (r"assets\.adidas\.com", r"^/images/[^/]*_[^/]*/([0-9a-f]+_\d+/[^/]+)$", r"/images/\1"),
     (r"[\w-]+\.(?:aliexpress-media|alicdn)\.com", r"^(/.+?\.(?:jpe?g|png|webp))_.+$", r"\1"),

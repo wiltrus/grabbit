@@ -982,6 +982,20 @@ class MoreSites(unittest.TestCase):
         # Covers are cropped thumbnails of their own, with no larger sizes.
         self.assertEqual(save.larger("https://cdnb.artstation.com/p/assets/covers/images/105/024/095/small_square/x.jpg"), [])
 
+    def test_larger_stills_type_and_figures(self):
+        film = "https://assets.mubicdn.net/images/film/198/image-"
+        for size in ("w448", "w1504_overlaid", "w856_two_one"):
+            self.assertEqual(save.larger(f"{film}{size}.jpg?1745489495"), [film + "original.jpg"])
+        self.assertEqual(save.larger(film + "original.jpg"), [])
+        type_ = "https://assets.fontsinuse.com/static/use-media-items/226/225468/"
+        for size in ("thumb/69b5d770/@2x/", "thumb/69b5d770/", "upto-700xauto/69b5d770/@2x/"):
+            self.assertEqual(save.larger(type_ + size + "a%20b.jpeg"), [type_ + "full-1000x1000/69b5d770/a%20b.jpeg"])
+        self.assertEqual(save.larger(type_ + "full-1000x1000/69b5d770/a.jpeg"), [])
+        figure = "springer-static/image/art%3A10.1038%2Fs41586-021-03819-2/MediaObjects/41586_2021_3819_Fig1_HTML.png"
+        self.assertEqual(save.larger("https://media.springernature.com/lw685/" + figure + "?as=webp"), ["https://media.springernature.com/full/" + figure])
+        self.assertEqual(save.larger("https://media.springernature.com/full/" + figure), [])
+        self.assertEqual(save.larger("https://m.itsnicethat.com/original_images/a.jpg?class=w828"), ["https://m.itsnicethat.com/original_images/a.jpg"])
+
     def test_larger_wikimedia(self):
         name = "Earthrise_-_Apollo_8_%289460163430%29.jpg"
         original = "https://upload.wikimedia.org/wikipedia/commons/3/30/" + name
