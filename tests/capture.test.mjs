@@ -1231,6 +1231,25 @@ test("The whole page: what a hidden button or menu has behind it is an icon, and
     assert.deepEqual(all(), ["https://example.com/cart.png", "https://example.com/slide-2.jpg"])
 })
 
+test("The whole page: the tiny copy that waits under a picture isn't one more", () => {
+    // Rijksmuseum has one 40 dots wide, stretched, and hides it when the real one has come.
+    const { window } = new JSDOM(`<div><picture id=a class=hidden><img src="/a-40.webp"></picture><picture><img id=big src="/a-640.webp"></picture></div>
+        <div><img id=b src="/b-40.webp"><img id=real src="/b-640.webp"></div>
+        <div><img id=soon src="/e-40.webp"><img id=later src="/e-640.webp"></div>
+        <div><img id=c src="/c-90.jpg"><img id=d src="/d-90.jpg"></div>`, { url: "https://example.com/" })
+    const set = (e, box, dots) => {
+        e.getBoundingClientRect = () => ({ left: box[0], top: box[1], width: box[2], height: box[3], right: box[0] + box[2], bottom: box[1] + box[3] })
+        Object.defineProperties(e, { naturalWidth: { value: dots[0] }, naturalHeight: { value: dots[1] } })
+    }
+    const get = selector => window.document.querySelector(selector)
+    set(get("#a img"), [0, 0, 0, 0], [40, 100]), set(get("#big"), [0, 0, 428, 585], [432, 1082])
+    set(get("#b"), [0, 600, 428, 300], [40, 28]), set(get("#real"), [0, 600, 428, 300], [640, 448])
+    set(get("#soon"), [0, 1200, 428, 300], [40, 28]), set(get("#later"), [0, 1200, 428, 300], [0, 0])  // Still on its way.
+    // Two small ones side by side are what the page has.
+    set(get("#c"), [0, 900, 200, 200], [90, 90]), set(get("#d"), [200, 900, 200, 200], [90, 90])
+    assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["a-640.webp", "b-640.webp", "e-640.webp", "c-90.jpg", "d-90.jpg"].map(n => "https://example.com/" + n))
+})
+
 // A page with videos. Each says in data-* what the browser would know about it.
 function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
     const { window } = new JSDOM(html, { url }), painted = []

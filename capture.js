@@ -1640,11 +1640,21 @@ const pick = asked => {
                 const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
                 return name ? withPage(filled(img, img.getAttribute(name))) : ""
             }
+            // A copy of a few dots, stretched or hidden, that keeps the place for the only other picture in the same box.
+            const waits = img => {
+                const box = img.getBoundingClientRect(), wide = img.naturalWidth
+                if (!wide || Math.max(wide, img.naturalHeight) > LEAST || (box.width && box.width < wide * 2)) return false
+                const others = around(img, 4).slice(1).map(e => [...e.querySelectorAll("img")].filter(other => other !== img)).find(found => found.length)
+                const own = others?.length === 1 && others[0].getBoundingClientRect(), [x, y] = middle(box)
+                return own && (others[0].naturalWidth || Infinity) > wide * 2 && own.width >= LEAST && bestImage(others[0]) && (!box.width
+                    || own.left < x && x < own.left + own.width && own.top < y && y < own.top + own.height)
+            }
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
                     const within = shadowOf(e)
                     if (within) look(within)
                     if (e.tagName === "IMG") {
+                        if (waits(e)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
