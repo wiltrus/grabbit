@@ -1650,10 +1650,13 @@ const pick = asked => {
                 const img = element?.tagName === "IMG" || !SEARCH ? element : element?.querySelector("img")
                 // A background that shows. The address in the style is a whole one, and in quotes.
                 if (img?.tagName !== "IMG") return { src: own, loaded: Boolean(img?.offsetWidth) && document.defaultView.getComputedStyle(img).backgroundImage.includes(`"${own}"`) }
-                if (img.naturalWidth > 16 && img.currentSrc) return { src: img.currentSrc, loaded: true }
-                if (!img.complete && /^https:/.test(img.currentSrc)) return { src: img.currentSrc }  // It waits until someone comes there.
-                const fit = candidates(img.getAttribute("srcset") || img.getAttribute("data-srcset")).filter(c => c.width >= 320).sort((a, b) => a.width - b.width)[0]
-                return { src: (withPage(fit?.url) || later(img, true) || (!img.complete && /^https:/.test(img.src) && img.src) || own).split("#")[0] }
+                const copies = ["srcset", "data-srcset"].flatMap(name => candidates(img.getAttribute(name))).filter(c => c.width).sort((a, b) => a.width - b.width)
+                const better = withPage(copies.find(c => c.width >= 320)?.url) || later(img, true)
+                // A few dots that keep the place are no use to look at. The browser says they're as many as the page promised.
+                const few = (copies.find(c => withPage(c.url).split("#")[0] === img.currentSrc)?.width ?? img.naturalWidth) < 200
+                const loaded = img.naturalWidth > 16, waiting = !img.complete && /^https:/.test(img.currentSrc)  // Until someone comes there.
+                if (img.currentSrc && (loaded || waiting) && !(few && better)) return { src: img.currentSrc, loaded }
+                return { src: (better || (!img.complete && /^https:/.test(img.src) && img.src) || own).split("#")[0] }
             }
             // The picture a lazy page has yet to show, instead of the empty one in its place.
             const later = (img, small) => {

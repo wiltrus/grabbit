@@ -185,14 +185,18 @@ test("small copies: those that aren't known get an answer too, and the rest is a
 
 test("small copies: of one that isn't loaded yet, the smallest that is large enough", async () => {
     const page = open(`<img src="/a-250.jpg" srcset="/a-500.jpg 2x" width=300 loading=lazy><img data-src="/b.jpg?w={width}" width=300><img data-src="/c_{width}x{height}.jpg" data-widths="[180, 370, 900]" width=300>
-        <img data-srcset="/d-200.jpg 200w, /d-1600.jpg 1600w, /d-640.jpg 640w" width=300><img src="/dot.gif" data-src="/e.jpg" width=300>`)
-    Object.defineProperty(page.window.document.images[0], "complete", { value: false })
+        <img data-srcset="/d-200.jpg 200w, /d-1600.jpg 1600w, /d-640.jpg 640w" width=300><img src="/dot.gif" data-src="/e.jpg" width=300>
+        <img src="/f-80.jpg" srcset="/f-80.jpg 80w" data-srcset="/f-80.jpg 80w, /f-350.jpg 350w, /f-900.jpg 900w" width=300><img src="/g-40.jpg" data-src="/g.jpg" width=300>`)
+    const { images } = page.window.document
+    Object.defineProperty(images[0], "complete", { value: false })
+    // Loaded, but only a few dots that keep the place. NRK does that, and the browser says the first is 376 wide.
+    loaded(images[5], 376, 250), loaded(images[6], 40, 30)
     const { links } = await page.ask()
     page.shelf().small(plain(links))
     await sleep(20)
-    assert.deepEqual(page.told.map(one => one.fetch.src.split("/").pop()), ["a-250.jpg", "b.jpg?w=400", "c_370x.jpg", "d-640.jpg", "e.jpg"])
+    assert.deepEqual(page.told.map(one => one.fetch.src.split("/").pop()), ["a-250.jpg", "b.jpg?w=400", "c_370x.jpg", "d-640.jpg", "e.jpg", "f-350.jpg", "g.jpg"])
     // What is saved is the largest all the same.
-    assert.deepEqual(plain(links).map(link => link.split("#")[0].split("/").pop()), ["a-500.jpg", "b.jpg?w=2048", "c_900x.jpg", "d-1600.jpg", "e.jpg"])
+    assert.deepEqual(plain(links).map(link => link.split("#")[0].split("/").pop()), ["a-500.jpg", "b.jpg?w=2048", "c_900x.jpg", "d-1600.jpg", "e.jpg", "f-900.jpg", "g.jpg"])
 })
 
 test("the browser may not fetch from the local network for a page", () => {
