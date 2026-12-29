@@ -510,6 +510,36 @@ class Results(unittest.TestCase):
                 came, err = save.fetch_pictures({"0": "https://example.com/1.jpg"}, None, tmp, 0, 1)
         self.assertEqual((came, save.explain([err], [])[0]), ([], "full"))
 
+    def test_no_room_to_put_a_film_together(self):
+        """That takes as much room again, and yt-dlp only says that it failed. Everything was fetched once more, and then
+        Grabbit didn't know why either."""
+        post, failed = save.generic("https://example.com/page"), "echo film > v/1.f1.mp4; echo 'ERROR: Postprocessing: Conversion failed!' >&2; exit 1"
+        room = lambda free: mock.patch.object(save.shutil, "disk_usage", return_value=mock.Mock(total=10 ** 9, free=free))
+        for free, reason in ((1000, "full"), (17592185999360, "full"), (10 ** 8, "failed")):
+            with self.subTest(free=free), room(free):
+                answer, _, left = self.shell((failed, "v"))
+                self.assertEqual((answer["reason"], left), (reason, []))
+        # What it was made of is kept when it can't be converted, and then it's said why.
+        for free, why in ((1000, "There wasn't room on the disk to convert it"), (10 ** 8, "A file couldn't be converted")):
+            with self.subTest(free=free), room(free), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", "mkdir v; echo film > v/1.webm"], "v")], [])), \
+                    mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), mock.patch.object(save, "load_config", AS_IT_CAME), \
+                    mock.patch.object(save, "needs_conversion", return_value=True), mock.patch.object(save, "tell"), \
+                    mock.patch.object(save, "compatible_copy", side_effect=subprocess.CalledProcessError(1, "ffmpeg")), \
+                    mock.patch.object(save, "mime_type", return_value="video/webm"), mock.patch.object(save, "other_sound", return_value=None):
+                answer = save.download(post)
+                self.assertEqual((answer["ok"], answer["reason"]), (True, "original"))
+                self.assertIn(why, answer["message"])
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "sound_in", return_value=("opus", 2)), mock.patch.object(save, "tell"), \
+                mock.patch.object(save, "compatible_sound", side_effect=subprocess.CalledProcessError(1, "ffmpeg")):
+            film = Path(tmp) / "1.webm"
+            film.write_bytes(b"film")
+            with room(1000), self.assertRaises(OSError) as caught:
+                save.just_sound(film, tmp, 1)
+            self.assertEqual(caught.exception.errno, errno.ENOSPC)
+            with room(10 ** 8), self.assertRaises(subprocess.CalledProcessError):
+                save.just_sound(film, tmp, 1)
+
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
         for script, reason in (("mkdir v; echo '%PDF-1.4' > v/1.pdf", "filetype"), ("mkdir v; echo hi > v/1.txt", "filetype"),

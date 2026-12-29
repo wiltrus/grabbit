@@ -1817,6 +1817,15 @@ def download_sizes(tmp):
             yield stat.st_ino, stat.st_size
 
 
+def no_room(path):
+    """Whether the drive has less room left than what is here already takes, a file or all in a folder. Putting a film
+    together and converting it take as much again, and all that yt-dlp says about it is that it failed."""
+    size = sum(size for _, size in download_sizes(path)) if path.is_dir() else path.stat().st_size
+    room = shutil.disk_usage(path)
+    # Some drives keep the last of it to themselves. On a full exFAT drive, macOS says that there are 16 TB left.
+    return not size + (5 << 20) <= room.free <= room.total
+
+
 def last_answer(answer):
     """What the server that has the file said. The ones before it sent curl on."""
     return re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]
@@ -1997,7 +2006,12 @@ def just_sound(path, folder, number):
         target = target.with_suffix(".m4a")
     tell(STAGE, "convert")
     with only_one("convert.lock"):
-        compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [])
+        try:
+            compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [])
+        except subprocess.CalledProcessError:
+            if no_room(Path(path)):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            raise
     return target
 
 
@@ -4263,6 +4277,8 @@ def download(post):
                     if best != post["media"]:
                         commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
                     continue
+                if code and sub == "v" and "Postprocessing" in err and no_room(Path(tmp) / "v"):  # Nor for another try.
+                    return result(False, NO_ROOM, reason="full", **about)
                 if code and unasked(cmd):  # The next one says what is wrong.
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                     continue
@@ -4400,7 +4416,7 @@ def download(post):
                 partial = gaps or not picked and failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
-                ready, original, known = [], False, known_about(post, tmp, sub, files, account)
+                ready, original, crowded, known = [], False, False, known_about(post, tmp, sub, files, account)
                 naming, titles, details = config.get("naming", "date"), [], {}
                 everyday = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)} if only_sound
                             else everyday_pictures(files) if config.get("commonPictures") is not False else {})
@@ -4417,6 +4433,8 @@ def download(post):
                             p = converted
                         except (subprocess.CalledProcessError, OSError):
                             original = True  # It did arrive, and other players may open it.
+                            crowded = crowded or no_room(p)
+                            converted.unlink(missing_ok=True)  # The next one may need the room.
                     ready.append(p)
                     details[p] = said
                     titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
@@ -4469,7 +4487,8 @@ def download(post):
                              else NO_ROOM if why == "full" else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
-                kept = ". A file couldn't be converted, so you got the original." if original else ""
+                kept = (". There wasn't room on the disk to convert it, so you got the original." if crowded
+                        else ". A file couldn't be converted, so you got the original." if original else "")
                 first = place_on_page(tmp) if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
