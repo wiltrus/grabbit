@@ -2492,6 +2492,18 @@ def see_through(path):
     return min(data[struct.unpack_from("<I", data, 10)[0] + 3::4], default=0) < 240
 
 
+def lossless(path):
+    """Whether a picture is a WebP that came without loss. A colour profile comes before what says so, and can be long."""
+    with open(path, "rb") as f:
+        name, at = f.read(16)[12:], 12
+        while name and name not in (b"VP8L", b"VP8 ", b"ALPH", b"ANMF"):
+            size = int.from_bytes(f.read(4), "little")
+            at += 8 + size + size % 2
+            f.seek(at)
+            name = f.read(4)
+    return name == b"VP8L"
+
+
 def everyday_pictures(paths):
     """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
     what came without loss. An animation stays as it is."""
@@ -2502,9 +2514,7 @@ def everyday_pictures(paths):
         clear |= {os.path.basename(name) for name in re.findall(r"^(/.*)\n\s+hasAlpha: yes", text, re.M)}
 
     def suffix(path):
-        with open(path, "rb") as f:
-            lossless = b"VP8L" in f.read(64)
-        return ".png" if lossless or path.name in clear and see_through(path) else ".jpg"
+        return ".png" if lossless(path) or path.name in clear and see_through(path) else ".jpg"
 
     def make(group):
         folder, some = group

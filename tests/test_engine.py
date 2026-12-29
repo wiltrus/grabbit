@@ -2563,6 +2563,19 @@ class SaidAboutFiles(unittest.TestCase):
             self.assertEqual(save.everyday_pictures([moving, broken]), {})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["a.webp", "b.webp"])
 
+    def test_a_picture_without_loss_and_with_a_colour_profile(self):
+        """The profile comes before what says how it was made. Lossless WebP becomes PNG, also with one."""
+        part = lambda name, body: name + len(body).to_bytes(4, "little") + body + b"\0" * (len(body) % 2)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "a.webp")
+            for kind, answer in ((b"VP8L", True), (b"VP8 ", False)):
+                for before in (b"", part(b"VP8X", bytes(10)), part(b"VP8X", bytes(10)) + part(b"ICCP", b"VP8L" * 786 + b"x")):
+                    path.write_bytes(b"RIFF\0\0\0\0WEBP" + before + part(kind, bytes(40)))
+                    self.assertEqual(save.lossless(path), answer, (kind, len(before)))
+            for cut in (0, 12, 14, 30, 48):  # Not whole.
+                path.write_bytes((b"RIFF\0\0\0\0WEBP" + part(b"VP8X", bytes(10)) + part(b"ICCP", bytes(99)) + part(b"VP8L", bytes(9)))[:cut])
+                self.assertFalse(save.lossless(path))
+
     def test_a_picture_that_moves_and_has_a_colour_profile(self):
         """The profile comes before what says that it moves, and the usual one for sRGB is 3 kB."""
         profile = bytes(3144)
