@@ -33,6 +33,8 @@ final class MenuBarRabbit {
     private var pose = Pose(), moving: Timer?
     /// It has been pulled out. Marks wait until it's back.
     private(set) var away = false
+    /// One that came meanwhile, until it stands still.
+    private var kept: Mark?
     /// How much of the wheel is filled. It starts on its own, before the first percentage is known,
     /// and never goes back during a download.
     private(set) var wheel = 0.0
@@ -45,6 +47,7 @@ final class MenuBarRabbit {
     }
 
     func show(_ mark: Mark) {
+        kept = nil
         guard mark != self.mark else { return }
         self.mark = mark
         // The next download starts from nothing, also when this one was done while the rabbit was away.
@@ -76,6 +79,7 @@ final class MenuBarRabbit {
         guard !away, !Motion.reduced || !on else { return }
         let from = pose, to = on ? Pose.peeking : Pose()
         guard from != to else { return }
+        settle()
         move(0.18) { k in
             let e = 1 - pow(1 - k, 3)
             return Pose(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, angle: from.angle + (to.angle - from.angle) * e,
@@ -85,6 +89,8 @@ final class MenuBarRabbit {
 
     func leave() {
         away = true
+        mark = kept ?? mark
+        kept = nil
         for timer in [timer, moving] { timer?.invalidate() }
         (progress, pose) = (1, .shadow)
         draw()
@@ -95,11 +101,7 @@ final class MenuBarRabbit {
         guard away else { return }
         away = false
         let mark = mark
-        if case .busy = mark {} else { self.mark = .none }
-        let settle = { [weak self] in
-            guard let self, !self.away, self.mark == .none else { return }
-            self.show(mark)
-        }
+        if case .busy = mark {} else { (kept, self.mark) = (mark, .none) }
         // The wheel stood still while it was away.
         if case .busy(let share) = mark { turn(to: share) }
         guard hop, !Motion.reduced else {
@@ -108,11 +110,13 @@ final class MenuBarRabbit {
             return settle()
         }
         func pop(_ k: CGFloat) -> CGFloat { 1 + 2.7 * pow(k - 1, 3) + 1.7 * pow(k - 1, 2) }
-        move(0.42, then: settle) { k in
+        move(0.42, then: { [weak self] in self?.settle() }) { k in
             let up = k < 0.55, e = pop(up ? k / 0.55 : (k - 0.55) / 0.45)
             return up ? Pose(y: -12 + 16 * e, size: 0.7 + 0.42 * e) : Pose(y: 4 - 4 * e, size: 1.12 - 0.12 * e)
         }
     }
+
+    private func settle() { if let kept { show(kept) } }
 
     private func move(_ seconds: Double, then done: @escaping () -> Void = {}, _ pose: @escaping (CGFloat) -> Pose) {
         moving?.invalidate()

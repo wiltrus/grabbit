@@ -40,7 +40,8 @@ guard SignedCenter.keyFile.path.contains("signed-home") else { print("FAIL needs
 _ = NSApplication.shared
 BrowserBridge.center.renewKey()
 let chrome = "com.google.Chrome", item = FakeItem()
-let pull = Pull(item: item, menu: NSMenu(), icon: MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20))),
+let icon = MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20)))
+let pull = Pull(item: item, menu: NSMenu(), icon: icon,
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
 var links = 0, lost = 0, asked = 0, id = "", awake = true
 pull.answered = { _, outcome in if case .link = outcome { links += 1 } }
@@ -138,3 +139,22 @@ check(asked == 1, "it's asked once")
 letGo(taken: false)
 wait(5) { pull.clock == nil }
 tokens.removeAll()
+
+// Something was saved while the rabbit was away, and the pointer is back for more before it stands still.
+for (what, next) in [("looked at", { icon.peek(true) }), ("pulled down", { icon.leave(); icon.comeHome(hop: false) })] {
+    icon.leave()
+    icon.show(.saved)
+    icon.comeHome(hop: true)
+    wait(0.1)
+    next()
+    wait(0.6)
+    check(icon.mark == .saved, "the check mark isn't lost when the rabbit is \(what) again at once")
+    icon.peek(false)
+    icon.show(.none)
+}
+icon.leave()
+icon.show(.saved)
+icon.comeHome(hop: true)
+icon.show(.none)
+wait(0.6)
+check(icon.mark == .none, "and doesn't come back after it's cleared")
