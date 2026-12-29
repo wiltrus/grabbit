@@ -1,5 +1,5 @@
 """The cases for scripts/check-update.sh. Each has an app, a home folder and a GitHub of its own, and they run at the same time."""
-import hashlib, http.server, json, os, plistlib, shutil, subprocess, sys, threading, time
+import hashlib, http.server, json, os, plistlib, shutil, subprocess, sys, threading, time, unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -22,10 +22,10 @@ for folder, _ in SIGNERS.values():
 
 
 class Case:
-    def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=()):
-        self.name, self.age, self.gone = name, age, False
-        self.place = W / name.replace(" ", "-")
-        self.id = "no.wiltrus.grabbit.check." + self.place.name
+    def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=(), folder=None, locked=False):
+        self.name, self.age, self.gone, self.offline = name, age, False, False
+        self.place = W / (folder or name.replace(" ", "-"))
+        self.id = "no.wiltrus.grabbit.check." + name.replace(" ", "-")
         self.forget()  # From a check that was stopped.
         support = self.place / "home/Library/Application Support/Grabbit"
         support.mkdir(parents=True)
@@ -43,7 +43,16 @@ class Case:
         self.sum = "0" * 64 if spoil else hashlib.sha256(self.dmg.read_bytes()).hexdigest()
         self.app = self.place / "Grabbit.app"
         self.make(self.app, "1.0", {"github": github, **(plan or {})}, "ours")
-        run("/usr/bin/open", "-g", self.app)
+        if locked:
+            self.app.chmod(0o555)
+        self.open()
+
+    def open(self):
+        # Without the words of this shell about language, as when someone logs in.
+        run("/usr/bin/open", "-g", self.app, env={})
+
+    def quit(self):
+        run("/usr/bin/pkill", "-f", f"^{self.app}/")
 
     def make(self, app, version, plan, signer):
         (app / "Contents/MacOS").mkdir(parents=True)
@@ -63,6 +72,8 @@ class Case:
             def do_GET(self):
                 name = self.path.rsplit("/", 1)[-1]
                 case.asked.append(name)
+                if case.offline:
+                    return self.send_error(503)
                 if name == "latest":
                     out = datetime.now(timezone.utc) - timedelta(hours=case.age)
                     body = json.dumps({"tag_name": "v1.0" if case.gone else "v1.1", "draft": False, "prerelease": False,
@@ -93,7 +104,8 @@ class Case:
 
     @property
     def running(self):
-        return f"{self.app}/Contents/MacOS/Grabbit" in run("/bin/ps", "-axo", "comm=").stdout.splitlines()
+        listed = run("/bin/ps", "-axo", "comm=", env={**os.environ, "LC_ALL": "en_US.UTF-8"}).stdout
+        return f"{self.app}/Contents/MacOS/Grabbit" in unicodedata.normalize("NFC", listed).splitlines()
 
     @property
     def rests(self):
@@ -102,16 +114,17 @@ class Case:
     def kept(self, key):
         return plistlib.loads(run("/usr/bin/defaults", "export", self.id, "-").stdout.encode() or b"<plist><dict/></plist>").get(key)
 
-    def wait(self, what, seconds=40):
+    def wait(self, what, seconds=40, pause=0.2):
         end = time.time() + seconds
         while time.time() < end:
             if what(self):
                 return True
-            time.sleep(0.2)
+            time.sleep(pause)
         return False
 
     def end(self):
-        run("/usr/bin/pkill", "-f", f"^{self.app}/")
+        self.quit()
+        self.app.chmod(0o755)
         run(LSREGISTER, "-u", self.app)
         self.forget()
         self.server.shutdown()
@@ -151,6 +164,19 @@ def pulled_back(c):
     yield "one that is pulled back meanwhile is never put in place", c.version == "1.0" and c.running and c.asked.count("latest") > 1
 
 
+def come_back(c):
+    """Someone touches the Mac while the new copy is being checked, so it waits beside the old one."""
+    c.wait(lambda c: c.rests, pause=0.02)
+    (c.place / "at-the-mac").touch()
+    time.sleep(4)
+    return c.version == "1.0" and len(c.rests) == 1
+
+
+def slow(c):
+    yield "one that takes its time to start is let be", c.wait(updated, 60)
+    yield "and the old one isn't opened again", c.log.count("1.0 started") == 1
+
+
 def refused(c):
     yield "it is fetched", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
     yield "and refused", c.wait(lambda c: (c.kept("updateAttempts") or {}).get("count") == 1)
@@ -167,7 +193,7 @@ def broken(c):
 def left_alone(c):
     yield "GitHub is asked", c.wait(lambda c: "latest" in c.asked)
     time.sleep(4)
-    yield "nothing is fetched", c.asked == ["latest"] and c.version == "1.0" and c.running
+    yield "nothing is fetched", c.asked == ["latest"] and c.version == "1.0" and c.running and c.log.count("started") == 1
 
 
 def told(c):
@@ -189,6 +215,7 @@ CASES = [
     (dict(name="by itself"), by_itself),
     (dict(name="someone is there", files=["at-the-mac"]), waits),
     (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
+    (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     (dict(name="another certificate", signer="theirs"), refused),
     (dict(name="no certificate", signer="none"), refused),
@@ -210,7 +237,7 @@ def go(how, what):
         results[name] = results.get(name, []) + [(repr(error), False)]
 
 
-threads = [threading.Thread(target=go, args=pair) for pair in CASES]
+threads = [threading.Thread(target=go, args=pair) for pair in CASES if not sys.argv[2:] or pair[0]["name"] in sys.argv[2:]]
 for thread in threads:
     thread.start()
 for thread in threads:

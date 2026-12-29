@@ -179,7 +179,8 @@ enum UpdateFiles {
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = ["-c", """
             trap '' HUP
-            runs() { /bin/ps -axo comm= | /usr/bin/grep -Fqx "$1/Contents/MacOS/Grabbit"; }
+            # Without a language, ps writes other letters than a to z as something else. Only this person's own count.
+            runs() { LC_ALL=en_US.UTF-8 /bin/ps -xo comm= | /usr/bin/grep -Fqx "$1/Contents/MacOS/Grabbit"; }
             while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
             old="$3/previous.app"
             new="$3/Grabbit.app"

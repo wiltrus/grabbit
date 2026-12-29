@@ -16,6 +16,8 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--swap" {
     exit(renamex_np(CommandLine.arguments[2], CommandLine.arguments[3], UInt32(RENAME_SWAP)) == 0 ? 0 : 1)
 }
 
+if let slow = plan["slow"] as? Double { Thread.sleep(forTimeInterval: slow) }
+
 func note(_ text: String) {
     let log = place.appendingPathComponent("log.txt")
     let before = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
