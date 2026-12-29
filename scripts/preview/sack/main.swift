@@ -1,0 +1,589 @@
+// Fills the sack, points at it, drags from it and lets time go, without a mouse, a screen or a clock. The app's own Sack
+// runs, with Fake in place of what it asks macOS for (see scripts/check-sack.sh). Nothing shows. Then draws how it looks and
+// moves, on a light and a dark desktop and on a web page.
+//
+//   check <output folder> <work folder> [<folder with photos> [<picture of a web page>]]
+import AppKit
+import Metal
+import QuartzCore
+
+let arguments = CommandLine.arguments
+let out = URL(fileURLWithPath: arguments[1]), work = URL(fileURLWithPath: arguments[2]), saved = work.appendingPathComponent("saved")
+guard FileManager.default.homeDirectoryForCurrentUser.path.hasPrefix(work.path) else { print("FAIL needs a home folder of its own"); exit(1) }
+NSApplication.shared.setActivationPolicy(.prohibited)
+try! FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
+
+var failures = 0
+func check(_ right: Bool, _ what: String) {
+    print((right ? "ok   " : "FAIL ") + what)
+    if !right { failures += 1 }
+}
+func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+func wait(_ most: Double, until done: () -> Bool) { let end = Date().addingTimeInterval(most); while !done(), Date() < end { wait(0.01) } }
+
+final class FakeScreen {
+    static var screens = [FakeScreen(NSRect(x: 0, y: 0, width: 1512, height: 982), bar: 38, notch: 38)], front = 0
+    static var main: FakeScreen? { screens.indices.contains(front) ? screens[front] : screens.first }
+    let frame: NSRect, height: CGFloat, safeAreaInsets: NSEdgeInsets, backingScaleFactor: CGFloat
+    init(_ frame: NSRect, bar: CGFloat = 24, notch: CGFloat = 0) {
+        (self.frame, height, safeAreaInsets, backingScaleFactor) = (frame, bar, NSEdgeInsets(top: notch, left: 0, bottom: 0, right: 0), notch > 0 ? 2 : 1)
+    }
+    var visibleFrame: NSRect { NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - height) }
+    /// As in Heist.swift.
+    static func place(_ rect: NSRect) -> CGRect { CGRect(x: rect.minX, y: screens[0].frame.maxY - rect.maxY, width: rect.width, height: rect.height) }
+    var bar: CGFloat { FakeScreen.place(frame).minY + max(24, frame.maxY - visibleFrame.maxY) }
+}
+enum Fake {
+    static var mouse = NSPoint(x: 300, y: 300), buttons = 0, time = 100.0, shown = false, active = 0, reduced = false, contrast = false
+    static var drag: [NSDraggingItem] = [], opened: [URL] = [], revealed: [URL] = []
+    static let quickLook: Panel! = Panel(), clipboard = NSPasteboard(name: .init("GrabbitSackCheck"))
+    final class Panel {
+        var isVisible = false
+        func updateController() {}
+        func reloadData() {}
+        func makeKeyAndOrderFront(_: Any?) { isVisible = true }
+        func orderOut(_: Any?) { isVisible = false }
+    }
+    static func orderOut() { shown = false }
+    static func orderFrontRegardless() { shown = true }
+    static func makeKeyAndOrderFront() { shown = true }
+    @discardableResult static func open(_ file: URL) -> Bool { opened.append(file); return true }
+    static func activateFileViewerSelecting(_ files: [URL]) { revealed = files }
+}
+
+// MARK: The loot
+
+/// A made-up photo: a sky, a sun and a hill.
+func picture(_ name: String, _ width: Int, _ height: Int, _ hue: CGFloat) -> URL {
+    let file = saved.appendingPathComponent(name), size = NSSize(width: width, height: height)
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                               isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    func colour(_ more: CGFloat, _ s: CGFloat, _ b: CGFloat) -> NSColor { NSColor(hue: (hue + more).truncatingRemainder(dividingBy: 1), saturation: s, brightness: b, alpha: 1) }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSGradient(colors: [colour(0, 0.5, 0.95), colour(0.12, 0.7, 0.5)])!.draw(in: NSRect(origin: .zero, size: size), angle: -90)
+    colour(0.08, 0.3, 1).setFill()
+    let sun = min(size.width, size.height) * 0.24
+    NSBezierPath(ovalIn: NSRect(x: size.width * 0.6, y: size.height * 0.45, width: sun, height: sun)).fill()
+    colour(0.5, 0.5, 0.25).setFill()
+    let hill = NSBezierPath()
+    hill.move(to: .zero)
+    hill.line(to: NSPoint(x: 0, y: size.height * 0.34))
+    hill.curve(to: NSPoint(x: size.width, y: size.height * 0.26), controlPoint1: NSPoint(x: size.width * 0.3, y: size.height * 0.5), controlPoint2: NSPoint(x: size.width * 0.6, y: size.height * 0.1))
+    hill.line(to: NSPoint(x: size.width, y: 0))
+    hill.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    try! rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85])!.write(to: file)
+    return file
+}
+let photos: [URL] = {
+    let given = arguments.count > 3 ? (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: arguments[3]), includingPropertiesForKeys: nil)) ?? [] : []
+    if !given.isEmpty { return given.sorted { $0.path < $1.path }.enumerated().map { n, file in
+        let copy = saved.appendingPathComponent(String(format: "2026-12-29_Instagram_C0ffee_%02d.jpg", n + 1))
+        try? FileManager.default.copyItem(at: file, to: copy)
+        return copy
+    } }
+    return [(1600, 1000), (1080, 1350), (1200, 1200), (1600, 900), (800, 1200), (1400, 1050), (2000, 800), (1200, 900), (900, 1200), (1500, 1000), (1200, 800)].enumerated().map { n, size in
+        picture(String(format: "2026-12-29_Instagram_C0ffee_%02d.jpg", n + 1), size.0, size.1, CGFloat(n) * 0.61)
+    }
+}()
+let ten = Array(photos.prefix(10))
+/// A whole page of small ones.
+let hundred: [URL] = (0..<100).map { picture(String(format: "%03d_page.jpg", $0 + 1), 120, 90, CGFloat($0) * 0.037) }
+let drawing = saved.appendingPathComponent("logo.svg")
+try! Data("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><circle cx='110' cy='100' r='70'/><path d='M170 40h90v120h-90z' fill='#e4572e'/></svg>".utf8).write(to: drawing)
+let film = work.appendingPathComponent("clip.mp4"), sound = work.appendingPathComponent("sound.wav")
+
+// MARK: The hand
+
+var rabbit: NSRect? = NSRect(x: 1000, y: 944, width: 30, height: 38)
+var sack = Sack { rabbit }
+func fresh() {
+    sack.putAway()
+    (Fake.mouse, Fake.buttons, Fake.drag, Fake.opened, Fake.shown) = (NSPoint(x: 300, y: 300), 0, [], [], false)
+    (rabbit, FakeScreen.screens, FakeScreen.front) = (NSRect(x: 1000, y: 944, width: 30, height: 38), [FakeScreen(NSRect(x: 0, y: 0, width: 1512, height: 982), bar: 38, notch: 38)], 0)
+    sack = Sack { rabbit }
+}
+/// Lets the sack's own clock run for this long.
+func pass(_ seconds: Double) {
+    for _ in 0..<max(1, Int(seconds / 0.05)) { Fake.time += 0.05; sack.tick() }
+}
+func event(_ type: NSEvent.EventType, _ at: NSPoint, clicks: Int = 1) -> NSEvent {
+    NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+}
+/// The middle of a picture, or somewhere on the cloth, in the window.
+func place(_ part: SackView.Part) -> NSPoint {
+    let view = sack.view
+    guard case .one(let file) = part, let box = view.box(of: file) else { return view.convert(NSPoint(x: view.neck, y: 20), to: nil) }
+    return view.convert(NSPoint(x: box.midX, y: box.midY), to: nil)
+}
+func point(at part: SackView.Part) { Fake.mouse = sack.panel.convertPoint(toScreen: place(part)) }
+func pull(_ part: SackView.Part) {
+    let at = place(part)
+    point(at: part)
+    Fake.buttons = 1
+    sack.view.mouseDown(with: event(.leftMouseDown, at))
+    sack.view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: at.x - 2, y: at.y)))
+    sack.view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: at.x - 9, y: at.y - 9)))
+    Fake.mouse = NSPoint(x: 200, y: 200)
+}
+/// What another program gets.
+func carried() -> [URL] {
+    let board = NSPasteboard(name: .init("GrabbitSackDrag"))
+    board.clearContents()
+    board.writeObjects(Fake.drag.compactMap { $0.item as? NSPasteboardWriting })
+    return (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+}
+final class Session: NSDraggingSession {}
+func letGo(taken: Bool) {
+    Fake.buttons = 0
+    sack.draggingSession(Session(), endedAt: Fake.mouse, operation: taken ? .copy : [])
+    Fake.drag = []
+}
+
+// MARK: Checks
+
+// In and out.
+sack.add([ten[0]])
+check(sack.isOut && Fake.shown, "it's out as soon as something is grabbed")
+check(!sack.panel.canBecomeKey && !sack.panel.canBecomeMain && sack.panel.styleMask.contains(.nonactivatingPanel) && !sack.panel.hidesOnDeactivate,
+      "it can't take the keyboard, or the place of the app in front")
+check(sack.panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]), "it shows on every space, and over a program in full screen")
+check(sack.panel.frame.maxY == 944 && abs(sack.panel.frame.midX - 1015) < 1, "it hangs right under the rabbit: \(sack.panel.frame)")
+check(sack.panel.frame.width < 140 && sack.panel.frame.height < 150, "and doesn't cover much")
+pass(5.9)
+check(sack.isOut, "it's there for almost six seconds")
+pass(0.2)
+check(!sack.isOut && sack.clock == nil, "and then it leaves by itself")
+wait(0.4)
+check(!Fake.shown, "and is gone when it's up")
+fresh()
+sack.add([ten[0]])
+Fake.mouse = NSPoint(x: 1015, y: 860)
+sack.putAway()
+sack.add([ten[0]])
+pass(6.1)
+check(!sack.isOut, "a pointer that happened to lie there doesn't keep it")
+fresh()
+sack.add([ten[0]])
+pass(1)
+point(at: .one(ten[0]))
+pass(60)
+check(sack.isOut, "pointed at, it stays")
+Fake.mouse = NSPoint(x: 300, y: 300)
+pass(1.8)
+let lingers = sack.isOut
+pass(0.4)
+check(lingers && !sack.isOut, "and a little while after")
+fresh()
+sack.add([ten[0]])
+sack.putAway()
+check(!sack.isOut && !Fake.shown && sack.clock == nil, "put away, it's gone at once")
+sack.view.lit = .one(ten[0])
+sack.add([ten[1]])
+check(sack.view.cards[ten[1]]?.opacity == 1, "and what it was pointed at is forgotten the next time")
+sack.putAway()
+sack.add([saved.appendingPathComponent("nothing.jpg")])
+check(!sack.isOut && !Fake.shown, "without a file there's no sack")
+FakeScreen.screens = []
+sack.add([ten[0]])
+check(!sack.isOut, "nor without a screen")
+
+// One file.
+fresh()
+sack.add([ten[0]])
+pass(0.5)
+pull(.one(ten[0]))
+check(carried() == [ten[0]], "a drag has the file, as a file URL")
+check(sack.draggingSession(Session(), sourceOperationMaskFor: .outsideApplication) == .copy && sack.draggingSession(Session(), sourceOperationMaskFor: .withinApplication) == .copy,
+      "to copy, never to move")
+pass(30)
+check(sack.isOut, "the sack waits as long as it takes")
+letGo(taken: false)
+check(sack.isOut && sack.view.box(of: ten[0]) != nil, "let go in the air, it's back in the sack")
+pull(.one(ten[0]))
+letGo(taken: true)
+check(!sack.isOut, "let go where it was wanted, the sack is empty and leaves")
+check(FileManager.default.fileExists(atPath: ten[0].path), "and the file is still where it was saved")
+
+// A post with ten pictures.
+fresh()
+sack.add(ten)
+pass(0.5)
+check(sack.pile == ten, "a post keeps its own order, with the first on top")
+pull(.all)
+check(carried() == ten, "the sack itself is all ten, in their order")
+letGo(taken: false)
+check(sack.pile == ten, "and all are back if nobody took them")
+point(at: .one(ten[0]))
+pass(0.3)
+check(sack.view.open && sack.view.cards[ten[0]]?.opacity == 1 && sack.view.cards[ten[3]]?.opacity == 0.4, "pointed at, it opens, and one picture stands out")
+point(at: .all)
+pass(0.1)
+check(sack.view.cards[ten[3]]?.opacity == 1 && sack.view.rim.lineWidth > SackView.edge, "or the whole sack does")
+pull(.one(ten[0]))
+check(carried() == [ten[0]] && sack.pile == Array(ten.dropFirst()), "a picture is only that one")
+letGo(taken: true)
+check(sack.isOut && sack.pile == Array(ten.dropFirst()), "and the other nine are still there")
+let still = place(.one(ten[1])), stood = sack.panel.convertPoint(toScreen: still)
+point(at: .all)
+pass(0.3)
+check(sack.view.open && sack.pile.allSatisfy { sack.view.box(of: $0) != nil }, "pointed at, it shows every one of them")
+let moved = sack.panel.convertPoint(toScreen: place(.one(ten[1])))
+check(hypot(moved.x - stood.x, moved.y - stood.y) < 3, "and the one on top stays where it was")
+pull(.one(ten[6]))
+check(carried() == [ten[6]], "so any of them can be taken")
+letGo(taken: true)
+check(sack.pile == [1, 2, 3, 4, 5, 7, 8, 9].map { ten[$0] }, "from the middle too")
+
+// A whole page.
+fresh()
+let began = Date()
+sack.add(hundred)
+let quick = Date().timeIntervalSince(began)
+check(quick < 0.15, String(format: "a hundred are there in %.0f ms", quick * 1000))
+pass(0.5)
+point(at: .all)
+pass(0.3)
+check(sack.panel.frame.height < 340 && sack.panel.frame.width < 300, "and take no more room than this: \(sack.panel.frame.size)")
+check(sack.view.box(of: hundred[99])  == nil && !sack.view.bar.isHidden, "the last ones are further down")
+sack.view.scrolled = 9999
+sack.view.spread()
+point(at: .one(hundred[99]))
+check(sack.view.part(at: place(.one(hundred[99]))) == .one(hundred[99]), "and can be scrolled to")
+pull(.one(hundred[99]))
+check(carried() == [hundred[99]], "and taken")
+letGo(taken: false)
+pull(.all)
+check(carried() == hundred, "or all hundred at once")
+letGo(taken: true)
+check(!sack.isOut, "and then it's empty")
+
+// Ten grabs in a hurry.
+fresh()
+for (n, file) in ten.enumerated() { sack.add([file]); Fake.time += 0.1; if n % 3 == 0 { sack.tick() } }
+check(sack.pile == ten.reversed(), "of ten grabs, the last one is on top")
+pull(.all)
+check(carried() == ten, "and a drag has them in the order they were taken")
+letGo(taken: false)
+sack.add([ten[4]])
+check(sack.pile.first == ten[4] && sack.pile.count == 10, "the same one again is only moved to the top")
+pass(5.5)
+check(sack.isOut, "and it stays six seconds from the last one")
+
+// A new one while something is dragged.
+pull(.one(ten[4]))
+let before = Fake.drag.count
+sack.add([drawing])
+check(Fake.drag.count == before && carried() == [ten[4]] && sack.pile.first == drawing && !sack.pile.contains(ten[4]), "a new grab leaves the drag alone")
+letGo(taken: true)
+check(sack.pile.first == drawing && !sack.pile.contains(ten[4]) && sack.pile.count == 10, "and is there when it's over")
+sack.putAway()
+letGo(taken: true)
+check(!sack.isOut, "a drag that ends after the sack was put away is nothing to it")
+
+// Files that go away.
+fresh()
+let doomed = [picture("a.jpg", 90, 60, 0.1), picture("b.jpg", 90, 60, 0.4)]
+sack.add(doomed + [ten[0]])
+pass(0.5)
+try! FileManager.default.removeItem(at: doomed[0])
+pull(.one(doomed[0]))
+check(Fake.drag.isEmpty && sack.pile == [doomed[1], ten[0]], "one that was deleted in Finder can't be dragged, and is taken out")
+Fake.buttons = 0
+sack.view.mouseUp(with: event(.leftMouseUp, .zero))
+pull(.all)
+check(carried() == [doomed[1], ten[0]], "and the others can")
+letGo(taken: true)
+fresh()
+sack.add([doomed[1]])
+pass(0.5)
+try! FileManager.default.removeItem(at: doomed[1])
+point(at: .all)
+pass(0.3)
+check(!sack.isOut, "and with the last one gone, so is the sack")
+
+// Clicks, and the menu.
+fresh()
+sack.add(ten)
+sack.view.mouseDown(with: event(.leftMouseDown, place(.one(ten[0]))))
+sack.view.mouseUp(with: event(.leftMouseUp, .zero))
+wait(0.35)
+check(!sack.looking, "a click that was on its way when the sack came, does nothing")
+pass(0.5)
+sack.view.mouseDown(with: event(.leftMouseDown, place(.one(ten[0]))))
+sack.view.mouseUp(with: event(.leftMouseUp, .zero))
+wait(0.35)
+check(sack.looking && sack.previewed == [ten[0]] && sack.panel.canBecomeKey, "a click shows it in Quick Look, and only then may the window lead")
+pass(20)
+check(sack.isOut, "the sack waits for that too")
+Fake.quickLook!.isVisible = false
+pass(0.1)
+check(!sack.panel.canBecomeKey && sack.previewed.isEmpty, "and is quiet again when it's closed")
+sack.view.mouseDown(with: event(.leftMouseDown, place(.one(ten[0]))))
+sack.view.mouseUp(with: event(.leftMouseUp, .zero))
+sack.view.mouseDown(with: event(.leftMouseDown, place(.one(ten[0])), clicks: 2))
+sack.view.mouseUp(with: event(.leftMouseUp, .zero, clicks: 2))
+wait(0.35)
+check(Fake.opened == [ten[0]] && !sack.looking, "a double-click opens it, without Quick Look on the way")
+func titles(_ part: SackView.Part) -> [String] { sack.view.menu(for: event(.rightMouseDown, place(part)))?.items.map(\.title) ?? [] }
+check(titles(.one(ten[0])) == ["Open", "Show in Finder", "Quick Look", "Copy", "", "Put the Sack Away"], "a right-click has a short menu: \(titles(.one(ten[0])))")
+check(titles(.all) == ["Open All 10", "Show All 10 in Finder", "Quick Look", "Copy All 10", "", "Put the Sack Away"], "and says so when it's about all of them")
+for (part, wanted) in [(SackView.Part.one(ten[0]), [ten[0]]), (.all, ten)] {
+    let item = sack.view.menu(for: event(.rightMouseDown, place(part)))!.items[3]
+    _ = (item.target as? NSObject)?.perform(item.action, with: item)
+    check(Fake.clipboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] == wanted, "Copy puts \(wanted.count) on the clipboard")
+}
+
+// Where it hangs.
+fresh()
+let main = NSRect(x: 0, y: 0, width: 1512, height: 982)
+var wrong: [String] = []
+for (name, screens, front, icon, top) in [
+    ("in the middle", [FakeScreen(main, bar: 38, notch: 38)], 0, NSRect(x: 1000, y: 944, width: 30, height: 38), 944),
+    ("furthest to the right", [FakeScreen(main, bar: 38, notch: 38)], 0, NSRect(x: 1482, y: 944, width: 30, height: 38), 944),
+    ("furthest to the left", [FakeScreen(main, bar: 38, notch: 38)], 0, NSRect(x: 0, y: 944, width: 30, height: 38), 944),
+    ("behind the notch", [FakeScreen(main, bar: 38, notch: 38)], 0, NSRect(x: 741, y: 944, width: 30, height: 38), 944),
+    ("on a small screen", [FakeScreen(NSRect(x: 0, y: 0, width: 1024, height: 640))], 0, NSRect(x: 900, y: 616, width: 30, height: 24), 616),
+    ("on a large one", [FakeScreen(NSRect(x: 0, y: 0, width: 6016, height: 3384))], 0, NSRect(x: 5200, y: 3360, width: 30, height: 24), 3360),
+    ("on another one to the left", [FakeScreen(main, bar: 38, notch: 38), FakeScreen(NSRect(x: -1920, y: 200, width: 1920, height: 1080))], 0, NSRect(x: -200, y: 1256, width: 30, height: 24), 1256),
+    ("on one below", [FakeScreen(main, bar: 38, notch: 38), FakeScreen(NSRect(x: 0, y: -1080, width: 1920, height: 1080))], 0, NSRect(x: 1700, y: -24, width: 30, height: 24), -24),
+    ("in full screen, with no menu bar", [FakeScreen(main, bar: 0, notch: 38)], 0, NSRect(x: 1000, y: 984, width: 30, height: 38), 944),
+    ("in full screen, with a screen above", [FakeScreen(NSRect(x: 0, y: 0, width: 1920, height: 1080), bar: 0), FakeScreen(NSRect(x: 0, y: 1080, width: 1920, height: 1080))], 0, NSRect(x: 1500, y: 1082, width: 30, height: 24), 1080),
+    ("no rabbit", [FakeScreen(main, bar: 38, notch: 38)], 0, nil, 944),
+    ("a rabbit that isn't on any screen", [FakeScreen(main, bar: 38, notch: 38)], 0, NSRect(x: -4000, y: -300, width: 30, height: 24), 944),
+    ("no rabbit, and another screen in use", [FakeScreen(main, bar: 38, notch: 38), FakeScreen(NSRect(x: 1512, y: 0, width: 1920, height: 1080))], 1, nil, 1056),
+] as [(String, [FakeScreen], Int, NSRect?, CGFloat)] {
+    (FakeScreen.screens, FakeScreen.front, rabbit) = (screens, front, icon)
+    sack = Sack { rabbit }
+    for (count, open) in [(1, false), (10, false), (2, true), (4, true), (100, true)] {
+        sack.putAway()
+        (Fake.mouse, Fake.shown) = (NSPoint(x: -9999, y: -9999), false)
+        sack.add(count == 100 ? hundred : Array(ten.prefix(count)))
+        if open { pass(0.5); point(at: .all); pass(0.3) }
+        let frame = sack.panel.frame, its = screens.first { $0.frame.contains(frame) }
+        let neck = frame.minX + sack.view.neck, middle = icon?.midX ?? neck
+        if its == nil || frame.maxY != top || sack.view.rim.contentsScale != its!.backingScaleFactor || sack.view.open != open || its.map({ middle > $0.frame.minX + 70 && middle < $0.frame.maxX - 70 }) == true && its!.frame.maxY - (icon?.midY ?? 0) < 60 && neck != middle {
+            wrong.append("\(name), \(count)\(open ? " open" : ""): \(frame), neck \(neck)")
+        }
+    }
+}
+check(wrong.isEmpty, "it's under the rabbit and inside the screen wherever that is \(wrong)")
+fresh()
+sack.add([ten[0]])
+rabbit!.origin.x -= 60
+pass(0.1)
+check(abs(sack.panel.frame.minX + sack.view.neck - 955) < 1, "and goes along when the rabbit is moved")
+
+// Movement.
+func movements() -> [CAAnimation] { [sack.view.root, sack.view.belly].flatMap { layer in (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) } } }
+fresh()
+sack.add([ten[0]])
+check(!movements().isEmpty && movements().allSatisfy { $0.duration <= 0.35 }, "it's in place within 0.35 seconds")
+Fake.reduced = true
+fresh()
+sack.add([ten[0]])
+check(movements().compactMap { ($0 as? CAPropertyAnimation)?.keyPath } == ["opacity"], "with Reduce Motion it only fades")
+sack.add([ten[1]])
+check(!movements().contains { ($0 as? CAPropertyAnimation)?.keyPath?.hasPrefix("transform") == true }, "also when more comes")
+sack.leave()
+wait(0.4)
+check(!Fake.shown, "and fades away")
+Fake.reduced = false
+
+// The pictures.
+fresh()
+let slow = picture("slow.jpg", 6000, 4000, 0.3)
+sack.add([slow])
+pass(0.5)
+let early = sack.view.cards[slow]!.picture == nil
+pull(.one(slow))
+check(early && carried() == [slow] && Fake.drag.first?.imageComponents?.isEmpty == false, "a drag doesn't wait for the small picture")
+letGo(taken: false)
+for (file, what) in [(film, "0:42"), (sound, "0:07")] where FileManager.default.fileExists(atPath: file.path) {
+    sack.add([file])
+    wait(5) { sack.view.cards[file]?.length != nil && sack.view.cards[file]?.picture != nil }
+    check(sack.view.cards[file]?.length == what, "\(file.pathExtension) says how long it is")
+}
+
+// The hand is a little behind the eye.
+fresh()
+sack.add([ten[0]])
+pass(0.5)
+sack.add([ten[1]])
+Fake.time += 0.1
+pull(.one(ten[1]))
+check(carried() == [ten[0]], "a new one that lands under a finger on its way down, isn't the one that is taken")
+letGo(taken: false)
+pass(0.5)
+pull(.one(ten[1]))
+check(carried() == [ten[1]], "but it is a moment later")
+letGo(taken: false)
+sack.add(hundred)
+pass(0.5)
+check(!titles(.all).contains { $0.hasPrefix("Open") }, "and nobody gets a hundred windows")
+
+// VoiceOver.
+fresh()
+sack.add(Array(ten.prefix(3)))
+let spoken = (sack.view.accessibilityChildren() as? [NSAccessibilityElement])?.compactMap { $0.accessibilityLabel() } ?? []
+check(sack.view.accessibilityLabel() == "Sack with 3 files" && spoken == ten.prefix(3).map(\.lastPathComponent) + ["All 3 files"], "VoiceOver finds each of them, and all: \(spoken)")
+sack.putAway()
+
+// MARK: Pictures
+
+let page = arguments.count > 4 ? NSImage(contentsOfFile: arguments[4])?.representations.first?.cgImage(forProposedRect: nil, context: nil, hints: nil) : nil
+let logo = NSImage(contentsOfFile: "assets/menubar@2x.png")!.representations[0].cgImage(forProposedRect: nil, context: nil, hints: nil)!
+let device = MTLCreateSystemDefaultDevice()
+let cell = CGSize(width: 292, height: 320)
+
+/// Draws a layer as the screen would, this long into its movement.
+func render(_ layer: CALayer, _ size: CGSize, at moments: [Double]) -> [CGImage?] {
+    guard let device, let queue = device.makeCommandQueue() else { return [] }
+    let width = Int(size.width * 2), height = Int(size.height * 2)
+    let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    about.usage = [.renderTarget, .shaderRead]
+    about.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: about) else { return [] }
+    let renderer = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, kCARendererMetalCommandQueue: queue])
+    let whole = CALayer()
+    whole.frame = CGRect(x: 0, y: 0, width: width, height: height)
+    layer.setAffineTransform(CGAffineTransform(scaleX: 2, y: 2))
+    layer.position = CGPoint(x: width / 2, y: height / 2)
+    whole.addSublayer(layer)
+    renderer.layer = whole
+    renderer.bounds = whole.bounds
+    let start = CACurrentMediaTime()
+    CATransaction.flush()
+    defer { layer.removeFromSuperlayer(); renderer.layer = nil }
+    return moments.map { moment in
+        renderer.beginFrame(atTime: start + moment, timeStamp: nil)
+        renderer.addUpdate(renderer.bounds)
+        renderer.render()
+        renderer.endFrame()
+        if let buffer = queue.makeCommandBuffer() { buffer.commit(); buffer.waitUntilCompleted() }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                         bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
+    }
+}
+/// The sack as it is, on a piece of a screen with a menu bar. ground: 0 light, 1 dark, 2 a web page.
+func scene(_ ground: Int, _ column: Int, at moments: [Double] = [0]) -> [CGImage?] {
+    let screen = CALayer(), bar: CGFloat = 24
+    screen.isGeometryFlipped = true
+    screen.bounds = CGRect(origin: .zero, size: cell)
+    screen.masksToBounds = true
+    let back = CAGradientLayer()
+    back.frame = screen.bounds
+    back.colors = ground == 1 ? [CGColor(srgbRed: 0.05, green: 0.06, blue: 0.1, alpha: 1), CGColor(srgbRed: 0.13, green: 0.12, blue: 0.17, alpha: 1)]
+        : [CGColor(srgbRed: 0.86, green: 0.9, blue: 0.95, alpha: 1), CGColor(srgbRed: 0.96, green: 0.93, blue: 0.9, alpha: 1)]
+    screen.addSublayer(back)
+    if ground == 2, let page {
+        let web = CALayer()
+        web.contents = page
+        web.frame = CGRect(x: -480 - CGFloat(column % 5) * 30, y: bar, width: 900, height: 900 * CGFloat(page.height) / CGFloat(page.width))
+        screen.addSublayer(web)
+    }
+    let below = CALayer(), top = CALayer(), icon = CALayer(), root = sack.view.root, home = root.superlayer, was = root.position
+    below.frame = CGRect(x: 0, y: bar, width: cell.width, height: cell.height - bar)
+    below.masksToBounds = true
+    top.frame = CGRect(x: 0, y: 0, width: cell.width, height: bar)
+    top.backgroundColor = CGColor(gray: ground == 1 ? 0.12 : 0.95, alpha: 1)
+    icon.contents = logo
+    icon.frame = CGRect(x: cell.width / 2 - 8.5, y: 2, width: 17, height: 20)
+    for layer in [below, top, icon] { screen.addSublayer(layer) }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    below.addSublayer(root)
+    root.position = CGPoint(x: cell.width / 2, y: 0)
+    CATransaction.commit()
+    defer {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        root.position = was
+        home?.addSublayer(root)
+        CATransaction.commit()
+    }
+    return render(screen, cell, at: moments)
+}
+func sheet(_ name: String, _ rows: [[CGImage?]]) {
+    let across = rows.map(\.count).max() ?? 1, size = CGSize(width: cell.width * 2 + 8, height: cell.height * 2 + 8)
+    let context = CGContext(data: nil, width: across * Int(size.width), height: rows.count * Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    // The first line of these pictures is the lowest one.
+    for (row, images) in rows.enumerated() { for (column, image) in images.enumerated() {
+        guard let image else { continue }
+        context.saveGState()
+        context.translateBy(x: CGFloat(column) * size.width, y: CGFloat(rows.count - 1 - row) * size.height + cell.height * 2)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: cell.width * 2, height: cell.height * 2))
+        context.restoreGState()
+    } }
+    let file = out.appendingPathComponent(name)
+    try? NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])?.write(to: file)
+    print(file.path)
+}
+func ready() { wait(2) { sack.view.cards.values.allSatisfy { $0.isHidden || $0.picture != nil } } }
+func still_() { for layer in [sack.view.root, sack.view.belly, sack.view.grid, sack.view.rim, sack.view.cloth, sack.view.ticket] + Array(sack.view.cards.values) { layer.removeAllAnimations() } }
+
+let states: [(String, () -> Void)] = [
+    ("one", { sack.add([ten[2]]) }),
+    ("tall", { sack.add([ten[1]]) }),
+    ("three", { sack.add([ten[4]]); sack.add([ten[0]]); sack.add([ten[2]]) }),
+    ("ten", { sack.add(ten) }),
+    ("two open", { sack.add(Array(ten.prefix(2))); pass(0.5); point(at: .all); pass(0.3) }),
+    ("four open, one lit", { sack.add(Array(ten.prefix(4))); pass(0.5); point(at: .all); pass(0.3); point(at: .one(ten[2])); pass(0.1) }),
+    ("ten open, all lit", { sack.add(ten); pass(0.5); point(at: .all); pass(0.3) }),
+    ("hundred open", { sack.add(hundred); pass(0.5); point(at: .one(hundred[0])); pass(0.3) }),
+    ("kinds", { sack.add([sound]); sack.add([drawing]); sack.add([film]); pass(0.5); point(at: .one(film)); pass(0.3); wait(3) { sack.view.cards[film]?.length != nil && sack.view.cards[sound]?.length != nil } }),
+    ("sound", { sack.add([sound]) }),
+    ("not ready", { sack.add([ten[2]]); sack.view.cards[ten[2]]!.picture = nil; sack.view.spread() }),
+    ("high contrast", { Fake.contrast = true; sack.add(Array(ten.prefix(3))); Fake.contrast = false }),
+    ("furthest to the right", { rabbit!.origin.x = 1482; sack.add(Array(ten.prefix(7))); pass(0.5); point(at: .all); pass(0.3) }),
+    ("one lit", { sack.add([ten[2]]); pass(0.5); point(at: .all); pass(0.3) }),
+    ("empty", { sack.add([ten[2]]); pass(0.5); pull(.one(ten[2])) }),
+]
+if device == nil { print("No Metal here, so no pictures.") } else {
+    try! FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    var rows: [[CGImage?]] = [[], [], []]
+    for (n, state) in states.enumerated() {
+        fresh()
+        state.1()
+        ready()
+        wait(0.05)
+        still_()
+        for ground in 0..<3 { rows[ground] += scene(ground, n) }
+    }
+    for (name, row) in zip(["light", "dark", "page"], rows) where name != "page" || page != nil {
+        sheet("states-\(name).png", stride(from: 0, to: row.count, by: 5).map { Array(row[$0..<min($0 + 5, row.count)]) })
+    }
+    // Movement, a few frames of each.
+    let frames = [0, 0.05, 0.1, 0.15, 0.2, 0.27, 0.34]
+    var film: [[CGImage?]] = []
+    fresh()
+    sack.add([ten[2]])
+    film.append(scene(0, 0, at: frames))
+    still_()
+    sack.add([ten[0]])
+    film.append(scene(0, 0, at: frames))
+    sack.add(Array(ten.suffix(5)))
+    still_()
+    pass(0.5)
+    point(at: .all)
+    pass(0.2)
+    film.append(scene(0, 0, at: frames))
+    still_()
+    Fake.mouse = .zero
+    pass(0.5)
+    film.append(scene(0, 0, at: frames))
+    still_()
+    sack.leave()
+    film.append(scene(0, 0, at: frames))
+    sheet("movement.png", film)
+}
+sack.putAway()
+Fake.clipboard.releaseGlobally()
+NSPasteboard(name: .init("GrabbitSackDrag")).releaseGlobally()
+print(failures == 0 ? "All right." : "\(failures) wrong.")
+exit(failures == 0 ? 0 : 1)
