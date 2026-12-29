@@ -505,6 +505,17 @@ check(unnamed() == 0, "nor at the icons of the browsers")
 welcome.goNext()
 check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
 check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
+do {
+    // The folder to drag is the only thing there that isn't a button from AppKit.
+    let tile = inside(welcome.window!.contentView!).compactMap { $0 as? DragTile }.first!
+    var ring: [NSView] = [], at: NSView = welcome.window!.contentView!, shown = 0
+    while let next = at.nextKeyView, !ring.contains(next) { ring.append(next); at = next }
+    tile.reveal = { _ in shown += 1 }
+    check(ring.contains(tile) && tile.acceptsFirstResponder && welcome.window!.makeFirstResponder(tile), "Tab reaches the folder with the extension too")
+    press(49, " ", in: welcome.window!)
+    check(shown == 1, "and Space shows it in Finder")
+    welcome.window!.makeFirstResponder(nil)
+}
 snap(welcome.window!, "welcome-3-guide")
 func side(_ window: NSWindow?) -> String {
     guard let window else { return "no window" }

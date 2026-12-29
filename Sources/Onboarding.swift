@@ -860,6 +860,8 @@ final class DragTile: NSView, NSDraggingSource {
     private let file: URL
     private let icon: NSImage
     private let name: String
+    /// Something else in the previews.
+    var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
 
     init(file: URL, name: String) {
         self.file = file
@@ -876,6 +878,14 @@ final class DragTile: NSView, NSDraggingSource {
 
     override var intrinsicContentSize: NSSize { NSSize(width: 124, height: 64) }
     override var mouseDownCanMoveWindow: Bool { false }
+    /// Like a button: Tab goes here for those who have turned that on, and Space clicks it. A mouse leaves no ring around it.
+    override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown }
+    override var canBecomeKeyView: Bool { super.canBecomeKeyView && NSApp.isFullKeyboardAccessEnabled }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill() }
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == " " { accessibilityPerformPress() } else { super.keyDown(with: event) }
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
@@ -895,7 +905,7 @@ final class DragTile: NSView, NSDraggingSource {
     @discardableResult
     override func accessibilityPerformPress() -> Bool {
         _ = BrowserBridge.prepareSetup()
-        NSWorkspace.shared.activateFileViewerSelecting([file])
+        reveal(file)
         return true
     }
 
