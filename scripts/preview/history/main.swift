@@ -483,6 +483,13 @@ func tabs(_ window: NSWindow?) -> [String] {
     while let next = at.nextKeyView, !ring.contains(next) { ring.append(next); at = next }
     return ring.compactMap { ($0 as? NSButton)?.isHidden == false ? ($0 as? NSButton)?.title : nil }
 }
+/// All the views in a window, and what VoiceOver finds there.
+func inside(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(inside) }
+func heard(_ element: Any) -> [NSAccessibilityProtocol] {
+    guard let element = element as? NSObject & NSAccessibilityProtocol else { return [] }
+    return (element.isAccessibilityElement() ? [element] : []) + (element.accessibilityChildren() ?? []).flatMap(heard)
+}
+func unnamed() -> Int { heard(welcome.window!.contentView!).filter { $0.accessibilityRole() == .image && ($0.accessibilityLabel() ?? "").isEmpty }.count }
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .browser, .grab], "four steps with a browser that needs the extension")
 welcome.window?.recalculateKeyViewLoop()  // AppKit does this when a window is shown, and then never again by itself.
@@ -490,9 +497,11 @@ check(shows("Point at a picture or video", in: welcome.window!.contentView), "th
 snap(welcome.window!, "welcome-1-hello")
 welcome.goNext()
 check(tabs(welcome.window) == ["Change…", "Start Grabbit when I log in", "Back", "Continue"], "Tab reaches the buttons of the next step: \(tabs(welcome.window))")
+check(unnamed() == 0, "VoiceOver doesn't stop at a picture without a name, next to the folder")
 snap(welcome.window!, "welcome-2-folder")
 welcome.goNext()
 snap(welcome.window!, "welcome-3-browser")
+check(unnamed() == 0, "nor at the icons of the browsers")
 welcome.goNext()
 check(welcome.steps[welcome.index] == .browser, "the big button sets up the default browser")
 check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
@@ -723,7 +732,6 @@ wait(0.2)
 check(BrowserBridge.hiddenWindow(aside: false).contains("another profile"), "a window the extension can't see can be another profile's")
 
 // The names of the browsers, the longest too.
-func inside(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(inside) }
 connect([])
 var cut: Set<String> = []
 for browser in BrowserBridge.browsers.values where browser.family != .safari {

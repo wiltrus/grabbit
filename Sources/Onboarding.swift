@@ -325,7 +325,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             view.imageScaling = .scaleProportionallyUpOrDown
             view.widthAnchor.constraint(equalToConstant: 30).isActive = true
             view.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            view.setAccessibilityElement(false)
+            // The cell is what VoiceOver finds, and it has no name. The text next to it says what this is.
+            view.cell?.setAccessibilityElement(false)
             return view
         }
         let text = NSStackView(.vertical, spacing: 2, alignment: .leading, [title, detail])
