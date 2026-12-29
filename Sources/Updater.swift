@@ -441,11 +441,15 @@ final class Updater: NSObject {
             let parent = installed.deletingLastPathComponent()
             let temp = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let staging = parent.appendingPathComponent(".grabbit-" + UUID().uuidString)
+            // One that another person on this Mac put there can't be moved, even when its folder is open to all.
+            var writable: Bool {
+                files.isWritableFile(atPath: parent.path) && (files.isWritableFile(atPath: installed.path) || !files.fileExists(atPath: installed.path))
+            }
             var keepImage = false
             defer { if !keepImage { try? files.removeItem(at: temp) } }
             do {
                 // Then they have to move it themselves, and can as well be told now.
-                if quietly && !files.isWritableFile(atPath: parent.path) { attempts.last(release.version); throw CocoaError(.fileWriteNoPermission) }
+                if quietly && !writable { attempts.last(release.version); throw CocoaError(.fileWriteNoPermission) }
                 let permissions = [FileAttributeKey.posixPermissions: 0o700]
                 try files.createDirectory(at: temp, withIntermediateDirectories: false, attributes: permissions)
                 let dmg = try await UpdateFiles.download(release, into: temp, quietly: quietly)
@@ -454,7 +458,7 @@ final class Updater: NSObject {
                 // Grabbit was quit while an earlier copy waited there. Only the last one is remembered.
                 if let left = defaults.string(forKey: "updateFolder") { _ = UpdateFiles.clear(URL(fileURLWithPath: left), now: .distantFuture) }
                 do {
-                    guard files.isWritableFile(atPath: parent.path) else {
+                    guard writable else {
                         throw CocoaError(.fileWriteNoPermission)
                     }
                     try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: permissions)

@@ -260,6 +260,7 @@ CASES = [
     (dict(name="no answer", files=["at-the-mac"]), no_answer),
     (dict(name="moved", files=["at-the-mac"]), moved),
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
+    (dict(name="not theirs", locked=True), told),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     (dict(name="another certificate", signer="theirs"), refused),
     (dict(name="no certificate", signer="none"), refused),
