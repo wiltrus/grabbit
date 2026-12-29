@@ -36,6 +36,9 @@ enum BrowserWords {
         return names.first { $0 != "Load Temporary Add-on…" } ?? names.first
     }
 
+    /// In Arabic, Hebrew, Persian and Urdu the browser's pages are the other way round. The name of a button tells.
+    static func rightToLeft(_ name: String) -> Bool { name.unicodeScalars.contains { (0x590...0x8FF).contains($0.value) } }
+
     /// The languages the browser goes by: its own in System Settings → Language & Region, otherwise the Mac's.
     private static func preferred(_ app: URL) -> [String] {
         Bundle(url: app)?.bundleIdentifier

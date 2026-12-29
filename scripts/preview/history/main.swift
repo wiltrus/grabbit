@@ -374,6 +374,12 @@ put(pack([(70001, "Developer mode"), (70002, "Load Unpacked")], edge: true), edg
 put(pack([(70001, "Utviklermodus"), (70002, "Last inn utpakket")], edge: true), edges + "nb.lproj/locale.pak")
 let button = "\nabout-debugging-tmp-extension-install-button = "
 put(Data("x\(button)Load Temporary Add-on…\nx\(button)Temporäres Add-on laden…\ny".utf8), "Fox.app/Contents/Resources/browser/omni.ja")
+put(pack([(7, "إلغاء"), (40, "وضع مطوّر البرامج"), (41, "تحميل إضافة تم فك حزمتها")]), resources + "ar.lproj/locale.pak")
+put(pack([(70001, "وضع المطور"), (70002, "تحميل غير مضغوط")], edge: true), edges + "ar.lproj/locale.pak")
+put(Data("x\(button)Load Temporary Add-on…\nx\(button)حمّل إضافة مؤقتة…\ny".utf8), "Arabic Fox.app/Contents/Resources/browser/omni.ja")
+let arabic = ["Chrome": "Browser.app", "Edge": "Edge.app", "Firefox": "Arabic Fox.app"].mapValues(samples.appendingPathComponent)
+/// The Mac's language, for this run only.
+func speak(_ language: String) { UserDefaults.standard.setVolatileDomain(["AppleLanguages": [language]], forName: UserDefaults.argumentDomain) }
 let made = samples.appendingPathComponent("Browser.app"), fox = samples.appendingPathComponent("Fox.app")
 check(BrowserWords.chromium(made, languages: ["de-AT", "en"]).map { [$0.mode, $0.load] } == ["Entwicklermodus", "Entpackte Erweiterung laden"],
       "the setup names Chrome's buttons in the Mac's language")
@@ -381,6 +387,8 @@ check(BrowserWords.chromium(samples.appendingPathComponent("Edge.app"), language
 check(BrowserWords.chromium(made, languages: ["xh"])?.mode == "Developer mode", "a language the browser doesn't have gives the English names")
 check(BrowserWords.chromium(made, languages: ["fr"]) == nil && BrowserWords.chromium(fox) == nil, "a language file it can't read gives none")
 check(BrowserWords.firefox(fox) == "Temporäres Add-on laden…" && BrowserWords.firefox(made) == nil, "and Firefox's button in Firefox's own")
+check(["وضع مطوّر البرامج", "מצב פיתוח", "حالت برنامه‌نویس", "ڈویلپر وضع"].allSatisfy(BrowserWords.rightToLeft)
+      && !["Developer mode", "Entwicklermodus", "デベロッパー モード", "Режим разработчика"].contains(where: BrowserWords.rightToLeft), "Arabic, Hebrew, Persian and Urdu go from right to left, and nothing else")
 
 // The welcome window, step by step. The browsers are made up, so it looks the same on every Mac.
 let welcome = Onboarding.shared
@@ -426,14 +434,14 @@ func side(_ window: NSWindow?) -> String {
     return window.frame.midX < area.midX ? "left" : "right"
 }
 /// The window where it waits on the screen, over a sketch of Chrome's extensions page with the bookmarks showing.
-func onScreen(_ window: NSWindow, _ name: String) {
+func onScreen(_ window: NSWindow, _ name: String, mirrored: Bool = false) {
     window.appearance = NSAppearance(named: .aqua)
     guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
     view.cacheDisplay(in: view.bounds, to: rep)
     let picture = NSImage(size: NSSize(width: area.maxX, height: area.maxY + 30), flipped: false) { screen in
         func box(_ x: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat, _ color: NSColor, _ radius: CGFloat = 0) {
             color.setFill()
-            NSBezierPath(roundedRect: NSRect(x: area.minX + x, y: area.maxY - top - height, width: width, height: height), xRadius: radius, yRadius: radius).fill()
+            NSBezierPath(roundedRect: NSRect(x: mirrored ? area.maxX - x - width : area.minX + x, y: area.maxY - top - height, width: width, height: height), xRadius: radius, yRadius: radius).fill()
         }
         NSColor.gray.setFill()
         screen.fill()
@@ -481,12 +489,14 @@ do {
     connect([])
     let sizes = [(1024, 640), (1152, 720), (1280, 800), (1440, 900), (1512, 982), (1920, 1080), (2560, 1440)]
     var covered: [String] = []
-    for (width, height) in sizes {
+    for (width, height) in sizes { for mirrored in [false, true] {
+        speak(mirrored ? "ar" : "en")
         for dock in [NSRect(x: 0, y: 75, width: width, height: height - 75 - 30), NSRect(x: 75, y: 0, width: width - 75, height: height - 30)] {
             area = dock
             func look(_ name: String, _ family: BrowserBridge.Family, _ spots: [NSRect]) {
-                welcome.begin(.init(name: name, icon: globe, family: family))
-                if spots.contains(where: welcome.window!.frame.intersects) { covered.append("\(name) \(width)×\(height)") }
+                welcome.begin(.init(name: name, icon: globe, app: mirrored ? arabic[name] : nil, family: family))
+                let there = spots.map { mirrored ? NSRect(x: area.minX + area.maxX - $0.maxX, y: $0.minY, width: $0.width, height: $0.height) : $0 }
+                if there.contains(where: welcome.window!.frame.intersects) { covered.append("\(name) \(width)×\(height)" + (mirrored ? " mirrored" : "")) }
                 welcome.goBack()
             }
             look("Chrome", .chromium, [NSRect(x: area.maxX - 160, y: area.maxY - 160, width: 160, height: 24)])
@@ -494,14 +504,35 @@ do {
             look("Firefox", .firefox, [NSRect(x: area.minX + min(984, area.width - 32) - 200, y: area.minY, width: 200, height: area.height),
                                        NSRect(x: area.midX + 200, y: area.minY, width: 180, height: area.height)])
         }
-    }
+    } }
+    speak("en")
     check(covered.isEmpty, "the guide never covers what it asks for, on small screens too \(covered)")
     area = NSRect(x: 0, y: 75, width: 1152, height: 615)
     welcome.begin(.init(name: "Chrome", icon: chrome))
     check(side(welcome.window) == "left", "on a low screen it waits at the left, away from Chrome's switch")
     onScreen(welcome.window!, "screen-low")
     welcome.goBack()
+    // The browser in Arabic, and its pages the other way round. The rabbit and the English around them stay as they are.
+    speak("ar")
+    welcome.begin(.init(name: "Chrome", icon: chrome, app: arabic["Chrome"]))
+    check(side(welcome.window) == "right", "and at the right when the switch is at the left")
+    onScreen(welcome.window!, "screen-low-mirrored", mirrored: true)
+    welcome.goBack()
     area = usual
+    welcome.begin(.init(name: "Chrome", icon: chrome, app: arabic["Chrome"]))
+    check(shows("Turn on وضع مطوّر البرامج, the switch at the top left of the page.", in: welcome.window!.contentView), "in Arabic the switch is at the top left")
+    check(side(welcome.window) == "left", "and the setup waits at the left, below it")
+    snap(welcome.window!, "welcome-3-guide-mirrored")
+    onScreen(welcome.window!, "screen-usual-mirrored", mirrored: true)
+    welcome.goBack()
+    welcome.begin(.init(name: "Edge", icon: globe, app: arabic["Edge"]))
+    check(shows("Turn on وضع المطور, the switch on the right of the page.", in: welcome.window!.contentView), "and on the right in Edge")
+    snap(welcome.window!, "welcome-3-guide-edge-mirrored")
+    welcome.goBack()
+    welcome.begin(.init(name: "Firefox", icon: globe, app: arabic["Firefox"], family: .firefox))
+    snap(welcome.window!, "welcome-3-guide-firefox-mirrored")
+    welcome.goBack()
+    speak("en")
 }
 connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")

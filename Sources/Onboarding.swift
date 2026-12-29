@@ -290,16 +290,22 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// To the right, where it doesn't cover the buttons of the extensions page. To the left when the screen is so low
     /// that it would cover the switch at the top right, and in Firefox, where Open is at the right in the window
-    /// the file is dragged into.
+    /// the file is dragged into. The other way round when the browser is.
     private func corner(for browser: InstalledBrowser) -> Corner {
-        if browser.family == .firefox { return .left }
+        let mirrored = mirrored(browser)
+        if browser.family == .firefox { return mirrored ? .right : .left }
         // Tabs, address, bookmarks and the top of the page are 176 points in Chrome 159, and there is some to spare.
         let low = window.flatMap(area).map { $0.height < 20 + Onboarding.size.height + 200 } ?? false
-        return low && !switchAtLeft(browser) ? .left : .right
+        return (low && !isEdge(browser)) != mirrored ? .left : .right
     }
 
     /// Edge has the switch in the list at the left of the page, the others at the top right.
-    private func switchAtLeft(_ browser: InstalledBrowser) -> Bool { browser.name.hasPrefix("Edge") }
+    private func isEdge(_ browser: InstalledBrowser) -> Bool { browser.name.hasPrefix("Edge") }
+
+    /// The browser's language goes from right to left.
+    private func mirrored(_ browser: InstalledBrowser) -> Bool {
+        BrowserWords.rightToLeft(browser.family == .firefox ? browser.app.flatMap(BrowserWords.firefox) ?? "" : Onboarding.chromeWords(browser).mode)
+    }
 
     private func column(_ title: String, _ text: String, _ rest: [NSView] = [], big: Bool = false) -> NSStackView {
         let heading = NSTextField.label(title, Look.rounded(big ? 36 : 26))
@@ -414,7 +420,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func steps(for browser: InstalledBrowser) -> NSStackView {
         watchBrowsers()
         let firefox = browser.family == .firefox
-        let words = Onboarding.chromeWords(browser), left = switchAtLeft(browser)
+        let words = Onboarding.chromeWords(browser), edge = isEdge(browser), mirrored = mirrored(browser)
         let item = DragTile(file: BrowserBridge.setupItem(browser.family),
                             name: firefox ? "manifest.json" : "Grabbit extension")
         let open = NSButton(title: firefox ? "Copy Address" : "Open Page", target: self, action: #selector(openSetupPage))
@@ -424,7 +430,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             line(3, "Drag this file into the window that opens, and click **Open**.", item),
         ] : [
             line(1, "Open the extensions page in \(browser.name).", open),
-            line(2, "Turn on **\(words.mode)**, the switch \(left ? "on the left of" : "at the top right of") the page.", SwitchPicture(left: left)),
+            line(2, "Turn on **\(words.mode)**, the switch \(edge ? "on the" : "at the top") \(edge != mirrored ? "left" : "right") of the page.",
+                 SwitchPicture(edge: edge, mirrored: mirrored)),
             line(3, "Drag this folder onto the page and let go.", item),
         ]
         let note = NSTextField.wrapping(firefox
@@ -810,10 +817,10 @@ private final class NumberView: NSView {
 
 /// The extensions page in small, with the switch where it is there.
 private final class SwitchPicture: NSView {
-    private let left: Bool
+    private let edge: Bool, mirrored: Bool
 
-    init(left: Bool) {
-        self.left = left
+    init(edge: Bool, mirrored: Bool) {
+        (self.edge, self.mirrored) = (edge, mirrored)
         super.init(frame: .zero)
         setAccessibilityElement(false)
     }
@@ -831,15 +838,15 @@ private final class SwitchPicture: NSView {
         Look.hairline.setStroke()
         shape.stroke()
         func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 4, _ radius: CGFloat = 2) {
-            NSBezierPath(roundedRect: NSRect(x: page.minX + x, y: page.minY + y, width: width, height: height),
+            NSBezierPath(roundedRect: NSRect(x: mirrored ? page.maxX - x - width : page.minX + x, y: page.minY + y, width: width, height: height),
                          xRadius: radius, yRadius: radius).fill()
         }
         NSColor.quaternaryLabelColor.setFill()
         // The heading, and the extensions as cards.
-        bar(left ? 38 : 8, 10, 22)
-        for column in 0..<(left ? 2 : 3) { bar((left ? 38 : 8) + CGFloat(column) * 26, 25, 23, 14, 3) }
+        bar(edge ? 38 : 8, 10, 22)
+        for column in 0..<(edge ? 2 : 3) { bar((edge ? 38 : 8) + CGFloat(column) * 26, 25, 23, 14, 3) }
         // The switch, on, larger than it is there.
-        let place = left ? NSPoint(x: 6, y: 25) : NSPoint(x: 62, y: 5)
+        let place = edge ? NSPoint(x: 6, y: 25) : NSPoint(x: 62, y: 5)
         Look.ink.setFill()
         bar(place.x, place.y, 24, 14, 7)
         Look.onInk.setFill()
