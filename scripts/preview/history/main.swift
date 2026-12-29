@@ -5,7 +5,7 @@
 //
 //   preview <output folder> <sample folder> [video file]
 //
-// Writes welcome-*.png, news-*.png, menubar-*.png, menu-*.png, history-*.png and settings-*.png in light and dark,
+// Writes welcome-*.png, screen-*.png, news-*.png, menubar-*.png, menu-*.png, history-*.png and settings-*.png in light and dark,
 // report-*.png, and menus.txt. Never shows a window.
 import AppKit
 import Carbon
@@ -393,6 +393,8 @@ var connected: [String] = []
 welcome.findConnected = { $0(connected) }
 welcome.hasAside = { false }
 welcome.usual = { "com.google.Chrome" }
+var area = NSRect(x: 0, y: 70, width: 1440, height: 797)
+welcome.area = { _ in area }
 var logins = 0
 welcome.startAtLogin = { if $0 { logins += 1 } else { logins -= 1 } }
 func connect(_ names: [String]) { connected = names; welcome.connected(names) }
@@ -420,9 +422,35 @@ check(welcome.steps[welcome.index] == .browser, "the big button sets up the defa
 check(tabs(welcome.window) == ["Open Page", "Back", "Not Now", "Waiting for Chrome…"], "and those of the browser's: \(tabs(welcome.window))")
 snap(welcome.window!, "welcome-3-guide")
 func side(_ window: NSWindow?) -> String {
-    guard let window, let screen = window.screen ?? NSScreen.main else { return "no screen" }
-    return window.frame.midX < screen.visibleFrame.midX ? "left" : "right"
+    guard let window else { return "no window" }
+    return window.frame.midX < area.midX ? "left" : "right"
 }
+/// The window where it waits on the screen, over a sketch of Chrome's extensions page with the bookmarks showing.
+func onScreen(_ window: NSWindow, _ name: String) {
+    window.appearance = NSAppearance(named: .aqua)
+    guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    let picture = NSImage(size: NSSize(width: area.maxX, height: area.maxY + 30), flipped: false) { screen in
+        func box(_ x: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat, _ color: NSColor, _ radius: CGFloat = 0) {
+            color.setFill()
+            NSBezierPath(roundedRect: NSRect(x: area.minX + x, y: area.maxY - top - height, width: width, height: height), xRadius: radius, yRadius: radius).fill()
+        }
+        NSColor.gray.setFill()
+        screen.fill()
+        box(0, 0, area.width, area.height, .white)
+        box(0, 0, area.width, 120, NSColor(white: 0.85, alpha: 1))
+        box(24, 186, 128, 36, .systemTeal, 18)  // Load unpacked
+        box(area.width - 153, 138, 99, 20, .systemOrange)  // Developer mode
+        box(area.width - 38, 140, 26, 16, .systemOrange, 8)
+        for card in 0..<Int((area.width - 48) / 400) { box(24 + CGFloat(card) * 400, 260, 380, 180, NSColor(white: 0.93, alpha: 1), 8) }
+        NSColor.black.setStroke()
+        rep.draw(in: window.frame)
+        NSBezierPath(rect: window.frame).stroke()
+        return true
+    }
+    if let data = picture.tiffRepresentation, let flat = NSBitmapImageRep(data: data) { write(flat, name + ".png") }
+}
+onScreen(welcome.window!, "screen-usual")
 check(side(welcome.window) == "right", "the setup waits at the right, away from the buttons of the extensions page")
 check(welcome.restartHint?.isHidden == true, "no advice to restart the browser right away")
 welcome.restartHint?.isHidden = false
@@ -445,6 +473,36 @@ welcome.begin(.init(name: "Edge", icon: globe))
 snap(welcome.window!, "welcome-3-guide-edge")
 check(side(welcome.window) == "right", "and at the right again in Edge, where the switch is at the left")
 welcome.goBack()
+// Small screens, and large ones with everything made larger. What the guide asks for has to be free on all of them:
+// Chrome's switch and its name, measured in 159 with the bookmarks showing, Load Temporary Add-on in Firefox, and
+// Open in the window that opens in the middle of the browser. The Dock can be at the left too.
+do {
+    let usual = area
+    connect([])
+    let sizes = [(1024, 640), (1152, 720), (1280, 800), (1440, 900), (1512, 982), (1920, 1080), (2560, 1440)]
+    var covered: [String] = []
+    for (width, height) in sizes {
+        for dock in [NSRect(x: 0, y: 75, width: width, height: height - 75 - 30), NSRect(x: 75, y: 0, width: width - 75, height: height - 30)] {
+            area = dock
+            func look(_ name: String, _ family: BrowserBridge.Family, _ spots: [NSRect]) {
+                welcome.begin(.init(name: name, icon: globe, family: family))
+                if spots.contains(where: welcome.window!.frame.intersects) { covered.append("\(name) \(width)×\(height)") }
+                welcome.goBack()
+            }
+            look("Chrome", .chromium, [NSRect(x: area.maxX - 160, y: area.maxY - 160, width: 160, height: 24)])
+            look("Edge", .chromium, [NSRect(x: area.minX, y: area.minY, width: 280, height: area.height)])
+            look("Firefox", .firefox, [NSRect(x: area.minX + min(984, area.width - 32) - 200, y: area.minY, width: 200, height: area.height),
+                                       NSRect(x: area.midX + 200, y: area.minY, width: 180, height: area.height)])
+        }
+    }
+    check(covered.isEmpty, "the guide never covers what it asks for, on small screens too \(covered)")
+    area = NSRect(x: 0, y: 75, width: 1152, height: 615)
+    welcome.begin(.init(name: "Chrome", icon: chrome))
+    check(side(welcome.window) == "left", "on a low screen it waits at the left, away from Chrome's switch")
+    onScreen(welcome.window!, "screen-low")
+    welcome.goBack()
+    area = usual
+}
 connect(["Chrome", "Firefox"])
 snap(welcome.window!, "welcome-3-connected")
 welcome.goNext()

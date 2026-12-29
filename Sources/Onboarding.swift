@@ -28,6 +28,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
     var usual = Onboarding.usualBrowser
     /// Aside needs no extension.
     var hasAside = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Lookout.aside) != nil }
+    /// The part of the screen between the menu bar and the Dock.
+    var area: (NSWindow) -> NSRect? = { ($0.screen ?? NSScreen.main)?.visibleFrame }
     /// Makes Grabbit start at login, or not.
     var startAtLogin: (Bool) -> Void = { _ in }
     /// The user has been on the step with "Start Grabbit when I log in", so its check mark counts.
@@ -238,7 +240,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             NSAccessibility.post(element: window as Any, notification: .layoutChanged)
         }
         window?.makeFirstResponder(nil)
-        stayInView(step == .grab ? .top : step == .browser ? guide.map { $0.family == .firefox ? .left : .right } : nil)
+        stayInView(step == .grab ? .top : step == .browser ? guide.map(corner) : nil)
     }
 
     private var guideDone: Bool { guide.map { linked.contains($0.name) } ?? false }
@@ -268,14 +270,13 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private var corner: Corner?
 
     /// Waits above the browser while the user does something there: by the menu bar for the first grab,
-    /// and in a lower corner during setup. To the right, where it doesn't cover the buttons of the extensions
-    /// page, or to the left in Firefox, where Open is at the right in the window the file is dragged into.
+    /// and in a lower corner during setup.
     private func stayInView(_ corner: Corner?) {
         guard let window, corner != self.corner else { return }
         self.corner = corner
         window.level = corner == nil ? .normal : .floating
         window.collectionBehavior = corner == nil ? [] : [.canJoinAllSpaces, .fullScreenAuxiliary]
-        guard let corner, let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        guard let corner, let area = area(window) else { return }
         let origin = NSPoint(x: corner == .left ? area.minX + 20 : area.maxX - window.frame.width - 20,
                              y: corner == .top ? area.maxY - window.frame.height - 12 : area.minY + 20)
         guard window.isVisible else { window.setFrameOrigin(origin); return }
@@ -286,6 +287,19 @@ final class Onboarding: NSObject, NSWindowDelegate {
             window.animator().setFrame(NSRect(origin: origin, size: window.frame.size), display: true)
         }
     }
+
+    /// To the right, where it doesn't cover the buttons of the extensions page. To the left when the screen is so low
+    /// that it would cover the switch at the top right, and in Firefox, where Open is at the right in the window
+    /// the file is dragged into.
+    private func corner(for browser: InstalledBrowser) -> Corner {
+        if browser.family == .firefox { return .left }
+        // Tabs, address, bookmarks and the top of the page are 176 points in Chrome 159, and there is some to spare.
+        let low = window.flatMap(area).map { $0.height < 20 + Onboarding.size.height + 200 } ?? false
+        return low && !switchAtLeft(browser) ? .left : .right
+    }
+
+    /// Edge has the switch in the list at the left of the page, the others at the top right.
+    private func switchAtLeft(_ browser: InstalledBrowser) -> Bool { browser.name.hasPrefix("Edge") }
 
     private func column(_ title: String, _ text: String, _ rest: [NSView] = [], big: Bool = false) -> NSStackView {
         let heading = NSTextField.label(title, Look.rounded(big ? 36 : 26))
@@ -400,7 +414,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private func steps(for browser: InstalledBrowser) -> NSStackView {
         watchBrowsers()
         let firefox = browser.family == .firefox
-        let words = Onboarding.chromeWords(browser), left = browser.name.hasPrefix("Edge")
+        let words = Onboarding.chromeWords(browser), left = switchAtLeft(browser)
         let item = DragTile(file: BrowserBridge.setupItem(browser.family),
                             name: firefox ? "manifest.json" : "Grabbit extension")
         let open = NSButton(title: firefox ? "Copy Address" : "Open Page", target: self, action: #selector(openSetupPage))
