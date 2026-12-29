@@ -136,7 +136,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
         let found = history.grabs.filter { grab in
             guard !words.isEmpty else { return true }
             let text = grab.searchText
-            return words.allSatisfy { text.localizedStandardContains($0) }
+            return words.allSatisfy { Grab.finds($0, in: text) }
         }
         // A new grab arriving, or a search, keeps what is selected.
         let kept = Set(selected.map(\.id))

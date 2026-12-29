@@ -220,6 +220,15 @@ _ = controller.collectionView(controller.collection, writeItemsAt: [IndexPath(it
 let dragged = (drag.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
 drag.releaseGlobally()
 
+// The search follows the Mac's language, and the names of the sites are English in all of them.
+do {
+    let turkish = Locale(identifier: "tr_TR"), norwegian = Locale(identifier: "nb_NO")
+    check(["instagram", "INSTAGRAM", "imdb"].allSatisfy { Grab.finds($0, in: "Instagram IMDb", turkish) } && Grab.finds("ışık", in: "IŞIK", turkish),
+          "a Mac in Turkish finds Instagram too, and Turkish names")
+    check(["blåbær", "BJØRN", "ærlig", "bla\u{30a}bær"].allSatisfy { Grab.finds($0, in: "Bjørn Blåbær Ærlig", norwegian) }
+          && !Grab.finds("bær", in: "bar", norwegian), "and one in Norwegian finds æ, ø and å")
+}
+
 // Someone crops a picture and saves it in the same place.
 do {
     let file = URL(fileURLWithPath: samplePicture("cropped.jpg", width: 400, height: 300, hue: 0.1)), size = CGSize(width: 280, height: 280)

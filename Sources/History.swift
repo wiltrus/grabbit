@@ -60,6 +60,13 @@ struct Grab: Codable, Hashable {
         return source.isEmpty ? kind : "\(kind): \(source)"
     }
 
+    /// Whether a word is in what the search field looks through. In Turkish, i isn't the small letter of I, and "instagram"
+    /// wouldn't find Instagram. So the names are also read as in English.
+    static func finds(_ word: String, in text: String, _ locale: Locale = .current) -> Bool {
+        let ways: [Locale?] = "I".lowercased(with: locale) == "i" ? [locale] : [locale, nil]
+        return ways.contains { text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], locale: $0) != nil }
+    }
+
     /// What the search field looks through.
     var searchText: String {
         ([siteName, account, handle, by, page] + urls.map(\.lastPathComponent)).compactMap { $0 }.joined(separator: " ")
