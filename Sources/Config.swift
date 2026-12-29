@@ -86,6 +86,8 @@ final class Config {
     var notifications = true
     /// Be one of the Macs in the number of those that use Grabbit. See Count.swift.
     var counted = true
+    /// Put a new Grabbit in place by itself while nobody uses the Mac. See Updater.swift.
+    var autoUpdate = true
     /// Use the login from this browser's cookies: "" (off), "chrome", "safari", "firefox", "brave",
     /// "edge", "vivaldi", "chromium". Off by default. macOS may ask for Keychain access once.
     var cookiesFrom = ""
@@ -114,6 +116,7 @@ final class Config {
         wholePosts = json["wholePosts"] as? Bool ?? wholePosts
         notifications = json["notifications"] as? Bool ?? notifications
         counted = json["counted"] as? Bool ?? counted
+        autoUpdate = json["autoUpdate"] as? Bool ?? autoUpdate
         cookiesFrom = json["cookiesFrom"] as? String ?? ""
         setupDone = json["setupDone"] as? Bool ?? false
         naming = json["naming"] as? String ?? naming
@@ -164,6 +167,7 @@ final class Config {
         json["wholePosts"] = wholePosts
         json["notifications"] = notifications
         json["counted"] = counted
+        json["autoUpdate"] = autoUpdate
         json["cookiesFrom"] = cookiesFrom
         json["setupDone"] = setupDone
         json["naming"] = naming

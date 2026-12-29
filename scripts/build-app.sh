@@ -96,6 +96,10 @@ IDENTITY=${GRABBIT_SIGN_IDENTITY:--}
 sign=(codesign --force --sign "$IDENTITY")
 if [[ $IDENTITY != - ]]; then
     sign+=(--options runtime --timestamp)
+elif [[ -n ${GRABBIT_CERTIFICATE:-} ]]; then
+    # Grabbit's own, from scripts/certificate.sh. In a home of its own, so it isn't added to your keychains.
+    HOME=$GRABBIT_CERTIFICATE security unlock-keychain -p "$(<"$GRABBIT_CERTIFICATE/password")" "$GRABBIT_CERTIFICATE/grabbit.keychain"
+    sign=(env HOME="$GRABBIT_CERTIFICATE" codesign --force --timestamp=none --sign "$(<scripts/certificate.txt)")
 fi
 # Inside out: every library and program in Resources first, then the helper, then the app.
 find "$RES" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 |

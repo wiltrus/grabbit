@@ -16,8 +16,14 @@ for new in $(sed -n 's/.*News(version: "\([0-9.]*\)".*/\1/p' Sources/News.swift)
     [[ $new == $version ]] && news=1
 done
 echo "▸ Grabbit $version $([[ -n ${news:-} ]] && echo "shows what is new after the update" || echo "has nothing in Sources/News.swift, so the update only gets a notification")"
+# A Grabbit that updates itself takes only what is signed with the same certificate as before.
+if [[ -z ${GRABBIT_CERTIFICATE:-} ]]; then
+    echo "Set GRABBIT_CERTIFICATE to the folder from scripts/certificate.sh. Without it, nobody can update to this."; exit 1
+fi
 for arch in arm64 x86_64; do
     scripts/build-app.sh --arch $arch --dmg
+    codesign --verify -R="identifier \"no.wiltrus.grabbit\" and certificate leaf = H\"$(<scripts/certificate.txt)\"" build/Grabbit.app \
+        || { echo "This isn't signed with the certificate in scripts/certificate.txt."; exit 1; }
 done
 if [[ -n ${GRABBIT_SIGN_IDENTITY:-} ]]; then
     for dmg in build/Grabbit-$version-*.dmg; do scripts/notarize.sh "$dmg"; done

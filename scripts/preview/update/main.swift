@@ -1,0 +1,39 @@
+// A Grabbit with nothing but the real Updater in it. Made into small apps by scripts/check-update.sh, which has a
+// stand-in for GitHub. No window, no icon, no shortcuts, and a home folder of its own.
+import AppKit
+
+let place = Bundle.main.bundleURL.deletingLastPathComponent()
+let plan = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle.main.url(forResource: "plan", withExtension: "json")!)) as! [String: Any]
+if plan["broken"] as? Bool == true { exit(1) }
+// `open` starts the new one without the old one's surroundings.
+let home = place.appendingPathComponent("home").path
+if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != home {
+    setenv("CFFIXED_USER_HOME", home, 1)
+    var arguments = CommandLine.arguments.map { strdup($0) } + [nil]
+    execv(Bundle.main.executablePath!, &arguments)
+}
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--swap" {
+    exit(renamex_np(CommandLine.arguments[2], CommandLine.arguments[3], UInt32(RENAME_SWAP)) == 0 ? 0 : 1)
+}
+
+func note(_ text: String) {
+    let log = place.appendingPathComponent("log.txt")
+    let before = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+    try? (before + "\(UpdateFiles.current) \(text)\n").write(to: log, atomically: true, encoding: .utf8)
+}
+func there(_ name: String) -> Bool { FileManager.default.fileExists(atPath: place.appendingPathComponent(name).path) }
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+UpdateFiles.api = URL(string: plan["github"] as! String + "latest")!
+UpdateFiles.downloads = URL(string: plan["github"] as! String + "download/")!
+note("started")
+DispatchQueue.main.async {
+    let updater = Updater.shared
+    updater.idle = { there("at-the-mac") ? 0 : 3600 }
+    updater.busy = { there("saving") }
+    updater.changed = { _, progress in if let progress { note("says " + progress) } }
+    updater.start(after: 0.5, every: 1, pause: 0.3)
+    if plan["hurry"] as? Bool == true { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { updater.performUpdate() } }
+}
+app.run()

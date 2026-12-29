@@ -1,0 +1,225 @@
+"""The cases for scripts/check-update.sh. Each has an app, a home folder and a GitHub of its own, and they run at the same time."""
+import hashlib, http.server, json, os, plistlib, shutil, subprocess, sys, threading, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+W = Path(sys.argv[1])
+MADE = W / "made/Grabbit"
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+
+def run(*command, **more):
+    return subprocess.run([str(c) for c in command], capture_output=True, text=True, **more)
+
+
+def mark(folder):
+    return run("/usr/bin/openssl", "x509", "-in", folder / "certificate.pem", "-noout", "-fingerprint", "-sha1").stdout.split("=")[1].strip().replace(":", "")
+
+
+SIGNERS = {name: (W / name, mark(W / name)) for name in ("ours", "theirs")}
+for folder, _ in SIGNERS.values():
+    run("/usr/bin/security", "unlock-keychain", "-p", (folder / "password").read_text().strip(), folder / "grabbit.keychain", env={**os.environ, "HOME": str(folder)})
+
+
+class Case:
+    def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=()):
+        self.name, self.age, self.gone = name, age, False
+        self.place = W / name.replace(" ", "-")
+        self.id = "no.wiltrus.grabbit.check." + self.place.name
+        self.forget()  # From a check that was stopped.
+        support = self.place / "home/Library/Application Support/Grabbit"
+        support.mkdir(parents=True)
+        (support / "config.json").write_text(json.dumps({"setupDone": True, "folder": str(self.place / "home/grabs"), "notifications": False, **(config or {})}))
+        for file in files:
+            (self.place / file).touch()
+        self.asked = []
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        github = f"http://127.0.0.1:{self.server.server_port}/"
+        self.dmg = self.place / "new.dmg"
+        self.make(self.place / "image/Grabbit.app", "1.1", {"github": github, **(new or {})}, signer)
+        made = run("/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", self.place / "image", "-format", "UDZO", "-volname", "Grabbit", self.dmg)
+        assert made.returncode == 0, made.stderr
+        self.sum = "0" * 64 if spoil else hashlib.sha256(self.dmg.read_bytes()).hexdigest()
+        self.app = self.place / "Grabbit.app"
+        self.make(self.app, "1.0", {"github": github, **(plan or {})}, "ours")
+        run("/usr/bin/open", "-g", self.app)
+
+    def make(self, app, version, plan, signer):
+        (app / "Contents/MacOS").mkdir(parents=True)
+        (app / "Contents/Resources").mkdir()
+        shutil.copy(MADE, app / "Contents/MacOS/Grabbit")
+        (app / "Contents/Resources/plan.json").write_text(json.dumps(plan))
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(
+            CFBundleIdentifier=self.id, CFBundleName="Grabbit", CFBundleExecutable="Grabbit", CFBundlePackageType="APPL",
+            CFBundleShortVersionString=version, LSMinimumSystemVersion="13.0", LSUIElement=True, NSAppTransportSecurity={"NSAllowsLocalNetworking": True})))
+        folder, who = SIGNERS.get(signer, (None, "-"))
+        env = {**os.environ, "HOME": str(folder)} if folder else None
+        signed = run("/usr/bin/codesign", "--force", "--timestamp=none", "--sign", who, app, env=env)
+        assert signed.returncode == 0, signed.stderr
+
+    def handler(case):
+        class GitHub(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.rsplit("/", 1)[-1]
+                case.asked.append(name)
+                if name == "latest":
+                    out = datetime.now(timezone.utc) - timedelta(hours=case.age)
+                    body = json.dumps({"tag_name": "v1.0" if case.gone else "v1.1", "draft": False, "prerelease": False,
+                                       "published_at": out.strftime("%Y-%m-%dT%H:%M:%SZ")}).encode()
+                elif name.endswith(".sha256"):
+                    body = "".join(f"{case.sum}  Grabbit-1.1-{chip}.dmg\n" for chip in ("apple-silicon", "intel")).encode()
+                else:
+                    body = case.dmg.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+        return GitHub
+
+    @property
+    def log(self):
+        try:
+            return (self.place / "log.txt").read_text()
+        except FileNotFoundError:
+            return ""
+
+    @property
+    def version(self):
+        return plistlib.loads((self.app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+
+    @property
+    def running(self):
+        return f"{self.app}/Contents/MacOS/Grabbit" in run("/bin/ps", "-axo", "comm=").stdout.splitlines()
+
+    @property
+    def rests(self):
+        return [p.name for p in self.place.glob(".grabbit-*")]
+
+    def kept(self, key):
+        return plistlib.loads(run("/usr/bin/defaults", "export", self.id, "-").stdout.encode() or b"<plist><dict/></plist>").get(key)
+
+    def wait(self, what, seconds=40):
+        end = time.time() + seconds
+        while time.time() < end:
+            if what(self):
+                return True
+            time.sleep(0.2)
+        return False
+
+    def end(self):
+        run("/usr/bin/pkill", "-f", f"^{self.app}/")
+        run(LSREGISTER, "-u", self.app)
+        self.forget()
+        self.server.shutdown()
+
+    def forget(self):
+        run("/usr/bin/defaults", "delete", self.id)
+        (Path.home() / f"Library/Preferences/{self.id}.plist").unlink(missing_ok=True)
+
+
+def updated(c):
+    return c.version == "1.1" and "1.1 started" in c.log and c.running and not c.rests
+
+
+def by_itself(c):
+    yield "the new one is in place, running, and nothing is left behind", c.wait(updated)
+    yield "nothing was said on the way", "says" not in c.log
+
+
+def waits(c):
+    yield "it is fetched while someone uses the Mac", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    time.sleep(4)
+    yield "but not put in place", c.version == "1.0" and c.log.count("started") == 1 and not c.rests
+    (c.place / "saving").touch()
+    (c.place / "at-the-mac").unlink()
+    time.sleep(3)
+    yield "nor while something is being saved", c.version == "1.0"
+    (c.place / "saving").unlink()
+    yield "but when they have left", c.wait(updated)
+
+
+def pulled_back(c):
+    c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    c.gone = True
+    time.sleep(1)
+    (c.place / "at-the-mac").unlink()
+    time.sleep(6)
+    yield "one that is pulled back meanwhile is never put in place", c.version == "1.0" and c.running and c.asked.count("latest") > 1
+
+
+def refused(c):
+    yield "it is fetched", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    yield "and refused", c.wait(lambda c: (c.kept("updateAttempts") or {}).get("count") == 1)
+    time.sleep(1)
+    yield "the old one goes on as if nothing had happened", c.version == "1.0" and c.running and c.log.count("started") == 1 and not c.rests
+
+
+def broken(c):
+    yield "the old one comes back", c.wait(lambda c: c.log.count("1.0 started") == 2 and c.version == "1.0" and c.running, 60)
+    time.sleep(4)
+    yield "and doesn't try again", c.log.count("started") == 2 and sum(a.endswith(".dmg") for a in c.asked) == 1 and not c.rests
+
+
+def left_alone(c):
+    yield "GitHub is asked", c.wait(lambda c: "latest" in c.asked)
+    time.sleep(4)
+    yield "nothing is fetched", c.asked == ["latest"] and c.version == "1.0" and c.running
+
+
+def told(c):
+    yield from left_alone(c)
+    yield "and there is a notification", c.kept("notifiedVersion") == "1.1"
+
+
+def young(c):
+    yield from left_alone(c)
+    yield "nobody is told", not c.kept("notifiedVersion")
+
+
+def hurried(c):
+    yield "Update in the menu doesn't wait for them to leave", c.wait(updated)
+    yield "and says what happens", "Installing update…" in c.log
+
+
+CASES = [
+    (dict(name="by itself"), by_itself),
+    (dict(name="someone is there", files=["at-the-mac"]), waits),
+    (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
+    (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
+    (dict(name="another certificate", signer="theirs"), refused),
+    (dict(name="no certificate", signer="none"), refused),
+    (dict(name="another file", spoil=True), refused),
+    (dict(name="does not start", new={"broken": True}), broken),
+    (dict(name="turned off", config={"autoUpdate": False}), told),
+    (dict(name="out today", age=2), young),
+]
+failed = 0
+cases, results = {}, {}
+
+
+def go(how, what):
+    name = how["name"]
+    try:
+        cases[name] = case = Case(**how)
+        results[name] = list(what(case))
+    except Exception as error:
+        results[name] = results.get(name, []) + [(repr(error), False)]
+
+
+threads = [threading.Thread(target=go, args=pair) for pair in CASES]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+for name, case in cases.items():
+    for text, ok in results[case.name]:
+        print("ok   " if ok else "FAILED", f"{case.name}: {text}")
+        failed += not ok
+    if not all(ok for _, ok in results[case.name]):
+        print(case.log, case.asked, case.version, case.rests)
+    case.end()
+sys.exit(1 if failed else 0)

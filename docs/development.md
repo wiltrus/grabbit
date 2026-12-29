@@ -20,6 +20,7 @@ scripts/build-app.sh --no-tools              # quick build into build/Grabbit.ap
 scripts/build-app.sh                         # build with all tools bundled
 scripts/clean-mac-check.sh                   # bundled tools with an empty home; LIVE=1 adds real downloads
 scripts/check-engine.sh                      # the app's side of progress and Cancel, settings and history
+scripts/check-update.sh                      # updates small stand-ins for Grabbit, from a stand-in for GitHub
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)
 scripts/news.sh                              # the films in the window after an update (needs ffmpeg)
@@ -44,5 +45,9 @@ scripts/news.sh                              # the films in the window after an 
 After an update, a small window shows what is new, once: a short film, a title and one sentence for each new thing, at most three. Add it to the top of the list in `Sources/News.swift`, with the version it comes in, and draw the film in `scripts/news/<name>/main.swift`, with what is in `scripts/news/Film.swift`. An update with nothing on the list only gets a notification, so leave fixes out. `scripts/release.sh` stops if the list has something for a later version, or if `extension/manifest.json` has another version than `VERSION`.
 
 `scripts/release.sh` builds one DMG per processor type into `build/`. With an Apple Developer ID it also signs and notarizes them (see `scripts/notarize.sh`). The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.
+
+Grabbit is signed with a certificate of its own, from `scripts/certificate.sh`. Point `GRABBIT_CERTIFICATE` at its folder, which is never in this repo. It isn't one from Apple, so the first opening is the same as without it. But macOS remembers what Grabbit may do from one version to the next, and a Grabbit that updates itself takes nothing signed with another one. `scripts/certificate.txt` has its fingerprint. A build from source without it works, but never updates itself. **Before moving to an Apple Developer ID**, one version has to come out that is signed with the old certificate and accepts both (`UpdateFiles.identity`).
+
+Every Mac puts a new version in place by itself a day after it came out. To stop a bad one, delete the release or mark it as a pre-release within that day.
 
 Upload all four files it makes: the two DMGs, `Grabbit-<version>.sha256`, which the update needs, and `Grabbit-<version>.count`. Each Mac fetches the last one once a week (`Sources/Count.swift`), so its number of downloads on GitHub is the number of Macs in use with that version. Without it nobody is counted, and nothing else happens.

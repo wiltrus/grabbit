@@ -45,6 +45,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
     private let loginSwitch = NSSwitch()
     private let countSwitch = NSSwitch()
+    private let autoUpdateSwitch = NSSwitch()
     private let detailsSwitch = NSSwitch()
     private let picturesSwitch = NSSwitch()
     private let postsSwitch = NSSwitch()
@@ -121,6 +122,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         loginSwitch.action = #selector(loginChanged)
         countSwitch.target = self
         countSwitch.action = #selector(countChanged)
+        autoUpdateSwitch.target = self
+        autoUpdateSwitch.action = #selector(autoUpdateChanged)
         detailsSwitch.target = self
         detailsSwitch.action = #selector(detailsChanged)
         picturesSwitch.target = self
@@ -131,7 +134,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         postsSwitch.target = self
         postsSwitch.action = #selector(postsChanged)
-        for control in [momentSwitch, soundSwitch, notifySwitch, loginSwitch, countSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
+        for control in [momentSwitch, soundSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -169,6 +172,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ]),
             group([
                 row("Grabbit", version, [newsButton, appUpdateButton]),
+                row("Update Grabbit automatically", SettingsWindow.note("While you’re away from your Mac.", width: 330), [autoUpdateSwitch]),
                 row("Download tools", toolsNote, [updateButton]),
             ]),
         ])
@@ -182,6 +186,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         countSwitch.setAccessibilityLabel("Count this Mac")
+        autoUpdateSwitch.setAccessibilityLabel("Update Grabbit automatically")
         detailsSwitch.setAccessibilityLabel("Save caption and credit in the file")
         picturesSwitch.setAccessibilityLabel("Save WebP as JPEG or PNG")
         postsSwitch.setAccessibilityLabel("Save every picture in a post")
@@ -305,6 +310,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showNotifyNote()
         loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
         countSwitch.state = config.counted ? .on : .off
+        autoUpdateSwitch.state = config.autoUpdate ? .on : .off
         detailsSwitch.state = config.details ? .on : .off
         picturesSwitch.state = config.commonPictures ? .on : .off
         postsSwitch.state = config.wholePosts ? .on : .off
@@ -499,6 +505,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func countChanged() {
         Config.shared.counted = countSwitch.state == .on
+        Config.shared.save()
+    }
+
+    @objc private func autoUpdateChanged() {
+        Config.shared.autoUpdate = autoUpdateSwitch.state == .on
         Config.shared.save()
     }
 
