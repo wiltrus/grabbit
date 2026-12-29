@@ -412,6 +412,18 @@ final class Updater: NSObject {
         }
     }
 
+    /// The same, when the new one still is the latest. It can have waited for hours, and been pulled back meanwhile.
+    private func whenReady(_ version: String) async throws {
+        while true {
+            try await whenFree()
+            guard quietly else { return }
+            let latest = try? await UpdateFiles.latest()
+            if quietly && latest?.version != version { throw CancellationError() }
+            // Someone can have come back while GitHub answered.
+            if quietly && unseen && !busy() { return }
+        }
+    }
+
     private func install(_ release: UpdateFiles.Release, quietly: Bool = false) {
         guard progress == nil, !installing else { return }
         installing = true
@@ -432,9 +444,7 @@ final class Updater: NSObject {
                 let permissions = [FileAttributeKey.posixPermissions: 0o700]
                 try files.createDirectory(at: temp, withIntermediateDirectories: false, attributes: permissions)
                 let dmg = try await UpdateFiles.download(release, into: temp, quietly: quietly)
-                try await whenFree()
-                // It can have waited for hours. By then it may have been pulled back.
-                if self.quietly, (try? await UpdateFiles.latest())?.version != release.version { throw CancellationError() }
+                try await whenReady(release.version)
                 if !self.quietly { progress = "Installing update…" }
                 do {
                     guard files.isWritableFile(atPath: parent.path) else {
@@ -452,7 +462,7 @@ final class Updater: NSObject {
                 do {
                     try await UpdateFiles.stage(dmg, version: release.version, in: staging)
                     // A grab can have started, or someone come back, while the new copy was checked.
-                    try await whenFree()
+                    try await whenReady(release.version)
                     if self.quietly { attempts.last(release.version) }
                     try UpdateFiles.swap(installed, staging: staging, quietly: self.quietly)
                 } catch {
