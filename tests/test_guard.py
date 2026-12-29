@@ -2,6 +2,7 @@
 yt-dlp and gallery-dl are only here when the tests run with the Python inside Grabbit, or with GRABBIT_VENDOR."""
 import http.server
 import importlib.util
+import itertools
 import os
 import re
 import socket
@@ -316,16 +317,18 @@ class Downloaders(Guarded):
         pieces, key = [PIECE * 9 + b"%d" % i for i in range(40)], bytes(range(16))
         names = [f"/{i}.ts" + "?slow" * (i == 0) for i in range(40)]
         lines = "".join(f"#EXTINF:4,\nhttp://8.8.8.8{x}\n" for x in names) + "#EXT-X-ENDLIST\n"
-        for lock in "", '#EXT-X-MEDIA-SEQUENCE:3\n#EXT-X-KEY:METHOD=AES-128,URI="http://8.8.8.8/key"\n':
+        # Some servers say so, and others send a page about it, or the front page, and call that fine.
+        for lock, gone in itertools.product(("", '#EXT-X-MEDIA-SEQUENCE:3\n#EXT-X-KEY:METHOD=AES-128,URI="http://8.8.8.8/key"\n'),
+                                            (("", b""), ("text/html", b"\n<!DOCTYPE html><title>Not here</title>"))):
             sent = pieces if not lock else [subprocess.run(  # Which number a piece has is part of the lock.
                 ["/usr/bin/openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", (i + 3).to_bytes(16, "big").hex()],
                 input=x, capture_output=True).stdout for i, x in enumerate(pieces)]
             self.web.pages.update({x: ("video/mp2t", y) for x, y in zip(names, sent)})
-            self.web.pages.update({"/key": ("application/octet-stream", key), "/20.ts": ("", b""), "/film.m3u8": (
+            self.web.pages.update({"/key": ("application/octet-stream", key), "/20.ts": gone, "/film.m3u8": (
                 "application/vnd.apple.mpegurl", f"#EXTM3U\n#EXT-X-TARGETDURATION:4\n{lock}{lines}".encode())})
             cmd = ["--ignore-config", "-R", "0", "--fragment-retries", "0", "--concurrent-fragments", "8", "--fixup", "never",
                    "-o", "v.%(ext)s", save.WHOLE, "http://8.8.8.8/film.m3u8"]
-            with self.subTest(lock=lock):
+            with self.subTest(lock=lock, gone=gone):
                 run = self.run_one("yt_dlp", *cmd)
                 self.assertRegex(run.stderr, save.LOST_PIECE)
                 run = self.run_one("yt_dlp", *save.without_it(cmd, run.stderr))

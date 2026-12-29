@@ -1065,7 +1065,19 @@ else:
         had = note.get("had", 0)
         return fetch(self, Note(note), (x for x in pieces if x.get("frag_index", had + 1) > had), *args, **more)
 
+    # Many servers answer with a page and call it fine when they don't have a piece. ffmpeg jumps over that, and the film
+    # was a few seconds short without a word.
+    def read_piece(self, note):
+        piece = read(self, note)
+        if piece and piece[:200].lstrip().lower().startswith((b"<!doctype html", b"<html")):
+            self.try_remove(note["fragment_filename_sanitized"])  # So it's asked for again.
+            return None
+        return piece
+
     List._start_frag_download, Pieces.download_and_append_fragments = count, fetch_the_rest
+    read = getattr(Pieces, "_read_fragment", None)
+    if read:
+        Pieces._read_fragment = read_piece
 """
 
 
