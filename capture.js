@@ -19,6 +19,8 @@
 const pull = /*PULL*/null
 // The window under the pointer, or else the one in front: [where it is on the screen, how many Aside has in that place].
 const front = /*WINDOW*/null
+// The address of the page that the window to pick pictures from is open for. See the end of this file.
+const shelfPage = /*SHELF*/null
 let tab
 
 // Is this the page in the window in that place on the screen?
@@ -28,7 +30,7 @@ const isIn = (tab, frame) => tab.evaluate(frame => [screenX, screenY, outerWidth
 // shows. That can be a page it keeps to itself, and then it's the only one left out.
 const inUse = tabs => tabs.filter(one => one.focusedWindow !== false)
 
-if (!pull) {
+if (!pull && !shelfPage) {
     let kept
     try { tab = await attachActiveBrowserTab() } catch (e) { kept = e }
     const tabs = await listBrowserTabs().catch(() => [])
@@ -40,13 +42,14 @@ if (!pull) {
     if (kept) { console.log("GRABBIT-UNREADABLE"); throw kept }
 }
 const pick = asked => {
-    const { outside, at, pull } = asked || {}
+    const { outside, at, pull, again } = asked || {}
     const SITES = /*SITES*/[]
 
     // <core>
     // tests/capture.test.mjs runs everything between the core markers.
     // task is only for the commands apart from the shortcut. true is Save All Pictures on Page: then the answer is
-    // {title, links} for every picture, and the pointer doesn't matter. {moment} is Save Video Frame, see moment().
+    // {title, links} for every picture, and the pointer doesn't matter. {shelf} is the same for the window to pick from:
+    // it remembers those that were given before, and only new ones are. {moment} is Save Video Frame, see moment().
     // {at} is where the rabbit was let go, and with {live} it's still on its way: see follow(). With {one}, what the
     // pointer is on in a post comes after its link: see oneOf().
     function resolve(SITES, location, document, pointed, task) {
@@ -1358,11 +1361,11 @@ const pick = asked => {
             } catch (e) { return "" }
         }
         // Google's pictures by their number, from the page's own data. It doesn't have those that came on the way down.
-        function googled() {
+        function googled(sizes = new Map()) {
             const found = new Map()
             for (const script of document.scripts || []) {
-                for (const m of script.textContent.matchAll(/"([\w-]+)",\["https:[^"]*",\d+,\d+\],\["(https?:[^"]+)",\d+,\d+\]/g)) {
-                    try { found.set(m[1], JSON.parse('"' + m[2] + '"')) } catch (e) { /* Not text after all. */ }
+                for (const m of script.textContent.matchAll(/"([\w-]+)",\["https:[^"]*",\d+,\d+\],\["(https?:[^"]+)",(\d+),(\d+)\]/g)) {
+                    try { found.set(m[1], JSON.parse('"' + m[2] + '"')); sizes.set(m[1], [+m[4], +m[3]]) } catch (e) { /* Not text after all. */ }
                 }
             }
             return found
@@ -1620,20 +1623,36 @@ const pick = asked => {
         // the first is always there. Icons, avatars and drawings stay out. So do pictures the page hasn't put in yet:
         // many pages do that on the way down.
         const LEAST = 100, MOST_PICTURES = 500
-        function pictures() {
-            const links = new Set(), shown = new Set()
-            let length = 0
-            const add = (link, picture, element) => {
-                if (!link.startsWith("https:") || links.size >= MOST_PICTURES) return
+        function pictures(shelf = {}) {
+            const { all = new Map(), shown = new Set(), files = new Set(), given = new WeakMap() } = shelf, links = new Set(), further = all.size > 0
+            // The same file in another cut or size, by a name that is long enough to be its own.
+            const fileOf = link => isFile(link, PICTURE_FILE) && bareName(link).length > 7 ? link.split("?")[0] : link
+            let { length = 0 } = shelf
+            const add = (link, picture, element, tile = element, size) => {
+                if (!link.startsWith("https:") || all.size >= MOST_PICTURES) return
                 const bare = link.split("#")[0], own = (picture?.startsWith("https:") ? picture : link).split("#")[0]
                 if (shown.has(own) || shown.has(bare)) return
+                // It was given before the page had put in the large one. A list can also use an element again for the next picture.
+                if (further && (files.has(fileOf(own)) || (element && isCopy(given.get(element), own)))) return
                 let entry = bare + (picture && own !== bare ? "#" + own : "")
                 if (length + entry.length > MOST / 2) return
                 const about = element ? saidAbout(element, picture || link) : ""
                 if (about && length + entry.length + about.length < MOST / 2) entry += (entry === bare ? "##" : "#") + about
                 length += entry.length
                 shown.add(own).add(bare)
+                files.add(fileOf(own))
                 links.add(entry)
+                if (element) given.set(element, own)
+                all.set(entry, { bare, own, size, element: tile && new WeakRef(tile), ...(task.shelf && smallest(tile, own)) })
+            }
+            // Where the browser has the picture from, if it shows it. Or else one that is large enough to look at, and no larger.
+            const smallest = (element, own) => {
+                const img = element?.tagName === "IMG" || !SEARCH ? element : element?.querySelector("img")
+                if (img?.tagName !== "IMG") return { src: own }
+                if (img.naturalWidth > 16 && img.currentSrc) return { src: img.currentSrc, loaded: true }
+                if (!img.complete && /^https:/.test(img.currentSrc)) return { src: img.currentSrc }  // It waits until someone comes there.
+                const fit = candidates(img.getAttribute("srcset") || img.getAttribute("data-srcset")).filter(c => c.width >= 320).sort((a, b) => a.width - b.width)[0]
+                return { src: withPage(fit?.url).split("#")[0] || own }
             }
             // The picture a lazy page has yet to show, instead of the empty one in its place.
             const later = img => {
@@ -1683,13 +1702,15 @@ const pick = asked => {
             }
             const media = link => isFile(link, SOUND_FILE, FILM_FILE) ? "other" : "image"
             // A picture search: the pictures, not the small copies of them.
-            const where = SEARCH === "google" ? googled() : new Map()
-            if (where.size) for (const tile of document.querySelectorAll("[data-docid]")) add(original(where.get(tile.dataset.docid)))
-            if (SEARCH === "bing") for (const tile of document.querySelectorAll("[m]")) add(binged(tile))
-            if (!links.size) look(document)
+            const sizes = new Map(), where = SEARCH === "google" ? googled(sizes) : new Map()
+            if (where.size) for (const tile of document.querySelectorAll("[data-docid]")) add(original(where.get(tile.dataset.docid)), "", null, tile, sizes.get(tile.dataset.docid))
+            if (SEARCH === "bing") for (const tile of document.querySelectorAll("[m]")) add(binged(tile), "", null, tile)
+            const searched = shelf.searched || links.size > 0
+            if (!searched) look(document)
+            Object.assign(shelf, { all, shown, files, given, length, searched })
             return { title: document.title || "", links: [...links] }
         }
-        if (task === true) return pictures()
+        if (task === true || task?.shelf) return pictures(task.shelf)
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
         const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost))) || SITES.find(homeOf)
@@ -2248,7 +2269,191 @@ const pick = asked => {
     }
     // </follow>
 
-    if (/*WHOLE PAGE*/false) return "PAGE:" + JSON.stringify({ page: location.href, ...resolve(SITES, location, document, null, true) })
+    // <shelf>
+    // Save All Pictures on Page: the window to pick from is open, and this stays in the page until it's closed. The answer
+    // is {title, links, sizes, more}: what resolve() gives, the width and height of each (0, 0 when that isn't sure), and
+    // whether there is more further down. After that Grabbit asks for small copies, and for the rest of the page. tell gets
+    // {small: [[link, the copy as data:, or "" for one that can't be shown]]}, {fetch: {link, src, loaded}} for one that the
+    // page can't read itself (see file()), {links, sizes} for new ones on the way down, and {end, more} when that is over.
+    // Nothing is clicked on, and nothing is changed in the page. Only its place is, for as long as the rabbit goes down.
+    async function shelf(SITES, id, tell) {
+        if (id && globalThis.grabbitShelf?.id === id) return grabbitShelf.page  // Asked twice, because the page was slow.
+        globalThis.grabbitShelf?.leave()
+        const SMALL = 320, AT_ONCE = 6, MOST = 500, LONGEST = 90000, STILL = 4
+        const known = {}, wait = ms => new Promise(done => setTimeout(done, ms))
+
+        // How large the file behind each link is. Only when the browser has that very file: a page can promise a copy that is
+        // 3840 wide, and have none that is wider than 1080. In a srcset the browser counts in other dots than the file has.
+        const measured = src => new Promise((done, failed) => {
+            const copy = new Image()
+            copy.onload = () => done([copy.naturalWidth, copy.naturalHeight])
+            copy.onerror = failed
+            copy.src = src
+        })
+        const sizeOf = async ({ bare, own: shown, element, size }) => {
+            const img = element?.deref(), link = /\/wiki\/[^/]+:/.test(bare) ? shown : bare  // Not the page about a file.
+            if (size) return size
+            if (img?.tagName !== "IMG" || /\.svg(?:$|\?)/i.test(link)) return null
+            // Wikimedia makes them in the width that is in the name, and says what shape the original has.
+            const { fileWidth, fileHeight } = img.dataset, wide = /\.wikimedia\.org\/.+\/(\d+)px-[^/]+$/.exec(link.split("?")[0])?.[1]
+            if (wide && fileWidth && fileHeight) return [+wide, Math.round(wide * fileHeight / fileWidth)]
+            if (!(img.naturalWidth > 16) || img.currentSrc.split("#")[0] !== link) return null
+            return img.srcset || img.closest("picture") ? measured(img.currentSrc) : [img.naturalWidth, img.naturalHeight]
+        }
+        const look = async () => {
+            const { title, links } = resolve(SITES, location, document, null, { shelf: known })
+            const late = wait(250), sizes = await Promise.all(links.map(link => Promise.race([sizeOf(known.all.get(link)).catch(() => null), late])))
+            // One of a few dots keeps the place for the real one.
+            return { title, links, sizes: sizes.map(size => size && Math.max(...size) >= 100 ? size : [0, 0]) }
+        }
+
+        // Small copies. Those that were asked for last are first: they are the ones that show now.
+        let asked = [], ready = [], working = 0, timer = 0
+        const hand = (link, copy) => {
+            ready.push([link, copy])
+            timer ||= setTimeout(() => { timer = 0; tell({ small: ready.splice(0) }) }, 30)
+        }
+        const paint = async (picture, width, height, drawing) => {
+            const less = Math.min(drawing ? Infinity : 1, SMALL / Math.max(width, height)), size = n => Math.max(1, Math.round(n * less))
+            const canvas = new OffscreenCanvas(size(width), size(height)), paper = canvas.getContext("2d", { willReadFrequently: true })
+            paper.imageSmoothingQuality = "high"
+            paper.drawImage(picture, 0, 0, canvas.width, canvas.height)
+            const dots = paper.getImageData(0, 0, canvas.width, canvas.height), clean = new OffscreenCanvas(canvas.width, canvas.height)
+            // One you can see through stays that way.
+            const clear = new Uint32Array(dots.data.buffer).some(dot => dot >>> 24 < 255)
+            // Firefox lets an extension read any picture, but only makes files of what was put there by hand.
+            clean.getContext("2d").putImageData(dots, 0, 0)
+            const file = await clean.convertToBlob({ type: clear ? "image/webp" : "image/jpeg", quality: 0.8 })
+            return new Promise(done => {
+                const reader = new FileReader()
+                reader.onloadend = () => done(reader.result || "")
+                reader.readAsDataURL(file)
+            })
+        }
+        const fromFile = async file => {
+            const picture = await createImageBitmap(file).catch(() => null)
+            if (picture) return paint(picture, picture.width, picture.height).finally(() => picture.close())
+            // A drawing only opens as an element. It may say nothing but its shape, and then it has no size of its own.
+            const drawing = new DOMParser().parseFromString(await file.text(), "image/svg+xml").documentElement
+            if (drawing.localName !== "svg") return ""
+            const [width, height] = (drawing.getAttribute("viewBox") || "").trim().split(/[\s,]+/).slice(2).map(Number)
+            if (width && height) { drawing.setAttribute("width", width); drawing.setAttribute("height", height) }
+            const img = new Image()
+            img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(drawing))
+            await img.decode()
+            return paint(img, img.naturalWidth, img.naturalHeight, true)
+        }
+        const copyOf = async (link, { element, src, loaded }) => {
+            const img = element?.deref()?.closest("img") || element?.deref()?.querySelector?.("img")
+            loaded ||= img?.naturalWidth > 16 && img.currentSrc === src  // Someone has been there since.
+            // The page's own, one that is written into it, or any in Firefox, which is where cloneInto is.
+            if (loaded && img?.currentSrc === src && (typeof cloneInto === "function" || img.crossOrigin !== null || /^(?:data|blob):/.test(src) || new URL(src).origin === location.origin)) {
+                try { return await paint(img, img.naturalWidth, img.naturalHeight, /\.svg(?:$|[?#])/i.test(src)) } catch (e) { /* It came from another site after all. */ }
+            }
+            // The browser kept it when the page showed it. Most sites let the page read it from there, and don't hear of it.
+            if (loaded) try {
+                const answer = await fetch(src, { cache: "force-cache", signal: AbortSignal.timeout(8000) })
+                if (answer.ok) return await fromFile(await answer.blob())
+            } catch (e) { /* This one doesn't. */ }
+            tell({ fetch: { link, src, loaded } })
+            return null
+        }
+        const work = async () => {
+            working++
+            for (let link; (link = asked.shift());) {
+                const copy = await copyOf(link, known.all.get(link)).catch(() => "")
+                if (copy !== null) hand(link, copy)
+            }
+            working--
+        }
+        const small = links => {
+            asked = [...links.filter(link => known.all.has(link)), ...asked]
+            for (const link of links) if (!known.all.has(link)) hand(link, "")
+            while (working < AT_ONCE && asked.length) work()
+        }
+        const file = async (link, type, text) => hand(link, text && await fromFile(new Blob([Uint8Array.from(atob(text), c => c.charCodeAt())], { type })).catch(() => "") || "")
+
+        // What moves when someone goes down the page: the page itself, or the part of it with the most below.
+        const lane = () => {
+            const root = document.scrollingElement || document.documentElement, view = innerWidth * innerHeight
+            const below = e => e.scrollHeight - e.clientHeight - e.scrollTop, moves = e => /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)
+            const locked = [document.documentElement, document.body].some(e => e && /hidden|clip/.test(getComputedStyle(e).overflowY)) && !moves(root)
+            const all = root && !locked && below(root) > 10 ? [root] : []
+            const go = from => {
+                for (const e of from.querySelectorAll("*")) {
+                    const within = shadowOf(e)
+                    if (within) go(within)
+                    if (e !== root && e.scrollHeight > e.clientHeight + 10 && e.clientWidth * e.clientHeight > view / 4 && below(e) > 10 && moves(e)) all.push(e)
+                }
+            }
+            go(document)
+            return all.sort((a, b) => below(b) * b.clientWidth - below(a) * a.clientWidth)[0]
+        }
+        const more = () => known.all.size < MOST && Boolean(lane())
+
+        // Down the page, a little less than what shows at a time, and no faster than the pictures come. Then back to where it was.
+        let going = null
+        const browse = async () => {
+            if (going) return
+            const trip = going = {}, way = lane(), began = Date.now(), pages = history.length, page = location.pathname + location.search
+            const place = way?.scrollTop, mark = way && document.elementFromPoint(innerWidth / 2, innerHeight / 3), top = mark?.getBoundingClientRect().top
+            // Many pages write how far down someone is in their own address. One that is new in the history is another page.
+            const moved = () => history.length !== pages && location.pathname + location.search !== page
+            const goes = () => !trip.over && !trip.taken && !document.hidden && !moved() && known.all.size < MOST && Date.now() - began < LONGEST
+            const move = (top, behavior = "instant") => way.scrollTo({ top, behavior })
+            // Someone who goes down the page themselves is there because they want to be.
+            const taken = e => { if (e.isTrusted && (e.type !== "keydown" || /^(?: |Arrow|Page|Home|End)/.test(e.key))) trip.taken = true }
+            const hands = ["wheel", "touchmove", "keydown", "pagehide"], heard = { capture: true, passive: true }
+            for (const name of hands) addEventListener(name, taken, heard)
+            const waits = () => [...document.images].some(e => {
+                if (e.complete) return false
+                const box = e.getBoundingClientRect()
+                return box.width > 60 && box.bottom > 0 && box.top < innerHeight
+            })
+            let still = 0
+            if (way && known.reached > place) move(known.reached)
+            while (way && goes() && still < STILL) {
+                const from = way.scrollTop, height = way.scrollHeight
+                move(from + way.clientHeight * 0.8, matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth")
+                for (let last = -1, n = 0; goes() && n < 12 && last !== way.scrollTop; n++) { last = way.scrollTop; await wait(100) }
+                for (let n = 0; goes() && n < 10 && (n < 2 || waits()); n++) await wait(100)
+                if (moved()) break
+                const { links, sizes } = await look()
+                tell({ links, sizes })
+                // At the bottom. A page that has more often gets it when someone comes there, and that takes a while.
+                still = way.scrollTop > from + 1 || way.scrollHeight > height + 1 || links.length ? 0 : still + 1
+                if (still) await wait(400)
+            }
+            for (const name of hands) removeEventListener(name, taken, heard)
+            known.reached = way?.scrollTop
+            if (way && !trip.taken && !moved()) {
+                move(place)
+                await wait(50)
+                if (mark?.isConnected) move(way.scrollTop + mark.getBoundingClientRect().top - top)
+            }
+            going = null
+            const end = { end: true, more: still < STILL && more() }
+            tell(end)
+            return end
+        }
+        const stop = () => { if (going) going.over = true }
+        const leave = () => { stop(); asked = []; tell = () => {}; if (globalThis.grabbitShelf === mine) delete globalThis.grabbitShelf }
+        const page = look().then(found => ({ ...found, more: more() }))
+        const mine = globalThis.grabbitShelf = { id, page, small, file, browse, stop, leave }
+        return page
+    }
+    // </shelf>
+
+    if (/*WHOLE PAGE*/false || again) {
+        // What it tells waits here until Grabbit asks.
+        let told = [], wake = () => {}
+        const page = shelf(SITES, "", what => { told.push(what); wake() })
+        grabbitShelf.heard = async most => {
+            if (!told.length) await new Promise(done => { wake = done; setTimeout(done, most) })
+            return told.splice(0)
+        }
+        return page.then(page => "PAGE:" + JSON.stringify({ page: location.href, ...page }))
+    }
     if (pull) {
         // Grabbit asks what is new since the last time, and gets the answer when there is something.
         let news = { number: 0 }, wake = () => {}
@@ -2317,6 +2522,14 @@ function grabbitStill(answers, link) {
 function grabbitShowing(frames) {
     const found = frames.map((video, at) => ({ ...video, at })).filter(video => video.size)
     return found.sort((a, b) => b.over - a.over || (a.over && b.depth - a.depth) || b.size - a.size)[0]?.at ?? -1
+}
+// Save All Pictures on Page: whether the browser may fetch a small copy that the page can't read, with the login it has. The
+// page says where it is, and has no business on the local network. Neither has Grabbit, see guard.py.
+function grabbitMayFetch(link) {
+    try {
+        const { protocol, hostname } = new URL(link)
+        return protocol === "https:" && /\.[^.]*[a-z][^.]*\.?$/i.test(hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa)\.?$/i.test(hostname)
+    } catch (e) { return false }
 }
 // There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
 // page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
@@ -2466,6 +2679,50 @@ if (pull) {
         if (tab) await everywhere(tab, bye, pull)
     })])
     await look()
+} else if (shelfPage) {
+    // The window to pick from is open. This runs in a session of its own that stays open as long, and Grabbit asks with
+    // shelf([[what, about], …]): see shelf() above. The answer is in a file in Aside's own folder for this session, since
+    // Aside cuts off what is long. Grabbit has read it before it asks again. See Sources/PageSource.swift.
+    const file = path.join(pwd, "grabbit-shelf.json"), is = page => location.href === page && Boolean(globalThis.grabbitShelf), there = page => location.href === page
+    const answers = (one, act) => Promise.race([one.evaluate(act, shelfPage), sleep(800)]).catch(() => false)
+    const open = []
+    let id = "", waiting = [], late = null, left = false
+    for (const { targetId } of (await listBrowserTabs()).filter(one => one.active).slice(0, 12)) try { open.push([await attachBrowserTab(targetId), targetId]) } catch (e) {}
+    for (const act of [is, there]) for (const one of open) if (!tab && await answers(one[0], act)) {
+        [tab, id] = one
+        if (act === there) await tab.evaluate(pick, { again: true })
+    }
+    // A picture from another site that the page can't read. The first time without the login, unless the page has shown it.
+    const fetched = async ({ link, src, loaded }) => {
+        let file = null
+        try {
+            const answer = grabbitMayFetch(src) && await fetch(src, { redirect: "error", credentials: loaded ? "include" : "omit", signal: AbortSignal.timeout(8000) })
+            if (answer?.ok && !(answer.headers.get("content-length") > 45e6)) file = { type: answer.headers.get("content-type") || "", bytes: Buffer.from(await answer.arrayBuffer()) }
+        } catch (e) {}
+        await tab.evaluate(([link, type, text]) => globalThis.grabbitShelf?.file(link, type, text), [link, file?.type ?? "", file?.bytes.toString("base64") ?? ""]).catch(() => null)
+    }
+    globalThis.shelf = async asked => {
+        waiting.push(...asked)
+        late ||= tab.evaluate(asked => {
+            if (!globalThis.grabbitShelf) return null  // Another page is open there now.
+            for (const [what, about] of asked) grabbitShelf[what](about)
+            return grabbitShelf.heard(200)
+        }, waiting.splice(0)).catch(() => null).then(told => ({ told }))
+        // One that is busy tells the next time. One that was closed may never do.
+        const answer = await Promise.race([late, sleep(2500)])
+        if (!answer && (await listBrowserTabs()).some(one => one.targetId === id)) return
+        late = null
+        for (const one of answer?.told ?? []) if (one.fetch) fetched(one.fetch)
+        const told = answer?.told ? answer.told.filter(one => !one.fetch) : [{ gone: true }]
+        if (!told.length || left) return
+        await fs.writeFile(file, JSON.stringify(told))
+        console.log("GRABBIT-SHELF:" + file)
+    }
+    globalThis.leave = async () => {
+        left = true
+        await Promise.all([Promise.race([tab?.evaluate(() => { globalThis.grabbitShelf?.leave() }), sleep(500)]).catch(() => null), fs.rm(file, { force: true }).catch(() => null)])
+    }
+    console.log(tab ? "GRABBIT-SHELF" : "GRABBIT-GONE")
 } else if (videoFrame) {
     // The page may be busy. The frames only get a moment, so that starts when it answers.
     const asked = Date.now()

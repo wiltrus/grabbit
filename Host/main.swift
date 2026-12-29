@@ -14,7 +14,15 @@
 //                                                                        fetch the file that grab was about
 //   extension → host → app    "no.wiltrus.grabbit.file" {id, link}
 //   app  → host → extension   "no.wiltrus.grabbit.askPictures" {id}     which pictures does the page have?
-//   extension → host → app    "no.wiltrus.grabbit.pictures" {id, links, title, page, focused, browser, error}
+//   extension → host → app    "no.wiltrus.grabbit.pictures" {id, links, title, page, focused, browser, error, host, sizes, more}
+//                                                                        sizes: the width and height of each, 0 when it
+//                                                                        isn't sure. more: the page goes on further down.
+//                                                                        An extension from before 1.0 has neither.
+//   app  → host → extension   "no.wiltrus.grabbit.askShelf" {id, host, what, links}   the window to pick from is open.
+//                                                                        what: small (copies of these), browse (go down
+//                                                                        the page), stop, or leave when it's closed
+//   extension → host → app    "no.wiltrus.grabbit.shelf" {id, host, browser, file}   an answer, as JSON in a file. See
+//                                                                        shelf() in capture.js and Sources/PageSource.swift
 //   app  → host               "no.wiltrus.grabbit.ping"                  are you there?
 //   host → app                "no.wiltrus.grabbit.pong"   {browser, extension}   the version of its code
 //   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
@@ -119,9 +127,13 @@ let written = "grabbit-link-", temporary = FileManager.default.temporaryDirector
 /// The link in a message from the extension, as the app gets it.
 func linkInfo(_ message: [String: Any]) -> [String: Any] {
     let link = message["link"] as? String ?? ""
-    guard link.utf8.count > 100_000 else { return ["link": link] }
+    return link.utf8.count > 100_000 ? inFile(Data(link.utf8)) ?? ["link": ""] : ["link": link]
+}
+
+/// The same for anything long, or that is nobody else's business: every program can hear a notification.
+func inFile(_ data: Data) -> [String: Any]? {
     let file = temporary.appendingPathComponent(written + UUID().uuidString)
-    do { try Data(link.utf8).write(to: file) } catch { return ["link": ""] }
+    do { try data.write(to: file) } catch { return nil }
     DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? FileManager.default.removeItem(at: file) }
     return ["file": file.path]
 }
@@ -168,6 +180,11 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.askFile"), object: nil, qu
 center.addObserver(forName: .init("no.wiltrus.grabbit.askPictures"), object: nil, queue: .main) { note in
     send(["type": "pictures", "id": note.userInfo?["id"] as? String ?? ""])
 }
+center.addObserver(forName: .init("no.wiltrus.grabbit.askShelf"), object: nil, queue: .main) { note in
+    let info = note.userInfo ?? [:]
+    guard info["host"] as? Int == Int(getpid()) else { return }
+    send(["type": "shelf", "id": info["id"] as? String ?? "", "what": info["what"] as? String ?? "", "links": info["links"] as? [String] ?? []])
+}
 center.addObserver(forName: .init("no.wiltrus.grabbit.ping"), object: nil, queue: .main) { _ in
     post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
 }
@@ -204,7 +221,13 @@ Thread.detachNewThread {
                 var info: [String: Any] = ["browser": browser, "links": message["links"] as? [String] ?? [],
                                            "focused": message["focused"] as? Bool ?? false]
                 for key in ["id", "page", "title", "error"] { info[key] = message[key] as? String ?? "" }
+                if let sizes = message["sizes"] as? [Int] {
+                    info.merge(["host": Int(getpid()), "sizes": sizes, "more": message["more"] as? Bool ?? false]) { $1 }
+                }
                 post("no.wiltrus.grabbit.pictures", info)
+            case "shelf":
+                guard let file = inFile(body) else { break }
+                post("no.wiltrus.grabbit.shelf", ["id": message["id"] as? String ?? "", "host": Int(getpid()), "browser": browser].merging(file) { $1 })
             default:
                 break
             }

@@ -441,11 +441,10 @@ test("the window with the keyboard says at once that it is looking", async () =>
     assert.deepEqual(JSON.parse(JSON.stringify(await ask(false))), [[["not-in-front", false, ""]], ""])
 })
 
-test("the page script for all pictures gives a list, the shortcut's gives one link", () => {
+test("the page script for all pictures gives a list, the shortcut's gives one link", async () => {
     const html = "<title>T</title><img src='/a.jpg' width=300><img src='/b.jpg' width=300>"
     const dom = new JSDOM(html, { url: "https://example.com/", runScripts: "outside-only" })
-    dom.window.eval(core + "\n" + sites + "\nwindow.__result = grabbitPictures(GRABBIT_SITES)")
-    assert.equal(dom.window.__result.links.length, 2)
+    assert.equal((await dom.window.eval(core + "\n" + sites + "\ngrabbitPictures(GRABBIT_SITES, 'a')")).links.length, 2)
     assert.equal(pick("https://example.com/", html), "")
 })
 

@@ -43,8 +43,9 @@ def core():
             "return answer\n}\n"
             + part(text, "inside")
             # Save All Pictures on Page. A function of its own, so the shortcut can never end up here.
-            + "function grabbitPictures(SITES) {\n" + part(text, "core")
-            + "    return resolve(SITES, location, document, null, true)\n}\n"
+            + "function grabbitPictures(SITES, id) {\n" + part(text, "core") + part(text, "shelf")
+            + "const ext = globalThis.browser ?? globalThis.chrome\n"
+            "return shelf(SITES, id, (shelf) => { try { ext.runtime.sendMessage({ shelf: { id, ...shelf } }).catch(() => {}) } catch {} })\n}\n"
             # While the rabbit is out of the menu bar. Stays in the page until it's back, and tells what it is over.
             + "function grabbitFollow(SITES, id) {\n" + part(text, "core") + part(text, "follow")
             + "const ext = globalThis.browser ?? globalThis.chrome\n"

@@ -224,17 +224,20 @@ enum BrowserBridge {
 
     /// The link in an answer. A long one is written down in a file, see Host/main.swift.
     static func link(in info: [AnyHashable: Any]) -> String? {
-        var link = info["link"] as? String
-        if let path = info["file"] as? String {
-            let file = URL(fileURLWithPath: path).standardizedFileURL
-            // Only what grabbit-host makes, and never a file somewhere else.
-            guard file.lastPathComponent.hasPrefix("grabbit-link-"),
-                  file.deletingLastPathComponent().resolvingSymlinksInPath()
-                    == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() else { return nil }
-            link = try? String(contentsOf: file, encoding: .utf8)
-            try? FileManager.default.removeItem(at: file)
-        }
+        let link = info["file"] == nil ? info["link"] as? String : written(in: info)
         return link.flatMap { $0.hasPrefix("https://") || $0.hasPrefix(itself) ? $0 : nil }
+    }
+
+    /// What grabbit-host has written down in a file. Read once, and then it's gone.
+    static func written(in info: [AnyHashable: Any]) -> String? {
+        guard let path = info["file"] as? String else { return nil }
+        let file = URL(fileURLWithPath: path).standardizedFileURL
+        // Only what grabbit-host makes, and never a file somewhere else.
+        guard file.lastPathComponent.hasPrefix("grabbit-link-"),
+              file.deletingLastPathComponent().resolvingSymlinksInPath()
+                == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try? String(contentsOf: file, encoding: .utf8)
     }
 
     private static func answer(_ id: String, _ outcome: Outcome) {
@@ -336,8 +339,10 @@ enum BrowserBridge {
         let title: String
         let pictures: [ShelfPicture]
         var links: [String] { pictures.map(\.entry) }
-        /// Where the small copies and the rest of the page come from.
+        /// Where the small copies and the rest of the page come from. nil with an extension from before 1.0.
         var source: ShelfSource?
+        /// Whether the page goes on further down. nil from capture.js or an extension that didn't say.
+        private(set) var more: Bool?
 
         init(address: String, title: String, pictures: [ShelfPicture]) {
             self.address = address
@@ -345,8 +350,8 @@ enum BrowserBridge {
             self.pictures = pictures.filter { $0.entry.hasPrefix("https://") }
         }
 
-        init(address: String, title: String, links: [String]) {
-            self.init(address: address, title: title, pictures: links.map { ShelfPicture(entry: $0) })
+        init(address: String, title: String, links: [String], sizes: [[Int]] = []) {
+            self.init(address: address, title: title, pictures: ShelfPicture.list(links, sizes))
         }
 
         /// From what capture.js printed in Aside.
@@ -355,7 +360,8 @@ enum BrowserBridge {
                   let json = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(13).utf8)) as? [String: Any]
             else { return nil }
             self.init(address: json["page"] as? String ?? "", title: json["title"] as? String ?? "",
-                      links: json["links"] as? [String] ?? [])
+                      links: json["links"] as? [String] ?? [], sizes: json["sizes"] as? [[Int]] ?? [])
+            more = json["more"] as? Bool
         }
     }
     enum PageOutcome { case page(Page), unreadable, hidden, noAnswer, busy }
@@ -383,7 +389,13 @@ enum BrowserBridge {
             if error == notInFront { hidden = true; return }
             if error == noAccess { return finish(.noAnswer) }
             if !error.isEmpty { return finish(.unreadable) }
-            finish(.page(Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [])))
+            let flat = info["sizes"] as? [Int] ?? [], sizes = stride(from: 0, to: flat.count - 1, by: 2).map { [flat[$0], flat[$0 + 1]] }
+            var page = Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [], sizes: sizes)
+            // Not one that comes when nobody waits any more.
+            if token != nil, let host = info["host"] as? Int, let more = info["more"] as? Bool {
+                page.source = source(page.pictures, more: more, id: id, host: host)
+            }
+            finish(.page(page))
         }
         // A long page takes a moment to go through. Before the question, as in grab().
         wait(for: bundleID, atMost: 8) {

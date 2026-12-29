@@ -213,6 +213,7 @@ async function onHostMessage(message) {
     // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.
     if (message.type === "reload") return ext.runtime.reload()
     if (message.type === "pictures") return pictures(message.id)
+    if (message.type === "shelf") return onShelf(message)
     if (message.type === "file") return file(message)
     if (message.type === "pull") return pullOut(message.id)
     if (message.type === "place") return putDown(message)
@@ -350,6 +351,7 @@ ext.tabs.onActivated.addListener(async ({ tabId }) => {
 // Or it was loaded again.
 ext.tabs.onUpdated.addListener(async (tabId, change, tab) => {
     const now = stillOut()
+    if (shelf?.tab === tabId && change.status) stillThere(shelf)
     if (!now || !change.status || !(tab.active || (await sharing(tab)).some((one) => one.active))) return
     now.tabs.delete(tabId)
     now.shut.delete(tabId)
@@ -488,17 +490,62 @@ async function pictures(id) {
                 target: { tabId: tab.id },
                 injectImmediately,
                 func: grabbitPictures,
-                args: [GRABBIT_SITES],
+                args: [GRABBIT_SITES, id],
             })
             // Every picture, once the page has loaded. One that takes too long gives what it has.
             const [frame] = await within(2500, look(false)) ?? await look(true)
-            reply.links = frame?.result?.links ?? []
-            reply.title = (frame?.result?.title ?? "").slice(0, 300)
+            const found = frame?.result
+            reply.links = found?.links ?? []
+            reply.title = (found?.title ?? "").slice(0, 300)
+            if (found?.sizes) {
+                Object.assign(reply, { sizes: found.sizes.flat(), more: found.more })
+                shelf = { id, tab: tab.id }
+            }
         }
     } catch (e) {
         reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
     }
     port?.postMessage(reply)
+}
+
+// The window to pick from is open, for that page. It wants small copies of the pictures, and the ones further down. See
+// shelf() in capture.js, which stays in the page until the window is closed. what: small, browse, stop or leave.
+let shelf = null
+async function onShelf({ id, what, links }) {
+    const now = shelf?.id === id ? shelf : null
+    if (what === "leave") shelf = now ? null : shelf
+    if (!now) return what === "leave" || port?.postMessage({ type: "shelf", id, gone: true })
+    const there = await onPage(now, (id, what, links) => {
+        if (globalThis.grabbitShelf?.id !== id) return null
+        const done = grabbitShelf[what](links)
+        return what === "browse" ? done.then(() => true) : true
+    }, [id, what, links ?? null])
+    // Someone closed the page, or opened another one there.
+    if (!there && what !== "leave") port?.postMessage({ type: "shelf", id, gone: true })
+}
+// The browser can keep the page as it was, for when someone goes back, and then it never answers.
+async function stillThere(now) {
+    if (!await onPage(now, (id) => globalThis.grabbitShelf?.id === id, [now.id]) && shelf === now) port?.postMessage({ type: "shelf", id: now.id, gone: true })
+}
+function onPage({ tab }, func, args) {
+    return ext.scripting.executeScript({ target: { tabId: tab }, injectImmediately: true, func, args }).then(([frame]) => frame?.result, () => null)
+}
+// What the page tells. One it can't read itself is fetched here, and goes back to be made small. The login goes along only
+// to where the page has shown that picture from, and never on to another address: a site could send it anywhere.
+async function heardShelf({ id, fetch: wanted, ...told }, tab) {
+    const now = shelf
+    if (!now || now.id !== id || now.tab !== tab?.id) return
+    if (!wanted) return port?.postMessage({ type: "shelf", id, ...told })
+    const { link, src, loaded } = wanted
+    let type = "", text = ""
+    try {
+        const answer = grabbitMayFetch(src) && await fetch(src, { cache: "force-cache", redirect: "error", credentials: loaded ? "include" : "omit", signal: AbortSignal.timeout(8000) })
+        if (answer?.ok && !(answer.headers.get("content-length") > MOST)) {
+            const bytes = new Uint8Array(await answer.arrayBuffer())
+            if (bytes.length < MOST) [type, text] = [answer.headers.get("content-type") || "", inBase64(bytes)]
+        }
+    } catch {}
+    onPage(now, (id, ...file) => { if (globalThis.grabbitShelf?.id === id) grabbitShelf.file(...file) }, [id, link, type, text])
 }
 
 ext.runtime.onStartup.addListener(connect)
@@ -507,6 +554,7 @@ ext.permissions.onAdded?.addListener(showAccess)
 ext.permissions.onRemoved?.addListener(showAccess)
 ext.runtime.onMessage.addListener((message, sender, send) => {
     if (message?.pull) hear(message.pull, sender.tab)
+    if (message?.shelf) heardShelf(message.shelf, sender.tab)
     if (message === "status") send(state)
     if (message === "reconnect") { retryDelay = 1000; connect(); send(state) }
 })
