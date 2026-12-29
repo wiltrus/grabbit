@@ -4307,6 +4307,8 @@ def download(post):
                 errors.append(err)
                 # What had come of a post is kept, as when the rest of it fails.
                 if sub != "g" or not any(p.suffix.lower() in wanted and p.stat().st_size for p in (Path(tmp) / "g").glob(SHOWN)):
+                    if not ROOT.is_dir():  # Taken out. A downloader can then wait for it instead of giving up.
+                        return result(False, NO_FOLDER, reason="folder", **about)
                     reason, message = explain(errors, missing)
                     if reason != "ratelimit":  # The site asked for a pause, and gallery-dl would wait for as long as that.
                         reason, message = "timeout", SILENT

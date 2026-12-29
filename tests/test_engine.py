@@ -489,6 +489,14 @@ class Results(unittest.TestCase):
                 folder.mkdir()
                 self.assertEqual(save.save_post("https://example.com/film.mp4")["reason"], "failed")
 
+    def test_a_drive_that_was_pulled_out_while_the_downloader_waits(self):
+        """curl on an exFAT drive goes on without a word. Grabbit said that the connection was at fault."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "IDLE_SECONDS", 0.5):
+            folder = Path(tmp) / "drive"
+            folder.mkdir()
+            self.assertEqual(self.shell(("exec sleep 20", "f"), folder=folder)[0]["reason"], "timeout")
+            self.assertEqual(self.shell((f"rm -r '{folder}'; exec sleep 20", "f"), folder=folder)[0]["reason"], "folder")
+
     def test_curl_that_cannot_write_says_so(self):
         """On a full exFAT drive it only finds out as it closes the file, and then prints nothing."""
         full = subprocess.CompletedProcess([], 23)
