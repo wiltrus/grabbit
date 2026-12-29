@@ -258,6 +258,8 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
+settings.room = 2000  // This Mac's own screen can be too small for all of it.
+settings.refresh()
 let whole = settings.window!.contentView!.frame.height
 settings.room = 560
 settings.refresh()
@@ -265,9 +267,11 @@ check(whole > 700 && settings.window!.contentView!.frame.height == 560, "Setting
 let paper = (settings.window!.contentView as? NSScrollView)?.documentView
 check(paper?.visibleRect.minY == 0 && paper?.frame.height == whole, "begins at the top, and the rest can be scrolled to")
 snap(settings.window!, "settings-small")
-settings.room = nil
+settings.room = 2000
 settings.refresh()
 check(settings.window!.contentView!.frame.height == whole, "and is all there again on a larger one")
+settings.room = nil
+settings.refresh()
 func toggle(_ label: String, in view: NSView?) -> NSSwitch? {
     (view as? NSSwitch).flatMap { $0.accessibilityLabel() == label ? $0 : nil } ?? view?.subviews.lazy.compactMap { toggle(label, in: $0) }.first
 }
