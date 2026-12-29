@@ -367,11 +367,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         stopRecording()
-        let config = Config.shared
-        if !config.setupDone {
-            config.setupDone = true
-            config.save()
-        }
     }
 
     // MARK: Actions

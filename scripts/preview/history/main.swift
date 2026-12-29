@@ -685,6 +685,14 @@ do {
     wait(0.2)
     check(!config.setupDone && logins == before, "whoever restarts the Mac in the middle of the welcome sees it again")
     welcome.quitting = false
+    welcome.prepare(history: empty)
+    settings.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+    check(!config.setupDone, "also when they have had a look in Settings meanwhile")
+    welcome.quitting = true
+    welcome.window?.close()
+    wait(0.2)
+    welcome.quitting = false
+    welcome.quitting = false
     welcome.loginWait = 1.5
     welcome.prepare(history: empty)
     for _ in 0..<2 { welcome.goNext() }
