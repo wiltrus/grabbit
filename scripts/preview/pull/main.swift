@@ -100,4 +100,22 @@ check(pull.heist.carries, "and the rabbit runs off with the picture, also when t
 wait(5) { pull.clock == nil }
 check(pull.clock == nil && pull.heist.act == .home, "nothing runs when it's home")
 
+// An app can have a window over everything that can't be seen. The page under it is asked all the same.
+Fake.windows.insert((3, "com.example.draws", CGRect(x: 0, y: 0, width: 1500, height: 1000)), at: 0)
+pullDown(to: 400, 450)
+check(asked == 2, "a browser under a window that floats over everything is asked too")
+sight(400, 450, dropped: true)
+wait(0.02)
+letGo(taken: true)
+wait(1) { links == 2 }
+check(links == 2 && lost == 0, "and it's taken from there")
+wait(5) { pull.clock == nil }
+
+// But not one behind an ordinary window.
+Fake.windows[0].layer = 0
+pullDown(to: 400, 450)
+check(asked == 2, "the pages behind another window are left alone")
+letGo(taken: false)
+wait(5) { lost == 1 }
+check(lost == 1, "and nothing is taken from them")
 tokens.removeAll()

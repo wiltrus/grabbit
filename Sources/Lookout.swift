@@ -88,11 +88,12 @@ final class Lookout {
         return layers.contains { 24...25 ~= $0 } || !layers.contains { 0..<20 ~= $0 }
     }
 
-    /// The browsers someone could let the rabbit go in: those with a window that isn't covered.
+    /// The browsers someone could let the rabbit go in: those with a window that isn't covered. One that floats over the
+    /// others doesn't count: an app can have it over everything, and it can't be seen.
     private var browsers: Set<String> {
         var found: Set<String> = []
         for (n, window) in windows.enumerated() where window.app == Lookout.aside || BrowserBridge.browser(window.app) != nil {
-            if !windows[..<n].contains(where: { $0.frame.contains(window.frame) }) { found.insert(window.app) }
+            if !windows[..<n].contains(where: { !$0.floats && $0.frame.contains(window.frame) }) { found.insert(window.app) }
         }
         return found
     }
