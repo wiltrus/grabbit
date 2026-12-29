@@ -1649,6 +1649,8 @@ const pick = asked => {
                 return own && (others[0].naturalWidth || Infinity) > wide * 2 && own.width >= LEAST && bestImage(others[0]) && (!box.width
                     || own.left < x && x < own.left + own.width && own.top < y && y < own.top + own.height)
             }
+            const coversAll = ({ backgroundSize, width, height }) => /cover/.test(backgroundSize)
+                && ![width, height].some(side => /px$/.test(side) && parseFloat(side) > 0 && parseFloat(side) < LEAST)
             const look = root => {
                 for (const e of root.querySelectorAll("*")) {
                     const within = shadowOf(e)
@@ -1669,7 +1671,8 @@ const pick = asked => {
                         const box = e.getBoundingClientRect ? e.getBoundingClientRect() : {}
                         if (box.width && Math.min(box.width, box.height) < LEAST) continue
                         // One that is hidden has no box. The page's own style says so of a menu or a button, and of a slide it's in the element.
-                        if (!box.width && e.checkVisibility && !e.style?.backgroundImage) continue
+                        // Many pages have that in their own style as well. Then it covers all of the slide, however large that is.
+                        if (!box.width && e.checkVisibility && !e.style?.backgroundImage && !coversAll(styleOf(e))) continue
                         const found = backgroundOf(e)
                         if (found) add(found, "", e)
                     }

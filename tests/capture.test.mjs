@@ -1231,6 +1231,15 @@ test("The whole page: what a hidden button or menu has behind it is an icon, and
     assert.deepEqual(all(), ["https://example.com/cart.png", "https://example.com/slide-2.jpg"])
 })
 
+test("The whole page: a slide that waits is a picture also when the page's own style says which", () => {
+    // WordPress pages made with Divi have it so, and hide all the slides but one.
+    const { window } = new JSDOM(`<style>.slide { background-size: cover } .two { background-image: url(/two.jpg) } .three { background-image: url(/three.jpg); height: 0 }
+        .flag { background-image: url(/flag.png); width: 24px; height: 16px } .arrow { background-image: url(/arrow.png); background-size: contain }</style>
+        <div class="slide two"></div><div class="slide three"></div><div class="slide flag"></div><div class=arrow></div>`, { url: "https://example.com/" })
+    window.Element.prototype.checkVisibility = () => false
+    assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["https://example.com/two.jpg", "https://example.com/three.jpg"])
+})
+
 test("The whole page: the tiny copy that waits under a picture isn't one more", () => {
     // Rijksmuseum has one 40 dots wide, stretched, and hides it when the real one has come.
     const { window } = new JSDOM(`<div><picture id=a class=hidden><img src="/a-40.webp"></picture><picture><img id=big src="/a-640.webp"></picture></div>
