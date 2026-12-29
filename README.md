@@ -32,7 +32,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **All pictures on a page**, from the menu.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
 
-Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://github.com/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.
+Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://codeberg.org/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.
 
 ## How to
 

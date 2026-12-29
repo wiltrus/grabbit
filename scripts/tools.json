@@ -34,7 +34,7 @@
   "gallery-dl": {
     "version": "1.32.22",
     "license": "GPL-2.0-only",
-    "source": "https://github.com/mikf/gallery-dl",
+    "source": "https://codeberg.org/mikf/gallery-dl",
     "sha256": "f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655",
     "extras": {
       "requests==2.34.2": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
