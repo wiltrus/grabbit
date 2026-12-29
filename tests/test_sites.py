@@ -678,6 +678,9 @@ class Links(unittest.TestCase):
         for text in ("Se «https://example.com/a.jpg».", "“https://example.com/a.jpg”", "„https://example.com/a.jpg“", "‘https://example.com/a.jpg’", "https://example.com/a.jpg…"):
             self.assertEqual(self.link(text), "https://example.com/a.jpg", text)
         self.assertEqual(self.link("https://en.wikipedia.org/wiki/Jeopardy!"), "https://en.wikipedia.org/wiki/Jeopardy!")
+        for own in ("https://example.com/«a»", "https://example.com/?q=“a”"):  # Opened in the link, and closed there.
+            for text in (own, own + ".", f"«{own}»", f"“{own}”"):
+                self.assertEqual(self.link(text), own, text)
         # A bracket that belongs to the link stays.
         wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)"
         self.assertEqual(self.link(wiki), wiki)
