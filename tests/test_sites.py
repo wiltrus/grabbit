@@ -1011,6 +1011,11 @@ class MoreSites(unittest.TestCase):
         self.assertEqual(save.larger(photo + "M/a-M.jpg")[-1], photo + "L/a-L.jpg")
         self.assertEqual(save.larger(photo + "O/a-O.jpg"), [])
 
+    def test_larger_cargo(self):
+        self.assertEqual(save.larger("https://freight.cargo.site/w/1250/i/Z1899185232/a.png"), ["https://freight.cargo.site/t/original/i/Z1899185232/a.png"])
+        self.assertEqual(save.larger("https://freight.cargo.site/w/1000/q/75/i/c989a5/a.jpg"), ["https://freight.cargo.site/t/original/i/c989a5/a.jpg"])
+        self.assertEqual(save.larger("https://freight.cargo.site/t/original/i/Z1899185232/a.png"), [])
+
     def test_larger_wikimedia(self):
         name = "Earthrise_-_Apollo_8_%289460163430%29.jpg"
         original = "https://upload.wikimedia.org/wikipedia/commons/3/30/" + name
