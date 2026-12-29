@@ -359,9 +359,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     private func hello() -> NSStackView {
-        // Safari doesn't say what the pointer is on, and with no other browser there is nothing to set up.
+        // Safari doesn't say what the pointer is on, also when there's another browser to set up.
         column("Meet Grabbit",
-               (browsers.isEmpty && !points ? "Open a post or video in \(place)" : "Point at a picture or video in your browser") + "\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
+               ((browsers.isEmpty || usesSafari) && !points ? "Open a post or video in \(place)" : "Point at a picture or video in your browser") + "\nand press \(Onboarding.spoken(Config.shared.shortcut)), or pull the rabbit\n" +
                "down from the menu bar and drop it there.\nIt runs off with the original.", big: true)
     }
 
@@ -524,7 +524,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     /// The first press there makes macOS ask, in words that sound like more than it is.
-    private var safari: Bool { place == "Safari" || BrowserBridge.browser(usual() ?? "com.apple.Safari")?.family == .safari }
+    private var safari: Bool { place == "Safari" || usesSafari }
+
+    private var usesSafari: Bool { BrowserBridge.browser(usual() ?? "com.apple.Safari")?.family == .safari }
 
     private func showHint() {
         hint.stringValue = points ? "Or pull the rabbit down from the menu bar at the top of your screen, and drop it on the picture or video."

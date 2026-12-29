@@ -527,8 +527,18 @@ welcome.prepare(history: first)
 welcome.window?.close()
 wait(0.2)
 check(logins == 1, "closing it before being asked doesn't start Grabbit at login")
-welcome.browsersToSetUp = { [] }
+// Safari is the usual browser, and Chrome is there too, not set up.
+connect([])
+welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome)] }
 welcome.usual = { "com.apple.Safari" }
+welcome.prepare(history: first)
+check(shows("Open a post or video in your browser\nand press", in: welcome.window!.contentView), "with Safari as the usual browser, the welcome says to open something first, also with Chrome there")
+snap(welcome.window!, "welcome-1-hello-safari-and-chrome")
+for _ in 0..<3 { welcome.goNext() }
+check(shows("Open a post or video in your browser and press", in: welcome.window!.contentView), "just like the last step")
+welcome.window?.close()
+wait(0.2)
+welcome.browsersToSetUp = { [] }
 welcome.prepare(history: first)
 check(welcome.steps == [.hello, .folder, .grab], "three steps when Safari is the only browser")
 check(shows("Open a post or video in your browser\nand press", in: welcome.window!.contentView), "and no word about pointing, which Safari doesn't tell about")
