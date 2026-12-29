@@ -2241,7 +2241,8 @@ class WhatCame(unittest.TestCase):
             with self.subTest(link=link, mode=mode, code=code):
                 answer = ask(link, mode, code)
                 self.assertEqual((answer["reason"], "opy the picture" in answer["message"], "Try again" in answer["message"]), ("refused", False, True), answer["message"])
-        for link in ("https://files.example/photo.jpg" + page, "https://films.example/story"):  # The last one can be either.
+        for link in ("https://files.example/photo.jpg" + page, "https://www.tiktok.com/@nasa/photo/7720719284049022221",
+                     "https://films.example/story"):  # The last one can be either.
             self.assertIn("Copy the picture", ask(link)["message"])
 
     def test_what_ytdlp_says(self):

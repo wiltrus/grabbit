@@ -4563,7 +4563,7 @@ def download(post):
                                       "choose Save from Clipboard.")
     # A browser can copy a picture, and not a video. What helps there is a newer yt-dlp, when it isn't over by itself.
     if reason == "refused" and (post.get("only_sound") or post.get("kind") in ("video", "audio") or post.get("length")
-                                or post["site"].get("key") in ("YT", "VM", "TikTok", "NRK")):
+                                or post["site"].get("key") in ("YT", "VM", "TikTok", "NRK") and post.get("methods") != ["gallery"]):
         message = TURNED_AWAY + " If that doesn't help, click Update next to Download tools in Grabbit's settings."
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
