@@ -417,7 +417,12 @@ final class Updater: NSObject {
         while true {
             try await whenFree()
             guard quietly else { return }
-            let latest = try? await UpdateFiles.latest()
+            let latest: UpdateFiles.Release?
+            do { latest = try await UpdateFiles.latest() } catch {
+                // No answer isn't a no. A Mac that just woke up has no network yet.
+                for _ in 0..<60 where quietly { try await Task.sleep(nanoseconds: pause) }
+                continue
+            }
             if quietly && latest?.version != version { throw CancellationError() }
             // Someone can have come back while GitHub answered.
             if quietly && unseen && !busy() { return }

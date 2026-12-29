@@ -180,6 +180,17 @@ def pulled_back_late(c):
     yield "one that is pulled back by then is never put in place", c.version == "1.0" and c.running and not c.rests
 
 
+def no_answer(c):
+    c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    c.offline = True
+    time.sleep(1)
+    (c.place / "at-the-mac").unlink()
+    time.sleep(4)
+    yield "nothing is put in place while GitHub can't be asked", c.version == "1.0" and c.running
+    c.offline = False
+    yield "but when it answers again", c.wait(updated)
+
+
 def slow(c):
     yield "one that takes its time to start is let be", c.wait(updated, 60)
     yield "and the old one isn't opened again", c.log.count("1.0 started") == 1
@@ -224,6 +235,7 @@ CASES = [
     (dict(name="someone is there", files=["at-the-mac"]), waits),
     (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
     (dict(name="pulled back late"), pulled_back_late),
+    (dict(name="no answer", files=["at-the-mac"]), no_answer),
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     (dict(name="another certificate", signer="theirs"), refused),
