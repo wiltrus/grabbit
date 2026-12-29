@@ -22,7 +22,7 @@ ICON = ROOT / "assets" / "icon-1024.png"
 # Firefox knows the extension by this id. Sources/BrowserBridge.swift allows it in the host manifest.
 GECKO_ID = "grabbit@wiltrus.no"
 # Firefox 128 is the oldest release that keeps an MV3 background page alive reliably while the
-# connection to grabbit-host is open, and the current ESR.
+# connection to grabbit-host is open. Before 153, or a little earlier, the rabbit comes back with a blank card there.
 FIREFOX_MIN = "128.0"
 
 
