@@ -293,6 +293,11 @@ func shows(_ text: String, in view: NSView?) -> Bool {
 func spoken(_ title: String) -> String? { button(title, in: settings.window!.contentView)?.accessibilityLabel() }
 check(spoken("⌃⌥S") == "Shortcut: Control-Option-S" && spoken("Choose…") == "Choose the folder to save to" && spoken("Set Up…") == "Set up a browser",
       "VoiceOver says what the buttons in Settings are for")
+var heard: [String] = []
+(settings.announce, settings.tryShortcut) = ({ heard.append($0) }, { _ in "Another app has it." })
+settings.apply(.standard)
+check(heard == ["Another app has it."] && shows("Another app has it.", in: settings.window!.contentView), "and why new keys can't be used")
+settings.tryShortcut = { _ in nil }
 settings.notificationsBlocked = { $0(true) }
 settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()

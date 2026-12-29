@@ -12,6 +12,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var onUpdateTools: (@escaping () -> Void) -> Void = { $0() }
     /// Tries to register a shortcut. Returns an error text, or nil if it worked.
     var tryShortcut: (Shortcut) -> String? = { _ in nil }
+    /// Has VoiceOver read what comes up below the button.
+    var announce: (String) -> Void = {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     /// Runs the tool check. Calls back with the results.
     var runDoctor: (@escaping ([[String: Any]]) -> Void) -> Void = { $0([]) }
 
@@ -384,18 +389,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 self.apply(shortcut)
             } else {
                 self.shortcutNote.stringValue = "Use ⌃, ⌥ or ⌘ together with a key."
+                self.announce(self.shortcutNote.stringValue)
                 NSSound.beep()
             }
             return nil
         }
     }
 
-    private func apply(_ shortcut: Shortcut) {
+    func apply(_ shortcut: Shortcut) {
         stopRecording()
         if let error = tryShortcut(shortcut) {
             refresh()
             shortcutNote.stringValue = error
             shortcutNote.textColor = .systemRed
+            announce(error)
             fit()
             return
         }
