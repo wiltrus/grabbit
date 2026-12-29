@@ -67,9 +67,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ("Arc", "arc", "Arc/User Data"), ("Dia", "dia", "Dia/User Data"), ("Comet", "comet", "Comet"),
         ]
         let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        /// Chrome and its relatives call the first profile Default and the next ones Profile 1, 2 and so on. Any of them can be deleted.
+        func exists(_ folder: URL) -> Bool {
+            if FileManager.default.fileExists(atPath: folder.path) { return true }
+            guard folder.lastPathComponent == "Default" else { return false }
+            let others = try? FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path)
+            return others?.contains { $0.hasPrefix("Profile ") } ?? false
+        }
         cookieChoices = [("Off", "")] + all.filter { _, value, folder in
             folder.isEmpty || value == Config.shared.cookiesFrom
-                || FileManager.default.fileExists(atPath: support.appendingPathComponent(folder).path)
+                || exists(support.appendingPathComponent(folder))
         }.map { ($0.0, $0.1) }
         guard cookiesPopup.itemTitles != cookieChoices.map(\.title) else { return }
         cookiesPopup.removeAllItems()

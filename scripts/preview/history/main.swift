@@ -306,6 +306,12 @@ do {
     try? FileManager.default.createDirectory(at: support.appendingPathComponent("Firefox/Profiles"), withIntermediateDirectories: true)
     settings.refresh()
     check(before == ["Off", "Safari"] && logins(in: settings.window!.contentView) == ["Off", "Safari", "Firefox"], "Use login has a browser that came after Grabbit was opened")
+    // Opera's setup makes a folder for Chrome, also without Chrome.
+    for path in ["Google/Chrome/NativeMessagingHosts", "Microsoft Edge/Profile 2"] {
+        try? FileManager.default.createDirectory(at: support.appendingPathComponent(path), withIntermediateDirectories: true)
+    }
+    settings.refresh()
+    check(logins(in: settings.window!.contentView) == ["Off", "Safari", "Firefox", "Edge"], "and one where the first profile is deleted, but not one that isn't there")
 }
 func toggle(_ label: String, in view: NSView?) -> NSSwitch? {
     (view as? NSSwitch).flatMap { $0.accessibilityLabel() == label ? $0 : nil } ?? view?.subviews.lazy.compactMap { toggle(label, in: $0) }.first
