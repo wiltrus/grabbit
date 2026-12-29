@@ -1153,11 +1153,15 @@ const pick = asked => {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            const all = stack(...spotIn(box))
+            const spot = spotIn(box), all = stack(...spot)
+            // Where the rabbit was let go, a smaller one counts as well, when it can be seen through all that lies on it.
+            const exact = task?.at && spot[0] === task.at.x && spot[1] === task.at.y
+            const clear = e => all.slice(0, all.indexOf(e)).every(on => on.contains(e) || /^(?:IMG|VIDEO)$/.test(on.tagName)
+                || (style => CLEAR.test(style.backgroundColor) && !/url\(/.test(style.backgroundImage))(document.defaultView.getComputedStyle(on)))
             return beneath(element, all, all.filter(e => {
                 if (!/^(?:IMG|VIDEO|IFRAME|image)$/.test(e.tagName) || !isShowing(e) || barOver(e, element)) return false
                 const own = e.getBoundingClientRect()
-                return own.width * own.height * 2 >= box.width * box.height
+                return own.width * own.height * 2 >= box.width * box.height || exact && Math.min(own.width, own.height) >= LEAST && clear(e)
             }))
         }
 

@@ -209,6 +209,27 @@ test("Any site: a background shown until the picture has loaded is not the pictu
     assert.equal(page.at("heading"), "https://example.com/hero.jpg" + FROM)
 })
 
+test("The rabbit: a picture under a clear layer that is much larger, where it was let go", () => {
+    // Snøhetta has buttons over a row of pictures, and daofor.design a wide line of words over a small picture on a large one.
+    const html = `<div><img id=wall src="/wall.jpg"><img id=small src="/small.jpg"><img id=logo src="/logo.png"></div><div id=layer></div>`
+    const at = (x, y, clear = true) => {
+        const { dom } = placed(html, { layer: [0, 0, 1400, 800], wall: [0, 0, 1400, 900], small: [400, 200, 300, 200], logo: [900, 200, 120, 60] })
+        const { window } = dom, { document } = window, layer = document.getElementById("layer")
+        layer.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1400, bottom: 800, width: 1400, height: 800 })
+        if (!clear) layer.style.backgroundColor = "rgb(255, 255, 255)"
+        document.elementsFromPoint = (x, y) => ["layer", "logo", "small", "wall"].map(id => document.getElementById(id)).filter(e => {
+            const r = e.getBoundingClientRect()
+            return r.left <= x && x < r.left + r.width && r.top <= y && y < r.top + r.height
+        })
+        return resolve(sites, window.location, document, layer, x && { at: { x, y } }).split("#")[0].split("/").pop()
+    }
+    assert.equal(at(450, 250), "small.jpg")
+    assert.equal(at(100, 250), "wall.jpg")
+    assert.equal(at(950, 220), "wall.jpg")  // A logo on a large picture isn't what was meant.
+    assert.equal(at(450, 250, false), "wall.jpg")  // Nobody can see it there.
+    assert.equal(at(), "wall.jpg")  // With the keys, only the browser knows where on the layer the pointer is.
+})
+
 test("Any site: an empty picture in front of the real one is not the picture", () => {
     const empty = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'></svg>"
     const page = placed(["/dot.gif", "data:image/svg+xml," + encodeURIComponent(empty), "data:image/svg+xml;base64," + btoa(empty), "/faded.jpg"]
