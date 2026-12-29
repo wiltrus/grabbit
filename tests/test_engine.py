@@ -1481,6 +1481,18 @@ class PageAgain(unittest.TestCase):
                         said = save.probe(saved)
                         self.assertNotRegex(said, r"bt709/bt709|\(pc, gbr/unknown/bt709|/bt709,")
 
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_film_with_points_that_are_not_square(self):
+        """Old television and DV. The browser shows it wide, and says that it is 1024 × 576."""
+        with tempfile.TemporaryDirectory() as tmp:
+            film = Path(tmp, "film.mp4")
+            for size, points, shown in (("720x576", "64/45", (1024, 576)), ("720x480", "8/9", (720, 540)), ("320x240", "1", (320, 240)), ("320x240", "0", (320, 240))):
+                with self.subTest(size=size, points=points):
+                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s={size}:r=25:d=1", "-vf", f"setsar={points}",
+                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(film)], check=True)
+                    _, saved = self.shown(film, 0.5)
+                    self.assertEqual(tuple(save.picture_sizes([saved])[saved]), shown)
+
     def shown(self, film, at):
         """What Save Video Frame gives from this film, on another site: one of its dots, and the file."""
         real, folder = save.run_download, Path(tempfile.mkdtemp(dir=film.parent))
