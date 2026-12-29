@@ -138,7 +138,10 @@ class Case:
         for image in plistlib.loads(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True).stdout)["images"]:
             volumes = [e["mount-point"] for e in image["system-entities"] if "mount-point" in e]
             ours = any(self.id == plistlib.loads(p.read_bytes())["CFBundleIdentifier"] for v in volumes for p in Path(v).glob("Grabbit.app/Contents/Info.plist"))
-            if ours or image["image-path"].startswith(f"{self.place}/"):
+            path = Path(image["image-path"])
+            # Stopped halfway, one can be open with nothing to see in it, and its file gone.
+            lost = path.name.startswith("Grabbit-1.1-") and not path.exists()
+            if ours or lost or path.is_relative_to(self.place):
                 found.append((image["system-entities"][0]["dev-entry"], ours))
         return found
 
@@ -316,9 +319,9 @@ def asks(c):
 
 
 def leaves_early(c):
-    yield "it can be quit while the disk image is opened", c.wait(lambda c: c.log and c.rests and not c.running, pause=0.05)
+    yield "it can be quit while the disk image is opened", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked) and not c.running)
     time.sleep(5)
-    yield "and no disk is left behind", not any(seen for _, seen in c.disks)
+    yield "and no disk is left behind", c.wait(lambda c: not c.disks, 8)
     yield "nor anything put in place", c.version == "1.0"
 
 

@@ -139,7 +139,9 @@ enum UpdateFiles {
         let opening = opening, done = DispatchSemaphore(value: 0)
         // Not here: the main queue would go on meanwhile, and say that the update failed.
         DispatchQueue.global().async {
-            // Left to itself, the disk would be there a moment after Grabbit is gone.
+            // Left to itself, the disk would be there a moment after Grabbit is gone. Stopped halfway, hdiutil leaves one
+            // without a name, so it gets the second or two it needs.
+            for _ in 0..<50 where opening?.isRunning == true { Thread.sleep(forTimeInterval: 0.1) }
             if let opening, opening.isRunning { opening.terminate(); opening.waitUntilExit() }
             try? run(disk, ["detach", "-force", mounted.path], "Couldn't eject the disk image.")
             done.signal()
