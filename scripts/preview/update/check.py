@@ -310,6 +310,11 @@ def unreadable(c):
     yield "and it stays", c.version == "1.1" and c.running and c.log.count("started") == 2
 
 
+def asks(c):
+    yield "one that is up but not done starting is kept", c.wait(lambda c: c.version == "1.1" and c.running and not c.rests, 60)
+    yield "and the old one isn't opened again", c.wait(lambda c: "1.1 started" in c.log) and c.log.count("1.0 started") == 1
+
+
 def leaves_early(c):
     yield "it can be quit while the disk image is opened", c.wait(lambda c: c.log and c.rests and not c.running, pause=0.05)
     time.sleep(5)
@@ -331,6 +336,7 @@ CASES = [
     (dict(name="hurry and slow", files=["at-the-mac"], plan={"hurry": True}, new={"slow": 5}), hurried_slow),
     # ps writes some characters as something else, whatever the language.
     (dict(name="unreadable", folder="👨\u200d👩\u200d👧", new={"slow": 1.5}), unreadable),
+    (dict(name="asks something", new={"slow": 36}), asks),
     (dict(name="quits while it opens", plan={"leaves": True}, size=60), leaves_early),
     (dict(name="another certificate", signer="theirs"), refused),
     (dict(name="no certificate", signer="none"), refused),
@@ -360,11 +366,13 @@ for thread in threads:
     thread.start()
 for thread in threads:
     thread.join()
-for name, case in cases.items():
-    for text, ok in results[case.name]:
-        print("ok   " if ok else "FAILED", f"{case.name}: {text}")
+for name, result in results.items():
+    for text, ok in result:
+        print("ok   " if ok else "FAILED", f"{name}: {text}")
         failed += not ok
-    if not all(ok for _, ok in results[case.name]):
-        print(case.log, case.asked, case.version, case.rests)
-    case.end()
+    # One that couldn't be set up has failed, but has nothing to show or clear away.
+    if case := cases.get(name):
+        if not all(ok for _, ok in result):
+            print(case.log, case.asked, case.version, case.rests)
+        case.end()
 sys.exit(1 if failed else 0)
