@@ -1658,6 +1658,8 @@ const pick = asked => {
                         // Behind a line of text it is an icon, however long the line.
                         const box = e.getBoundingClientRect ? e.getBoundingClientRect() : {}
                         if (box.width && Math.min(box.width, box.height) < LEAST) continue
+                        // One that is hidden has no box. The page's own style says so of a menu or a button, and of a slide it's in the element.
+                        if (!box.width && e.checkVisibility && !e.style?.backgroundImage) continue
                         const found = backgroundOf(e)
                         if (found) add(found, "", e)
                     }

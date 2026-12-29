@@ -1221,6 +1221,16 @@ test("The whole page: a small background and one in a shadow root", () => {
     assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["https://example.com/inside.jpg"])
 })
 
+test("The whole page: what a hidden button or menu has behind it is an icon, and a hidden slide is a picture", () => {
+    const { window } = new JSDOM(`<style>.cart { background-image: url(/cart.png) }</style><div class=cart></div><div class=cart id=shown></div>
+        <div style="background-image: url(/slide-2.jpg)"></div>`, { url: "https://example.com/" })
+    const all = () => [...resolve(sites, window.location, window.document, null, true).links]
+    window.Element.prototype.checkVisibility = () => false  // As in a browser: these have no box.
+    assert.deepEqual(all(), ["https://example.com/slide-2.jpg"])
+    window.document.getElementById("shown").getBoundingClientRect = () => ({ width: 300, height: 200 })
+    assert.deepEqual(all(), ["https://example.com/cart.png", "https://example.com/slide-2.jpg"])
+})
+
 // A page with videos. Each says in data-* what the browser would know about it.
 function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
     const { window } = new JSDOM(html, { url }), painted = []
