@@ -912,9 +912,7 @@ Onboarding.shared.onFinish = {
     Notifier.shared.setup()
 }
 Onboarding.shared.startAtLogin = { wanted in
-    let login = SMAppService.mainApp
-    guard wanted != (login.status == .enabled) else { return }
-    do { try wanted ? login.register() : login.unregister() } catch { SettingsWindow.showLoginHelp() }
+    do { try LoginItem.set(wanted) } catch { SettingsWindow.showLoginHelp() }
 }
 if Onboarding.isNeeded {
     DispatchQueue.main.async { Onboarding.shared.show() }

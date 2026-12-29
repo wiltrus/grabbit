@@ -326,7 +326,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         browsersLabel.stringValue = "Checking…"
         showBrowsers()
         showNotifyNote()
-        loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        loginSwitch.state = LoginItem.isOn ? .on : .off
         countSwitch.state = config.counted ? .on : .off
         autoUpdateSwitch.state = config.autoUpdate ? .on : .off
         detailsSwitch.state = config.details ? .on : .off
@@ -530,10 +530,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func loginChanged() {
         do {
-            if loginSwitch.state == .on { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
+            try LoginItem.set(loginSwitch.state == .on)
         } catch {
-            loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            loginSwitch.state = LoginItem.isOn ? .on : .off
             Self.showLoginHelp()
         }
     }
