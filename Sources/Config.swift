@@ -84,6 +84,8 @@ final class Config {
     /// Save every picture and video of a post. Off: only the one that was pointed at.
     var wholePosts = true
     var notifications = true
+    /// Show what was grabbed in a sack under the rabbit, to drag into another program. See Sack.swift.
+    var sack = true
     /// Be one of the Macs in the number of those that use Grabbit. See Count.swift.
     var counted = true
     /// Put a new Grabbit in place by itself while nobody uses the Mac. See Updater.swift.
@@ -115,6 +117,7 @@ final class Config {
         details = json["details"] as? Bool ?? details
         wholePosts = json["wholePosts"] as? Bool ?? wholePosts
         notifications = json["notifications"] as? Bool ?? notifications
+        sack = json["sack"] as? Bool ?? sack
         counted = json["counted"] as? Bool ?? counted
         autoUpdate = json["autoUpdate"] as? Bool ?? autoUpdate
         cookiesFrom = json["cookiesFrom"] as? String ?? ""
@@ -166,6 +169,7 @@ final class Config {
         json["details"] = details
         json["wholePosts"] = wholePosts
         json["notifications"] = notifications
+        json["sack"] = sack
         json["counted"] = counted
         json["autoUpdate"] = autoUpdate
         json["cookiesFrom"] = cookiesFrom

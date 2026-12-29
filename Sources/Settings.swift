@@ -48,6 +48,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let notifySwitch = NSSwitch()
     private let notifyNote = SettingsWindow.note()
     private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
+    private let sackSwitch = NSSwitch()
     private let loginSwitch = NSSwitch()
     private let countSwitch = NSSwitch()
     private let autoUpdateSwitch = NSSwitch()
@@ -135,6 +136,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         notifySwitch.target = self
         notifySwitch.action = #selector(notifyChanged)
+        sackSwitch.target = self
+        sackSwitch.action = #selector(sackChanged)
         loginSwitch.target = self
         loginSwitch.action = #selector(loginChanged)
         countSwitch.target = self
@@ -151,7 +154,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         postsSwitch.target = self
         postsSwitch.action = #selector(postsChanged)
-        for control in [momentSwitch, soundSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
+        for control in [momentSwitch, soundSwitch, sackSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -182,6 +185,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     "For posts that ask you to sign in. Uses that browser’s cookies. Your Mac may ask for Keychain access.", width: 330), [cookiesPopup]),
             ]),
             group([
+                row("Show the loot in a sack", SettingsWindow.note("Under the rabbit for a few seconds. Drag it into another program.", width: 330), [sackSwitch]),
                 row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
                 row("Start Grabbit when I log in", nil, [loginSwitch]),
                 row("Count this Mac", SettingsWindow.note(
@@ -200,6 +204,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyButton.setAccessibilityLabel("Open notification settings")
         momentSwitch.setAccessibilityLabel("Shortcut for the picture a video shows")
         soundSwitch.setAccessibilityLabel("Shortcut for the sound of a video")
+        sackSwitch.setAccessibilityLabel("Show the loot in a sack")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         countSwitch.setAccessibilityLabel("Count this Mac")
@@ -327,6 +332,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showBrowsers()
         showNotifyNote()
         loginSwitch.state = LoginItem.isOn ? .on : .off
+        sackSwitch.state = config.sack ? .on : .off
         countSwitch.state = config.counted ? .on : .off
         autoUpdateSwitch.state = config.autoUpdate ? .on : .off
         detailsSwitch.state = config.details ? .on : .off
@@ -516,6 +522,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         Config.shared.notifications = notifySwitch.state == .on
         Config.shared.save()
         showNotifyNote()
+    }
+
+    @objc private func sackChanged() {
+        Config.shared.sack = sackSwitch.state == .on
+        Config.shared.save()
     }
 
     @objc private func countChanged() {

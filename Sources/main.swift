@@ -291,7 +291,7 @@ class Actions: NSObject {
     }
 
     /// What Aside answered: the lines capture.js printed, or why there are none.
-    private enum Answer {
+    enum Answer {
         case lines([String])
         /// A page Aside keeps to itself.
         case unreadable
@@ -317,7 +317,7 @@ class Actions: NSObject {
     }
 
     /// Runs a script in Aside's page in front. Calls back on the main queue.
-    private func askAside(_ script: URL, for seconds: TimeInterval, done: @escaping (Answer) -> Void) {
+    func askAside(_ script: URL, for seconds: TimeInterval, done: @escaping (Answer) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             // A file, not a pipe: a process the tool leaves behind would keep a pipe open, and the
             // shortcut busy.
@@ -491,18 +491,18 @@ class Actions: NSObject {
             NSSound.beep()
             return
         }
-        guard let input = try? JSONSerialization.data(withJSONObject: [
-            "page": page.address, "title": page.title, "links": page.links]) else { return }
         show("Found \(page.links.count == 1 ? "1 picture" : "\(page.links.count) pictures")", .note("?"))
-        let alert = page.question(folder: Config.shared.saveFolder.lastPathComponent)
         asking = true
         app.activate(ignoringOtherApps: true)
-        ask(alert) { [self] answer in
+        shelf.show(page, from: page.source, folder: Config.shared.saveFolder.lastPathComponent) { [self] picked in
             asking = false
             browser?.activate()  // Back to the page.
-            if answer == .alertFirstButtonReturn { enqueue(input, mode: "page", link: page.address) } else { show("Nothing saved.", .note("×")) }
+            guard let picked, !picked.isEmpty, let input = try? JSONSerialization.data(withJSONObject: [
+                "page": page.address, "title": page.title, "links": picked]) else { return show("Nothing saved.", .note("×")) }
+            enqueue(input, mode: "page", link: page.address)
         }
     }
+    private let shelf = ShelfWindow()
     /// The question about a whole page is open, or the one about a report.
     private(set) var asking = false
 
@@ -696,7 +696,12 @@ class Actions: NSObject {
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
                                   account: answer["account"] as? String,
                                   by: answer["credit"] as? String)
-            Notifier.shared.saved(message, files: files, title: joke)
+            let loot = files.map { URL(fileURLWithPath: $0) }
+            if Config.shared.sack, !loot.isEmpty { sack.add(loot) }
+            // The sack says it. A notification is for what took so long that nobody is watching, and for what isn't plain.
+            if !sack.isOut || joke != nil || reason != nil || Date().timeIntervalSince(job.since) > 20 {
+                Notifier.shared.saved(message, files: files, title: joke)
+            }
         } else {
             Misses.note("download", reason ?? "failed", page: page, message: message)
             queue.failures.append(message)
@@ -887,6 +892,9 @@ pull.answered = { browser, outcome in
     actions.received(outcome, from: browser, pulled: true)
 }
 pull.lost = actions.droppedOutside
+// What was just taken, under the rabbit it was handed to.
+let sack = Sack { pull.frame.isEmpty ? nil : pull.frame }
+pull.pressed = { sack.putAway() }
 // The question sounds like more than it is, and is about nothing else.
 BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
 // The welcome window says it itself while it's open.

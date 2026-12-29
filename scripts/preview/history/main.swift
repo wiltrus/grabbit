@@ -350,7 +350,7 @@ counted?.performClick(nil)
 check(atFirst == .on && !Config.shared.counted, "a Mac is counted until someone turns it off")
 counted?.performClick(nil)
 check(Config.shared.counted, "and can be turned on again")
-for (label, setting) in [("Update Grabbit automatically", \Config.autoUpdate), ("Save every picture in a post", \Config.wholePosts), ("Save WebP as JPEG or PNG", \Config.commonPictures), ("Save caption and credit in the file", \Config.details)] {
+for (label, setting) in [("Update Grabbit automatically", \Config.autoUpdate), ("Show the loot in a sack", \Config.sack), ("Save every picture in a post", \Config.wholePosts), ("Save WebP as JPEG or PNG", \Config.commonPictures), ("Save caption and credit in the file", \Config.details)] {
     let control = toggle(label, in: settings.window!.contentView)
     let atFirst = control?.state
     control?.performClick(nil)

@@ -3,6 +3,7 @@ import Foundation
 /// One run of save.py that the user can stop with Cancel, whether it runs or still waits its turn.
 final class EngineJob {
     let folder: URL?
+    let since = Date()
     private let lock = NSLock()
     private var process: Process?
     private var stopped = false

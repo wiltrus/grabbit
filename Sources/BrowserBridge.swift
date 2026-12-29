@@ -334,12 +334,19 @@ enum BrowserBridge {
     struct Page {
         let address: String
         let title: String
-        let links: [String]
+        let pictures: [ShelfPicture]
+        var links: [String] { pictures.map(\.entry) }
+        /// Where the small copies and the rest of the page come from.
+        var source: ShelfSource?
 
-        init(address: String, title: String, links: [String]) {
+        init(address: String, title: String, pictures: [ShelfPicture]) {
             self.address = address
             self.title = title
-            self.links = links.filter { $0.hasPrefix("https://") }
+            self.pictures = pictures.filter { $0.entry.hasPrefix("https://") }
+        }
+
+        init(address: String, title: String, links: [String]) {
+            self.init(address: address, title: title, pictures: links.map { ShelfPicture(entry: $0) })
         }
 
         /// From what capture.js printed in Aside.
