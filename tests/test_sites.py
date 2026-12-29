@@ -1002,6 +1002,15 @@ class MoreSites(unittest.TestCase):
                              ["https://assets.fontsinuse.com/use-media/137406/full-1000x1000/69b56dd3/@2x/jpeg/a%20b.webp"])
         self.assertEqual(save.larger("https://assets.fontsinuse.com/use-media/137406/full-1000x1000/69b56dd3/@2x/jpeg/a.webp"), [])
 
+    def test_larger_smugmug(self):
+        photo = "https://photos.smugmug.com/Weddings/A-B/i-9f2JVVS/1/MjfL42Fj/"
+        # The photographer decides how large one can be had. The server says no to the rest.
+        self.assertEqual(save.larger(photo + "X3/A%20%233-L-X3.jpg"),
+                         [f"{photo}{size}/A%20%233-L-{size}.jpg" for size in ("O", "5K", "4K", "X5", "X4")])
+        self.assertEqual(save.larger(photo + "M/a-M.jpg")[0], photo + "O/a-O.jpg")
+        self.assertEqual(save.larger(photo + "M/a-M.jpg")[-1], photo + "L/a-L.jpg")
+        self.assertEqual(save.larger(photo + "O/a-O.jpg"), [])
+
     def test_larger_wikimedia(self):
         name = "Earthrise_-_Apollo_8_%289460163430%29.jpg"
         original = "https://upload.wikimedia.org/wikipedia/commons/3/30/" + name
