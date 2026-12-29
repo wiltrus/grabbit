@@ -114,8 +114,7 @@ enum UpdateFiles {
         return dmg
     }
 
-    private static func run(_ path: String, _ args: [String], _ errorMessage: String) throws {
-        let process = Process()
+    private static func run(_ path: String, _ args: [String], _ errorMessage: String, as process: Process = Process()) throws {
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = args
         process.standardInput = FileHandle.nullDevice
@@ -133,16 +132,28 @@ enum UpdateFiles {
     }
 
     private static let disk = "/usr/bin/hdiutil"
-    private static var mounted: URL?
+    private static var mounted: URL?, opening: Process?
     /// Grabbit is quit while it looks at the new one. Nobody can see that disk, so nobody would eject it.
-    static func eject() { if let mounted { try? run(disk, ["detach", "-force", mounted.path], "Couldn't eject the disk image.") } }
+    static func eject() {
+        guard let mounted else { return }
+        let opening = opening, done = DispatchSemaphore(value: 0)
+        // Not here: the main queue would go on meanwhile, and say that the update failed.
+        DispatchQueue.global().async {
+            // Left to itself, the disk would be there a moment after Grabbit is gone.
+            if let opening, opening.isRunning { opening.terminate(); opening.waitUntilExit() }
+            try? run(disk, ["detach", "-force", mounted.path], "Couldn't eject the disk image.")
+            done.signal()
+        }
+        done.wait()
+    }
 
     static func stage(_ dmg: URL, version: String, in staging: URL) async throws {
         let mount = dmg.deletingLastPathComponent().appendingPathComponent("volume")
-        mounted = mount
-        defer { mounted = nil }
+        let attach = Process()
+        (mounted, opening) = (mount, attach)
+        defer { (mounted, opening) = (nil, nil) }
         try run(disk, ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path, dmg.path],
-                "Couldn't open the update disk image.")
+                "Couldn't open the update disk image.", as: attach)
         var attached = true
         defer {
             if attached { try? run(disk, ["detach", "-force", mount.path], "Couldn't eject the disk image.") }

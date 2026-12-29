@@ -22,7 +22,8 @@ for folder, _ in SIGNERS.values():
 
 
 class Case:
-    def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=(), folder=None, locked=False):
+    def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=(), folder=None, locked=False, size=0):
+        self.size = size
         self.name, self.age, self.gone, self.offline = name, age, False, False
         self.place = W / (folder or name.replace(" ", "-"))
         # The way ps writes it.
@@ -60,6 +61,8 @@ class Case:
         (app / "Contents/MacOS").mkdir(parents=True)
         (app / "Contents/Resources").mkdir()
         shutil.copy(MADE, app / "Contents/MacOS/Grabbit")
+        if version == "1.1" and self.size:
+            (app / "Contents/Resources/size").write_bytes(os.urandom(self.size << 20))
         (app / "Contents/Resources/plan.json").write_text(json.dumps(plan))
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(
             CFBundleIdentifier=self.id, CFBundleName="Grabbit", CFBundleExecutable="Grabbit", CFBundlePackageType="APPL",
@@ -124,16 +127,24 @@ class Case:
             time.sleep(pause)
         return False
 
+    @property
+    def disks(self):
+        """The disk images of this case that are open, and whether Grabbit can be seen in them."""
+        found = []
+        for image in plistlib.loads(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True).stdout)["images"]:
+            volumes = [e["mount-point"] for e in image["system-entities"] if "mount-point" in e]
+            ours = any(self.id == plistlib.loads(p.read_bytes())["CFBundleIdentifier"] for v in volumes for p in Path(v).glob("Grabbit.app/Contents/Info.plist"))
+            if ours or image["image-path"].startswith(f"{self.place}/"):
+                found.append((image["system-entities"][0]["dev-entry"], ours))
+        return found
+
     def end(self):
         self.quit()
         self.app.chmod(0o755)
         run(LSREGISTER, "-u", self.app)
         # hdiutil sometimes leaves the one it made attached, and one that is quit halfway leaves its own.
-        for image in plistlib.loads(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True).stdout)["images"]:
-            volumes = [e["mount-point"] for e in image["system-entities"] if "mount-point" in e]
-            ours = any(self.id == plistlib.loads(p.read_bytes())["CFBundleIdentifier"] for v in volumes for p in Path(v).glob("Grabbit.app/Contents/Info.plist"))
-            if ours or image["image-path"].startswith(f"{self.place}/"):
-                run("/usr/bin/hdiutil", "detach", "-force", image["system-entities"][0]["dev-entry"])
+        for disk, _ in self.disks:
+            run("/usr/bin/hdiutil", "detach", "-force", disk)
         self.forget()
         self.server.shutdown()
 
@@ -286,6 +297,13 @@ def unreadable(c):
     yield "and it stays", c.version == "1.1" and c.running and c.log.count("started") == 2
 
 
+def leaves_early(c):
+    yield "it can be quit while the disk image is opened", c.wait(lambda c: c.log and c.rests and not c.running, pause=0.05)
+    time.sleep(5)
+    yield "and no disk is left behind", not any(seen for _, seen in c.disks)
+    yield "nor anything put in place", c.version == "1.0"
+
+
 CASES = [
     (dict(name="by itself"), by_itself),
     (dict(name="someone is there", files=["at-the-mac"]), waits),
@@ -299,6 +317,7 @@ CASES = [
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     # ps writes some characters as something else, whatever the language.
     (dict(name="unreadable", folder="👨\u200d👩\u200d👧", new={"slow": 1.5}), unreadable),
+    (dict(name="quits while it opens", plan={"leaves": True}, size=60), leaves_early),
     (dict(name="another certificate", signer="theirs"), refused),
     (dict(name="no certificate", signer="none"), refused),
     (dict(name="another file", spoil=True), refused),

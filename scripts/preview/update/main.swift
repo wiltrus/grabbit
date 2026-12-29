@@ -37,6 +37,13 @@ DispatchQueue.main.async {
     updater.idle = { there("at-the-mac") ? 0 : 3600 }
     updater.busy = { there("saving") }
     updater.changed = { _, progress in if let progress { note("says " + progress) } }
+    // The folder for the new copy is made right before its disk image is opened.
+    if plan["leaves"] as? Bool == true {
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: place.path)) ?? []
+            if names.contains(where: { $0.hasPrefix(".grabbit-") }) { NSApp.terminate(nil) }
+        }
+    }
     updater.start(after: 0.5, every: 1, pause: 0.3)
     if plan["hurry"] as? Bool == true { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { updater.performUpdate() } }
 }
