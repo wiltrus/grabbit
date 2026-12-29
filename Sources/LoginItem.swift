@@ -8,8 +8,9 @@ enum LoginItem {
     static func set(_ on: Bool) throws {
         guard on != isOn else { return }
         if on { return try SMAppService.mainApp.register() }
-        try left(remove: true)
+        let old = Result { try left(remove: true) }
         if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+        if isOn { try old.get() }  // One that couldn't be taken off the old list matters when it still opens Grabbit.
     }
 
     /// macOS 13 and 14 have a line for each signature Grabbit was turned on with. The one from before 1.0 still opens it, but
