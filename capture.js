@@ -228,7 +228,29 @@ const pick = asked => {
             try { u = new URL(href, address) } catch (e) { return "" }
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
             u.hash = ""
-            return u.href + from
+            return (u.hostname === "format.creatorcdn.com" && !task?.live ? largestOnFormat(u.href) : u.href) + from
+        }
+
+        // Format's portfolios sign every size of a picture, so a larger one can't be asked for. But the page has signed
+        // ones up to 2500 dots wide in its own data, also when the gallery shows a smaller one. Taken apart as the part
+        // of the upload that it shows, the box it is made to fit, the upload, and 1 when all of that part is in it.
+        const ON_FORMAT = String.raw`https://format\.creatorcdn\.com/[\w-]+/\d+/\d+/\d+/([\d.]+),([\d.]+),([\d.]+),([\d.]+),(\d+),(\d+)/[\d-]+/([\w-]{36})/\d+/(\d+)/[^"'\s<>?\\]+\?fjkss=exp=\d+~hmac=[0-9a-f]+`
+        let onFormat = null
+        function largestOnFormat(link) {
+            const dots = ([, left, top, right, bottom, width, height, , whole]) => {
+                const w = right - left, h = bottom - top, scale = Math.min(1, width / w, height / h)
+                return whole === "1" || Math.abs(width / height / (w / h) - 1) < 0.02 ? w * h * scale * scale : 0
+            }
+            const own = new RegExp("^" + ON_FORMAT).exec(link)
+            if (!own) return link
+            if (!onFormat) {
+                onFormat = new Map()
+                for (const m of document.documentElement.innerHTML.replace(/\\\//g, "/").matchAll(new RegExp(ON_FORMAT, "g"))) {
+                    if (dots(m) > (onFormat.get(m[7])?.size || 0)) onFormat.set(m[7], { size: dots(m), link: m[0] })
+                }
+            }
+            const best = onFormat.get(own[7])
+            return best && best.size > dots(own) * 1.05 ? best.link : link
         }
 
         // A picture's link often doesn't say that it is one, and some servers don't answer when save.py has to ask.

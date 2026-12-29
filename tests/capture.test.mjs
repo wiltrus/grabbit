@@ -1164,6 +1164,25 @@ test("The whole page: a picture search gives the pictures it found", () => {
     assert.deepEqual(wholePage("https://www.bing.com/images/search?q=x", BING).links, ["https://b.example/two.jpg"])
 })
 
+test("Format: the largest one that the page has an address for", () => {
+    // Every size has a signature of its own, so another one can't be made up.
+    const id = "0b7f8be8-1111-4222-8333-944455556666", other = "46fc5613-1111-4222-8333-944455556666"
+    const link = (crop, size, kind, sign, of = id) => `https://format.creatorcdn.com/3804d2ad-10ae-4bf2-8ecd-6340653e8c88/0/0/0/${crop},${size}/0-0-0/${of}/1/${kind}/Low+tide.jpg?fjkss=exp=2114~hmac=${sign}`
+    const whole = "0,0,3520,2514", viewer = link(whole, "1680,1200", 1, "aa"), large = link(whole, "2500,2514", 1, "bb")
+    const data = `<script>x={"image_url_2500x0":"${large.replace(/\//g, "\\/")}","image_url_4000x90":"${link(whole, "4000,90", 1, "cc")}",
+        "image_url_3000x100":"${link(whole, "3000,100", 4, "dd")}","image_url_3520x0":"${link(whole, "3520,2514", 1, "ee", other)}"}</script>`
+    const at = html => run("https://tara.example/low-tide", html, "#x").split("#")[0]
+    assert.equal(at(`<img id=x width=800 src="${viewer}">${data}`), large)
+    assert.equal(at(`<a href="${viewer}"><img id=x width=300 src="${link(whole, "300,300", 4, "ff")}"></a>${data}`), large)
+    assert.equal(at(`<div id=x style="background-image:url('${viewer}')"></div>${data}`), large)
+    // A part of it, from a list of projects, is made from the same upload.
+    assert.equal(at(`<img id=x width=300 src="${link("503,0,3016,2513", "800,800", 2, "ab")}">${data}`), large)
+    // Nothing larger here, or it is the largest already.
+    assert.equal(at(`<img id=x width=800 src="${viewer}">`), viewer)
+    assert.equal(at(`<img id=x width=800 src="${large}"><img src="${viewer}">`), large)
+    assert.deepEqual(wholePage("https://tara.example/", `<img width=800 src="${viewer}">${data}`).links, [large])
+})
+
 test("The whole page: the size left open in the address of a picture that isn't shown yet", () => {
     const shop = img => wholePage("https://shop.example/", img).links
     const lazy = "<img class=lazyload data-src='//shop.example/cdn/shop/files/chair_{width}x.jpg?v=1' data-widths='[180, 370, 1512, 900]' width=300>"
