@@ -157,7 +157,8 @@ func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600
 /// moment: the picture the video under the pointer shows right now.
 /// files: fetch the first of these that is a file, instead of looking at the page.
 /// pull: a name for the rabbit that is out of the menu bar. Then it stays, and tells what that is over.
-func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil, pull: String? = nil) -> String? {
+/// shelf: the address of the page that the window to pick pictures from is open for. See AsideShelf.
+func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]? = nil, pull: String? = nil, shelf: String? = nil) -> String? {
     var sites: [String: Any] = [:]
     for folder in [resources + "/sites", Config.supportFolder.appendingPathComponent("sites").path] {
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasSuffix(".json") {
@@ -175,6 +176,10 @@ func captureText(wholePage: Bool = false, moment: Bool = false, files: [String]?
     if moment { source = source.replacingOccurrences(of: "/*MOMENT*/false", with: "true") }
     if let files, let links = try? JSONSerialization.data(withJSONObject: files) {
         source = source.replacingOccurrences(of: "/*FILES*/null", with: String(decoding: links, as: UTF8.self))
+    }
+    // Each / in it is written as \/, so an address can't have one of these in it and become a part of the script.
+    if let shelf, let page = try? JSONEncoder().encode(shelf) {
+        source = source.replacingOccurrences(of: "/*SHELF*/null", with: String(decoding: page, as: UTF8.self))
     }
     if let pull { source = source.replacingOccurrences(of: "/*PULL*/null", with: "\"\(pull)\"") }
     else if files == nil, let window = Lookout.window(of: Lookout.aside) {
@@ -464,9 +469,15 @@ class Actions: NSObject {
                   let script = captureScript(wholePage: true) else { return received(.noAnswer) }
             capturing = true
             show("Looking for pictures in Aside…", .busy(nil))
+            let shelf = AsideShelf(asideCLI)
             askAside(script, for: 8) { answer in
                 switch answer {
-                case .lines(let lines): received(BrowserBridge.Page(lines: lines).map { .page($0) } ?? .unreadable)
+                case .lines(let lines):
+                    guard var page = BrowserBridge.Page(lines: lines) else { return received(.unreadable) }
+                    if let more = page.more, let script = captureText(shelf: page.address) {
+                        page.source = shelf?.source(page.pictures, more: more, script: script)
+                    }
+                    received(.page(page))
                 case .unreadable: received(.unreadable)
                 case .hidden: received(.hidden)
                 case .busy: received(.busy)
