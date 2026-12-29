@@ -1259,6 +1259,18 @@ test("The whole page: the tiny copy that waits under a picture isn't one more", 
     assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links], ["a-640.webp", "b-640.webp", "e-640.webp", "c-90.jpg", "d-90.jpg"].map(n => "https://example.com/" + n))
 })
 
+test("The whole page: a picture that waits for the pointer over another one isn't a tiny copy of it", () => {
+    // Shops show a second picture of a thing then, and have only a few dots of it until it's needed.
+    const { window } = new JSDOM(`<div><img src="/front.jpg"><img src="/back-40.jpg" data-src="/back.jpg"></div>
+        <div><img src="/side.jpg"><img src="/sole-40.jpg" data-srcset="/sole-400.jpg 400w, /sole-900.jpg 900w"></div>`, { url: "https://example.com/" })
+    for (const [n, e] of [...window.document.querySelectorAll("img")].entries()) {
+        const top = n < 2 ? 0 : 500, wide = n % 2 ? 40 : 800
+        e.getBoundingClientRect = () => ({ left: 0, top, width: 400, height: 400, right: 400, bottom: top + 400 })
+        Object.defineProperties(e, { naturalWidth: { value: wide }, naturalHeight: { value: wide } })
+    }
+    assert.deepEqual([...resolve(sites, window.location, window.document, null, true).links].map(link => link.split("#")[0].split("/").pop()), ["front.jpg", "back.jpg", "side.jpg", "sole-900.jpg"])
+})
+
 // A page with videos. Each says in data-* what the browser would know about it.
 function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
     const { window } = new JSDOM(html, { url }), painted = []

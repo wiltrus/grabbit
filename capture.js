@@ -1649,6 +1649,8 @@ const pick = asked => {
                 return own && (others[0].naturalWidth || Infinity) > wide * 2 && own.width >= LEAST && bestImage(others[0]) && (!box.width
                     || own.left < x && x < own.left + own.width && own.top < y && y < own.top + own.height)
             }
+            // One that has a larger one of its own to show later is another picture, like the one a shop shows under the pointer.
+            const onlyCopy = img => waits(img) && !later(img) && bestImage(img).split("#")[0] === withPage(img.currentSrc || img.src).split("#")[0]
             const coversAll = ({ backgroundSize, width, height }) => /cover/.test(backgroundSize)
                 && ![width, height].some(side => /px$/.test(side) && parseFloat(side) > 0 && parseFloat(side) < LEAST)
             const look = root => {
@@ -1656,7 +1658,7 @@ const pick = asked => {
                     const within = shadowOf(e)
                     if (within) look(within)
                     if (e.tagName === "IMG") {
-                        if (waits(e)) continue
+                        if (onlyCopy(e)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
