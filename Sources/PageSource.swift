@@ -108,12 +108,12 @@ final class PageSource: ShelfSource {
         done?()
     }
 
-    /// The browser has made it small already. Larger ones than that are made small here.
+    /// The browser has made it small already. In Aside, one that the page may not read comes as it is.
     static func picture(_ link: String) -> CGImage? {
         guard let comma = link.firstIndex(of: ","), let data = Data(base64Encoded: String(link[link.index(after: comma)...])),
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 640,
-                                                               kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 320,
+                                                               kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 }
 

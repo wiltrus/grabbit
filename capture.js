@@ -1648,7 +1648,8 @@ const pick = asked => {
             // Where the browser has the picture from, if it shows it. Or else one that is large enough to look at, and no larger.
             const smallest = (element, own) => {
                 const img = element?.tagName === "IMG" || !SEARCH ? element : element?.querySelector("img")
-                if (img?.tagName !== "IMG") return { src: own }
+                // A background that shows. The address in the style is a whole one, and in quotes.
+                if (img?.tagName !== "IMG") return { src: own, loaded: Boolean(img?.offsetWidth) && document.defaultView.getComputedStyle(img).backgroundImage.includes(`"${own}"`) }
                 if (img.naturalWidth > 16 && img.currentSrc) return { src: img.currentSrc, loaded: true }
                 if (!img.complete && /^https:/.test(img.currentSrc)) return { src: img.currentSrc }  // It waits until someone comes there.
                 const fit = candidates(img.getAttribute("srcset") || img.getAttribute("data-srcset")).filter(c => c.width >= 320).sort((a, b) => a.width - b.width)[0]
@@ -2692,14 +2693,17 @@ if (pull) {
         [tab, id] = one
         if (act === there) await tab.evaluate(pick, { again: true })
     }
-    // A picture from another site that the page can't read. The first time without the login, unless the page has shown it.
+    // A picture from another site that the page can't read. Its own scripts may see what is said in the page here, so this
+    // goes to Grabbit as it is, and never back there. With the login only when the page has shown it already.
+    let ready = []
     const fetched = async ({ link, src, loaded }) => {
-        let file = null
+        let copy = ""
         try {
             const answer = grabbitMayFetch(src) && await fetch(src, { redirect: "error", credentials: loaded ? "include" : "omit", signal: AbortSignal.timeout(8000) })
-            if (answer?.ok && !(answer.headers.get("content-length") > 45e6)) file = { type: answer.headers.get("content-type") || "", bytes: Buffer.from(await answer.arrayBuffer()) }
+            const type = answer?.headers.get("content-type") || ""
+            if (answer?.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 45e6)) copy = "data:" + type + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
         } catch (e) {}
-        await tab.evaluate(([link, type, text]) => globalThis.grabbitShelf?.file(link, type, text), [link, file?.type ?? "", file?.bytes.toString("base64") ?? ""]).catch(() => null)
+        ready.push([link, copy])
     }
     globalThis.shelf = async asked => {
         waiting.push(...asked)
@@ -2714,6 +2718,7 @@ if (pull) {
         late = null
         for (const one of answer?.told ?? []) if (one.fetch) fetched(one.fetch)
         const told = answer?.told ? answer.told.filter(one => !one.fetch) : [{ gone: true }]
+        if (ready.length) told.unshift({ small: ready.splice(0) })
         if (!told.length || left) return
         await fs.writeFile(file, JSON.stringify(told))
         console.log("GRABBIT-SHELF:" + file)

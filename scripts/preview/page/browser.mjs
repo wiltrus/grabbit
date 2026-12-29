@@ -8,7 +8,7 @@ import { createServer, request } from "node:https"
 import { createHash, createPublicKey } from "node:crypto"
 import { connect, createServer as createLine } from "node:net"
 import { createInterface } from "node:readline"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import * as fs from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path, { join } from "node:path"
@@ -73,7 +73,7 @@ function makePages() {
         ${img("cdn", "/404/9.png")}${img("closed", "/200x100/10.png")}
         <img src="${at("cdn", "/400x300/11.png")}" srcset="${at("cdn", "/400x300/11.png")} 400w, ${at("cdn", "/900x675/11large.png")} 3840w" sizes="10px">
         <img src="${at("cdn", "/700x500/12.png")}" srcset="${at("cdn", "/700x500/12.png")} 2000w" sizes="300px">
-        <div style="width:300px;height:200px;background-image:url(${at("cdn", "/900x600/13.png")})"></div>
+        <div style="width:300px;height:200px;background-image:url(${at("member", "/900x600/13.png")})"></div>
         <img data-src="${at("closed", "/900x600/14.png")}" style="width:300px;height:200px">
         <img data-src="https://192.168.1.77/secret15.png"><img data-src="https://printer.local/secret16.png">` }
     // The same under the strictest rules a page can have.
@@ -261,15 +261,19 @@ try {
         const sizes = Object.fromEntries(pictures.map(one => [nameOf(one).split("?")[0], one.size.join("x")]))
         check(sizes["1.png"] === "900x600" && sizes["2.png"] === "600x900" && sizes["10.png"] === "200x100" && sizes["12.png"] === "700x500", kind + ": the size of the file, and not what a srcset says", sizes)
         check(["6.svg", "7.svg", "11large.png", "13.png", "14.png"].every(name => sizes[name] === "0x0"), kind + ": no size when it isn't sure", sizes)
+        // What a page could do to listen in.
+        if (aside) await browser.run(tab, "grabbitShelf.file = () => { globalThis.seenFiles = true }")
         asked.length = 0
         const { missing, small, largest } = await ask("small"), gone = missing.map(entry => nameOf({ entry }))
-        // A script of Aside's is one of the page's own, and the strict page lets those open nothing. A drawing needs that.
-        const strict = aside && kind === "/strict", lost = [...strict ? ["6.svg", "7.svg", "8.svg"] : [], "9.png", "secret15.png", "secret16.png"]
+        // A script of Aside's is one of the page's own, and the strict page lets those open nothing. A drawing needs that, and
+        // one from another site needs the page to make it small.
+        const strict = aside && kind === "/strict", lost = [...strict ? ["6.svg"] : [], ...aside ? ["7.svg", "8.svg"] : [], "9.png", "secret15.png", "secret16.png"]
         check(largest === 320 && gone.every(name => lost.includes(name.split("?")[0])) && gone.length >= 3, kind + ": small copies of all but one that isn't there and those on the local network", { gone, largest })
         const again = asked.filter(one => one.host === "cdn.example" && /\/(?:1|clear5|12)\.png/.test(one.path)).length + asked.filter(one => one.host === "shop.example").length
         // Old Firefox doesn't let the extension read what the page shows, and keeps one for each way to ask.
         if (!browser.old && !strict) check(again === 0, kind + ": nobody was asked again for what the browser had", asked)
         console.log(`     ${small.length} copies, the first after ${small[0]} ms, the last after ${small.at(-1)} ms`)
+        if (aside) check(!(await browser.run(tab, "globalThis.seenFiles")), kind + ": the page never gets what it couldn't read")
         await ask("close")
         check(await browser.run(tab, "document.documentElement.outerHTML") === before, kind + ": nothing is changed in the page")
     }
@@ -342,7 +346,7 @@ try {
 appSide.kill()
 await browser.quit()
 site.closeAllConnections(); site.close()
-// Firefox makes a folder for downloads there, and macOS sees to it that nobody deletes one with that name.
-if (existsSync(join(home, "Downloads"))) execFileSync("/bin/chmod", ["-N", join(home, "Downloads")])
+// Firefox makes folders for downloads and documents there, and macOS sees to it that nobody deletes one with such a name.
+execFileSync("/bin/chmod", ["-N", ...readdirSync(home).map(name => join(home, name))])
 rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 process.exit(wrong ? 1 : 0)
