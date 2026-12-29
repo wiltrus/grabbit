@@ -2563,6 +2563,17 @@ class SaidAboutFiles(unittest.TestCase):
             self.assertEqual(save.everyday_pictures([moving, broken]), {})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["a.webp", "b.webp"])
 
+    def test_a_picture_that_moves_and_has_a_colour_profile(self):
+        """The profile comes before what says that it moves, and the usual one for sRGB is 3 kB."""
+        profile = bytes(3144)
+        with tempfile.TemporaryDirectory() as folder:
+            for moving in (True, False):
+                webp, png = Path(folder, "a.webp"), Path(folder, "a.png")
+                webp.write_bytes(b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0" + bytes([0x20 | moving << 1]) + bytes(9)
+                                 + b"ICCP" + len(profile).to_bytes(4, "little") + profile + (b"ANIM\6\0\0\0" + bytes(6)) * moving)
+                png.write_bytes(drawing(8, 8)[:33] + b"\0\0\x0c\x48iCCP" + profile + bytes(4) + (b"\0\0\0\x08acTL" + bytes(12)) * moving + drawing(8, 8)[33:])
+                self.assertEqual([save.moves(webp), save.moves(png)], [moving, moving])
+
     def test_what_a_post_says(self):
         for meta, found in (
                 ({"title": "Video by natgeo", "description": "A whale.", "upload_date": "20261220"}, {"caption": "A whale.", "date": "2026-12-20"}),
