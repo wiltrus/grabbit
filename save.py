@@ -5077,6 +5077,16 @@ def save_moment(data, page, at, about=""):
     return out
 
 
+def shown_since(video, at):
+    """When the picture a browser shows at this time began: the last one before it, however long ago that is. Not
+    every video has as many pictures each second, and the sound can go on after the last one."""
+    said = subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(video), "-map", "0:V:0", "-c", "copy", "-f", "framecrc", "-"],
+                          capture_output=True, text=True, timeout=60).stdout
+    unit = re.search(r"^#tb 0: (\d+)/(\d+)", said, re.M)
+    begins = [int(n) * int(unit[1]) / int(unit[2]) for n in re.findall(r"^0, *-?\d+, *(\d+),", said, re.M)] if unit else []
+    return max((x for x in begins if x < at + 0.000001), default=0)
+
+
 def moment_from_file(url, at, about=""):
     """A picture from a video on another site, which the browser shows, but lets no page read. Fetches the video, and
     takes the picture from that."""
@@ -5098,15 +5108,10 @@ def moment_from_file(url, at, about=""):
             errors.append(err)
             if code or not mime_type(video).startswith("video/"):
                 continue
-            # The browser shows the last picture before that time, and ffmpeg gives the first one after it.
-            each = re.search(r"([\d.]+) fps", probe(video) or "")
-            each = 1 / float(each[1]) if each and float(each[1]) > 1 else 0.04
-            # When the sound goes on after the picture, the browser keeps the last one.
-            starts = [["-ss", f"{max(0, start):.3f}"] for start in (at - each + 0.002, at - 0.5)] + [["-sseof", "-3"], ["-ss", "0"]]
-            for start in starts:
-                subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", *start, "-i", str(video),
-                                *(["-update", "1"] if start[0] == "-sseof" else ["-frames:v", "1"]),
-                                "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
+            # From just before the picture the browser shows. In a file that doesn't say when each is shown, the first one.
+            for start in dict.fromkeys((max(0, shown_since(video, at) - 0.0005), 0)):
+                subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", str(video), "-map", "0:V:0",
+                                "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
                 if picture.exists() and picture.stat().st_size:
                     return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])

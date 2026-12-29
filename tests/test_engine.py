@@ -1397,10 +1397,11 @@ class PageAgain(unittest.TestCase):
             def run(cmd, **how):
                 if cmd[0] != "/bin/ffmpeg":
                     return real(cmd, **how)
+                if "framecrc" in cmd:  # 25 pictures a second, for two seconds.
+                    return mock.Mock(stdout="#tb 0: 1/25\n" + "".join(f"0, {n}, {n}, 1, 9, 0x0\n" for n in range(50)) if first else "")
                 self.assertFalse([part for part in cmd if "://" in part])  # It only reads the file.
                 asked.append(cmd[cmd.index("-ss") + 1])
-                if first or len(asked) > 2:
-                    Path(cmd[-1]).write_bytes(drawing(800, 800))
+                Path(cmd[-1]).write_bytes(drawing(800, 800))
                 return mock.Mock(returncode=0)
             real, download = subprocess.run, save.run_download
             with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", AS_IT_CAME), \
@@ -1411,13 +1412,15 @@ class PageAgain(unittest.TestCase):
 
         out = grab()
         self.assertEqual((out["ok"], out["message"][:36], out["message"][-10:]), (True, "Saved the picture at 0:01 from examp", "800 × 800."), out)
-        self.assertEqual((asked, out["page"]), ([film, "0.962"], page))  # The picture that begins at 0.96.
+        self.assertEqual((asked, out["page"]), ([film, "0.999500"], page))  # The picture that begins at 1.00.
         self.assertIn("2 seconds after you pressed", grab(at="1.00&grabbit-late=2.0")["message"])
         self.assertTrue(grab(at="0.00")["ok"])
-        self.assertEqual(asked, [film, "0.000"])
-        # Past the last picture: the one before.
+        self.assertEqual(asked, [film, "0.000000"])
+        # Past the last picture that one, and in a file that doesn't say when each is shown the first.
+        self.assertTrue(grab(at="9.00")["ok"])
+        self.assertEqual(asked, [film, "1.959500"])
         self.assertTrue(grab(at="9.00", first=False)["ok"])
-        self.assertEqual(asked, [film, "8.962", "8.500"])
+        self.assertEqual(asked, [film, "0.000000"])
         gone = grab(fetched=False)
         self.assertEqual((gone["ok"], gone["reason"], gone.get("ask")), (False, "missing", None))
         self.assertFalse(grab("https://router.local/film.mp4")["ok"])
@@ -1445,6 +1448,35 @@ class PageAgain(unittest.TestCase):
                 dot = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", out["files"][0], "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                      capture_output=True, check=True).stdout
                 self.assertEqual(dot[2] > dot[0], blue, at)
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_the_picture_the_browser_shows_and_not_the_next(self):
+        """The one that began last, as Chrome shows them, also when a video doesn't have as many each second."""
+        with tempfile.TemporaryDirectory() as tmp:
+            film = Path(tmp, "film.mp4")
+            for rate, some, times in (("25", "1", {0: 0, 0.0399: 0, 0.04: 1, 0.9993: 24, 1.0375: 25, 9: 49}),
+                                      ("30000/1001", "1", {0.033366: 1, 0.5: 14, 0.9: 26, 1.000999: 29, 1.001: 30}),
+                                      ("25", "lt(n,20)+gt(n,40)", {0.75: 18, 0.9: 19, 1.6: 19, 1.65: 41})):
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=black:s=64x64:r={rate}:d=2", "-vf",
+                                f"geq=lum='16+4*N':cb=128:cr=128,select='{some}'", "-fps_mode", "vfr", "-c:v", "libx264", "-crf", "1", str(film)], check=True)
+                for at, number in times.items():
+                    with self.subTest(rate=rate, some=some, at=at):
+                        dot, _ = self.shown(film, at)
+                        self.assertEqual(round(dot[0] * 219 / 255 / 4), number)
+
+    def shown(self, film, at):
+        """What Save Video Frame gives from this film, on another site: one of its dots, and the file."""
+        real, folder = save.run_download, Path(tempfile.mkdtemp(dir=film.parent))
+        def fetch(cmd, tmp, deadline):
+            if "-o" not in cmd:
+                return real(cmd, tmp, deadline)
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(film.read_bytes())
+            return 0, deadline, ""
+        with mock.patch.object(save, "ROOT", folder), mock.patch.object(save, "load_config", AS_IT_CAME), \
+                mock.patch.object(save, "run_download", fetch), mock.patch.object(save, "is_local", lambda host: False):
+            out = save.main("url", f"https://cdn.example.net/film.mp4#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-at={at:.6f}".encode())
+        return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", out["files"][0], "-vf", "crop=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                              capture_output=True, check=True).stdout, Path(out["files"][0])
 
     def test_the_browser_is_asked_for_what_a_site_refused(self):
         page = "#grabbit-from=https%3A%2F%2Fwork.example.com%2Fboard"

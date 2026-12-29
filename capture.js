@@ -436,7 +436,8 @@ const pick = asked => {
             } catch (e) {
                 if (video.mediaKeys) return page + from + at + LOCKED
                 const file = withPage(video.currentSrc).split("#")[0]
-                return file ? file + from + at : ""
+                // Rounded, it could be the next picture there.
+                return file ? file + from + at.replace(seconds.toFixed(2), seconds.toFixed(6)) : ""
             }
         }
 

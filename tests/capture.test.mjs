@@ -1363,7 +1363,7 @@ test("Save Video Frame: the post it is from, a broadcast, a locked video and a v
     assert.match(videoFrame(page, locked, "#film", take)[0], /^data:image\/png/)
     // The browser lets no page read a video from another site. Then the app looks in the file.
     const away = `<video id=film src='https://cdn.example.net/a.mp4#t=3' ${box}></video>`
-    assert.equal(videoFrame(page, away, "#film", take, refuse)[0], "https://cdn.example.net/a.mp4#grabbit-from=" + encodeURIComponent(page) + "&grabbit-at=12.35")
+    assert.equal(videoFrame(page, away, "#film", take, refuse)[0], "https://cdn.example.net/a.mp4#grabbit-from=" + encodeURIComponent(page) + "&grabbit-at=12.345000")
     assert.equal(videoFrame(page, film, "#film", take, refuse)[0], "")
 })
 
