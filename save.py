@@ -2004,7 +2004,10 @@ def needs_conversion(path):
         return False
     try:
         codec = video_codec(path)
-        return codec in CONVERTED or bool(codec) and path.suffix.lower() == ".mkv"  # QuickTime can't open any of those.
+        if codec in CONVERTED or bool(codec) and path.suffix.lower() == ".mkv":  # QuickTime can't open any of those.
+            return True
+        # Nor HEVC by the name hev1, and Premiere has no sound for these three.
+        return codec in ("h264", "hevc") and bool(re.search(r": Video: hevc\b[^\n]*\(hev1 /|: Audio: (?:opus|vorbis|flac)\b", probe(path)))
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
@@ -2079,7 +2082,7 @@ def compatible_copy(path, target):
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
     # and copied over, the film jumps back and forth.
-    if re.search(r"Video: (?:h264|hevc)\b[^\n]*\byuvj?420p\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
+    if re.search(r"Video: (?:h264\b[^\n]*\byuvj?420p|hevc\b[^\n]*\byuvj?420p(?:10le)?)\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
                         *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
                         "-movflags", "+faststart", str(target)], check=True)

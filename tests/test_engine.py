@@ -2278,6 +2278,20 @@ class WhatCame(unittest.TestCase):
                 if codecs[0]:  # The picture is the same, frame by frame.
                     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/{name}"], check=True)
                     self.assertEqual(whole(saved), whole(f"{tmp}/{name}"))
+        # An mp4 can have those inside as well: HEVC by a name only other players know, and sound Premiere has none of.
+        hevc = picture + sound + ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hev1", "-c:a", "aac", "-pix_fmt"]
+        for made, kept, codecs in ((film + ["-c:a", "libopus"], False, ("h264", "aac")), (film + ["-c:a", "aac"], True, ("h264", "aac")),
+                                   (hevc + ["yuv420p"], False, ("hevc", "aac")), (hevc + ["yuv420p10le"], False, ("hevc", "aac")),
+                                   (hevc + ["yuv420p", "-tag:v", "hvc1"], True, ("hevc", "aac"))):
+            with self.subTest(made=made[10:]), tempfile.TemporaryDirectory() as tmp:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/1.mp4"], check=True)
+                pictures = lambda path: subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "framemd5", "-"],
+                                                       capture_output=True, check=True).stdout.splitlines()[-25:]
+                folder = Path(tmp, "saved")
+                folder.mkdir()
+                saved, = map(Path, self.grab(str(folder), {"1.mp4": Path(tmp, "1.mp4").read_bytes()})["files"])
+                self.assertEqual((save.video_codec(saved), save.sound_in(saved)[0], b"hev1" in saved.read_bytes()), (*codecs, False))
+                self.assertEqual((saved.read_bytes() == Path(tmp, "1.mp4").read_bytes(), pictures(saved)), (kept, pictures(f"{tmp}/1.mp4")))
         for name in ("1.avi", "1.wmv"):  # These don't say when each picture is shown.
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 saved, = self.grab(tmp, {name: film})["files"]
