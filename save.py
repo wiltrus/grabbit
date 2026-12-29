@@ -2078,11 +2078,18 @@ def compatible_copy(path, target):
     told = probe(path)
     audio = re.findall(r"Stream #.*?: Audio: (\w+)", told)
     audio_args = ["-c:a", "copy"] if all(c == "aac" for c in audio) else ["-c:a", "aac", "-b:a", "320k"]
+    # An mp4 with H.264 or HEVC is here for its name or one of its sounds. The picture stays, also in 10-bit or 4:2:2, and
+    # so does sound that is fine.
+    packed = "Input #0, mov," in told and codec_from_ffmpeg(told) in ("h264", "hevc")
+    if packed:
+        audio_args = ["-c:a", "copy", "-strict", "unofficial"]  # Or it no longer says that it is Dolby Vision.
+        for i, codec in enumerate(audio):
+            audio_args += [] if codec in ("aac", "alac", "ac3", "eac3", "mp3") else [f"-c:a:{i}", "aac", f"-b:a:{i}", "320k"]
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
     # and copied over, the film jumps back and forth.
-    if re.search(r"Video: (?:h264\b[^\n]*\byuvj?420p|hevc\b[^\n]*\byuvj?420p(?:10le)?)\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
+    if packed or re.search(r"Video: (?:h264\b[^\n]*\byuvj?420p|hevc\b[^\n]*\byuvj?420p(?:10le)?)\b", told) and not re.search(r"Input #0, (?:avi|asf|mpeg),", told):
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
                         *(["-tag:v", "hvc1"] if codec_from_ffmpeg(told) == "hevc" else []), *audio_args,
                         "-movflags", "+faststart", str(target)], check=True)

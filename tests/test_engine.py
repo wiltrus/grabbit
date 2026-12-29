@@ -2362,7 +2362,10 @@ class WhatCame(unittest.TestCase):
         hevc = picture + sound + ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hev1", "-c:a", "aac", "-pix_fmt"]
         for made, kept, codecs in ((film + ["-c:a", "libopus"], False, ("h264", "aac")), (film + ["-c:a", "aac"], True, ("h264", "aac")),
                                    (hevc + ["yuv420p"], False, ("hevc", "aac")), (hevc + ["yuv420p10le"], False, ("hevc", "aac")),
-                                   (hevc + ["yuv420p", "-tag:v", "hvc1"], True, ("hevc", "aac"))):
+                                   (hevc + ["yuv420p", "-tag:v", "hvc1"], True, ("hevc", "aac")),
+                                   # Nothing else is made worse on the way: neither a picture with more in it, nor sound that is fine.
+                                   (film + ["-pix_fmt", "yuv422p10le", "-c:a", "libopus"], False, ("h264", "aac")),
+                                   (hevc + ["yuv422p10le"], False, ("hevc", "aac")), (hevc + ["yuv420p", "-c:a", "eac3"], False, ("hevc", "eac3"))):
             with self.subTest(made=made[10:]), tempfile.TemporaryDirectory() as tmp:
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{tmp}/1.mp4"], check=True)
                 pictures = lambda path: subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "framemd5", "-"],
