@@ -220,6 +220,29 @@ _ = controller.collectionView(controller.collection, writeItemsAt: [IndexPath(it
 let dragged = (drag.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
 drag.releaseGlobally()
 
+// The window can stay open while a drive is connected, and while the day changes.
+do {
+    let folder = samples.appendingPathComponent("Drive"), file = folder.appendingPathComponent("a.jpg").path
+    try? FileManager.default.removeItem(at: folder)
+    let open = HistoryWindow(history: History(file: samples.appendingPathComponent("open.json"), grabs: [
+        Grab(id: "1", date: Date(), files: [file], page: nil, site: "Drive")]))
+    open.build()
+    open.window!.setFrameAutosaveName("")
+    open.reload()
+    wait(0.1)
+    var cell: CellView? { open.collection.item(at: 0)?.view as? CellView }
+    let away = cell?.missing != nil
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? FileManager.default.copyItem(atPath: samplePicture("drive.jpg", width: 400, height: 300, hue: 0.2), toPath: file)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didMountNotification, object: nil)
+    wait(0.1)
+    let back = cell.map { $0.missing == nil } ?? false
+    try? FileManager.default.removeItem(at: folder)
+    NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+    wait(0.1)
+    check(away && back && cell?.missing != nil, "a history that is open notices a drive and a new day")
+}
+
 // The search follows the Mac's language, and the names of the sites are English in all of them.
 do {
     let turkish = Locale(identifier: "tr_TR"), norwegian = Locale(identifier: "nb_NO")

@@ -32,6 +32,14 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
         NotificationCenter.default.addObserver(forName: History.didChange, object: history, queue: .main) { [weak self] _ in
             if self?.window != nil { self?.reload() }
         }
+        // It can stay open for days. Then "Today" is another day, and a drive comes and goes.
+        let drives = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(NotificationCenter.default, Notification.Name.NSCalendarDayChanged),
+                               (drives, NSWorkspace.didMountNotification), (drives, NSWorkspace.didUnmountNotification)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                if self?.window != nil { self?.reload() }
+            }
+        }
     }
 
     func show() {
