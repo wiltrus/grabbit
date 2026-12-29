@@ -24,6 +24,7 @@ scripts/check-update.sh                      # updates small stand-ins for Grabb
 scripts/check-start.sh                       # starts the built app with old, damaged and missing files, without showing it
 scripts/check-shelf.sh                       # the window for all the pictures on a page, with a made-up page
 scripts/check-sack.sh                        # the sack under the rabbit: what goes in, out and away, with a made-up mouse
+scripts/preview/page/check.sh                # pictures from a page to the app, in Chrome without a window, and as Aside does it
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)
 scripts/news.sh                              # the films in the window after an update (needs ffmpeg)
@@ -38,7 +39,7 @@ scripts/news.sh                              # the films in the window after an 
 | `extension/` | The browser extension. `scripts/build-extension.py` adds the rules from `capture.js` and `sites/` |
 | `save.py` | The download engine |
 | `guard.py` | Runs inside yt-dlp and gallery-dl, and keeps them and ffmpeg away from the local network |
-| `capture.js` | Finds the post under the pointer, also while the rabbit is pulled down. Shared by Aside and the extension |
+| `capture.js` | Finds the post under the pointer, also while the rabbit is pulled down, and all the pictures on a page. Shared by Aside and the extension |
 | `sites/` | One file per site, see [adding a site](adding-a-site.md) |
 | `.github/ISSUE_TEMPLATE/` | The forms behind Help in the menu. `Sources/Help.swift` fills them in, and the names have to match (`tests/test_help.py`). An email address for those without GitHub goes there too, in `Help.email` |
 | `scripts/` | Build, release and notarization |
