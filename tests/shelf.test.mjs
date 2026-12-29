@@ -183,6 +183,18 @@ test("small copies: those that aren't known get an answer too, and the rest is a
     assert.deepEqual(page.told, [{ id: "a", small: [[links[0], ""]] }])
 })
 
+test("small copies: of one that isn't loaded yet, the smallest that is large enough", async () => {
+    const page = open(`<img src="/a-250.jpg" srcset="/a-500.jpg 2x" width=300 loading=lazy><img data-src="/b.jpg?w={width}" width=300><img data-src="/c_{width}x{height}.jpg" data-widths="[180, 370, 900]" width=300>
+        <img data-srcset="/d-200.jpg 200w, /d-1600.jpg 1600w, /d-640.jpg 640w" width=300><img src="/dot.gif" data-src="/e.jpg" width=300>`)
+    Object.defineProperty(page.window.document.images[0], "complete", { value: false })
+    const { links } = await page.ask()
+    page.shelf().small(plain(links))
+    await sleep(20)
+    assert.deepEqual(page.told.map(one => one.fetch.src.split("/").pop()), ["a-250.jpg", "b.jpg?w=400", "c_370x.jpg", "d-640.jpg", "e.jpg"])
+    // What is saved is the largest all the same.
+    assert.deepEqual(plain(links).map(link => link.split("#")[0].split("/").pop()), ["a-500.jpg", "b.jpg?w=2048", "c_900x.jpg", "d-1600.jpg", "e.jpg"])
+})
+
 test("the browser may not fetch from the local network for a page", () => {
     const may = vm.runInNewContext(core + "\ngrabbitMayFetch", { URL })
     for (const link of ["https://cdn.example.com/a.jpg", "https://xn--bcher-kva.example/a.jpg", "https://a.co/x"]) assert.equal(may(link), true, link)

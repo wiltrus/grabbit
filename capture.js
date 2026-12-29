@@ -624,10 +624,10 @@ const pick = asked => {
         }
 
         // A shop can leave the size open in the address of a picture it has yet to show: chair_{width}x.jpg. The page
-        // says which there are, or a large one will do. save.py looks for the original anyway.
-        function filled(img, url) {
-            const widths = (img.getAttribute("data-widths") || "").match(/\d+/g) || [2048]
-            return (url || "").replace(/\{(?:width|w|size)\}|%7B(?:width|w|size)%7D/gi, Math.max(...widths)).replace(/\{(?:height|h)\}|%7B(?:height|h)%7D/gi, "")
+        // says which there are, or a large one will do. save.py looks for the original anyway. small: for a look at it.
+        function filled(img, url, small = false) {
+            const widths = (img.getAttribute("data-widths") || "").match(/\d+/g) || [small ? 400 : 2048], enough = small ? widths.filter(width => width >= 320) : []
+            return (url || "").replace(/\{(?:width|w|size)\}|%7B(?:width|w|size)%7D/gi, enough.length ? Math.min(...enough) : Math.max(...widths)).replace(/\{(?:height|h)\}|%7B(?:height|h)%7D/gi, "")
         }
 
         // An empty src is read as the address of the page. That isn't a picture, unless one is all there is on it.
@@ -1653,13 +1653,13 @@ const pick = asked => {
                 if (img.naturalWidth > 16 && img.currentSrc) return { src: img.currentSrc, loaded: true }
                 if (!img.complete && /^https:/.test(img.currentSrc)) return { src: img.currentSrc }  // It waits until someone comes there.
                 const fit = candidates(img.getAttribute("srcset") || img.getAttribute("data-srcset")).filter(c => c.width >= 320).sort((a, b) => a.width - b.width)[0]
-                return { src: withPage(fit?.url).split("#")[0] || own }
+                return { src: (withPage(fit?.url) || later(img, true) || (!img.complete && /^https:/.test(img.src) && img.src) || own).split("#")[0] }
             }
             // The picture a lazy page has yet to show, instead of the empty one in its place.
-            const later = img => {
+            const later = (img, small) => {
                 if (img.naturalWidth >= 64) return ""
                 const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
-                return name ? withPage(filled(img, img.getAttribute(name))) : ""
+                return name ? withPage(filled(img, img.getAttribute(name), small)) : ""
             }
             // A copy of a few dots, stretched or hidden, that keeps the place for the only other picture in the same box.
             const waits = img => {
