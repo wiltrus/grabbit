@@ -740,6 +740,15 @@ check(shows("Chrome is connected", in: welcome.window!.contentView) && holds(Dra
 snap(welcome.window!, "welcome-setup-connected")
 welcome.window?.close()
 wait(0.2)
+// With more than one browser, and all of them connected. The folder has to be there then too.
+welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true), .init(name: "Edge", icon: globe)] }
+connected = ["Chrome", "Edge"]
+welcome.prepare(history: first, onlySetup: true)
+connect(connected)
+check(["Set Up…", "Choose…"].contains { title in button(title, in: welcome.window!.contentView).map { !$0.isHiddenOrHasHiddenAncestor } == true }, "and with two browsers that are both connected, one can still be chosen")
+snap(welcome.window!, "welcome-setup-all-connected")
+welcome.window?.close()
+wait(0.2)
 check(BrowserBridge.hiddenWindow(aside: false).contains("another profile"), "a window the extension can't see can be another profile's")
 
 // The names of the browsers, the longest too.

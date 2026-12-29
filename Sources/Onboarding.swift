@@ -609,8 +609,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
         let mine = browsers.map(\.name).filter(linked.contains)
         let all = mine.count == browsers.count
         if !mine.isEmpty { browserStatus.stringValue = all ? "Connected" : "Connected in " + mine.listed }
-        if all { browserButton?.isHidden = true }
-        browserCheck?.isHidden = !all
+        // From Settings it can be about another profile, which needs the folder. The button leads there.
+        if all { browserButton?.isHidden = !onlySetup }
+        browserCheck?.isHidden = !all || onlySetup && !browsers.isEmpty
         showButtons()
     }
 
