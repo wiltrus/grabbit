@@ -232,6 +232,13 @@ final class Thumbnails {
     }
 
     private func key(_ url: URL, _ size: CGSize) -> NSString {
-        "\(Int(size.width))x\(Int(size.height)):\(url.path)" as NSString
+        "\(Int(size.width))x\(Int(size.height)):\(Thumbnails.version(url))" as NSString
+    }
+
+    /// The file as it is now. Someone can crop a picture or trim a film, and save it in the same place.
+    static func version(_ url: URL) -> String {
+        var about = stat()
+        guard stat(url.path, &about) == 0 else { return url.path }
+        return "\(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec):\(url.path)"
     }
 }

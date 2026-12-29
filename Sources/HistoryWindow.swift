@@ -532,8 +532,9 @@ final class GrabItem: NSCollectionViewItem {
         let count = files.count > 1 ? "\(files.count)" : nil
         if grab.isVideo || grab.isSound, let first = files.first {
             let symbol = grab.isSound ? "music.note" : "play.fill"
-            badge.show(symbol: symbol, text: GrabItem.durations[first.path] ?? count)
-            if GrabItem.durations[first.path] == nil {
+            let version = Thumbnails.version(first)
+            badge.show(symbol: symbol, text: GrabItem.durations[version] ?? count)
+            if GrabItem.durations[version] == nil {
                 let id = grab.id
                 Task {
                     guard let time = try? await AVURLAsset(url: first).load(.duration), time.isNumeric else { return }
@@ -542,7 +543,7 @@ final class GrabItem: NSCollectionViewItem {
                         ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
                         : String(format: "%d:%02d", seconds / 60, seconds % 60)
                     await MainActor.run {
-                        GrabItem.durations[first.path] = text
+                        GrabItem.durations[version] = text
                         if self.grabID == id { self.cell.badge.show(symbol: symbol, text: text) }
                     }
                 }

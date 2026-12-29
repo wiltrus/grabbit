@@ -220,6 +220,20 @@ _ = controller.collectionView(controller.collection, writeItemsAt: [IndexPath(it
 let dragged = (drag.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
 drag.releaseGlobally()
 
+// Someone crops a picture and saves it in the same place.
+do {
+    let file = URL(fileURLWithPath: samplePicture("cropped.jpg", width: 400, height: 300, hue: 0.1)), size = CGSize(width: 280, height: 280)
+    func shape() -> CGFloat {
+        var shape: CGFloat = 0
+        Thumbnails.shared.load(file, size: size, scale: 1) { shape = $0.size.width / $0.size.height }
+        for _ in 0..<100 where shape == 0 { wait(0.05) }
+        return shape
+    }
+    let before = shape()
+    _ = samplePicture("cropped.jpg", width: 300, height: 400, hue: 0.6)
+    check(before > 1.2 && shape() < 0.8, "a picture that was changed after it was saved is shown as it is now")
+}
+
 let empty = HistoryWindow(history: History(file: samples.appendingPathComponent("empty.json"), grabs: []))
 empty.build()
 empty.window!.setFrameAutosaveName("")
