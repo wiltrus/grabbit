@@ -641,13 +641,16 @@ const pick = asked => {
             return data || asPicture(withPage(best.url))
         }
 
+        // An empty src is read as the address of the page here too. Some have an empty video or player ready on top of a picture.
+        const addressOf = e => e.getAttribute("src") ? e.src : ""
+
         // A file the video plays, or else the page, where yt-dlp may find it. Streams play from blob:
         // links. In a list of videos, the page is the one the video links to. A video that hasn't started
         // loading may be a preview in front of a picture, so it only counts as a last resort.
         function fromVideo(video, pageAllowed, last) {
             if (isAd(video.currentSrc || video.src)) return behindAd(video, pageAllowed)
-            const sources = [...video.querySelectorAll("source")].map(e => e.src || e.getAttribute("data-src"))
-            const src = video.currentSrc || video.src || sources.find(Boolean) || video.getAttribute("data-src")
+            const sources = [...video.querySelectorAll("source")].map(e => addressOf(e) || e.getAttribute("data-src"))
+            const src = video.currentSrc || addressOf(video) || sources.find(Boolean) || video.getAttribute("data-src")
             const file = withPage(src)
             if (file) return file + others(file, [video.getAttribute("data-src"), ...sources])
             if (!pageAllowed || !(last || src || video.srcObject)) return file
@@ -863,7 +866,7 @@ const pick = asked => {
         // knows gives its post. Any other player is a page for yt-dlp to try. Small frames are ads and
         // buttons. The page goes along, since some videos only play on the page they were made for.
         function fromFrame(frame) {
-            const src = frame.src || frame.getAttribute("data-src")
+            const src = addressOf(frame) || frame.getAttribute("data-src")
             const link = withPage(src)
             if (!link) return ""
             if (isAd(src)) return /^imasdk\./.test(new URL(src).hostname) ? behindAd(frame, !site) : ""
@@ -1382,7 +1385,7 @@ const pick = asked => {
             const video = element.closest("video")
             const playing = video && isShowing(video) ? fromVideo(video, pageAllowed) : ""
             if (playing) return playing
-            if (element.tagName === "IFRAME") return fromFrame(element)
+            if (element.tagName === "IFRAME" && element.getAttribute("src") !== "") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
             const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")

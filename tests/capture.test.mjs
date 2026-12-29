@@ -225,6 +225,23 @@ test("Any site: an empty picture in front of the real one is not the picture", (
     }
 })
 
+test("Any site: an empty video or player on top is not the page", () => {
+    // Framer has one ready on top of a card's picture, and others a player that waits for a button.
+    const page = placed(`<div><video id=behind src="/behind.mp4"></video><img id=photo src="/photo.jpg"><video id=empty src=""></video><p id=text></p></div>
+        <div><video id=reel src="/reel.mp4"></video><iframe id=player src=""></iframe></div><div><video id=none><source src=""></video></div>`,
+        { behind: [0, 0, 1200, 800], photo: [300, 200, 600, 400], empty: [300, 200, 600, 400], text: [300, 380, 600, 40],
+          reel: [0, 900, 600, 400], player: [0, 900, 600, 400], none: [0, 1400, 600, 400] })
+    const { document } = page.dom.window, order = ["text", "empty", "photo", "behind", "player", "reel"].map(id => document.getElementById(id))
+    document.elementsFromPoint = (x, y) => order.filter(e => {
+        const r = e.getBoundingClientRect()
+        return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height
+    })
+    for (const id of ["empty", "text"]) assert.equal(page.at(id), "https://example.com/photo.jpg" + FROM, id)
+    assert.equal(page.at("player"), "https://example.com/reel.mp4" + FROM)
+    // With nothing else there, the page's own stream is what is left.
+    assert.equal(page.at("none"), STREAMS)
+})
+
 test("Any site: Adobe Portfolio has the original around the picture, for when it is opened", () => {
     const at = "https://cdn.myportfolio.com/d6aa/ae49aec8-d571-40b9-9c0e-a5d9004fcb21"
     const html = (original, shown = at) => `<div class="js-lightbox" data-src="${original}"><img id=x src="${shown}_rw_1200.jpg?h=1"
