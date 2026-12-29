@@ -5134,8 +5134,10 @@ def moment_from_file(url, at, about=""):
             # The browser counts from what the file calls 0, and ffmpeg from where it begins.
             late = re.search(r", start: (\d+\.\d+)", told or "")
             into = max(0, at - float(late[1])) if late else at
-            # From just before the picture the browser shows. In a file that doesn't say when each is shown, the first one.
-            for start in dict.fromkeys((max(0, shown_since(video, into) - 0.0005), 0)):
+            begins = shown_since(video, into)
+            # From just before the picture the browser shows. When that one is damaged, as the last one in a file can be, a
+            # little earlier. And in a file that doesn't say when each is shown, the first one.
+            for start in dict.fromkeys((max(0, begins - 0.0005), max(0, begins - 0.5), 0)):
                 subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", str(video), "-map", "0:V:0",
                                 "-vf", looks, "-sws_flags", "accurate_rnd+full_chroma_int+bicubic", "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
                 if picture.exists() and picture.stat().st_size:

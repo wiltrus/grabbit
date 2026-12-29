@@ -1463,6 +1463,14 @@ class PageAgain(unittest.TestCase):
                     with self.subTest(rate=rate, some=some, at=at):
                         dot, _ = self.shown(film, at)
                         self.assertEqual(round(dot[0] * 219 / 255 / 4), number)
+            # The last picture is cut short. Then one from a little before, and not the first.
+            cut = Path(tmp, "cut.mp4")
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=2", "-vf",
+                            "geq=lum='if(between(Y,16,48),16+4*N,random(1)*200)':cb=128:cr=128", "-c:v", "libx264", "-bf", "0", "-crf", "1",
+                            "-movflags", "+faststart", str(cut)], check=True)
+            cut.write_bytes(cut.read_bytes()[:-500])
+            dot, _ = self.shown(cut, 9)
+            self.assertAlmostEqual(dot[0] * 219 / 255 / 4, 37, delta=1)
             # A part of a broadcast can keep its times. The player then starts at 5 seconds, and not at 0.
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-itsoffset", "5", "-i", str(film), "-c", "copy", "-copyts", f"{tmp}/late.mp4"], check=True)
             for at, number in {5: 0, 5.5: 12, 6.65: 41}.items():
