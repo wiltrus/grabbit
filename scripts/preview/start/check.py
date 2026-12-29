@@ -299,8 +299,8 @@ used = any(str(W / d) in str(c.home) for c in chosen for d in ("full", "locked")
 try:
     if used:
         disks()
-    for c in chosen:
-        c.prepare()
+    with ThreadPoolExecutor(6) as pool:  # Signing takes a while with all the tools inside.
+        list(pool.map(Case.prepare, chosen))
     with ThreadPoolExecutor(AT_ONCE) as pool:
         list(pool.map(Case.check, chosen))
 finally:
