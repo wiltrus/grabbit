@@ -692,6 +692,25 @@ do {
     welcome.window?.close()
     wait(0.2)
     welcome.quitting = false
+    // The first page says which keys to press. Someone who does that right away comes to the browser before the folder.
+    let two = welcome.browsersToSetUp
+    welcome.browsersToSetUp = { [.init(name: "Chrome", icon: chrome, isDefault: true)] }
+    connected = []
+    welcome.prepare(history: empty)
+    welcome.turnToSetup("com.google.Chrome")
+    check(shows("Add Grabbit to Chrome", in: welcome.window!.contentView), "the shortcut on the first page of the welcome sets up the browser")
+    connect(["Chrome"])
+    welcome.goNext()
+    check(button("Start Grabbit when I log in", in: welcome.window!.contentView) != nil, "and then asks about the folder and starting at login, which were passed by")
+    welcome.goNext()
+    check(welcome.steps[welcome.index] == .grab, "and goes on to the first grab")
+    welcome.window?.close()
+    wait(0.2)
+    check(logins == before + 1, "so Grabbit is there after a restart")
+    logins = before
+    config.setupDone = false
+    connect([])
+    welcome.browsersToSetUp = two
     welcome.quitting = false
     welcome.loginWait = 1.5
     welcome.prepare(history: empty)

@@ -70,6 +70,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private var guide: InstalledBrowser?
     private var linked: [String] = []
     private(set) var restartHint: NSTextField?
+    /// The shortcut was pressed in a browser before the step with the folder. That one comes after the browser then.
+    private var passedBy = false
     /// Opened from Settings or the shortcut, only to set up a browser.
     private var onlySetup = false
     private let loginCheck = NSButton(checkboxWithTitle: "Start Grabbit when I log in", target: nil, action: nil)
@@ -94,19 +96,25 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// Shows how to add the extension: to the browser with this bundle id, or to the one the user picks.
     func setUp(_ bundleID: String? = nil) {
+        turnToSetup(bundleID)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        checkBrowsers()
+    }
+
+    /// The same, without showing the window.
+    func turnToSetup(_ bundleID: String? = nil) {
         let name = BrowserBridge.browser(bundleID)?.name
         if window == nil {
             prepare(onlySetup: true)
         } else if let index = steps.firstIndex(of: .browser) {
+            passedBy = !onlySetup && !askedAboutLogin && celebrated == nil
             self.index = index
         }
         guide = browsers.first { $0.name == name }
         // With one browser there's nothing to pick.
         if guide == nil, onlySetup, browsers.count == 1 { guide = browsers[0] }
         render()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        checkBrowsers()
     }
 
     /// Builds the window without showing it.
@@ -116,7 +124,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         browsers = browsersToSetUp()
         guide = nil
         linked = []
-        askedAboutLogin = false
+        (askedAboutLogin, passedBy) = (false, false)
         // Safari needs nothing, so without another browser there's nothing to ask about.
         steps = onlySetup ? [.browser] : browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
         index = 0
@@ -665,7 +673,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
             Config.shared.save()
         }
         if index < steps.count - 1 {
-            index += 1
+            index = !passedBy ? index + 1 : step == .browser ? steps.firstIndex(of: .folder)! : step == .folder ? steps.count - 1 : index + 1
+            if step == .grab { passedBy = false }
             guide = nil
             render(forward: true)
             return
