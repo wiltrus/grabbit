@@ -5089,13 +5089,21 @@ def shown_since(video, at):
 
 def as_a_browser(told):
     """The filters that make ffmpeg show a video like Chrome does. told: what probe() says about it. A video that
-    doesn't say how its colours are written has them as in HD, whatever its size. The shades go in the picture as they
-    are, as those of any picture on the web: marked as those of a film, they get darker in Photoshop and Preview. HDR
-    keeps its mark. And points that aren't square are made so."""
+    doesn't say how its colours are written has them as in HD, but not a small one, which has them as in old television
+    (and so has ffmpeg, without being told). What is small depends on what Chrome plays it with. The shades go in the
+    picture as they are, as those of any picture on the web: marked as those of a film, they get darker in Photoshop
+    and Preview. HDR keeps its mark. And points that aren't square are made so."""
     line = re.search(r": Video: [^\n]*", told or "")
     line = line[0] if line else ""
     marked = re.search(r"\((?:tv, |pc, )?(?:bt|smpte|fcc|gbr|ycgco|ictcp)", line)
-    return ",".join(["setparams=colorspace=bt709"] * (not marked)
+    size = re.search(r"\b(\d{2,5})x(\d{2,5})\b", line)
+    width, height = map(int, size.groups()) if size else (1280, 720)
+    if re.search(r"Video: h264\b.*\byuvj?420p\b", line):  # The Mac's own chip, down to this size.
+        small = width <= 640 and height <= 480 and "unknown/bt709/" not in line
+    else:
+        small = height < 720 and not re.search(r"Video: (?:vp9|av1)\b", line)
+    unheard = re.search(r"Video: vp8\b.*[ (]bt709,", line)  # ffmpeg listens to what is inside a VP8, and that only knows television.
+    return ",".join(["setparams=colorspace=bt709"] * (not marked and not small or bool(unheard))
                     + ["setparams=color_trc=iec61966-2-1"] * (not re.search(r"smpte2084|arib-std-b67", line))
                     + ["scale=iw*max(1\\,sar):ih/min(1\\,sar)", "setsar=1"])
 

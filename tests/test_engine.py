@@ -1466,15 +1466,20 @@ class PageAgain(unittest.TestCase):
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_the_colours_the_browser_shows(self):
-        """As in HD when the video doesn't say, and without the mark of a film, which makes the picture darker."""
+        """As in HD when the video doesn't say, unless it is small, and without the mark of a film, which makes the picture
+        darker. What is small was measured in Chrome 159 on a Mac, and depends on how the video is packed."""
+        h264, vp8 = ["-c:v", "libx264", "-crf", "1"], ["-c:v", "libvpx", "-b:v", "9M", "-qmin", "0", "-crf", "4"]
+        hevc = ["-c:v", "libx265", "-x265-params", "log-level=none", "-crf", "1", "-tag:v", "hvc1"]
         with tempfile.TemporaryDirectory() as tmp:
-            film = Path(tmp, "film.mp4")
-            for size in ("1280x720", "854x480"):
+            for size, codec, written in (("1280x720", h264, "bt709"), ("854x480", h264, "bt709"), ("640x480", h264, "smpte170m"),
+                                         ("360x640", h264, "bt709"), ("960x540", hevc, "smpte170m"), ("1280x720", hevc, "bt709"),
+                                         ("960x540", vp8, "smpte170m"), ("1280x720", vp8, "bt709")):
+                film = Path(tmp, "film.webm" if codec is vp8 else "film.mp4")
                 for mark in ("unknown", "bt709"):
-                    with self.subTest(size=size, mark=mark):
+                    with self.subTest(size=size, codec=codec[1], mark=mark):
                         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=0x19e680:s={size}:r=25:d=1", "-vf",
-                                        f"scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=colorspace={mark}:color_primaries={mark}:color_trc={mark}",
-                                        "-c:v", "libx264", "-crf", "1", str(film)], check=True)
+                                        f"scale=out_color_matrix={written if mark == 'unknown' else mark}:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,"
+                                        f"setparams=colorspace={mark}:color_primaries={mark}:color_trc={mark}", *codec, str(film)], check=True)
                         self.assertEqual("bt709" in save.probe(film), mark == "bt709")
                         dot, saved = self.shown(film, 0.5)
                         self.assertLessEqual(max(abs(a - b) for a, b in zip(dot, b"\x19\xe6\x80")), 1, list(dot))
