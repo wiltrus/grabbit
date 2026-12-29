@@ -1463,6 +1463,12 @@ class PageAgain(unittest.TestCase):
                     with self.subTest(rate=rate, some=some, at=at):
                         dot, _ = self.shown(film, at)
                         self.assertEqual(round(dot[0] * 219 / 255 / 4), number)
+            # A part of a broadcast can keep its times. The player then starts at 5 seconds, and not at 0.
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-itsoffset", "5", "-i", str(film), "-c", "copy", "-copyts", f"{tmp}/late.mp4"], check=True)
+            for at, number in {5: 0, 5.5: 12, 6.65: 41}.items():
+                with self.subTest(late=at):
+                    dot, _ = self.shown(Path(tmp, "late.mp4"), at)
+                    self.assertEqual(round(dot[0] * 219 / 255 / 4), number)
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_the_colours_the_browser_shows(self):
