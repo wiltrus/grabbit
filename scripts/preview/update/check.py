@@ -233,7 +233,28 @@ def refused(c):
 def broken(c):
     yield "the old one comes back", c.wait(lambda c: c.log.count("1.0 started") == 2 and c.version == "1.0" and c.running, 60)
     time.sleep(4)
-    yield "and doesn't try again", c.log.count("started") == 2 and sum(a.endswith(".dmg") for a in c.asked) == 1 and not c.rests
+    yield "and doesn't try again", c.log.count("1.0 started") == 2 and c.log.count("1.1 started") < 2 and sum(a.endswith(".dmg") for a in c.asked) == 1 and not c.rests
+
+
+def leaves(c):
+    """The old one is kept until the new one has shown that it stays."""
+    yield "the new one is put in place", c.wait(lambda c: c.version == "1.1" and "1.1 started" in c.log)
+    yield from broken(c)
+
+
+def stays(c):
+    yield from by_itself(c)
+    yield "the news waits for someone to come back", c.kept("lastRunVersion") == "1.0"
+    (c.place / "at-the-mac").touch()
+    yield "and comes then", c.wait(lambda c: c.kept("lastRunVersion") == "1.1", 15)
+    yield "and there is nothing left to try", not c.kept("updateAttempts")
+
+
+def quits_early(c):
+    yield "the new one is put in place", c.wait(lambda c: "1.1 started" in c.log)
+    yield "someone who quits it at once keeps it", c.wait(lambda c: not c.running and not c.rests) and c.version == "1.1"
+    time.sleep(3)
+    yield "and it doesn't come back by itself", not c.running and not c.kept("updateAttempts")
 
 
 def left_alone(c):
@@ -272,6 +293,9 @@ CASES = [
     (dict(name="no certificate", signer="none"), refused),
     (dict(name="another file", spoil=True), refused),
     (dict(name="does not start", new={"broken": True}), broken),
+    (dict(name="crashes soon", new={"crash": 3}), leaves),
+    (dict(name="quits soon", new={"quits": 2}), quits_early),
+    (dict(name="comes back"), stays),
     (dict(name="turned off", config={"autoUpdate": False}), told),
     (dict(name="out today", age=2), young),
 ]

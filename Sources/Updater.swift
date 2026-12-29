@@ -57,6 +57,8 @@ enum UpdateFiles {
     static var api = URL(string: "https://api.github.com/repos/wiltrus/grabbit/releases/latest")!
     static var downloads = URL(string: "https://github.com/wiltrus/grabbit/releases/download/")!
     static var rest: TimeInterval = 86400
+    /// How long a new Grabbit has to run before the old one is thrown away.
+    static let settled: TimeInterval = 10
 
     /// The certificate this Grabbit is signed with, as a rule another copy can be held up against. Only one from the same
     /// people passes, whatever has happened to the account on GitHub. A build without a certificate has none.
@@ -130,9 +132,15 @@ enum UpdateFiles {
         return (here.majorVersion, here.minorVersion, here.patchVersion) < (parts[0], parts[1], parts[2]) ? needs : nil
     }
 
+    private static let disk = "/usr/bin/hdiutil"
+    private static var mounted: URL?
+    /// Grabbit is quit while it looks at the new one. Nobody can see that disk, so nobody would eject it.
+    static func eject() { if let mounted { try? run(disk, ["detach", "-force", mounted.path], "Couldn't eject the disk image.") } }
+
     static func stage(_ dmg: URL, version: String, in staging: URL) async throws {
         let mount = dmg.deletingLastPathComponent().appendingPathComponent("volume")
-        let disk = "/usr/bin/hdiutil"
+        mounted = mount
+        defer { mounted = nil }
         try run(disk, ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path, dmg.path],
                 "Couldn't open the update disk image.")
         var attached = true
@@ -167,7 +175,7 @@ enum UpdateFiles {
         return (try? files.removeItem(at: folder)) != nil
     }
 
-    /// The new Grabbit is up. The script that put it in place waits for this, and goes back to the old one if it never comes.
+    /// The new Grabbit is up, and stays up. The script that put it in place waits for this, and goes back to the old one if it never comes.
     static func arrived(_ staging: URL) { try? FileManager.default.removeItem(at: staging.appendingPathComponent("waiting")) }
 
     // Pass paths as arguments. Keep the previous copy until the new one has started.
@@ -196,10 +204,12 @@ enum UpdateFiles {
                     /usr/bin/xattr -dr com.apple.quarantine "$2"
                     : > "$3/waiting"
                     if /usr/bin/open $4 "$2"; then
-                        tries=0
-                        # Slow, or with a question on the screen, is fine. Gone is not.
-                        while [ -e "$3/waiting" ] && [ $tries -lt 60 ] && { [ $tries -lt 20 ] || runs "$2"; }; do
+                        tries=0 seen=0 gone=0
+                        # Slow, or with a question on the screen, is fine. Gone is not, also when it did start.
+                        while [ -e "$3/waiting" ] && [ $tries -lt 60 ] && [ $gone -lt 2 ]; do
                             /bin/sleep 0.5; tries=$((tries + 1))
+                            if runs "$2"; then seen=1 gone=0
+                            elif [ $seen = 1 ] || [ $tries -ge 20 ]; then gone=$((gone + 1)); fi
                         done
                         if [ ! -e "$3/waiting" ] || runs "$2"; then
                             /bin/rm -rf "$old" "$3/waiting"
@@ -273,15 +283,18 @@ final class Updater: NSObject {
     func start(after delay: TimeInterval = 60, every interval: TimeInterval = 1800, pause: TimeInterval = 5) {
         self.pause = UInt64(pause * 1_000_000_000)
         let current = UpdateFiles.current
-        if let left = defaults.string(forKey: "updateFolder") { UpdateFiles.arrived(URL(fileURLWithPath: left)) }
-        attempts.forget(upTo: current)
-        if let last = defaults.string(forKey: "lastRunVersion"),
-           current.compare(last, options: .numeric) == .orderedDescending {
-            // Something new to try gets a window, the rest a line. The welcome window comes first for those who haven't finished it.
-            let shown = !Onboarding.isNeeded && NewsWindow.shared.show(News.since(last))
-            if !shown { Notifier.shared.updated(current) }
+        // Both at once: one that crashes after a while is taken away, and then the old one has to know that it was tried.
+        let left = defaults.string(forKey: "updateFolder").map { URL(fileURLWithPath: $0) }
+        let arrive: @MainActor () -> Void = { [attempts] in
+            if let left { UpdateFiles.arrived(left) }
+            attempts.forget(upTo: current)
         }
-        defaults.set(current, forKey: "lastRunVersion")
+        DispatchQueue.main.asyncAfter(deadline: .now() + UpdateFiles.settled) { arrive() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { arrive() }
+            UpdateFiles.eject()
+        }
+        welcomeBack(to: current)
         tidy()
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             self.look()
@@ -291,6 +304,26 @@ final class Updater: NSObject {
             }
         }
     }
+
+    /// What is new in this version, once. After an update nobody asked for, it waits until they're back.
+    private func welcomeBack(to current: String) {
+        guard let last = defaults.string(forKey: "lastRunVersion"), current.compare(last, options: .numeric) == .orderedDescending else {
+            defaults.set(current, forKey: "lastRunVersion")
+            return
+        }
+        guard !defaults.bool(forKey: "updatedQuietly") || idle() < 5 && Updater.onScreen else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.welcomeBack(to: current) }
+            return
+        }
+        // Something new to try gets a window, the rest a line. The welcome window comes first for those who haven't finished it.
+        let shown = !Onboarding.isNeeded && NewsWindow.shared.show(News.since(last))
+        if !shown { Notifier.shared.updated(current) }
+        defaults.set(current, forKey: "lastRunVersion")
+        defaults.removeObject(forKey: "updatedQuietly")
+    }
+
+    /// False while someone else uses the Mac, with this one still logged in behind them.
+    private static var onScreen: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?[kCGSessionOnConsoleKey as String] as? Bool ?? true }
 
     private func look() {
         tidy()
@@ -394,7 +427,7 @@ final class Updater: NSObject {
 
     /// Nobody is at the Mac, and nothing of Grabbit's is open.
     private var unseen: Bool {
-        idle() >= Updater.away && !NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+        idle() >= Updater.away && Updater.onScreen && !NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
     }
 
     /// Comes back when Grabbit can restart.
@@ -476,6 +509,7 @@ final class Updater: NSObject {
                     try await whenReady(release.version)
                     try UpdateFiles.swap(installed, staging: staging, quietly: self.quietly)
                     if self.quietly { attempts.last(release.version) }
+                    defaults.set(self.quietly, forKey: "updatedQuietly")
                 } catch {
                     try? files.removeItem(at: staging)
                     throw error

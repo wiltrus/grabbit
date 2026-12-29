@@ -30,6 +30,8 @@ app.setActivationPolicy(.prohibited)
 UpdateFiles.api = URL(string: plan["github"] as! String + "latest")!
 UpdateFiles.downloads = URL(string: plan["github"] as! String + "download/")!
 note("started")
+if let crash = plan["crash"] as? Double { DispatchQueue.main.asyncAfter(deadline: .now() + crash) { kill(getpid(), SIGKILL) } }
+if let quits = plan["quits"] as? Double { DispatchQueue.main.asyncAfter(deadline: .now() + quits) { NSApp.terminate(nil) } }
 DispatchQueue.main.async {
     let updater = Updater.shared
     updater.idle = { there("at-the-mac") ? 0 : 3600 }

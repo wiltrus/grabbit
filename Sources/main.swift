@@ -133,6 +133,13 @@ func linkData(_ clip: NSPasteboard) -> Data? {
     return Data(s.utf8)
 }
 
+/// The download tools are being updated, and Grabbit shouldn't restart.
+var updatingTools = 0
+func updateTools(done: @escaping ([String: Any]?) -> Void) {
+    updatingTools += 1
+    runEngine("update", timeout: 600, on: updater) { updatingTools -= 1; done($0) }
+}
+
 /// Runs save.py. Calls back on the main queue with its JSON answer, or nil if it could not run.
 /// progress is called on the main queue for each progress line. Tool updates run on their own
 /// queue, so a slow update never holds up a download.
@@ -815,7 +822,7 @@ settings.notificationsBlocked = Notifier.shared.blocked
 settings.runDoctor = { done in runEngine("doctor", timeout: 60, on: .global()) { done(($0?["checks"] as? [[String: Any]]) ?? []) } }
 settings.onUpdateTools = { done in
     show("Updating download tools…", .busy(nil))
-    runEngine("update", timeout: 600, on: updater) { answer in
+    updateTools { answer in
         let message = answer?["message"] as? String ?? Runtime.reinstall
         show(message, (answer?["ok"] as? Bool ?? false) ? .note("✓") : .failed)
         done()
@@ -850,7 +857,7 @@ DispatchQueue.main.async {
         }
     }
     // A grab is a download only when the browser has answered.
-    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking }
+    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 }
     Updater.shared.start()
     Count.shared.start()
 }
@@ -919,7 +926,7 @@ if Onboarding.isNeeded {
 func updateIfStale() {
     let stamp = Config.supportFolder.appendingPathComponent("last-update")
     let last = (try? FileManager.default.attributesOfItem(atPath: stamp.path))?[.modificationDate] as? Date
-    if Runtime.isStale(last) { runEngine("update", timeout: 600, on: updater) { _ in } }
+    if Runtime.isStale(last) { updateTools { _ in } }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 30) { updateIfStale() }
 Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { _ in updateIfStale() }
