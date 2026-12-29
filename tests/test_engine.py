@@ -2218,6 +2218,32 @@ class WhatCame(unittest.TestCase):
                 answer = self.grab(tmp, {}, said=said)
                 self.assertEqual((answer["ok"], answer["reason"], "wants a login" in answer["message"]), (False, reason, reason == "refused"))
 
+    def test_nobody_is_told_to_copy_a_video_as_a_picture(self):
+        """A browser can copy a picture. Someone who tries that with a video gets nothing, or something else."""
+        page, youtube = "#grabbit-from=https%3A%2F%2Ffilms.example%2F", "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+        def ask(link, mode="url", code=403):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), mock.patch.object(save, "load_config", AS_IT_CAME), \
+                    mock.patch.object(save, "run_download", lambda cmd, tmp, deadline: (22, deadline, f"ERROR: HTTP Error {code}: " + ("Forbidden" if code == 403 else "Unauthorized"))), \
+                    mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), mock.patch.object(save, "gallery_command", lambda: ["gallery-dl"]), \
+                    mock.patch.object(save, "youtube_ready", lambda: True), mock.patch.object(save, "is_local", lambda host: False), \
+                    mock.patch.object(save, "content_type", lambda *a: "text/html"), mock.patch.object(save, "named_post", lambda *a: None), \
+                    mock.patch.object(save, "ONLY_SOUND", False):
+                return save.main(mode, link.encode())
+
+        for link, mode, code in ((youtube, "url", 403), (youtube, "sound", 403), ("https://vimeo.com/76979871", "url", 403),
+                                 ("https://www.tiktok.com/@nasa/video/7720719284049022221", "url", 403),
+                                 ("https://files.example/film.mp4" + page, "url", 403), ("https://files.example/film.mp4" + page, "url", 401),
+                                 ("https://files.example/song.mp3" + page, "url", 403), ("https://films.example/story", "sound", 403),
+                                 ("https://films.example/story" + page + "&grabbit-length=12.5&grabbit-stream=https%3A%2F%2Ffiles.example%2Fa.m3u8", "url", 403),
+                                 # And for the picture a video shows.
+                                 ("https://files.example/film.mp4" + page + "&grabbit-at=1.00", "url", 403)):
+            with self.subTest(link=link, mode=mode, code=code):
+                answer = ask(link, mode, code)
+                self.assertEqual((answer["reason"], "opy the picture" in answer["message"], "Try again" in answer["message"]), ("refused", False, True), answer["message"])
+        for link in ("https://files.example/photo.jpg" + page, "https://films.example/story"):  # The last one can be either.
+            self.assertIn("Copy the picture", ask(link)["message"])
+
     def test_what_ytdlp_says(self):
         self.assertEqual(save.explain(["ERROR: [youtube] jfKfPfyJRdk: This live stream recording is not available."], [])[0], "missing")
         self.assertEqual(save.explain(["ERROR: [bbc] c3n0019vj08do: Unable to extract playlist data; please report this issue"], [])[0], "unsupported")

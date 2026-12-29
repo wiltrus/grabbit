@@ -1664,6 +1664,7 @@ SILENT = "Nothing is coming through. Check your connection. If you use a firewal
 LOCKED = "This video is DRM protected, so it can't be downloaded."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 NO_FOLDER = "Grabbit couldn't save here. Choose another folder under Save To in the menu bar."
+TURNED_AWAY = "The site turned Grabbit away. Try again in a few minutes."
 NO_SOUND = "There is no sound here to save. Point at a video with sound."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
@@ -4560,6 +4561,10 @@ def download(post):
             [re.sub(r"\b401\b|unauthorized", "", error, flags=re.I) for error in errors], missing)[0]:
         reason, message = "refused", ("The site turned Grabbit away, or wants a login. Copy the picture in your browser and "
                                       "choose Save from Clipboard.")
+    # A browser can copy a picture, and not a video. What helps there is a newer yt-dlp, when it isn't over by itself.
+    if reason == "refused" and (post.get("only_sound") or post.get("kind") in ("video", "audio") or post.get("length")
+                                or post["site"].get("key") in ("YT", "VM", "TikTok", "NRK")):
+        message = TURNED_AWAY + " If that doesn't help, click Update next to Download tools in Grabbit's settings."
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
 
@@ -5089,7 +5094,8 @@ def moment_from_file(url, at, about=""):
                 if picture.exists() and picture.stat().st_size:
                     return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])
-    return result(False, message, reason=reason, page=page)
+    # Nor can a browser copy the picture a video shows.
+    return result(False, TURNED_AWAY if reason == "refused" else message, reason=reason, page=page)
 
 
 def save_image(data):
