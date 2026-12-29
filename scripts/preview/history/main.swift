@@ -295,6 +295,18 @@ settings.refresh()
 check(settings.window!.contentView!.frame.height == whole, "and is all there again on a larger one")
 settings.room = nil
 settings.refresh()
+// Use login lists the browsers that are on this Mac, also those that came while Grabbit was open.
+func logins(in view: NSView?) -> [String]? {
+    if let popup = view as? NSPopUpButton, popup.accessibilityLabel() == "Use login" { return popup.itemTitles }
+    return view?.subviews.lazy.compactMap { logins(in: $0) }.first
+}
+do {
+    let support = home.appendingPathComponent("Library/Application Support")
+    let before = logins(in: settings.window!.contentView)
+    try? FileManager.default.createDirectory(at: support.appendingPathComponent("Firefox/Profiles"), withIntermediateDirectories: true)
+    settings.refresh()
+    check(before == ["Off", "Safari"] && logins(in: settings.window!.contentView) == ["Off", "Safari", "Firefox"], "Use login has a browser that came after Grabbit was opened")
+}
 func toggle(_ label: String, in view: NSView?) -> NSSwitch? {
     (view as? NSSwitch).flatMap { $0.accessibilityLabel() == label ? $0 : nil } ?? view?.subviews.lazy.compactMap { toggle(label, in: $0) }.first
 }

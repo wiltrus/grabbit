@@ -56,7 +56,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var oldBrowser: String?
     /// Values for cookiesPopup, in order. yt-dlp and gallery-dl know these names.
     /// Only browsers on this Mac, so nobody picks one Grabbit can't read. A choice made earlier stays listed.
-    private lazy var cookieChoices: [(title: String, value: String)] = {
+    private var cookieChoices: [(title: String, value: String)] = []
+    /// Looked for each time Settings opens: a browser can have come since Grabbit started.
+    private func findLogins() {
         let all: [(String, String, String)] = [
             ("Aside", "aside", "Aside/Default"), ("Chrome", "chrome", "Google/Chrome/Default"), ("Safari", "safari", ""),
             ("Firefox", "firefox", "Firefox/Profiles"), ("Brave", "brave", "BraveSoftware/Brave-Browser/Default"),
@@ -65,11 +67,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ("Arc", "arc", "Arc/User Data"), ("Dia", "dia", "Dia/User Data"), ("Comet", "comet", "Comet"),
         ]
         let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return [("Off", "")] + all.filter { _, value, folder in
+        cookieChoices = [("Off", "")] + all.filter { _, value, folder in
             folder.isEmpty || value == Config.shared.cookiesFrom
                 || FileManager.default.fileExists(atPath: support.appendingPathComponent(folder).path)
         }.map { ($0.0, $0.1) }
-    }()
+        guard cookiesPopup.itemTitles != cookieChoices.map(\.title) else { return }
+        cookiesPopup.removeAllItems()
+        cookiesPopup.addItems(withTitles: cookieChoices.map(\.title))
+    }
     private let toolsNote = SettingsWindow.note()
     let appUpdateButton = NSButton(title: "Check for Updates", target: nil, action: nil)
     let newsButton = NSButton(title: "What’s New", target: nil, action: nil)
@@ -112,7 +117,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         qualityPopup.target = self
         qualityPopup.action = #selector(qualityChanged)
 
-        cookiesPopup.addItems(withTitles: cookieChoices.map(\.title))
+        findLogins()
         cookiesPopup.target = self
         cookiesPopup.action = #selector(cookiesChanged)
 
@@ -304,6 +309,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showNamingExample()
         showQualityNote()
         notifySwitch.state = config.notifications ? .on : .off
+        findLogins()
         cookiesPopup.selectItem(at: cookieChoices.firstIndex { $0.value == config.cookiesFrom } ?? 0)
         browsersLabel.stringValue = "Checking…"
         showBrowsers()
