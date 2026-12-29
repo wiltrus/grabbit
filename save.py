@@ -2815,7 +2815,7 @@ def moves(path):
         if start.startswith(b"\x89PNG"):  # A colour profile comes first, and can be long.
             return b"acTL" in (start + f.read(1 << 20)).partition(b"IDAT")[0]
     # A WebP also says so in its header.
-    return (start[:4] == b"RIFF" and (b"ANIM" in start or start[12:16] == b"VP8X" and start[20] & 2 > 0)) or start[4:12] == b"ftypavis"
+    return (start[:4] == b"RIFF" and (b"ANIM" in start or start[12:16] == b"VP8X" and len(start) > 20 and start[20] & 2 > 0)) or start[4:12] == b"ftypavis"
 
 
 def shades(path, side):

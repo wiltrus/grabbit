@@ -2661,6 +2661,10 @@ class SaidAboutFiles(unittest.TestCase):
                                  + b"ICCP" + len(profile).to_bytes(4, "little") + profile + (b"ANIM\6\0\0\0" + bytes(6)) * moving)
                 png.write_bytes(drawing(8, 8)[:33] + b"\0\0\x0c\x48iCCP" + profile + bytes(4) + (b"\0\0\0\x08acTL" + bytes(12)) * moving + drawing(8, 8)[33:])
                 self.assertEqual([save.moves(webp), save.moves(png)], [moving, moving])
+            whole = webp.read_bytes()
+            for cut in range(24):  # One that stopped on its way doesn't stop the others.
+                webp.write_bytes(whole[:cut])
+                self.assertEqual(save.everyday_pictures([webp]), {})
 
     def test_what_a_post_says(self):
         for meta, found in (
