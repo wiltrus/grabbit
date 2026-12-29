@@ -23,3 +23,23 @@ CFFIXED_USER_HOME=$SIGNED_HOME build/obj/signed-check "$PWD/build/obj/host-check
 { print 'import Foundation\nlet resources = CommandLine.arguments[1]'; sed -n '/^func capture/,/^}/p' Sources/main.swift } > build/obj/capture.swift
 swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) build/obj/capture.swift scripts/preview/aside/main.swift -o build/obj/aside-check
 CFFIXED_USER_HOME=$SIGNED_HOME build/obj/aside-check "$PWD"
+
+# The rabbit out of the menu bar. Mouse, screens, windows and the drag are made up, so nothing shows. The names of the
+# messages are others too: the browsers that are open on this Mac stay out of it.
+PULL=build/obj/pull
+rm -rf "$PULL"; mkdir -p "$PULL"
+sed 's/no\.wiltrus\.grabbit\./check.grabbit./g' Sources/BrowserBridge.swift > "$PULL/BrowserBridge.swift"
+for file in Pull Heist Lookout PageScript MenuBarRabbit; do
+    sed -E -e 's/NSScreen/FakeScreen/g; s/NSEvent\.mouseLocation/Fake.mouse/g; s/NSEvent\.pressedMouseButtons/Fake.buttons/g; s/NSEvent\.modifierFlags/Fake.keys/g' \
+        -e 's/NSEvent\.addGlobalMonitorForEvents/Fake.monitor/; s/CGEventSource\.keyState\([^)]*\)/false/' \
+        -e 's/NSStatusItem/FakeItem/g; s/NSStatusBarButton/NSButton/g; s/ \?\? item\.button\?\.window\?\.screen//' \
+        -e 's/[a-z?.]*orderFrontRegardless\(\)/Fake.nothing()/g; s/menu\.popUp\(.*/_ = corner/' \
+        -e 's/CGWindowListCopyWindowInfo\((\[[^]]*\]), kCGNullWindowID\)/Fake.list(\1)/' \
+        -e 's/NSRunningApplication\(processIdentifier: pid\)\?\.bundleIdentifier/Fake.app(pid)/' \
+        -e 's/view\.beginDraggingSession\(.*/Fake.drag = self; _ = (thing, event)/; s/_ session: NSDraggingSession,/_ session: NSDraggingSession?,/; s/NSObject, NSDraggingSource/NSObject/' \
+        -e 's/private (let heist|var clock)/\1/' Sources/$file.swift > "$PULL/$file.swift"
+done
+print 'extension Heist { var carries: Bool { loot?.picture != nil } }' >> "$PULL/Heist.swift"
+swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
+    scripts/preview/pull/main.swift -o build/obj/pull-check
+CFFIXED_USER_HOME=$SIGNED_HOME build/obj/pull-check

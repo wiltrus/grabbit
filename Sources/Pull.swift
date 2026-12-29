@@ -577,11 +577,18 @@ final class Pull: NSObject, NSDraggingSource {
         guard let it = release, let lookout, it.taken || page.browser == it.window?.app else { return }
         guard let thing else { return askAnyway(page) }
         steal(target(thing), pictures[thing.key]) { page.browser }
-        lookout.take(page) { [answered] outcome in
-            lookout.end()
+        lookout.take(page) { [weak self, answered] outcome in
+            self?.hangUp(lookout, thing.key)
             answered(page.browser, outcome)
         }
     }
+
+    /// The link is here. The browser can still be making the picture of it, and the rabbit waits a moment for that.
+    private func hangUp(_ lookout: Lookout, _ key: String) {
+        let left = pictures[key] == nil ? lastAt + Pull.patience - CACurrentMediaTime() : 0
+        if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + left) { lookout.end() } } else { lookout.end() }
+    }
+    private static let patience = 0.35
 
     /// What lights up is only a guess. The link is what counts, so that is asked for all the same: what the shortcut takes
     /// in a place, the rabbit takes too.
@@ -597,7 +604,7 @@ final class Pull: NSObject, NSDraggingSource {
                 let thing = early?.thing ?? over?.thing
                 let card = Heist.Target(key: "anyway", box: CGRect(x: at.x - 60, y: at.y - 40, width: 120, height: 80), round: 6)
                 steal(thing.map(target) ?? card, thing.flatMap { self.pictures[$0.key] }) { page.browser }
-                lookout.end()
+                thing.map { self.hangUp(lookout, $0.key) } ?? lookout.end()
                 answered(page.browser, outcome)
             case .busy(.some):
                 verdict = { [answered] in answered(page.browser, outcome) }
@@ -611,7 +618,7 @@ final class Pull: NSObject, NSDraggingSource {
         phase = .idle
         (release, taken) = (nil, target.key)
         lastAt = CACurrentMediaTime()
-        heist.steal(target, picture: picture, patience: target.key == "safari" ? 0 : 0.35)
+        heist.steal(target, picture: picture, patience: target.key == "safari" ? 0 : Pull.patience)
         UserDefaults.standard.set(UserDefaults.standard.integer(forKey: Pull.times) + 1, forKey: Pull.times)
         asking(browser())
         guard target.key == "safari" else { return }
