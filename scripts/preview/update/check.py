@@ -201,6 +201,17 @@ def no_answer(c):
     yield "but when it answers again", c.wait(updated)
 
 
+def moved(c):
+    c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    c.app.rename(c.place / "Moved.app")
+    (c.place / "at-the-mac").unlink()
+    c.wait(lambda c: c.kept("updateAttempts"))
+    time.sleep(1)
+    yield "it is tried again another day", (c.kept("updateAttempts") or {}).get("count") == 1
+    yield "and leaves nothing behind", not c.rests
+    (c.place / "Moved.app").rename(c.app)
+
+
 def slow(c):
     yield "one that takes its time to start is let be", c.wait(updated, 60)
     yield "and the old one isn't opened again", c.log.count("1.0 started") == 1
@@ -247,6 +258,7 @@ CASES = [
     (dict(name="pulled back late"), pulled_back_late),
     (dict(name="quits while it waits"), quits),
     (dict(name="no answer", files=["at-the-mac"]), no_answer),
+    (dict(name="moved", files=["at-the-mac"]), moved),
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     (dict(name="another certificate", signer="theirs"), refused),

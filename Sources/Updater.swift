@@ -240,7 +240,7 @@ struct Attempts {
     func count(_ version: String) -> Int { kept.flatMap { $0.version == version ? $0.count : nil } ?? 0 }
     func isLeft(_ version: String) -> Bool { count(version) < Attempts.most }
     func add(_ version: String) { set(version, count(version) + 1) }
-    /// Before the copies are swapped. Should the old Grabbit read this again, the new one didn't start.
+    /// Before Grabbit quits and the copies are swapped. Should the old Grabbit read this again, the new one didn't start.
     func last(_ version: String) { set(version, Attempts.most) }
     private func set(_ version: String, _ count: Int) { defaults.set(["version": version, "count": count] as [String: Any], forKey: "updateAttempts") }
     func forget(upTo current: String) {
@@ -470,8 +470,8 @@ final class Updater: NSObject {
                     try await UpdateFiles.stage(dmg, version: release.version, in: staging)
                     // A grab can have started, or someone come back, while the new copy was checked.
                     try await whenReady(release.version)
-                    if self.quietly { attempts.last(release.version) }
                     try UpdateFiles.swap(installed, staging: staging, quietly: self.quietly)
+                    if self.quietly { attempts.last(release.version) }
                 } catch {
                     try? files.removeItem(at: staging)
                     throw error
