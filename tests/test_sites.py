@@ -1016,6 +1016,13 @@ class MoreSites(unittest.TestCase):
         self.assertEqual(save.larger("https://freight.cargo.site/w/1000/q/75/i/c989a5/a.jpg"), ["https://freight.cargo.site/t/original/i/c989a5/a.jpg"])
         self.assertEqual(save.larger("https://freight.cargo.site/t/original/i/Z1899185232/a.png"), [])
 
+    def test_larger_creative_boom(self):
+        picture = "https://media.creativeboom.com/ede1e85c-b40f-4268-b3a7-dc995aa958d3/"
+        for size in ("small", "medium"):
+            self.assertEqual(save.larger(f"{picture}conversions/a937972220b2-{size}.webp"),
+                             [picture + "a937972220b2.jpg", picture + "a937972220b2.png", picture + "conversions/a937972220b2-large.webp"])
+        self.assertEqual(save.larger(picture + "a937972220b2.png"), [])
+
     def test_larger_wikimedia(self):
         name = "Earthrise_-_Apollo_8_%289460163430%29.jpg"
         original = "https://upload.wikimedia.org/wikipedia/commons/3/30/" + name
