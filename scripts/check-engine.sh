@@ -42,4 +42,9 @@ done
 print 'extension Heist { var carries: Bool { loot?.picture != nil } }' >> "$PULL/Heist.swift"
 swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
     scripts/preview/pull/main.swift -o build/obj/pull-check
-CFFIXED_USER_HOME=$SIGNED_HOME build/obj/pull-check
+RIGHT=0
+CFFIXED_USER_HOME=$SIGNED_HOME build/obj/pull-check || RIGHT=$?
+# How often the rabbit was pulled is written down in the real home all the same.
+defaults delete pull-check 2>/dev/null || true
+rm -f ~/Library/Preferences/pull-check.plist
+exit $RIGHT
