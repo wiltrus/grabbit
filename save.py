@@ -555,6 +555,7 @@ SIZED_BY_PATH = [
     (r"ichef\.bbci\.co\.uk", r"^/(?:news|ace/\w+)/\d+/(.+?\.(?:jpe?g|png))(?:\.webp)?$", r"/news/raw/\1", r"/news/2048/\1"),
     (r"assets\.mubicdn\.net", r"^(/images/film/\d+/image)-w\d+\w*(\.\w+)$", r"\1-original\2"),
     (r"assets\.fontsinuse\.com", r"^(/static/use-media-items/\d+/\d+)/(?!full)[\w-]+/(\w+)/(?:@\dx/)?", r"\1/full-1000x1000/\2/"),
+    (r"assets\.fontsinuse\.com", r"^(/use-media/\d+)/(?!full)[\w-]+/(\w+)/[^/]+/(?=\w+/)", r"\1/full-1000x1000/\2/@2x/"),  # Older ones.
     (r"media\.springernature\.com", r"^/(?!full/)\w+/(?=springer-static/)", "/full/"),  # Also Nature and BMC.
     (r"static\.nike\.com", r"^/a/images/.+/([0-9a-f-]{36}/[^/]+)$", r"/a/images/\1"),
     (r"assets\.adidas\.com", r"^/images/[^/]*_[^/]*/([0-9a-f]+_\d+/[^/]+)$", r"/images/\1"),

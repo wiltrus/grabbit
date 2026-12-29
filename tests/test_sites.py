@@ -996,6 +996,12 @@ class MoreSites(unittest.TestCase):
         self.assertEqual(save.larger("https://media.springernature.com/full/" + figure), [])
         self.assertEqual(save.larger("https://m.itsnicethat.com/original_images/a.jpg?class=w828"), ["https://m.itsnicethat.com/original_images/a.jpg"])
 
+    def test_larger_older_uses_of_type(self):
+        for size in ("thumb/69b56dd3/1", "thumb/69b56dd3/@2x", "upto-700xauto/69b56dd3/1"):
+            self.assertEqual(save.larger(f"https://assets.fontsinuse.com/use-media/137406/{size}/jpeg/a%20b.webp"),
+                             ["https://assets.fontsinuse.com/use-media/137406/full-1000x1000/69b56dd3/@2x/jpeg/a%20b.webp"])
+        self.assertEqual(save.larger("https://assets.fontsinuse.com/use-media/137406/full-1000x1000/69b56dd3/@2x/jpeg/a.webp"), [])
+
     def test_larger_wikimedia(self):
         name = "Earthrise_-_Apollo_8_%289460163430%29.jpg"
         original = "https://upload.wikimedia.org/wikipedia/commons/3/30/" + name
