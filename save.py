@@ -5296,12 +5296,12 @@ def main(mode, data=b""):
 
 
 def trim(url):
-    """Drops the full stop, comma or closing bracket of the sentence a link was copied from, but
+    """Drops the full stop, comma, closing bracket or quotation mark of the sentence a link was copied from, but
     keeps a ")" that belongs to the link, like in https://en.wikipedia.org/wiki/Mercury_(planet). A link
     from capture.js ends with the page, whose last character may be a full stop: …/wiki/Apple_Inc."""
     if FROM_PAGE in url:
         return url
-    while url and url[-1] in ".,)":
+    while url and url[-1] in ".,)»”“’…":
         if url[-1] == ")" and url.count("(") >= url.count(")"):
             break
         url = url[:-1]

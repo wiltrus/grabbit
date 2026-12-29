@@ -675,6 +675,9 @@ class Links(unittest.TestCase):
     def test_trailing_punctuation(self):
         self.assertEqual(self.link("See https://example.com/a.jpg."), "https://example.com/a.jpg")
         self.assertEqual(self.link("(https://example.com/a.jpg)."), "https://example.com/a.jpg")
+        for text in ("Se «https://example.com/a.jpg».", "“https://example.com/a.jpg”", "„https://example.com/a.jpg“", "‘https://example.com/a.jpg’", "https://example.com/a.jpg…"):
+            self.assertEqual(self.link(text), "https://example.com/a.jpg", text)
+        self.assertEqual(self.link("https://en.wikipedia.org/wiki/Jeopardy!"), "https://en.wikipedia.org/wiki/Jeopardy!")
         # A bracket that belongs to the link stays.
         wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)"
         self.assertEqual(self.link(wiki), wiki)
