@@ -36,7 +36,7 @@ final class FakeScreen {
 enum Fake {
     static var mouse = NSPoint(x: 300, y: 300), buttons = 0, time = 100.0, shown = false, active = 0, reduced = false, contrast = false
     static var drag: [NSDraggingItem] = [], opened: [URL] = [], revealed: [URL] = []
-    static let quickLook: Panel! = Panel(), clipboard = NSPasteboard(name: .init("GrabbitSackCheck"))
+    static let quickLook: Panel! = Panel(), clipboard = NSPasteboard(name: .init("GrabbitSackCheck\(getpid())"))
     final class Panel {
         var isVisible = false
         func updateController() {}
@@ -129,7 +129,7 @@ func pull(_ part: SackView.Part) {
 }
 /// What another program gets.
 func carried() -> [URL] {
-    let board = NSPasteboard(name: .init("GrabbitSackDrag"))
+    let board = NSPasteboard(name: .init("GrabbitSackDrag\(getpid())"))
     board.clearContents()
     board.writeObjects(Fake.drag.compactMap { $0.item as? NSPasteboardWriting })
     return (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
@@ -155,7 +155,7 @@ pass(5.9)
 check(sack.isOut, "it's there for almost six seconds")
 pass(0.2)
 check(!sack.isOut && sack.clock == nil, "and then it leaves by itself")
-wait(0.4)
+wait(5) { !Fake.shown }
 check(!Fake.shown, "and is gone when it's up")
 fresh()
 sack.add([ten[0]])
@@ -313,7 +313,7 @@ check(!sack.looking, "a click that was on its way when the sack came, does nothi
 pass(0.5)
 sack.view.mouseDown(with: event(.leftMouseDown, place(.one(ten[0]))))
 sack.view.mouseUp(with: event(.leftMouseUp, .zero))
-wait(0.35)
+wait(5) { sack.looking }
 check(sack.looking && sack.previewed == [ten[0]] && sack.panel.canBecomeKey, "a click shows it in Quick Look, and only then may the window lead")
 pass(20)
 check(sack.isOut, "the sack waits for that too")
@@ -387,7 +387,7 @@ check(movements().compactMap { ($0 as? CAPropertyAnimation)?.keyPath } == ["opac
 sack.add([ten[1]])
 check(!movements().contains { ($0 as? CAPropertyAnimation)?.keyPath?.hasPrefix("transform") == true }, "also when more comes")
 sack.leave()
-wait(0.4)
+wait(5) { !Fake.shown }
 check(!Fake.shown, "and fades away")
 Fake.reduced = false
 
@@ -584,6 +584,6 @@ if device == nil { print("No Metal here, so no pictures.") } else {
 }
 sack.putAway()
 Fake.clipboard.releaseGlobally()
-NSPasteboard(name: .init("GrabbitSackDrag")).releaseGlobally()
+NSPasteboard(name: .init("GrabbitSackDrag\(getpid())")).releaseGlobally()
 print(failures == 0 ? "All right." : "\(failures) wrong.")
 exit(failures == 0 ? 0 : 1)

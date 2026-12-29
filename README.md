@@ -21,6 +21,8 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 <p align="center"><img src="docs/images/pull.gif" width="640" alt="The rabbit is pulled down from the menu bar and let go on a picture. It runs off with it, and leaves a note that says IOU 1 picture"></p>
 
+**What you grab hangs in a sack under the rabbit** for a few seconds. Drag it straight into Premiere, Photoshop or a chat.
+
 ## What it takes
 
 - **Pictures**, at the largest size Grabbit can find. SVG, HEIC and TIFF too. WebP is saved as JPEG or PNG, which every program opens.
@@ -29,7 +31,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation. Or only the picture you point at, if you choose that in Settings.
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
 - **Only the sound of a video**, when you press ⌃⌥⌘S. The title is in the file name.
-- **All pictures on a page**, from the menu.
+- **All pictures on a page**, from the menu, or just the ones you pick.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
 
 Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://codeberg.org/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.

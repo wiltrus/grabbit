@@ -71,6 +71,17 @@ This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it dow
 
 A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits.
 
+## The sack
+
+What you grab hangs in a sack under the rabbit for six seconds. It stays as long as you point at it.
+
+- **Drag it out** and into another program, like Premiere, Photoshop, Finder or a chat. You drag a copy, so the file stays in your folder.
+- **Several grabs** fill the same sack. Point at it, and it opens and shows them all. Drag one picture to take that one, or the sack or its label to take everything.
+- Click for Quick Look, double-click to open, and right-click for more, like **Copy** and **Show in Finder**.
+- It goes away by itself, and when you press the rabbit. The files are in your folder and in the history either way.
+
+With the sack out, a notification comes only when a grab took more than 20 seconds, or when there is something you should know. Turn the sack off in **Settings…**, and every grab gives a notification again.
+
 ## Find your files
 
 - **Recent** in the menu shows the last five. **Show All in History** shows the last 500 grabs, newest first. Search by site, account, photographer or file name.
@@ -103,6 +114,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default. Finder shows where the file came from either way, as for other downloads.
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
+- **Show the loot in a sack:** see [The sack](#the-sack). On by default.
 - **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
 - **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.

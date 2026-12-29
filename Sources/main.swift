@@ -698,8 +698,9 @@ class Actions: NSObject {
                                   by: answer["credit"] as? String)
             let loot = files.map { URL(fileURLWithPath: $0) }
             if Config.shared.sack, !loot.isEmpty { sack.add(loot) }
-            // The sack says it. A notification is for what took so long that nobody is watching, and for what isn't plain.
-            if !sack.isOut || joke != nil || reason != nil || Date().timeIntervalSince(job.since) > 20 {
+            // The sack says it. A notification is for what took so long that nobody is watching, for what isn't plain, and for
+            // someone who hears the screen instead of seeing it.
+            if loot.isEmpty || !sack.isOut || NSWorkspace.shared.isVoiceOverEnabled || joke != nil || reason != nil || Date().timeIntervalSince(job.since) > 20 {
                 Notifier.shared.saved(message, files: files, title: joke)
             }
         } else {
