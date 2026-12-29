@@ -189,6 +189,8 @@ enum UpdateFiles {
             trap '' HUP
             # Without a language, ps writes other letters than a to z as something else. Only this person's own count.
             runs() { LC_ALL=en_US.UTF-8 /bin/ps -xo comm= | /usr/bin/grep -Fqx "$1/Contents/MacOS/Grabbit"; }
+            # Some characters, like the one that joins two emojis, ps never writes as they are. Then not being seen says nothing.
+            seen=0 known=0; runs "$2" && known=1
             while kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done
             old="$3/previous.app"
             new="$3/Grabbit.app"
@@ -204,12 +206,12 @@ enum UpdateFiles {
                     /usr/bin/xattr -dr com.apple.quarantine "$2"
                     : > "$3/waiting"
                     if /usr/bin/open $4 "$2"; then
-                        tries=0 seen=0 gone=0
+                        tries=0 gone=0
                         # Slow, or with a question on the screen, is fine. Gone is not, also when it did start.
                         while [ -e "$3/waiting" ] && [ $tries -lt 60 ] && [ $gone -lt 2 ]; do
                             /bin/sleep 0.5; tries=$((tries + 1))
                             if runs "$2"; then seen=1 gone=0
-                            elif [ $seen = 1 ] || [ $tries -ge 20 ]; then gone=$((gone + 1)); fi
+                            elif [ $seen = 1 ] || [ $known = 1 -a $tries -ge 20 ]; then gone=$((gone + 1)); fi
                         done
                         if [ ! -e "$3/waiting" ] || runs "$2"; then
                             /bin/rm -rf "$old" "$3/waiting"

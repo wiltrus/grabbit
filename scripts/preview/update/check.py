@@ -25,6 +25,8 @@ class Case:
     def __init__(self, name, *, signer="ours", age=48, config=None, plan=None, new=None, spoil=False, files=(), folder=None, locked=False):
         self.name, self.age, self.gone, self.offline = name, age, False, False
         self.place = W / (folder or name.replace(" ", "-"))
+        # The way ps writes it.
+        self.at = self.place.name.replace("\u200d", "\\040^M")
         self.id = "no.wiltrus.grabbit.check." + name.replace(" ", "-")
         self.forget()  # From a check that was stopped.
         support = self.place / "home/Library/Application Support/Grabbit"
@@ -105,7 +107,7 @@ class Case:
     @property
     def running(self):
         listed = run("/bin/ps", "-axo", "comm=", env={**os.environ, "LC_ALL": "en_US.UTF-8"}).stdout
-        return f"{self.app}/Contents/MacOS/Grabbit" in unicodedata.normalize("NFC", listed).splitlines()
+        return any(line.endswith(f"/{self.at}/Grabbit.app/Contents/MacOS/Grabbit") for line in unicodedata.normalize("NFC", listed).splitlines())
 
     @property
     def rests(self):
@@ -278,6 +280,12 @@ def hurried(c):
     yield "and says what happens", "Installing update…" in c.log
 
 
+def unreadable(c):
+    yield from by_itself(c)
+    time.sleep(3)
+    yield "and it stays", c.version == "1.1" and c.running and c.log.count("started") == 2
+
+
 CASES = [
     (dict(name="by itself"), by_itself),
     (dict(name="someone is there", files=["at-the-mac"]), waits),
@@ -289,6 +297,8 @@ CASES = [
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="not theirs", locked=True), told),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
+    # ps writes some characters as something else, whatever the language.
+    (dict(name="unreadable", folder="👨\u200d👩\u200d👧", new={"slow": 1.5}), unreadable),
     (dict(name="another certificate", signer="theirs"), refused),
     (dict(name="no certificate", signer="none"), refused),
     (dict(name="another file", spoil=True), refused),
