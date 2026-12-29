@@ -225,6 +225,16 @@ test("Any site: an empty picture in front of the real one is not the picture", (
     }
 })
 
+test("Any site: Adobe Portfolio has the original around the picture, for when it is opened", () => {
+    const at = "https://cdn.myportfolio.com/d6aa/ae49aec8-d571-40b9-9c0e-a5d9004fcb21"
+    const html = (original, shown = at) => `<div class="js-lightbox" data-src="${original}"><img id=x src="${shown}_rw_1200.jpg?h=1"
+        data-srcset="${shown}_rw_600.jpg?h=0 600w,${shown}_rw_1920.jpg?h=2 1920w,"></div>`
+    assert.equal(run(PAGE, html(at + ".jpg?h=21f1"), "#x"), at + ".jpg?h=21f1" + FROM)
+    // Another picture, or a film, is not the one that was pointed at.
+    assert.equal(run(PAGE, html("https://cdn.myportfolio.com/d6aa/00000000-d571-40b9-9c0e-a5d9004fcb21.jpg?h=3"), "#x"), at + "_rw_1920.jpg?h=2" + FROM)
+    assert.equal(run(PAGE, html("https://example.org/ae49aec8-d571-40b9-9c0e-a5d9004fcb21.jpg"), "#x"), at + "_rw_1920.jpg?h=2" + FROM)
+})
+
 test("Any site: a picture that ignores the pointer, under a link", () => {
     const page = placed(`<div><img id=photo src="/photo.jpg"><img id=next src="/next.jpg"><a id=link href="/story/2"></a></div>
         <div><p id=text>Text</p><img id=beside src="/beside.jpg"></div>`,

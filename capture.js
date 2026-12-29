@@ -627,6 +627,9 @@ const pick = asked => {
                 if (!c.url || !withPage(c.url) || isPage(c.url)) continue
                 if (!best || (c.width || c.density) > (best.width || best.density)) best = c
             }
+            // Adobe Portfolio has the original around it, for when it's opened: 1f….jpg around 1f…_rw_1920.jpg.
+            const opened = best && withPage(img.closest(".js-lightbox[data-src]")?.getAttribute("data-src")).split(/[?#]/)[0].replace(/\.\w+$/, "")
+            if (opened && withPage(best.url).startsWith(opened + "_")) best = { url: img.closest(".js-lightbox").getAttribute("data-src") }
             // Wikipedia says how wide the original is, and has copies in these widths. It has the wider ones too,
             // but those are blown up. The original itself is only for a few at a time, see page_versions().
             const wide = [3840, 1920, 1280, 960, 500].find(n => n <= img.dataset.fileWidth), copy = /(\.wikimedia\.org\/.+\/thumb\/.+\/)(\d+)(px-[^/]+)$/
