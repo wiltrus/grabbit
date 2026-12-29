@@ -108,6 +108,10 @@ class Case:
         return plistlib.loads((self.app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
 
     @property
+    def menu(self):
+        return (self.place / "menu.txt").read_text()
+
+    @property
     def running(self):
         listed = run("/bin/ps", "-axo", "comm=", env={**os.environ, "LC_ALL": "en_US.UTF-8"}).stdout
         return any(line.endswith(f"/{self.at}/Grabbit.app/Contents/MacOS/Grabbit") for line in unicodedata.normalize("NFC", listed).splitlines())
@@ -181,6 +185,7 @@ def pulled_back(c):
     (c.place / "at-the-mac").unlink()
     time.sleep(6)
     yield "one that is pulled back meanwhile is never put in place", c.version == "1.0" and c.running and c.asked.count("latest") > 1
+    yield "nor offered in the menu", c.menu == "Check for Updates"
 
 
 def come_back(c):

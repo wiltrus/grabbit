@@ -469,7 +469,12 @@ final class Updater: NSObject {
                 for _ in 0..<60 where quietly { try await Task.sleep(nanoseconds: pause) }
                 continue
             }
-            if quietly && latest?.version != version { throw CancellationError() }
+            if quietly && latest?.version != version {
+                // Nor by someone who chooses it in the menu.
+                release = latest
+                refresh()
+                throw CancellationError()
+            }
             // Someone can have come back while GitHub answered.
             if quietly && unseen && !busy() { return }
         }

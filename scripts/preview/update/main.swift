@@ -36,7 +36,10 @@ DispatchQueue.main.async {
     let updater = Updater.shared
     updater.idle = { there("at-the-mac") ? 0 : 3600 }
     updater.busy = { there("saving") }
-    updater.changed = { _, progress in if let progress { note("says " + progress) } }
+    updater.changed = { title, progress in
+        try? title.write(to: place.appendingPathComponent("menu.txt"), atomically: true, encoding: .utf8)
+        if let progress { note("says " + progress) }
+    }
     // The folder for the new copy is made right before its disk image is opened.
     if plan["leaves"] as? Bool == true {
         Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
