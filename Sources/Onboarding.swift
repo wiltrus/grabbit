@@ -985,6 +985,7 @@ private final class CaughtView: NSView {
         picture.cornerCurve = .continuous
         picture.masksToBounds = true
         layer?.addSublayer(picture)
+        clipsToBounds = false  // As it already is from macOS 14 on. The mark sticks out.
         mark.image = CaughtView.check
         addSubview(mark)
         setAccessibilityElement(true)
