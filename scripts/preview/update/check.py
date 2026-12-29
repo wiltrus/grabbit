@@ -291,6 +291,14 @@ def hurried(c):
     yield "and says what happens", "Installing update…" in c.log
 
 
+def hurried_slow(c):
+    """One they asked for that doesn't start would end with a message on the screen, so this one does start in the end."""
+    c.wait(lambda c: c.version == "1.1", pause=0.05)
+    time.sleep(1)
+    yield "one they asked for isn't tried again behind their back if it doesn't start", (c.kept("updateAttempts") or {}).get("count") == 3
+    yield "and is forgotten when it does", c.wait(updated) and not c.kept("updateAttempts")
+
+
 def unreadable(c):
     yield from by_itself(c)
     time.sleep(3)
@@ -315,6 +323,7 @@ CASES = [
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="not theirs", locked=True), told),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
+    (dict(name="hurry and slow", files=["at-the-mac"], plan={"hurry": True}, new={"slow": 5}), hurried_slow),
     # ps writes some characters as something else, whatever the language.
     (dict(name="unreadable", folder="👨\u200d👩\u200d👧", new={"slow": 1.5}), unreadable),
     (dict(name="quits while it opens", plan={"leaves": True}, size=60), leaves_early),

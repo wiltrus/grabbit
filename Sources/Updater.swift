@@ -521,7 +521,7 @@ final class Updater: NSObject {
                     // A grab can have started, or someone come back, while the new copy was checked.
                     try await whenReady(release.version)
                     try UpdateFiles.swap(installed, staging: staging, quietly: self.quietly)
-                    if self.quietly { attempts.last(release.version) }
+                    attempts.last(release.version)
                     defaults.set(self.quietly, forKey: "updatedQuietly")
                 } catch {
                     try? files.removeItem(at: staging)
