@@ -5087,6 +5087,18 @@ def shown_since(video, at):
     return max((x for x in begins if x < at + 0.000001), default=0)
 
 
+def as_a_browser(told):
+    """The filters that make ffmpeg show a video like Chrome does. told: what probe() says about it. A video that
+    doesn't say how its colours are written has them as in HD, whatever its size. The shades go in the picture as they
+    are, as those of any picture on the web: marked as those of a film, they get darker in Photoshop and Preview. HDR
+    keeps its mark."""
+    line = re.search(r": Video: [^\n]*", told or "")
+    line = line[0] if line else ""
+    marked = re.search(r"\((?:tv, |pc, )?(?:bt|smpte|fcc|gbr|ycgco|ictcp)", line)
+    return ",".join(["setparams=colorspace=bt709"] * (not marked)
+                    + ["setparams=color_trc=iec61966-2-1"] * (not re.search(r"smpte2084|arib-std-b67", line)) or ["null"])
+
+
 def moment_from_file(url, at, about=""):
     """A picture from a video on another site, which the browser shows, but lets no page read. Fetches the video, and
     takes the picture from that."""
@@ -5108,10 +5120,11 @@ def moment_from_file(url, at, about=""):
             errors.append(err)
             if code or not mime_type(video).startswith("video/"):
                 continue
+            looks = as_a_browser(probe(video))
             # From just before the picture the browser shows. In a file that doesn't say when each is shown, the first one.
             for start in dict.fromkeys((max(0, shown_since(video, at) - 0.0005), 0)):
                 subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", str(video), "-map", "0:V:0",
-                                "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
+                                "-vf", looks, "-sws_flags", "accurate_rnd+full_chroma_int+bicubic", "-frames:v", "1", "-f", "image2", "-c:v", "png", "-y", str(picture)], capture_output=True, timeout=60)
                 if picture.exists() and picture.stat().st_size:
                     return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])
