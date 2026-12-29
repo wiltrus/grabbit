@@ -126,6 +126,12 @@ class Case:
         self.quit()
         self.app.chmod(0o755)
         run(LSREGISTER, "-u", self.app)
+        # hdiutil sometimes leaves the one it made attached, and one that is quit halfway leaves its own.
+        for image in plistlib.loads(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True).stdout)["images"]:
+            volumes = [e["mount-point"] for e in image["system-entities"] if "mount-point" in e]
+            ours = any(self.id == plistlib.loads(p.read_bytes())["CFBundleIdentifier"] for v in volumes for p in Path(v).glob("Grabbit.app/Contents/Info.plist"))
+            if ours or image["image-path"].startswith(f"{self.place}/"):
+                run("/usr/bin/hdiutil", "detach", "-force", image["system-entities"][0]["dev-entry"])
         self.forget()
         self.server.shutdown()
 
