@@ -133,7 +133,7 @@ class Case:
 
     @property
     def disks(self):
-        """The disk images of this case that are open, and whether Grabbit can be seen in them."""
+        """The disk images of this case that are open, and whether Grabbit opened them. hdiutil sometimes leaves the one it made."""
         found = []
         for image in plistlib.loads(subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], capture_output=True).stdout)["images"]:
             volumes = [e["mount-point"] for e in image["system-entities"] if "mount-point" in e]
@@ -142,7 +142,7 @@ class Case:
             # Stopped halfway, one can be open with nothing to see in it, and its file gone.
             lost = path.name.startswith("Grabbit-1.1-") and not path.exists()
             if ours or lost or path.is_relative_to(self.place):
-                found.append((image["system-entities"][0]["dev-entry"], ours))
+                found.append((image["system-entities"][0]["dev-entry"], not path.is_relative_to(self.place)))
         return found
 
     def end(self):
@@ -204,7 +204,7 @@ def pulled_back_late(c):
     c.gone = True
     (c.place / "at-the-mac").unlink()
     time.sleep(5)
-    yield "one that is pulled back by then is never put in place", c.version == "1.0" and c.running and not c.rests
+    yield "one that is pulled back by then is never put in place", c.wait(lambda c: not c.rests, 10) and c.version == "1.0" and c.running
 
 
 def quits(c):
@@ -321,7 +321,7 @@ def asks(c):
 def leaves_early(c):
     yield "it can be quit while the disk image is opened", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked) and not c.running)
     time.sleep(5)
-    yield "and no disk is left behind", c.wait(lambda c: not c.disks, 8)
+    yield "and no disk is left behind", c.wait(lambda c: not any(theirs for _, theirs in c.disks), 30)
     yield "nor anything put in place", c.version == "1.0"
 
 

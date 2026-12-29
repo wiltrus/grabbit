@@ -114,11 +114,12 @@ enum UpdateFiles {
         return dmg
     }
 
-    private static func run(_ path: String, _ args: [String], _ errorMessage: String, as process: Process = Process()) throws {
+    private static func run(_ path: String, _ args: [String], _ errorMessage: String, start: (Process) throws -> Void = { try $0.run() }) throws {
+        let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = args
         process.standardInput = FileHandle.nullDevice
-        try process.run()
+        try start(process)
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw Failure(errorMessage) }
     }
@@ -132,30 +133,48 @@ enum UpdateFiles {
     }
 
     private static let disk = "/usr/bin/hdiutil"
-    private static var mounted: URL?, opening: Process?
-    /// Grabbit is quit while it looks at the new one. Nobody can see that disk, so nobody would eject it.
+    private static var mounted: URL?, leaving = false
+    /// Grabbit can be quit right before the disk is opened, too.
+    private static let door = NSLock()
+    /// Grabbit is quit while it looks at the new one. Nobody can see that disk, so nobody would eject it. On a busy Mac it
+    /// can take a while before it's there, and stopped halfway it stays for good. So this goes on after Grabbit is gone.
     static func eject() {
+        door.lock()
+        leaving = true
+        let mounted = mounted
+        door.unlock()
         guard let mounted else { return }
-        let opening = opening, done = DispatchSemaphore(value: 0)
-        // Not here: the main queue would go on meanwhile, and say that the update failed.
-        DispatchQueue.global().async {
-            // Left to itself, the disk would be there a moment after Grabbit is gone. Stopped halfway, hdiutil leaves one
-            // without a name, so it gets the second or two it needs.
-            for _ in 0..<50 where opening?.isRunning == true { Thread.sleep(forTimeInterval: 0.1) }
-            if let opening, opening.isRunning { opening.terminate(); opening.waitUntilExit() }
-            try? run(disk, ["detach", "-force", mounted.path], "Couldn't eject the disk image.")
-            done.signal()
-        }
-        done.wait()
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", """
+            trap '' HUP
+            # By the file it comes from. Now and then it's open with nothing in the folder it should be seen in.
+            open() { /usr/bin/hdiutil info | /usr/bin/awk -v name="${1##*/}/" '/^image-path/ { ours = index($0, name) } ours && /^.dev.disk/ { print $1; exit }'; }
+            tries=0 seen=0
+            while [ $tries -lt 60 ]; do
+                disk=$(open "$1")
+                if [ -n "$disk" ]; then seen=1; /usr/bin/hdiutil detach -force "$disk"; elif [ $seen = 1 ]; then break; fi
+                /bin/sleep 1; tries=$((tries + 1))
+            done
+            [ -n "$(open "$1")" ] || /bin/rm -rf "$1"
+            """, "grabbit-eject", mounted.deletingLastPathComponent().path]
+        helper.standardInput = FileHandle.nullDevice
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        try? helper.run()
     }
 
     static func stage(_ dmg: URL, version: String, in staging: URL) async throws {
         let mount = dmg.deletingLastPathComponent().appendingPathComponent("volume")
-        let attach = Process()
-        (mounted, opening) = (mount, attach)
-        defer { (mounted, opening) = (nil, nil) }
+        defer { door.withLock { mounted = nil } }
         try run(disk, ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path, dmg.path],
-                "Couldn't open the update disk image.", as: attach)
+                "Couldn't open the update disk image.") { attach in
+            try door.withLock {
+                guard !leaving else { throw CancellationError() }
+                try attach.run()
+                mounted = mount
+            }
+        }
         var attached = true
         defer {
             if attached { try? run(disk, ["detach", "-force", mount.path], "Couldn't eject the disk image.") }
