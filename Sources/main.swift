@@ -439,6 +439,7 @@ class Actions: NSObject {
     /// The menu's Save All Pictures on Page. Never reached from the shortcut, and never downloads
     /// anything before the user has seen how many there are and said yes.
     @objc func savePage() {
+        if shelf.isOpen { return shelf.comeForward() }  // It can be behind the browser.
         guard !capturing, !asking else { NSSound.beep(); return }
         let browser = NSWorkspace.shared.frontmostApplication
         let id = browser?.bundleIdentifier ?? ""

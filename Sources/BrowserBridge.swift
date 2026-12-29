@@ -357,20 +357,6 @@ enum BrowserBridge {
             self.init(address: json["page"] as? String ?? "", title: json["title"] as? String ?? "",
                       links: json["links"] as? [String] ?? [])
         }
-
-        /// Asked before anything is downloaded.
-        func question(folder: String) -> NSAlert {
-            let alert = NSAlert(), count = links.count == 1 ? "1 Picture" : "\(links.count) Pictures"
-            let host = URL(string: address)?.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
-            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let short = name.count > 80 ? name.prefix(79) + "…" : name[...]
-            alert.messageText = "Save \(count.lowercased()) from \(host ?? "this page")?"
-            alert.informativeText = (short.isEmpty ? "" : "\(short)\n\n")
-                + "They go in a new folder in \(folder). Icons and pictures the page hasn't shown yet aren't included."
-            alert.addButton(withTitle: "Save \(count)")
-            alert.addButton(withTitle: "Cancel")
-            return alert
-        }
     }
     enum PageOutcome { case page(Page), unreadable, hidden, noAnswer, busy }
 
