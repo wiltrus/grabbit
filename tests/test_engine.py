@@ -2,8 +2,10 @@
 Run with: python3 -m unittest discover -s tests"""
 import ast
 import contextlib
+import errno
 import http.server
 import importlib.util
+import io
 import json
 import math
 import os
@@ -486,6 +488,27 @@ class Results(unittest.TestCase):
                 self.assertRaises(FileNotFoundError, save.save_post, "https://example.com/film.mp4")
                 folder.mkdir()
                 self.assertEqual(save.save_post("https://example.com/film.mp4")["reason"], "failed")
+
+    def test_curl_that_cannot_write_says_so(self):
+        """On a full exFAT drive it only finds out as it closes the file, and then prints nothing."""
+        full = subprocess.CompletedProcess([], 23)
+        real = save.downloader
+        for script, code, said in (("exit 23", 23, True), ("exit 22", 22, False)):
+            with self.subTest(script), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(save, "downloader", lambda cmd, *rest: real(["/bin/sh", "-c", script], *rest)):
+                got, _, err = save.run_download(save.file_command("https://example.com/a.jpg", None, Path(tmp) / "a"), tmp, time.monotonic() + 9)
+                self.assertEqual((got, save.explain([err], [])[0] == "full"), (code, said))
+        # One of the pictures of a post, and one of those on a page.
+        items, errors = [["https://example.com/1"]], io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(save.PAGES, {"linkedin": (lambda text, url: items, False)}), \
+                mock.patch.object(subprocess, "run", return_value=full), mock.patch.object(save, "tell"), the_page("page", "\n200"), contextlib.redirect_stderr(errors):
+            save.page_main(["linkedin", "https://example.com/post", tmp + "/p"])
+        self.assertEqual(save.explain([errors.getvalue()], [])[0], "full")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(save, "downloader", lambda cmd, tmp, *rest: real(["/bin/sh", "-c", f"echo '23 {tmp}/0' >&2"], tmp, *rest)):
+            with mock.patch.object(save, "tell"):
+                came, err = save.fetch_pictures({"0": "https://example.com/1.jpg"}, None, tmp, 0, 1)
+        self.assertEqual((came, save.explain([err], [])[0]), ([], "full"))
 
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")

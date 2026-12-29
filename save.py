@@ -1827,6 +1827,11 @@ NO_END = re.compile(r"^icy-(?:br|name|genre):|^content-type: *multipart/x-mixed-
 LIVE = "does not pass filter (!is_live)"  # In the words of yt-dlp, which only sees it for some.
 
 
+# curl's exit code when it can't write what comes. On a full exFAT drive, and now and then on others, it finds that out as it
+# closes the file, and then says nothing.
+CANT_WRITE, NOT_WRITTEN = 23, "curl: (23) Failure writing output to destination"
+
+
 def never_ends(answer):
     """Whether what curl fetches goes on until someone stops it."""
     with contextlib.suppress(OSError):
@@ -1904,7 +1909,8 @@ def run_download(cmd, tmp, deadline):
                 deadline = time.monotonic() + idle
             if proc.poll() is not None:
                 progress()
-                return proc.returncode, deadline, output()
+                silent = proc.returncode == CANT_WRITE and cmd[0] == "/usr/bin/curl"
+                return proc.returncode, deadline, output() + ("\n" + NOT_WRITTEN if silent else "")
             if file and never_ends(answer):
                 return 1, deadline, LIVE
             remaining = deadline - time.monotonic()
@@ -3666,8 +3672,11 @@ def page_main(args):
         for link in items[number - 1]:
             if link.startswith("https://"):
                 cmd = file_command(link, url, target)
-                if subprocess.run(cmd[:2] + ["-D", str(answer)] + cmd[2:]).returncode == 0:
+                code = subprocess.run(cmd[:2] + ["-D", str(answer)] + cmd[2:]).returncode
+                if code == 0:
                     return True
+                if code == CANT_WRITE:
+                    print("\n" + NOT_WRITTEN, file=sys.stderr)
             target.unlink(missing_ok=True)
         return False
 
@@ -4742,6 +4751,8 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
         came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
+        if any(line.startswith(f"{CANT_WRITE} ") for line in lines):
+            said += "\n" + NOT_WRITTEN
     gave = {urlsplit(links[name]).hostname for name in came}
     missed = {name: link for name, link in links.items() if urlsplit(link).hostname not in gave}
     if missed and not again and NO_ANSWER.search(said):
