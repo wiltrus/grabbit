@@ -451,6 +451,8 @@ final class Updater: NSObject {
                 let dmg = try await UpdateFiles.download(release, into: temp, quietly: quietly)
                 try await whenReady(release.version)
                 if !self.quietly { progress = "Installing update…" }
+                // Grabbit was quit while an earlier copy waited there. Only the last one is remembered.
+                if let left = defaults.string(forKey: "updateFolder") { _ = UpdateFiles.clear(URL(fileURLWithPath: left), now: .distantFuture) }
                 do {
                     guard files.isWritableFile(atPath: parent.path) else {
                         throw CocoaError(.fileWriteNoPermission)

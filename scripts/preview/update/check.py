@@ -180,6 +180,16 @@ def pulled_back_late(c):
     yield "one that is pulled back by then is never put in place", c.version == "1.0" and c.running and not c.rests
 
 
+def quits(c):
+    yield "the new copy waits when someone comes back", come_back(c)
+    c.quit()
+    time.sleep(1)
+    c.open()
+    yield "it is fetched again after a restart", c.wait(lambda c: sum(a.endswith(".dmg") for a in c.asked) == 2)
+    (c.place / "at-the-mac").unlink()
+    yield "and the copy from before is gone too", c.wait(updated)
+
+
 def no_answer(c):
     c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
     c.offline = True
@@ -235,6 +245,7 @@ CASES = [
     (dict(name="someone is there", files=["at-the-mac"]), waits),
     (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
     (dict(name="pulled back late"), pulled_back_late),
+    (dict(name="quits while it waits"), quits),
     (dict(name="no answer", files=["at-the-mac"]), no_answer),
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
