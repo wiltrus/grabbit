@@ -56,9 +56,11 @@ The sound is exactly as the site has it when that is AAC or MP3, which opens eve
 
 ## All pictures on a page
 
-Rabbit → **Save All Pictures on Page…**. Grabbit counts the pictures and asks before it saves anything. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
+Rabbit → **Save All Pictures on Page…**. The pictures stand on shelves in a window, with their sizes, and nothing is saved yet. Press Return to take them all, or click the ones you want. ⇧-click takes a row of them, and you can drag a frame around some. **Hide small** leaves out the little ones. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
 
-This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it down, always take just what you point at. Icons, avatars and videos are left out, and so are pictures the page hasn't loaded yet, so scroll down first on long pages. Some, like Pinterest, clear away what you have scrolled past. Do it a few times on the way down there. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
+Long pages load more pictures on the way down. Press **Look for More**, and the rabbit goes through the page for you.
+
+This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it down, always take just what you point at. Icons, avatars and videos are left out. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
 
 ## The rabbit tells you what happens
 

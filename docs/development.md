@@ -22,6 +22,7 @@ scripts/clean-mac-check.sh                   # bundled tools with an empty home;
 scripts/check-engine.sh                      # the app's side of progress and Cancel, settings and history
 scripts/check-update.sh                      # updates small stand-ins for Grabbit, from a stand-in for GitHub
 scripts/check-start.sh                       # starts the built app with old, damaged and missing files, without showing it
+scripts/check-shelf.sh                       # the window for all the pictures on a page, with a made-up page
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)
 scripts/news.sh                              # the films in the window after an update (needs ffmpeg)

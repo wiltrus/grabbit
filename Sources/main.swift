@@ -440,7 +440,7 @@ class Actions: NSObject {
     /// anything before the user has seen how many there are and said yes.
     @objc func savePage() {
         if shelf.isOpen { return shelf.comeForward() }  // It can be behind the browser.
-        guard !capturing, !asking else { NSSound.beep(); return }
+        guard !capturing, !question else { NSSound.beep(); return }
         let browser = NSWorkspace.shared.frontmostApplication
         let id = browser?.bundleIdentifier ?? ""
         func fail(_ reason: String, _ message: String) {
@@ -493,10 +493,7 @@ class Actions: NSObject {
             return
         }
         show("Found \(page.links.count == 1 ? "1 picture" : "\(page.links.count) pictures")", .note("?"))
-        asking = true
-        app.activate(ignoringOtherApps: true)
         shelf.show(page, from: page.source, folder: Config.shared.saveFolder.lastPathComponent) { [self] picked in
-            asking = false
             browser?.activate()  // Back to the page.
             guard let picked, !picked.isEmpty, let input = try? JSONSerialization.data(withJSONObject: [
                 "page": page.address, "title": page.title, "links": picked]) else { return show("Nothing saved.", .note("×")) }
@@ -504,8 +501,10 @@ class Actions: NSObject {
         }
     }
     private let shelf = ShelfWindow()
-    /// The question about a whole page is open, or the one about a report.
-    private(set) var asking = false
+    /// The question about a report is open.
+    private var question = false
+    /// Someone is about to answer something, so Grabbit shouldn't restart.
+    var asking: Bool { question || shelf.isOpen }
 
     // MARK: Cancel
 
@@ -565,16 +564,16 @@ class Actions: NSObject {
 
     /// Asks where to write, and what to take along. Nothing leaves this Mac before the form is sent.
     private func help(bug: Bool) {
-        guard !asking else { NSSound.beep(); return }
+        guard !question else { NSSound.beep(); return }
         let front = NSWorkspace.shared.frontmostApplication
         let usual = URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
         var report = Help.Report(browser: Help.browser([front?.bundleURL, usual]))
-        let question = Help.Question(bug: bug, miss: bug ? Misses.recent().map { Help.shareable($0) } : nil)
-        asking = true
+        let form = Help.Question(bug: bug, miss: bug ? Misses.recent().map { Help.shareable($0) } : nil)
+        question = true
         app.activate(ignoringOtherApps: true)
-        ask(question.alert) { [self] answer in
-            asking = false
-            report.miss = question.included
+        ask(form.alert) { [self] answer in
+            question = false
+            report.miss = form.included
             let text = bug ? report.text : ""
             switch answer {
             case .alertFirstButtonReturn:
