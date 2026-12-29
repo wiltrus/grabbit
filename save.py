@@ -1878,6 +1878,12 @@ LIVE = "does not pass filter (!is_live)"  # In the words of yt-dlp, which only s
 CANT_WRITE, NOT_WRITTEN = 23, "curl: (23) Failure writing output to destination"
 
 
+def wrote_all(said, folder):
+    """Whether curl ended with that, but not for want of room. A few servers send some more after the end of a packed file, and
+    curl then says the same as when it can't write what the server answered. A browser doesn't mind."""
+    return "Failed writing received data" in said and shutil.disk_usage(folder).free > 5 << 20
+
+
 def never_ends(answer):
     """Whether what curl fetches goes on until someone stops it."""
     with contextlib.suppress(OSError):
@@ -1955,8 +1961,10 @@ def run_download(cmd, tmp, deadline):
                 deadline = time.monotonic() + idle
             if proc.poll() is not None:
                 progress()
-                silent = proc.returncode == CANT_WRITE and cmd[0] == "/usr/bin/curl"
-                return proc.returncode, deadline, output() + ("\n" + NOT_WRITTEN if silent else "")
+                said = output()
+                if proc.returncode == CANT_WRITE and cmd[0] == "/usr/bin/curl" and not wrote_all(said, tmp):
+                    said += "\n" + NOT_WRITTEN
+                return proc.returncode, deadline, said
             if file and never_ends(answer):
                 return 1, deadline, LIVE
             remaining = deadline - time.monotonic()
@@ -4809,7 +4817,7 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
         came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
-        if any(line.startswith(f"{CANT_WRITE} ") for line in lines):
+        if any(line.startswith(f"{CANT_WRITE} ") for line in lines) and not wrote_all(said, tmp):
             said += "\n" + NOT_WRITTEN
     gave = {urlsplit(links[name]).hostname for name in came}
     missed = {name: link for name, link in links.items() if urlsplit(link).hostname not in gave}

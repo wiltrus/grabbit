@@ -3,6 +3,7 @@ Run with: python3 -m unittest discover -s tests"""
 import ast
 import contextlib
 import errno
+import gzip
 import http.server
 import importlib.util
 import io
@@ -547,6 +548,35 @@ class Results(unittest.TestCase):
             self.assertEqual(caught.exception.errno, errno.ENOSPC)
             with room(10 ** 8), self.assertRaises(subprocess.CalledProcessError):
                 save.just_sound(film, tmp, 1)
+
+    def test_more_after_the_end_of_a_packed_file_is_not_a_full_drive(self):
+        """curl ends with 23 for that too. Then the browser gets to try, which doesn't mind."""
+        packed = gzip.compress(b"<svg xmlns='http://www.w3.org/2000/svg'/>") + b"\r\n"
+
+        class Generous(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(packed)))
+                self.end_headers()
+                self.wfile.write(packed)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Generous)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"http://127.0.0.1:{server.server_port}/a.svg"
+        room = save.shutil.disk_usage("/")
+        for free, reason in (room.free, "failed"), (0, "full"):  # On a full drive curl can't write down the answer.
+            with self.subTest(free), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "WEB_ONLY", ["--globoff"]), \
+                    mock.patch.object(save.shutil, "disk_usage", return_value=room._replace(free=free)), mock.patch.object(save, "tell"):
+                code, _, err = save.run_download(save.file_command(link, None, Path(tmp) / "a"), tmp, time.monotonic() + 9)
+                self.assertEqual((code, save.explain([err], [])[0]), (23, reason))
+                came, err = save.fetch_pictures({"0": link}, None, tmp, 0, 1)
+                self.assertEqual((came, save.explain([err], [])[0]), ([], reason))
 
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
