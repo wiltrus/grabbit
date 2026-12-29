@@ -42,7 +42,7 @@ BrowserBridge.center.renewKey()
 let chrome = "com.google.Chrome", item = FakeItem()
 let pull = Pull(item: item, menu: NSMenu(), icon: MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20))),
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
-var links = 0, lost = 0, asked = 0, id = ""
+var links = 0, lost = 0, asked = 0, id = "", awake = true
 pull.answered = { _, outcome in if case .link = outcome { links += 1 } }
 pull.lost = { _ in lost += 1 }
 
@@ -55,9 +55,10 @@ func sight(_ x: Double, _ y: Double, dropped: Bool) {
                                "thing": ["key": "one", "kind": "picture", "box": [0, 0, 600, 500], "round": 0, "behind": ""]]
     tell("sight", ["id": id, "sight": String(decoding: try! JSONSerialization.data(withJSONObject: told), as: UTF8.self)])
 }
+func hello() { tell("pong", ["extension": UpdateFiles.current]) }
 var tokens = [
-    BrowserBridge.listen("askPull") { asked += 1; id = $0["id"] as? String ?? "" },
-    BrowserBridge.listen("ping") { _ in tell("pong", ["extension": UpdateFiles.current]) },
+    BrowserBridge.listen("askPull") { if awake { asked += 1; id = $0["id"] as? String ?? "" } },
+    BrowserBridge.listen("ping") { _ in if awake { hello() } },
     BrowserBridge.listen("grab") { tell("result", ["id": $0["id"]!, "link": "https://example.com/one.jpg", "focused": true]) },
 ]
 let photo = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 60, pixelsHigh: 50, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -118,4 +119,22 @@ check(asked == 2, "the pages behind another window are left alone")
 letGo(taken: false)
 wait(5) { lost == 1 }
 check(lost == 1, "and nothing is taken from them")
+wait(5) { pull.clock == nil }
+
+// A browser that was just opened shows its window before the extension is there. That says hello when it is.
+Fake.windows.removeFirst()
+awake = false
+pullDown(to: 400, 450)
+wait(0.5)
+(awake, asked) = (true, 0)
+hello()
+wait(1) { asked > 0 }
+check(asked == 1, "an extension that comes while the rabbit is out is asked too")
+sight(400, 450, dropped: false)
+wait(1) { pull.heist.lit != nil }
+check(pull.heist.lit?.key == "one", "and what the rabbit is over lights up")
+wait(1)
+check(asked == 1, "it's asked once")
+letGo(taken: false)
+wait(5) { pull.clock == nil }
 tokens.removeAll()

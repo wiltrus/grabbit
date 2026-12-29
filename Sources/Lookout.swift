@@ -45,6 +45,8 @@ final class Lookout {
 
     private let id = UUID().uuidString
     private var asked: Set<String> = []
+    /// Those where the extension wasn't there to hear it, and those where it is.
+    private var deaf: Set<String> = [], hears: Set<String> = []
     /// Where the pointer has been lately.
     private var trail: [(time: Double, at: CGPoint)] = []
     /// Where each page begins on the screen, and how large its dots are.
@@ -132,6 +134,13 @@ final class Lookout {
     /// Now and then while it's out: a window may have come up, or another tab.
     func look() {
         windows = Lookout.windows()
+        let browsers = browsers
+        // One that was just opened shows its window before the extension is there. Then it's asked again, once.
+        for browser in browsers.intersection(asked).subtracting(hears) {
+            guard BrowserBridge.connected(browser) == true else { deaf.insert(browser); continue }
+            hears.insert(browser)
+            if deaf.contains(browser) { asked.remove(browser) }
+        }
         ask(browsers)
         if let point = trail.last, window(at: point.at)?.app == Lookout.aside, point.time - asideHeard > 0.4 { lookAgain = true }
     }
