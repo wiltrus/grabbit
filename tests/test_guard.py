@@ -266,6 +266,15 @@ class Downloaders(Guarded):
         self.assertEqual(self.gallery("http://8.8.8.8/picture.jpg").returncode, 0)
         self.assertEqual([p.read_bytes() for p in (self.folder / "g").glob("*")], [b"\xff\xd8public"])
 
+    def test_a_page_without_quotes_and_with_an_odd_letter(self):
+        """yt-dlp took the title for a part of what the page is written in, and stopped."""
+        for charset, title in (("utf-8", "Blåbær 👋"), ("iso-8859-1", "Blåbær"), ('"utf-8"', "Blåbær 👋")):
+            page = f"<!doctype html><meta charset={charset}><title>{title}</title><video src='http://8.8.8.8/film.mp4'></video>"
+            self.web.pages.update({"/page": ("text/html", page.encode(charset.strip('"'))), "/film.mp4": ("video/mp4", PIECE * 50)})
+            with self.subTest(charset):
+                run = self.ytdlp("http://8.8.8.8/page", "--print", "%(title)s")
+                self.assertEqual((run.returncode, run.stdout.strip()), (0, title + " (1)"), run.stderr)  # It counts them.
+
     def test_a_list_that_begins_with_a_mark(self):
         """Format, where many photographers have their page, begins its lists with a BOM. yt-dlp then saw no list there."""
         self.web.pages["/marked.m3u8"] = "application/x-mpegURL", b"\xef\xbb\xbf" + self.web.pages["/good.m3u8"][1]

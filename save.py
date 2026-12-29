@@ -1036,6 +1036,26 @@ if ask:
 """
 
 
+# Pages that are made small leave out the quotes: <meta charset=utf-8><title>Blåbær</title>. When the server doesn't say how
+# they are written either, yt-dlp takes everything up to the next quote for the name of it, and stops at the first å.
+CHARSET = """
+import re
+try:
+    from yt_dlp.extractor.common import InfoExtractor
+    guess = InfoExtractor._guess_encoding_from_content
+except (ImportError, AttributeError):
+    guess = None  # A later yt-dlp, which does it in another way.
+if guess:
+    def written_in(kind, page):
+        try:
+            return guess(kind, page)
+        except UnicodeDecodeError:
+            named = re.search(rb"charset=([\\w-]+)", page[:1024])
+            return named[1].decode() if named else "utf-8"
+    InfoExtractor._guess_encoding_from_content = staticmethod(written_in)
+"""
+
+
 # When a piece of a film doesn't come, yt-dlp stops, and is asked to go on from there without it. With several pieces at
 # once it gets that wrong, since all of them share one note about how far the film has come. The note then says how many
 # have come, not how many are put together, and those in between are left out without a word. A piece that didn't come can
@@ -1133,7 +1153,7 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 
 
 def package_in(folder, package):
-    more = UNLOCK + UNMARK + GO_ON + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + CHARSET + GO_ON + READ_ONCE if package == "yt_dlp" else ""
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
