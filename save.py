@@ -28,6 +28,7 @@ import math
 import os
 import plistlib
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -44,9 +45,9 @@ import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
-from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
+escape = functools.partial(html.escape, quote=False)  # The one in xml.sax brings all of urllib.request with it.
 # Keeps the downloaders away from the local network. In a file of its own, since it also runs inside them.
 spec = importlib.util.spec_from_file_location("grabbit_guard", HERE / "guard.py")
 guard = importlib.util.module_from_spec(spec)
@@ -2111,6 +2112,16 @@ def arrived(answer, file):
         return None
 
 
+def wait_a_little(proc, seconds):
+    """Waits this long, or until the program ends. Popen.wait() with a timeout only looks now and then, twenty times a
+    second at most, so it wakes the processor all the time and sees the end too late. macOS can tell."""
+    with contextlib.closing(select.kqueue()) as events:
+        ended = events.control([select.kevent(proc.pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 1, seconds)
+    if ended:  # Also when it was gone already. It can take a moment more before it can be asked how it went.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=1)
+
+
 def run_download(cmd, tmp, deadline):
     """Runs one downloader. Returns (exit code, new deadline, error output).
     The deadline moves forward whenever a file grows, so slow but steady downloads finish, and while yt-dlp works
@@ -2182,10 +2193,7 @@ def run_download(cmd, tmp, deadline):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=output().encode())
-            try:
-                proc.wait(timeout=min(0.25, remaining))
-            except subprocess.TimeoutExpired:
-                pass
+            wait_a_little(proc, min(0.25, remaining))
 
 
 # What QuickTime and Premiere can't open.
@@ -2199,7 +2207,17 @@ def codec_from_ffmpeg(text):
 
 
 def probe(path):
-    """What `ffmpeg -i` says about a file. The app doesn't carry ffprobe: it's as big as ffmpeg."""
+    """What `ffmpeg -i` says about a file. The app doesn't carry ffprobe: it's as big as ffmpeg. Asked once for each
+    file as it is now: several want to know, one after the other, and each time takes as long as starting ffmpeg."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return probe_once.__wrapped__(path, None)  # ffmpeg says what is wrong with it.
+    return probe_once(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns))
+
+
+@functools.lru_cache(100)
+def probe_once(path, _):
     return subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path)],
                           capture_output=True, text=True, errors="replace").stderr
 
@@ -2309,7 +2327,8 @@ def compatible_copy(path, target):
     for encoder in ENCODERS[1:] if size and int(size[1]) * int(size[2]) < SMALL_FILM else ENCODERS:
         last = encoder is ENCODERS[-1]
         run = subprocess.run([
-            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", "-i", str(path),
+            # The chip can read VP9 too, with a third of the work, and gives the very same picture.
+            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *([] if last else ["-hwaccel", "videotoolbox"]), "-i", str(path),
             "-map", "0:v:0", "-map", "0:a?", "-c:v", *encoder, "-pix_fmt", "yuv420p",
             "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)

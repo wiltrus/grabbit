@@ -178,6 +178,9 @@ def compile_bytecode(resources, python_exe):
         subprocess.run([str(python_exe), "-IB", "-m", "compileall", "-qq", "-f", "-j0",
                         "--invalidation-mode", "unchecked-hash", "-s", str(resources),
                         "-x", "yt_dlp/extractor/(?!lazy_extractors|common|__init__)", *map(str, tree)], check=True)
+    # Python never keeps the bytecode of the file it is told to run, so the app runs this one. See engine in main.swift.
+    subprocess.run([str(python_exe), "-IBc", "import py_compile, sys; py_compile.compile(sys.argv[1], sys.argv[1] + 'c', 'save.py', True, "
+                    "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)", str(resources / "save.py")], check=True)
 
 
 def main():
