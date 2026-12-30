@@ -102,7 +102,7 @@ def zip_pip(site):
 FFMPEG = """--enable-gpl --enable-version3 --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-ffprobe
 --enable-videotoolbox --enable-zlib --enable-bzlib --enable-iconv --enable-libxml2 --enable-openssl --enable-libx264 --enable-libdav1d
 --disable-encoders --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,png,mjpeg,rawvideo,wrapped_avframe,libx264,h264_videotoolbox,movtext,srt,subrip,webvtt,ass
---disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps
+--disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps,premultiply_dynamic
 --disable-indevs --disable-outdevs"""
 OPENSSL = """no-shared no-module no-tests no-docs no-apps no-legacy no-engine no-comp no-dtls no-srp no-psk no-idea no-camellia no-seed
 no-aria no-sm2 no-sm3 no-sm4 no-gost no-cms no-ts no-ct no-ocsp no-quic"""
@@ -167,10 +167,13 @@ endian = 'little'
             [*make, "build_libs"], ["make", "install_dev"])
         run("ffmpeg", ["./configure", f"--arch={cpu}", *(["--enable-cross-compile", "--target-os=darwin"] if platform.machine() != arch else []), "--cc=clang",
                        f"--extra-cflags={flag} -I{out}/include", f"--extra-ldflags={flag} -L{out}/lib -Wl,-dead_strip", "--extra-libs=-liconv", *FFMPEG.split()])
-        # A name it doesn't know is only left out, without an error.
+        # A name it doesn't know is only left out, without an error. And some filters it puts in on its own, when a film
+        # needs them. Without one of those, only that film fails.
         has = (folder["ffmpeg"] / "config_components.h").read_text()
-        for kind in "encoder", "filter":
-            for name in re.search(rf"--enable-{kind}=(\S+)", FFMPEG)[1].split(","):
+        own = re.findall(r'(?:conversion_filter\s*=|insert_filter\([^;"]*)\s*"(\w+)"', "".join(
+            (folder["ffmpeg"] / file).read_text() for file in ("libavfilter/formats.c", "fftools/ffmpeg_filter.c")))
+        for kind, more in ("encoder", []), ("filter", own):
+            for name in re.search(rf"--enable-{kind}=(\S+)", FFMPEG)[1].split(",") + more:
                 if f"#define CONFIG_{name.upper()}_{kind.upper()} 1\n" not in has:
                     sys.exit(f"ffmpeg would be without the {kind} {name}")
         run("ffmpeg", [*make, "ffmpeg"])
