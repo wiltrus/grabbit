@@ -1013,6 +1013,20 @@ test("Any site: words of the page inside a drawing keep how they look", () => {
     assert.doesNotMatch(svg, /class=/)
 })
 
+test("Any site: a picture in a drawing goes along, also one that only the browser can read", async () => {
+    const { grabbitWhole } = new Function(script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitWhole }")()
+    const away = "https://cdn.example.net/a.jpg?b=1&c=2", asked = []
+    const { link, svg } = styledIn(`<svg id=x width="80" height="80"><image href="${away}" width="9"/><image href="${away}"/><image href="https://192.168.1.1/a.png"/><image href="https://gone.example.net/a.png"/><circle r="4"/></svg>`)
+    assert.ok(svg.includes(away.replace("&", "&amp;")))
+    const read = async src => { asked.push(src); if (src === away) return "data:image/png;base64,QUJD"; throw new Error("Gone") }
+    const whole = decodeURIComponent((await grabbitWhole(link, read)).split("#")[0])
+    assert.deepEqual(asked, [away, "https://gone.example.net/a.png"])
+    assert.equal(whole.split('href="data:image/png;base64,QUJD"').length, 3)
+    assert.ok(whole.includes("https://192.168.1.1/a.png") && whole.includes("https://gone.example.net/a.png") && whole.includes('<circle'))
+    assert.equal((await grabbitWhole(link, read)).split("#")[1], link.split("#")[1])
+    for (const other of ["", "https://example.com/a.svg", "data:image/png;base64,QUJD"]) assert.equal(await grabbitWhole(other, read), other)
+})
+
 test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)

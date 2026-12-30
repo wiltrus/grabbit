@@ -251,7 +251,8 @@ async function onHostMessage(message) {
                 return
             }
             // The app waits for 6 seconds.
-            const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled, Boolean(message.alone)))
+            const find = message.type === "moment" ? findMoment : async (...one) => grabbitWhole(await findLink(...one), (src) => pictureIn(src, tab))
+            const link = await within(5000, find(tab.id, tab.url || "", pulled, Boolean(message.alone)))
             if (link === null) reply.error = BUSY
             else if (link) { reply.link = link; remember(message.id, link, reply.page, tab.incognito) }
             else if (message.type === "grab") reply.seen = await within(400, sight(tab.id, pulled)).catch(() => "") || ""
@@ -295,6 +296,11 @@ function siteOf(link) {
 const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
 // What is fetched here goes with the login and the cache of the ordinary windows. For a private one it does without both.
 const HIDDEN = { credentials: "omit", cache: "no-store" }
+// One that is part of a drawing.
+async function pictureIn(src, tab) {
+    const answer = await fetch(src, { credentials: "omit", signal: AbortSignal.timeout(2000), ...(tab.incognito && HIDDEN) }), type = answer.headers.get("content-type") || ""
+    return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + inBase64(new Uint8Array(await answer.arrayBuffer()))
+}
 async function file({ id, grab, links }) {
     const found = answered.get(grab)
     if (!found) return  // Another profile or browser found it.

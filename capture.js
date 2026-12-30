@@ -298,6 +298,7 @@ const pick = asked => {
         const DRAWING = 24
         // grabbit-host takes a message of 1 MB at most.
         const MOST = 900000
+        const MOST_DRAWN = 20e6
 
         // A picture written into the page as data:image/svg+xml instead of a link to a file. One with nothing
         // in it only keeps the place for another picture.
@@ -708,13 +709,17 @@ const pick = asked => {
             }
             harmless(copy)
             for (const e of copy.querySelectorAll("style")) e.remove()
+            // A picture in it goes along. One from another site can't be read here, see grabbitWhole().
             for (const e of copy.querySelectorAll("image")) {
                 const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
-                if (href && !/^data:/i.test(href)) e.setAttribute("href", new URL(href, location.href).href)
+                if (!href || /^data:/i.test(href)) continue
+                const link = new URL(href, address)
+                e.removeAttributeNS(XLINK, "href")
+                e.setAttribute("href", (link.origin === location.origin && !task?.live && bytesOf(link.href)) || link.href)
             }
             if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
             const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
-            return text.length < MOST ? "data:image/svg+xml;charset=utf-8," + text + from : ""
+            return text.length < MOST_DRAWN ? "data:image/svg+xml;charset=utf-8," + text + from : ""
         }
 
         // A srcset is "a.jpg 640w, b.jpg 2x". A link may hold commas itself, so it runs to a space.
@@ -2777,6 +2782,21 @@ function grabbitMayFetch(link) {
         return protocol === "https:" && /\.[^.]*[a-z][^.]*\.?$/i.test(hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa)\.?$/i.test(hostname)
     } catch (e) { return false }
 }
+// A drawing with pictures from other sites in it. The page can't read those, and a file shows nothing from elsewhere, so
+// they are put in here. read gives one as data:, or nothing.
+async function grabbitWhole(link, read) {
+    if (typeof link !== "string" || !/^data:image\/svg\+xml;charset=utf-8,.*%3Cimage/s.test(link)) return link
+    const [file, ...about] = link.split("#"), parts = file.split(/(%3Cimage%20.*?%3E)/s), had = new Map()
+    await Promise.all(parts.map(async (part, n) => {
+        const [, src] = n % 2 && /href%3D%22(https%3A%2F%2F.+?)%22/.exec(part) || []
+        if (!src || (!had.has(src) && had.size > 9)) return
+        const address = decodeURIComponent(src).replace(/&amp;/g, "&")
+        if (!had.has(src)) had.set(src, grabbitMayFetch(address) ? read(address).catch(() => "") : "")
+        const picture = await had.get(src)
+        if (/^data:image\//.test(picture || "")) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+    }))
+    return [parts.join(""), ...about].join("#")
+}
 // There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
 // page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
 function grabbitSeen(put) {
@@ -2814,7 +2834,11 @@ function grabbitAlone(SITES, where, moment) {
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
-const find = async (tab, at) => {
+const find = async (tab, at) => grabbitWhole(await point(tab, at), async src => {
+    const answer = await fetch(src, { credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
+    return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
+})
+const point = async (tab, at) => {
     let link = await tab.evaluate(pick, { at })
     if (typeof link !== "string" || link.startsWith("PAGE:") || (link && !link.includes("&grabbit-frame"))) return link
     try {
