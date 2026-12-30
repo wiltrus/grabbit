@@ -2690,8 +2690,11 @@ if (pull) {
     const MOST = 32000
     globalThis.piece = from => console.log(text.slice(from, from + MOST))
     globalThis.grab = async n => {
-        const { tab } = watched[n]
-        text = await find(tab, true) || ""
+        const { id, tab } = watched[n]
+        try { text = await find(tab, true) || "" } catch (e) {
+            if ((await listBrowserTabs()).some(one => one.targetId === id)) throw e
+            return console.log("GRABBIT-LINK:" + JSON.stringify({ length: 0, closed: true }))  // The tab, meanwhile.
+        }
         console.log("GRABBIT-LINK:" + JSON.stringify({ length: text.length, ...(!text && await seen(tab, true)) }) + "\n" + text.slice(0, MOST))
     }
     globalThis.leave = () => Promise.all([...photos.map(file => fs.rm(file, { force: true }).catch(() => null)), ...watched.map(async ({ tab }) => {

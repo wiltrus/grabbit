@@ -745,11 +745,11 @@ test("let go on words, a frame that the rabbit passed doesn't answer for the pag
 // Aside's own session: tabs that run what they are given in a page, and what is printed.
 async function session(pages) {
     const printed = [], disk = {}, shots = [], tabs = pages.map(({ window }, n) => ({ n, url: () => "https://example.com/story", frames: () => [null, ...(pages[n].frames ?? [])],
-        evaluate: async (act, about) => pages[n].hung ? new Promise(() => {}) : plain(await window.eval(`(${act})`)(about)), screenshot: async about => { shots.push([n, about]); return pages[n].stuck ? sleep(9e3) : Buffer.from("tab " + n) } }))
+        evaluate: async (act, about) => { if (pages[n].left) throw new Error("detached"); return pages[n].hung ? new Promise(() => {}) : plain(await window.eval(`(${act})`)(about)) }, screenshot: async about => { shots.push([n, about]); return pages[n].stuck ? sleep(9e3) : Buffer.from("tab " + n) } }))
     const fs = { writeFile: async (file, what) => { disk[file] = String(what) }, rm: async file => { delete disk[file] } }
     const code = script.replace("/*PULL*/null", '"a"').replace("const pull =", "var pull ="), names = {
         console: { log: text => printed.push(String(text)) }, Buffer, setTimeout, clearTimeout, sleep, encodeURIComponent, Promise, JSON, Date, Math, Object, URL, fs, pwd: "/aside/session", path: { join: (...parts) => parts.join("/") },
-        listBrowserTabs: async () => pages.map((one, n) => ({ targetId: "t" + n, active: !one.behind, focusedWindow: one.used ?? n === 0 })),
+        listBrowserTabs: async () => pages.map((one, n) => ({ targetId: "t" + n, active: !one.behind, focusedWindow: one.used ?? n === 0 })).filter((_, n) => pages[n].left !== "closed"),
         attachBrowserTab: async id => { const tab = tabs[id.slice(1)]; if (pages[tab.n].closed) throw new Error("no"); return tab } }
     const context = vm.createContext(names)
     const run = async code => { printed.length = 0; await vm.runInContext(`(async () => {${code}\n})()`, context); return printed.join("\n").split("\n") }
@@ -778,6 +778,14 @@ test("Aside: a line for what is new, then where there's a picture of it, and the
     await run("await leave()")
     assert.deepEqual(["grabbitLeave", "grabbitHeard", "grabbitPlace"].filter(name => name in one.window), [])
     assert.deepEqual(disk, {})
+})
+
+test("Aside: a tab that was closed is told apart from one that doesn't work", async () => {
+    const one = page(STORY, BOXES), { run } = await session([one])
+    one.left = "closed"
+    assert.deepEqual(await run("await grab(0)"), ['GRABBIT-LINK:{"length":0,"closed":true}'])
+    one.left = "elsewhere"
+    await assert.rejects(run("await grab(0)"), /detached/)
 })
 
 test("Aside: a new picture of the page when it has moved on, and none when there is no answer", async () => {

@@ -197,6 +197,7 @@ final class Lookout {
             // An Aside that quits says that it didn't work, a moment before it's gone.
             guard let lines else { return DispatchQueue.main.asyncAfter(deadline: .now() + 1) { answer(.noAnswer) } }
             guard let (link, length, about) = self?.link(in: lines) else { return answer(.busy(nil)) }
+            if about["closed"] as? Bool == true { return answer(.closed(tab: true)) }
             // Everything but the first part takes its time when it's the file itself.
             self?.rest(of: link, length) {
                 answer($0.hasPrefix("https://") || $0.hasPrefix(BrowserBridge.itself) ? BrowserBridge.found($0, grab: "")

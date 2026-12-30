@@ -192,7 +192,8 @@ try! Data("""
         code = asked["params"].get("arguments", {}).get("code", "") if "id" in asked else None
         if code is None: continue
         if "hear" in code: time.sleep(0.05)
-        print(json.dumps({"id": asked["id"], "result": {"isError": "grab" in code, "content": [{"type": "text", "text": "GRABBIT-WATCHING"}]}}), flush=True)
+        print(json.dumps({"id": asked["id"], "result": {"isError": "grab(0)" in code, "content": [{"type": "text",
+            "text": 'GRABBIT-LINK:{"length":0,"closed":true}' if "grab(1)" in code else "GRABBIT-WATCHING"}]}}), flush=True)
     """.utf8).write(to: tool)
 chmod(tool.path, 0o700)
 Fake.windows = [(0, Lookout.aside, CGRect(x: 100, y: 100, width: 600, height: 600))]
@@ -207,6 +208,12 @@ for quits in [true, false] {
     if quits { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { isOpen = false } }
     wait(4) { !outcome.isEmpty }
     check(outcome == (quits ? "closed(tab: false)" : "noAnswer") && Date().timeIntervalSince(began) < 1.6, quits ? "Aside was closed: \(outcome)" : "and one that is still there didn't answer: \(outcome)")
+    if !quits {
+        outcome = ""
+        lookout.take(Lookout.Page(browser: Lookout.aside, host: 0, tab: 1)) { outcome = "\($0)" }
+        wait(2) { !outcome.isEmpty }
+        check(outcome == "closed(tab: true)", "and one whose tab was closed says so: \(outcome)")
+    }
     lookout.end()
 }
 wait(1.2)
