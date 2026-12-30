@@ -525,6 +525,11 @@ test("without the extension, the place is left alone when it isn't certain", () 
     }
 })
 
+test("without the extension there is no waiting for a file, and the answer comes at once", () => {
+    const { link } = alone(`<svg width="80" height="80"><use href="/icons.svg#a"/></svg>`, { hover: "svg", under: "svg" })
+    assert.equal(link, "")
+})
+
 test("without the extension, nothing under the pointer is said to be nothing", () => {
     const { link, seen } = alone("<p>Hello</p>")
     assert.equal(link, "")

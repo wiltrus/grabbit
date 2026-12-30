@@ -450,6 +450,23 @@ test("the page forgets it when the rabbit is back, or another one comes", async 
     assert.deepEqual(["grabbitLeave", "grabbitPlace", "grabbitAt"].filter(name => name in window), [])
 })
 
+test("a drawing it was let go on is saved with the icon from its file", async () => {
+    const { window, drag, last } = page(`<svg id=one width="400" height="300"><use href="/icons.svg#a"/></svg>`, { one: [20, 20, 400, 300] })
+    window.XMLHttpRequest = class {
+        open() {}
+        send() { setTimeout(() => { Object.assign(this, { status: 200, response: `<svg xmlns="http://www.w3.org/2000/svg"><symbol id="a"><path d="M2 2h9"/></symbol></svg>` }); this.onloadend() }, 5) }
+        abort() {}
+    }
+    window.pull("a")
+    window.dispatchEvent(new window.MouseEvent("pointermove", { clientX: 200, clientY: 100, screenX: 300, screenY: 380, bubbles: true }))
+    drag("dragover", 200, 100)
+    assert.equal(last().thing?.box[2], 400)  // Lit without the file.
+    drag("drop", 200, 100)
+    assert.ok(window.grabbitGot)
+    const link = await window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)([], undefined, true)
+    assert.match(decodeURIComponent(link), /<path[^>]+d="M2 2h9"/)
+})
+
 test("what it was let go on is saved, wherever the pointer is now", () => {
     const { window, document } = page(STORY, BOXES)
     const pick = at => window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)([], undefined, at)
