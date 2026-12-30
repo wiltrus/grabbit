@@ -69,7 +69,7 @@ OLD_FILMS = {"video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/x-ms-asf": "
 MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl",
          ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
-SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
+SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus", ".wma", ".caf", ".mid", ".midi"}
 # What someone works in: pictures from Photoshop, cameras and 3D, and drawings from Illustrator. Kept exactly as they come, and
 # only when the file itself is what was asked for.
 WORK_PICTURES = {".psd", ".psb", ".jp2", ".tga", ".exr", ".dng"}
@@ -136,6 +136,8 @@ KINDS = {"pictures": "Pictures", "videos": "Videos", "sounds": "Sounds", "graphi
 
 def kind_of(path):
     kind = Path(path).suffix.lower()
+    if kind in (".webm", ".mkv") and only_heard(path):
+        return "sounds"
     return "graphics" if kind == ".svg" or kind in DOCUMENTS else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
 
 
@@ -370,7 +372,7 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "image/x-adobe-dng": ".dng", "application/pdf": ".pdf", "application/x-eps": ".eps", "image/x-psb": ".psb",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
-              "audio/ogg": ".ogg", **OLD_FILMS}
+              "audio/ogg": ".ogg", "audio/x-ms-wma": ".wma", "audio/x-caf": ".caf", "audio/midi": ".mid", **OLD_FILMS}
 
 
 def split_page(url):
@@ -436,7 +438,7 @@ def sound_name(url, link):
     """What to call a sound, for its file name. capture.js adds what the page calls it as &grabbit-name=<text>. If it
     doesn't say, the file's own name will do, when there are words in it."""
     shown = next((unquote(part[5:]) for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:] if part.startswith("name=")), "")
-    shown, own = (re.sub(r"\W+", " ", re.sub(r"\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$", "", x, flags=re.I)).strip()
+    shown, own = (re.sub(r"\W+", " ", re.sub(r"\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus|wma|caf|midi?)$", "", x, flags=re.I)).strip()
                   for x in (shown, unquote(urlsplit(link).path).rsplit("/", 1)[-1].replace("_", " ")))
     if not shown and not re.search(r"[a-z]{3,} [a-z]{3,}", own, re.I):
         return None
@@ -1022,7 +1024,8 @@ def is_svg(data):
 
 
 # What nearly every picture starts with. For the rest there is `file`, which takes longer to start than to answer.
-STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"))
+STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"),
+          (b"caff\0\1\0\0", "audio/x-caf"))
 
 
 # `file` goes by a name at the start of an mp4, and there are many it doesn't know, or takes for something else: films from
@@ -1091,7 +1094,11 @@ def is_tga(path):
     return (head[2], colours) in {(1, 1), (2, 0), (3, 0), (9, 1), (10, 0), (11, 0)} and bits in (8, 15, 16, 24, 32) and 0 < wide * high and size - 18 >= least
 
 
-LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "application/postscript", "image/x-eps"}
+# Names in the start of a WMA or WMV of what is in it.
+ASF_FILM, ASF_SOUND = bytes.fromhex("c0ef19bc4d5bcf11a8fd00805f5c442b"), bytes.fromhex("409e69f84d5bcf11a8fd00805f5c442b")
+
+
+LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "video/x-ms-asf", "application/postscript", "image/x-eps"}
 
 
 def look_closer(path, kind):
@@ -1102,6 +1109,8 @@ def look_closer(path, kind):
         return "image/x-adobe-dng"
     if kind == "image/x-tga" and not is_tga(path):
         return "application/octet-stream"
+    if kind == "video/x-ms-asf" and ASF_SOUND in start and ASF_FILM not in start:
+        return "audio/x-ms-wma"
     if start[:6] == b"8BPS\0\2":  # For what is too large for a PSD.
         return "image/x-psb"
     if start.startswith(b"\xc5\xd0\xd3\xc6") or re.match(rb"%!PS-Adobe-[\d.]+ EPSF", start):  # The first can have a preview in it.
@@ -2357,22 +2366,40 @@ def needs_conversion(path):
 
 
 # Sounds that QuickTime or Premiere can't open, and what is made of them. Nothing is lost from FLAC to WAV.
-OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
+OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".wma": ".m4a", ".flac": ".wav"}
+
+
+def only_heard(path):
+    """The first sound in what can be a film, as from sound_in(), when there is no picture with it. None otherwise."""
+    with contextlib.suppress(FileNotFoundError):  # No ffmpeg.
+        return None if video_codec(path) else sound_in(path)
 
 
 def other_sound(path):
     """What a sound that QuickTime or Premiere can't open becomes, or None. A film without a picture is a sound too."""
-    if path.suffix.lower() in (".webm", ".mkv", *OLD_FILMS.values()):
-        try:
-            return ".m4a" if not video_codec(path) and sound_in(path) else None
-        except FileNotFoundError:
-            return None
-    return OTHER_SOUNDS.get(path.suffix.lower())
+    kind = path.suffix.lower()
+    if kind == ".caf":  # Premiere can't open any.
+        with contextlib.suppress(FileNotFoundError):
+            sound = sound_in(path)
+            return sound and (".wav" if sound[0].startswith("pcm_") or sound[0] == "flac" else ".mp3" if sound[0] == "mp3" else ".m4a")
+        return None
+    if kind in (".webm", ".mkv", *OLD_FILMS.values()):
+        return ".m4a" if only_heard(path) else None
+    if kind in (".m4a", ".mp4", ".m4v", ".mov"):  # Can hold nearly any sound, and QuickTime is silent about these.
+        with contextlib.suppress(FileNotFoundError):
+            sound = sound_in(path) if kind == ".m4a" else only_heard(path)  # The cover of a song is a picture too.
+            return sound and {"mp3": ".mp3", "opus": ".m4a", "vorbis": ".m4a", "flac": ".wav"}.get(sound[0])
+        return None
+    return OTHER_SOUNDS.get(kind)
 
 
-def compatible_sound(path, target, more=()):
-    if Path(target).suffix == ".wav":
-        codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|24 bit)\b", probe(path)) else "pcm_s16le"]
+def compatible_sound(path, target, more=(), anew=False):
+    """anew: also when the sound is of a kind that could be kept."""
+    kind = Path(target).suffix
+    if kind == ".wav":
+        codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|fltp?|dblp?|24 bit)\b", probe(path)) else "pcm_s16le"]
+    elif not anew and sound_in(path)[0] in {".mp3": ("mp3",), ".m4a": ("aac", "alac")}[kind]:
+        codec = ["-c:a", "copy"] + ["-movflags", "+faststart"] * (kind == ".m4a")
     else:
         codec = ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
     subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", *codec, *more, str(target)], check=True)
@@ -2400,7 +2427,7 @@ def just_sound(path, folder, number):
     tell(STAGE, "convert")
     with only_one("convert.lock"):
         try:
-            compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [])
+            compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [], anew=True)
         except subprocess.CalledProcessError:
             if no_room(Path(path)):
                 raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))

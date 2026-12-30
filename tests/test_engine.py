@@ -3046,16 +3046,16 @@ class WhatCame(unittest.TestCase):
 
     def test_a_sound_of_another_kind(self):
         """Someone who points at a song knows that there is no picture. It's a kind of sound that Grabbit can't save."""
-        song = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+        song = b"#!AMR\n" + bytes(40)
         for link, reason in (("https://example.com/a.mp3", "filetype"), ("https://example.com/page", "sound")):
             with self.subTest(link), tempfile.TemporaryDirectory() as tmp:
-                self.assertEqual(self.grab(tmp, {"00001.mid": song}, link=link)["reason"], reason)
+                self.assertEqual(self.grab(tmp, {"00001.amr": song}, link=link)["reason"], reason)
 
     def test_a_file_from_the_browser_that_is_something_else(self):
         """A song that only the page has. "Found nothing" wasn't true, when it can be heard."""
-        for data, reason in ((b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0", "filetype"), (b"", "unsupported")):
+        for data, reason in ((b"#!AMR\n" + bytes(40), "filetype"), (b"", "unsupported")):
             with self.subTest(reason):
-                self.assertEqual(save.save_handed("data:audio/midi;base64," + base64.b64encode(data).decode())["reason"], reason)
+                self.assertEqual(save.save_handed("data:audio/amr;base64," + base64.b64encode(data).decode())["reason"], reason)
 
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
@@ -4287,6 +4287,71 @@ class ToWorkIn(Fetched, unittest.TestCase):
             (Path(folder.name) / "download").write_bytes(data)
             save.name_by_type(Path(folder.name))
             self.assertEqual(list(Path(folder.name).iterdir()), [], name)
+
+
+class OtherSounds(Fetched, unittest.TestCase):
+    """The kinds of sound that macOS, Windows and music programs have for themselves."""
+    MIDI = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+    TONE = ["-f", "lavfi", "-i", "sine=d=1"]
+    COMMON = staticmethod(lambda: {"details": False})  # Common formats, as when nothing is set.
+    ORIGINAL = staticmethod(lambda: {"details": False, "quality": "original"})
+
+    def made(self, ending, *how, apple=None):
+        """apple: a kind of sound for its own afconvert, which knows more of them than the ffmpeg in Grabbit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "a" + ending)
+            if apple:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *self.TONE, "-ar", "48000", tmp + "/b.wav"], check=True)
+                subprocess.run(["/usr/bin/afconvert", "-f", "caff", "-d", apple, tmp + "/b.wav", str(path)], check=True)
+                return path.read_bytes()
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *how, str(path)], check=True)
+            return path.read_bytes()
+
+    def test_midi_is_a_sound(self):
+        for config in (self.ORIGINAL, self.COMMON):
+            for name in ("a.mid", "a.midi", "a"):
+                with self.subTest(name):
+                    link = "https://example.com/" + name
+                    answer = self.grab(link, {link: self.MIDI}, config=config, kind="audio/midi")
+                    self.assertEqual((self.names(answer), Path(answer["files"][0]).read_bytes()), ([".mid"], self.MIDI))
+                    self.assertEqual(save.kind_of(answer["files"][0]), "sounds")
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_caf(self):
+        """What is in it stays as it was, in a file that Premiere can open too."""
+        for apple, ending, codec in (("LEI16", ".wav", "pcm_s16le"), ("BEI24", ".wav", "pcm_s24le"), ("LEF32", ".wav", "pcm_s24le"),
+                                     ("aac", ".m4a", "aac"), ("alac", ".m4a", "alac"), ("opus", ".m4a", "aac")):
+            with self.subTest(apple):
+                link, data = "https://example.com/a.caf", self.made(".caf", apple=apple)
+                self.assertEqual(self.names(self.grab(link, {link: data}, config=self.ORIGINAL)), [".caf"])
+                answer = self.grab(link, {link: data}, config=self.COMMON)
+                self.assertEqual((self.names(answer), save.sound_in(answer["files"][0])[0], save.kind_of(answer["files"][0])), ([ending], codec, "sounds"))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_wma_is_no_film(self):
+        """Both start the same, and `file` calls them the same."""
+        sound = lambda film: b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\0\xaa\0\x62\xce\x6c" + bytes(40) + (save.ASF_FILM if film else b"") + save.ASF_SOUND + bytes(99)
+        for film, ending, kind in ((False, ".wma", "sounds"), (True, ".wmv", "videos")):
+            link = "https://example.com/a" + ending
+            answer = self.grab(link, {link: sound(film)}, config=self.ORIGINAL)
+            self.assertEqual((self.names(answer), save.kind_of(answer["files"][0])), ([ending], kind))
+        self.assertEqual(save.other_sound(Path("a.wma")), ".m4a")
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_mp3_in_an_mp4(self):
+        """QuickTime opens it and is silent."""
+        link, data = "https://example.com/a.mp4", self.made(".mp4", *self.TONE, "-c:a", "libmp3lame")
+        answer = self.grab(link, {link: data}, config=self.COMMON)
+        self.assertEqual((self.names(answer), save.sound_in(answer["files"][0])[0]), ([".mp3"], "mp3"))
+        film = self.made(".mp4", "-f", "lavfi", "-i", "testsrc=s=64x64:d=1", *self.TONE, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "libmp3lame")
+        self.assertEqual(self.names(self.grab(link, {link: film}, config=self.COMMON)), [".mp4"])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_webm_without_a_picture_is_among_the_sounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, how, kind in (("a.webm", [], "sounds"), ("b.webm", ["-f", "lavfi", "-i", "testsrc=s=64x64:d=1"], "videos")):
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *self.TONE, *how, "-shortest", tmp + "/" + name], check=True)
+                self.assertEqual(save.kind_of(Path(tmp, name)), kind)
 
 
 class WholePage(Drives, unittest.TestCase):
