@@ -169,7 +169,8 @@ final class Pull: NSObject, NSDraggingSource {
     fileprivate func hover(_ on: Bool) {
         guard phase == .idle, heist.act == .home else { return }
         icon.peek(on)
-        if isNew { hint(on ? "Pull me down" : nil) }
+        // While there is something else to say, the Mac shows that in the same place.
+        if isNew { hint(on && item.button?.toolTip == nil ? "Pull me down" : nil) }
     }
 
     private func hint(_ text: String?, for seconds: Double = .infinity) {

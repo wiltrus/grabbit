@@ -1733,7 +1733,7 @@ const pick = asked => {
                     const within = shadowOf(e)
                     if (within) look(within)
                     if (e.tagName === "IMG") {
-                        if (onlyCopy(e) || nothing(e)) continue
+                        if (onlyCopy(e) || nothing(e) || e.closest(ASK_BOXES)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
@@ -1752,7 +1752,7 @@ const pick = asked => {
                         // Many pages have that in their own style as well. Then it covers all of the slide, however large that is.
                         if (!box.width && e.checkVisibility && !e.style?.backgroundImage && !coversAll(styleOf(e))) continue
                         const found = backgroundOf(e)
-                        if (found) add(found, "", e)
+                        if (found && !e.closest(ASK_BOXES)) add(found, "", e)
                     }
                 }
             }
@@ -1926,6 +1926,8 @@ const pick = asked => {
     }
     const ASKER = /onetrust|optanon|cookiebot|usercentrics|didomi|sp_message|trustarc|truste-|iubenda|osano|klaro|cookieyes|qc-cmp|fast-?cmp|borlabs|cookie-?law|cookie-?information|coi-?(?:banner|overlay)|cmp-(?:app-container|components-modal)/i
     const ASKS = new RegExp(ASKER.source + "|consent|samtykke|(?:cookies?|gdpr)[-_ ]?(?:banner|notice|bar|box|popup|modal|dialog|message|wall|overlay|info|policy|settings|manager|control|disclaimer)(?![-_ ]?page)", "i")
+    // They stay in the page, with logos in them, long after the question was answered.
+    const ASK_BOXES = "#onetrust-consent-sdk, #CybotCookiebotDialog, #didomi-host, #qc-cmp2-container, #iubenda-cs-banner"
     const COOKIES = /cookie|informasjonskaps|samtykke|consent/i
     const ANSWER = /(?<!\p{L})(?:(?:accept(?:er|era|eren)?|agree|allow|reject|decline|refuse[rz]?|got it|godta|aksepter|avvis|afvis|tillat|godkänn|tillåt)(?!\p{L})|avslå|samtykk|akzept|ablehn|zustimm|aceptar|rechaz|accett|rifiut)|^ok(?!\p{L})/iu
 

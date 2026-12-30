@@ -303,12 +303,12 @@ func checkAll() {
         check(page.stops == 1 && !shelf.looking && shelf.lookButton.title == "Look for More" && shelf.told.stringValue == "Found 29 more", "it can be stopped: \(shelf.told.stringValue)")
         shelf.look()
         page.end()
-        check(shelf.lookButton.isHidden && shelf.told.stringValue == "That’s all of them", "and when there is no more, it says so and is done")
+        check(shelf.lookButton.isHidden && shelf.told.stringValue == "That’s the bottom of the page", "and when there is no more, it says so and is done")
         shelf.save()
         check(answers.count == 1 && answers[0]?.count == 72, "all are sent: \(answers.map { $0?.count ?? 0 })")
     }
     // It comes back with nothing. Only at the bottom that means that there is no more.
-    for (why, says) in [(ShelfEnd.bottom, "That’s all of them"), (.gone, "The page isn’t open any more"), (.hidden, "Let the page show behind this window"), (.stopped, "No more so far")] {
+    for (why, says) in [(ShelfEnd.bottom, "That’s the bottom of the page"), (.gone, "The page isn’t open any more"), (.hidden, "Let the page show behind this window"), (.stopped, "No more so far")] {
         let page = open(many(9))!
         shelf.look(); page.end(why)
         check(shelf.told.stringValue == says && shelf.lookButton.isHidden != page.canScroll, "\(why): \(shelf.told.stringValue)")

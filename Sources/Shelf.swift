@@ -34,7 +34,7 @@ enum ShelfEnd {
     /// When it found nothing.
     var says: String {
         switch self {
-        case .bottom: return "That’s all of them"
+        case .bottom: return "That’s the bottom of the page"
         case .stopped: return "No more so far"
         case .hidden: return "Let the page show behind this window"
         case .gone: return "The page isn’t open any more"

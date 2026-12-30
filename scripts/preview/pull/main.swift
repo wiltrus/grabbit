@@ -107,6 +107,12 @@ check(pull.clock != nil && Fake.draws < 6, "«Pull me down» isn't drawn again a
 grip.mouseExited(with: moved)
 wait(0.4) { pull.clock == nil }
 check(pull.clock == nil, "and goes as soon as the pointer leaves")
+item.button!.toolTip = "Saved to Downloads"
+grip.mouseEntered(with: moved)
+wait(0.3)
+check(pull.clock == nil, "and it isn't said on top of what the Mac tells there")
+grip.mouseExited(with: moved)
+item.button!.toolTip = nil
 // Those who haven't said yes to notifications get every message this way, for as long as Grabbit is open.
 for n in 0..<100 {
     pull.heist.tip("Message \(n)", icon: CGPoint(x: 1215, y: 15), bar: 30)

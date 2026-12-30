@@ -86,7 +86,8 @@ function makePages() {
         <div style="width:300px;height:200px;background-image:url(${at("member", "/900by600/13.png")})"></div>
         <img data-src="${at("closed", "/900by600/14.png")}" style="width:300px;height:200px">
         <img data-src="https://192.168.1.77/secret15.png"><img data-src="https://printer.local/secret16.png">
-        <img src="${at("closed", "/visit17?0")}" style="display:none">` }
+        <img src="${at("closed", "/visit17?0")}" style="display:none">
+        <div id="onetrust-consent-sdk" style="display:none"><img src="${at("closed", "/300by200/asks18.png")}"></div>` }
     // The same under the strictest rules a page can have.
     pages["/strict"] = { html: pages["/kinds"].html, headers: { "content-security-policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'; connect-src 'none'; script-src 'none'" } }
     // More of it on the way down, up to a number, and those that have been passed are taken away.
@@ -433,6 +434,7 @@ try {
         check(sizes["1.png"] === "900x600" && sizes["2.png"] === "600x900" && sizes["10.png"] === "200x100" && sizes["12.png"] === "700x500", kind + ": the size of the file, and not what a srcset says", sizes)
         check(["6.svg", "7.svg", "11large.png", "13.png", "14.png"].every(name => sizes[name] === "0x0"), kind + ": no size when it isn't sure", sizes)
         check(!Object.keys(sizes).includes("visit17"), kind + ": not one that never came and never shows, which is how pages count visits", Object.keys(sizes))
+        check(!Object.keys(sizes).includes("asks18.png"), kind + ": and not the logo in the box about cookies, which stays there unseen", Object.keys(sizes))
         // What a page could do to listen in.
         if (aside) await browser.run(tab, "grabbitShelf.file = () => { globalThis.seenFiles = true }")
         asked.length = 0
