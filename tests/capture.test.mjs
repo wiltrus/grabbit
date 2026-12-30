@@ -54,6 +54,13 @@ test("X: the timestamp of the tweet under the pointer", () => {
     assert.equal(run("https://x.com/home", html, "#y"), "https://x.com/other/status/222")
 })
 
+test("SoundCloud: the album at the top, and each album in a list", () => {
+    const set = "https://soundcloud.com/forss/sets/soulhack"
+    assert.equal(run(set, "<div class=fullHero__artwork><span id=x></span></div>", "#x"), set)
+    const list = n => `<li class="soundList__item"><span id=${n}></span><a class="soundTitle__title" href="/forss/sets/${n}">${n}</a></li>`
+    assert.equal(run("https://soundcloud.com/forss", list("x") + list("other"), "#x"), "https://soundcloud.com/forss/sets/x")
+})
+
 test("Reddit: the open post wins, a card gives its permalink", () => {
     assert.equal(run("https://www.reddit.com/r/a/comments/abc123/t/", "<div id=x></div>", "#x"),
         "https://www.reddit.com/comments/abc123/")
