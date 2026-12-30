@@ -1161,14 +1161,18 @@ def lacks_some(path):
 
 def jpeg_stops(data, path):
     at = 2
-    while at + 4 <= len(data) and data[at] == 0xFF:
+    for _ in range(PARTS_TO_COUNT):
+        if at + 4 > len(data):
+            return True
+        if data[at] != 0xFF:
+            break
         mark = data[at + 1]
         if mark == 0xDA:  # The picture itself, after which the end can't be taken for that of a small copy inside.
             if data.find(b"\xff\xd9", at) > 0:
                 return False
             return lacks_some(path)
         at += 1 if mark == 0xFF else 2 if mark == 1 or 0xD0 <= mark <= 0xD8 else 2 + int.from_bytes(data[at + 2:at + 4], "big")
-    return at + 4 > len(data)
+    return False
 
 
 def png_stops(f, size):

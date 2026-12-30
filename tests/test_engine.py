@@ -4552,6 +4552,11 @@ class StopsEarly(Fetched, unittest.TestCase):
         self.assertEqual([x["message"].partition(" to ")[0] for x in said], ["Saved 1 from example.com"] * 2)
         self.assertEqual([Path(f).read_bytes() for f in said[1]["files"]], [data])
 
+    def test_a_picture_made_to_keep_grabbit_busy(self):
+        started = time.monotonic()
+        self.early(b"\xff\xd8" + b"\xff" * (40 << 20))
+        self.assertLess(time.monotonic() - started, 2)
+
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_a_film_without_its_index_is_no_film(self):
         """It comes last in many, and half of such a film can't be opened."""
