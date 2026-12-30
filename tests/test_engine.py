@@ -2874,6 +2874,28 @@ for player in eval(sys.argv[1]):
             for path in Path(folder).iterdir():
                 self.assertEqual(save.mime_type(path), subprocess.check_output(["file", "-b", "--mime-type", str(path)], text=True).strip(), path.name)
 
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_what_an_mp4_holds(self):
+        """The name it starts with doesn't say. Sony's was taken for a sound, and Canon's for nothing at all."""
+        picture, sound = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=5:d=1"], ["-f", "lavfi", "-i", "sine=d=1"]
+        with tempfile.TemporaryDirectory() as folder:
+            data = {}
+            for name, made in (("film.mp4", picture + sound), ("sound.mp4", sound), ("old.mov", picture)):
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *made, f"{folder}/{name}"], check=True)
+                data[name] = Path(folder, name).read_bytes()
+            film, only, old = data.values()
+            mp4 = lambda data, brand: data[:8] + brand + data[12:]
+            for kind, holds in (*(("video/mp4", mp4(film, brand)) for brand in (b"isom", b"MSNV", b"XAVC", b"CAEP", b"cmfc", b"dby1")),
+                                ("audio/mp4", mp4(only, b"isom")), ("audio/mp4", mp4(film, b"M4B ")),
+                                # Before mp4, a MOV had no name at the start.
+                                ("video/quicktime", b"\0\0\0\x08wide" + old[int.from_bytes(old[:4], "big"):]),
+                                ("image/avif", b"\0\0\0\x18ftypmiaf\0\0\0\0avifmif1"), ("image/heic", b"\0\0\0\x18ftypmif1\0\0\0\0mif1heic"),
+                                ("image/heic", b"\0\0\0\x18ftyphevc\0\0\0\0msf1hevc"),
+                                ("application/octet-stream", b"\0\0\0\x18ftypnone" + bytes(12)), ("application/octet-stream", bytes(40))):
+                with self.subTest(kind, start=holds[4:12]):
+                    Path(folder, "download").write_bytes(holds)
+                    self.assertEqual(save.mime_type(Path(folder, "download")), kind)
+
     @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
     def test_many_pictures_become_jpeg_at_once(self):
         """Two with the same name each get a copy, and one that can't be read doesn't stop the others."""

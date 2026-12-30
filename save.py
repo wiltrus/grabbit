@@ -1005,6 +1005,43 @@ def is_svg(data):
 STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"))
 
 
+# `file` goes by a name at the start of an mp4, and there are many it doesn't know, or takes for something else: films from
+# Sony and Canon cameras, films made for streaming, and sound in an mp4 that doesn't say so.
+GUESSED = {"application/octet-stream", "video/mp4", "audio/mp4", "video/3gpp2", "image/heic", "image/heif",
+           "image/heic-sequence", "image/heif-sequence"}
+
+
+def in_boxes(path):
+    """What an mp4, a MOV or a picture made the same way holds, or None when it isn't one or doesn't say."""
+    with open(path, "rb") as f:
+        at, brands = 0, set()
+        for _ in range(100):  # A film has a handful. A broken one can have millions.
+            if len(head := f.read(16)) < 8:
+                return None
+            size, name = int.from_bytes(head[:4], "big"), head[4:8]
+            if size == 1:
+                size = int.from_bytes(head[8:], "big")
+            if size < 8:
+                return None
+            f.seek(at + 8)
+            if name == b"ftyp" and not at:
+                names = f.read(min(size, 1000) - 8)
+                brands = {names[i:i + 4] for i in range(0, len(names), 4) if i != 4}
+                if brands & {b"avif", b"avis"}:
+                    return "image/avif"
+                if brands & {b"mif1", b"msf1"}:
+                    return "image/heic"
+                if names[:4] in (b"M4A ", b"M4B "):  # The pictures of its chapters are a film too.
+                    return "audio/mp4"
+            elif name == b"moov":
+                tracks = re.findall(rb"hdlr.{8}(vide|soun)", f.read(min(size, 1 << 28) - 8), re.S)
+                return tracks and (("video/mp4" if brands else "video/quicktime") if b"vide" in tracks else "audio/mp4") or None
+            elif not at and name not in (b"wide", b"free", b"skip", b"mdat", b"uuid"):
+                return None
+            at += size
+            f.seek(at)
+
+
 def mime_type(path):
     with open(path, "rb") as f:
         start = f.read(16)
@@ -1014,6 +1051,8 @@ def mime_type(path):
         if start.startswith(begins):
             return kind
     kind = subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
+    if kind in GUESSED:
+        return in_boxes(path) or kind
     # `file` misses drawings that start with a comment, a blank line or a byte order mark.
     if kind.startswith("text/") or kind in ("application/xml", "application/octet-stream"):
         with open(path, "rb") as f:
