@@ -48,7 +48,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     /// Something was grabbed, one file or all of a post, a page or a video. False when there's nothing to show, or nowhere.
     @discardableResult
     func add(_ files: [URL]) -> Bool {
-        let files = files.filter(Sack.exists)
+        let files = files.filter(Disk.has)
         guard !files.isEmpty, spot() != nil else { return false }
         // The same file again is only moved to the top.
         grabs = grabs.map { $0.filter { !files.contains($0) } }.filter { !$0.isEmpty } + [files]
@@ -116,11 +116,9 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         clock = nil
     }
 
-    private static func exists(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
-
     /// Someone can have moved or deleted a file since it was saved.
     private func sort() {
-        let there = grabs.map { $0.filter(Sack.exists) }.filter { !$0.isEmpty }
+        let there = grabs.map { $0.filter(Disk.has) }.filter { !$0.isEmpty }
         guard there != grabs else { return }
         grabs = there
         if grabs.isEmpty { leave() } else { refresh() }
@@ -180,7 +178,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         guard Config.shared.sack else { return isOut ? leave() : stop() }
         guard isOut else {
             if mustWait() { return }
-            grabs = grabs.map { $0.filter(Sack.exists) }.filter { !$0.isEmpty }
+            grabs = grabs.map { $0.filter(Disk.has) }.filter { !$0.isEmpty }
             return grabs.isEmpty ? stop() : hang()
         }
         let now = CACurrentMediaTime(), was = view.open
@@ -218,8 +216,8 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     /// The files behind a part of it. All of them go in the order they were taken.
     private func files(_ part: SackView.Part) -> [URL] {
         switch part {
-        case .all: return files.filter(Sack.exists)
-        case .one(let file): return [file].filter(Sack.exists)
+        case .all: return Disk.ready(files)
+        case .one(let file): return Disk.ready([file])
         }
     }
 

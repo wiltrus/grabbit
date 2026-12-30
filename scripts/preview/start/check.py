@@ -33,7 +33,7 @@ def case(name, make=lambda c: None, **more):
 
 
 class Case:
-    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="123", kept=(), before="", deny=""):
+    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="123", kept=(), before="", deny="", says=(), warms=False):
         self.name, self.make, self.welcome, self.asks, self.keys, self.kept = name, make, welcome, asks, keys, kept
         self.place = W / "cases" / (folder or name.replace(" ", "-").replace(".", "-"))
         self.home = Path(home) if home.startswith("/") else self.place / home
@@ -42,6 +42,7 @@ class Case:
         self.log = self.place / "log.txt"
         self.id = "no.wiltrus.grabbit.start." + "".join(c if c.isalnum() else "-" for c in name)
         self.defaults, self.env, self.before, self.deny = defaults or {}, env or {}, before, deny
+        self.says, self.warms = says, warms
         self.wrong = []
 
     def put(self, file, content=b"", mode=None):
@@ -99,7 +100,7 @@ class Case:
                 process.send_signal(signal.SIGKILL)
                 process.wait()
         said = self.said
-        self.wrong += [line for line in said if line.startswith("CRASH")]
+        self.wrong += [line for line in said if line.startswith(("CRASH", "HANGS"))]
         if self.asks:
             if code != 0 or f"question: {self.asks}" not in said:
                 self.wrong.append(f"should ask «{self.asks}» and quit, but ended with {code}")
@@ -111,6 +112,9 @@ class Case:
         for line in ["icon", "looked", *(f"key {n}" for n in self.keys)]:
             if line not in said:
                 self.wrong.append(f"no «{line}»")
+        for line in self.says:
+            if not any(one.startswith(line) for one in said):
+                self.wrong.append(f"doesn't say «{line}»")
         if ("window: Welcome to Grabbit" in said) != self.welcome:
             self.wrong.append("no welcome" if self.welcome else "the welcome again")
         # Back to what someone used before. It can be another program by now, when someone uses the Mac.
@@ -119,6 +123,12 @@ class Case:
         after = said[said.index("a message is gone"):] if "a message is gone" in said else None
         if after is None or not any(line.startswith("in front: ") for line in after):
             self.wrong.append("no message" if after is None else "no other program is in front after a message")
+        # Python has got as far as save.py. The first time, macOS looks through it first.
+        if self.warms and (self.app / CONTENTS / "python").exists():
+            while time.time() < end and not (self.support / "vendor.lock").exists():
+                time.sleep(0.2)
+            if not (self.support / "vendor.lock").exists():
+                self.wrong.append("the download tools haven't run, so the first grab waits for macOS to look through them")
         # What can't be read is somebody's settings all the same.
         for name, content in kept:
             if not any(f.is_file() and f.read_bytes() == content for f in self.support.glob(name + "*")):
@@ -172,7 +182,7 @@ def left(version):
 
 for version in SINCE:
     case(f"from {version}", left(version), defaults={"lastRunVersion": version, "notifiedVersion": version, "pulls": 2, "offeredSetup.com.google.Chrome": True})
-case("first time", welcome=True)
+case("first time", welcome=True, warms=True, env={"GRABBIT_START_NO_SETTINGS": 1})
 case("welcome not finished", lambda c: c.put("config.json", {**NOW, "setupDone": False}), welcome=True)
 case("from a later version", lambda c: (settled(c), c.put("config.json", {**NOW, "new": {"a": [1, None]}, "naming": "by-colour", "quality": "8k"})),
      defaults={"lastRunVersion": "99.0", "updateAttempts": {"version": "99.0", "count": 3}, "updateFolder": "/none/.grabbit-1"})
@@ -275,15 +285,38 @@ case("no place for small files", settled, env={"TMPDIR": "/none/"})
 case("started from a folder that is gone", settled, before='mkdir "$TMPDIR/gone.$$"; cd "$TMPDIR/gone.$$"; rmdir "$TMPDIR/gone.$$"')
 
 
+# MARK: A drive that doesn't answer
+
+
+def silent(linked):
+    def make(c):
+        drive = folder = W / "dead"
+        if linked:
+            folder = c.home / "NAS"
+            folder.symlink_to(drive)
+        c.env.update(DEAD_DRIVE=f"{drive}:{folder}", DEAD_LOG=c.log)
+        c.put("config.json", {**NOW, "folder": f"{folder}/Project", "recentFolders": [f"{folder}/Project", f"{folder}/Films", "/tmp"], "sort": True,
+                              "sortFolders": {"videos": f"{folder}/Films", "sounds": f"{folder}/Sounds"}})
+        c.put("history.json", [{**GRAB, "id": str(n), "files": [f"{folder}/{name}"]} for n, name in enumerate(["Films/film.mp4", *["Project/one.png"] * 30])])
+    return make
+
+
+for name, linked in [("a drive that doesn't answer", False), ("a link to a drive that doesn't answer", True)]:
+    case(name, silent(linked), says=["Save To: Project | Films | tmp |", "Recent: Instagram"])
+
 # MARK: Go
 
 def disks():
-    """Two small ones: one without room for a single byte more, and one that can't be written on."""
-    for name in ("full", "locked"):
+    """Three small ones: one without room for a single byte more, one that can't be written on, and one that dead.m keeps quiet."""
+    for name in DISKS:
         image = W / f"{name}.dmg"
         run("/usr/bin/hdiutil", "create", "-quiet", "-size", "20m", "-fs", "HFS+", "-volname", "Grabbit check", image)
         attach = lambda *more: run("/usr/bin/hdiutil", "attach", "-nobrowse", "-noautoopen", "-owners", "on", "-mountpoint", W / name, *more, image)
         assert attach().returncode == 0
+        if name == "dead":
+            for folder in ("Project", "Films"):
+                (W / name / folder).mkdir()
+            continue
         for used in ("new", "used"):
             (W / name / used).mkdir()
         old = Case("disk", None, home=str(W / name / "used"))
@@ -306,10 +339,9 @@ def eject(name):
 
 
 chosen = [c for c in CASES if not WANTED or any(w in c.name for w in WANTED)]
-used = any(str(W / d) in str(c.home) for c in chosen for d in ("full", "locked"))
+DISKS = [d for d in ("full", "locked", "dead") if any(str(W / d) in str(c.home) or d == "dead" and "answer" in c.name for c in chosen)]
 try:
-    if used:
-        disks()
+    disks()
     with ThreadPoolExecutor(6) as pool:  # Signing takes a while with all the tools inside.
         list(pool.map(Case.prepare, chosen))
     with ThreadPoolExecutor(AT_ONCE) as pool:
@@ -317,8 +349,8 @@ try:
 finally:
     for c in chosen:
         c.forget()
-    if used:
-        eject("full"), eject("locked")
+    for name in DISKS:
+        eject(name)
 for c in chosen:
     print(("✓ " if not c.wrong else "! ") + c.name + "".join("\n    " + w for w in c.wrong))
     if os.environ.get("VERBOSE"):

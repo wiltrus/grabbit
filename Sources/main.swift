@@ -208,8 +208,9 @@ class Actions: NSObject {
     @objc func openFolder() {
         let folder = Config.shared.saveFolder
         // The suggested folder isn't there before the first grab.
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if !NSWorkspace.shared.open(folder) { NSSound.beep() }
+        Disk.when([folder], { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }) {
+            if $0 == nil || !NSWorkspace.shared.open(folder) { NSSound.beep() }
+        }
     }
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func quit() { app.terminate(nil) }
@@ -544,8 +545,9 @@ class Actions: NSObject {
     }
 
     @objc func revealGrab(_ sender: NSMenuItem) {
-        let files = (sender.representedObject as? [URL] ?? []).filter { FileManager.default.fileExists(atPath: $0.path) }
-        if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        Disk.find(sender.representedObject as? [URL] ?? []) { files in
+            if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        }
     }
 
     @objc func pickFolder(_ sender: NSMenuItem) {
@@ -704,7 +706,7 @@ class Actions: NSObject {
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
         // The answer about a page also has what was saved from it earlier, for the history. In the sack is what came now.
-        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0) }
+        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0, isDirectory: false) }
         // The sack says that it went well, when there's nothing more to tell.
         let plain = ok && Config.shared.sack && sack.add(loot) && reason == nil
         show([joke, message].compactMap { $0 }.joined(separator: " "),
@@ -866,13 +868,18 @@ settings.onUpdateTools = { done in
 // ffmpeg and the browser helper from running even after the user chose Open Anyway for Grabbit.
 // The user has trusted the app by opening it, so clear the mark from its own files.
 if getxattr(Bundle.main.bundlePath, "com.apple.quarantine", nil, 0, 0, 0) >= 0 {
-    DispatchQueue.global(qos: .utility).async {
+    updater.async {
         let clear = Process()
         clear.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
         clear.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundlePath]
         try? clear.run()
         clear.waitUntilExit()
     }
+}
+// macOS looks through Python and the download tools the first time they run, and the first grab waited many seconds for that.
+// So they run once now, in each new version. Asked before the updater writes down which version this is.
+if Runtime.bundled, UserDefaults.standard.string(forKey: "lastRunVersion") != UpdateFiles.current {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { runEngine("doctor", timeout: 60, on: updater) { _ in } }
 }
 DispatchQueue.main.async {
     updateItem.target = Updater.shared

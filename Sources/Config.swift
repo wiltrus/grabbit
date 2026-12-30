@@ -139,12 +139,16 @@ final class Config {
     /// used. As in save.py.
     func folder(for kind: String) -> URL {
         guard sort, let name = Config.kinds.first(where: { $0.name == kind })?.folder else { return saveFolder }
-        if let own = sortFolders[kind], isThere(own), FileManager.default.isWritableFile(atPath: own.path) { return own }
+        if let own = sortFolders[kind], state(of: own) == .fine { return own }
         return saveFolder.appendingPathComponent(name, isDirectory: true)
     }
-    func isThere(_ folder: URL) -> Bool {
-        var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue
+    enum State { case fine, gone, locked }
+    func state(of folder: URL) -> State {
+        Disk.ask(folder) {
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { return .gone }
+            return FileManager.default.isWritableFile(atPath: folder.path) ? .fine : .locked
+        } ?? .fine
     }
 
     init(file: URL) {
@@ -184,7 +188,7 @@ final class Config {
     }
 
     private func remember(_ url: URL) {
-        recentFolders.removeAll { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+        recentFolders.removeAll { $0.standardized.path == url.standardized.path }
         recentFolders.insert(url, at: 0)
         recentFolders = Array(recentFolders.prefix(Config.maxRecentFolders))
     }

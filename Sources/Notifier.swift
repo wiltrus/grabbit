@@ -104,7 +104,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         } else if let browser = info["browser"] as? String {
             DispatchQueue.main.async { BrowserBridge.openExtensionsPage(browser) }
         } else if let files = info["files"] as? [String], !files.isEmpty {
-            NSWorkspace.shared.activateFileViewerSelecting(files.map { URL(fileURLWithPath: $0) })
+            Disk.find(files.map { URL(fileURLWithPath: $0, isDirectory: false) }) {
+                if !$0.isEmpty { NSWorkspace.shared.activateFileViewerSelecting($0) }
+            }
         } else if let url = Notifier.page(info["link"] as? String) {
             NSWorkspace.shared.open(url)
         }

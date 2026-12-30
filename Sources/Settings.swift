@@ -474,10 +474,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         sortSwitch.state = config.sort ? .on : .off
         sortButton.isHidden = !config.sort
         Menus.fillSort(sortButton.menu!, config: config, target: self, keep: #selector(sortInSaveFolder), choose: #selector(chooseSortFolder))
-        // On a drive that was taken out, most likely.
-        let gone = config.sort ? Config.kinds.filter { config.sortFolders[$0.name].map(config.isThere) == false } : []
-        sortNote.stringValue = gone.first.map { "Can’t find \(config.sortFolders[$0.name]!.lastPathComponent). \($0.folder) go to \(config.saveFolder.lastPathComponent) until it’s back." }
-            ?? "Pictures, videos, sounds and graphics (SVG). From the next grab on."
+        // On a drive that was taken out, most likely, or one that can only be read.
+        let wrong = config.sort ? Config.kinds.lazy.compactMap { kind -> String? in
+            guard let own = config.sortFolders[kind.name] else { return nil }
+            let state = config.state(of: own), instead = "\(own.lastPathComponent). \(kind.folder) go to \(config.saveFolder.lastPathComponent) until "
+            return state == .gone ? "Can’t find \(instead)it’s back." : state == .locked ? "Can’t save in \(instead)that’s allowed." : nil
+        }.first : nil
+        sortNote.stringValue = wrong ?? "Pictures, videos, sounds and graphics (SVG). From the next grab on."
     }
 
     @objc private func sortChanged() {

@@ -89,11 +89,25 @@ static void alive(void) {
     else note(@"alive");
 }
 
+/// The ones Grabbit fills when they open.
+static NSMutableArray<NSMenu *> *menus;
+
 /// What someone would open first. Only with a Grabbit that is up.
 static void look(void) {
     looking = YES;
     id actions = NSApp.delegate;
+    for (NSMenu *menu in menus) {
+        if (![@[@"Save To", @"Recent"] containsObject:menu.title]) continue;
+        [menu.delegate menuNeedsUpdate:menu];
+        note([NSString stringWithFormat:@"%@: %@", menu.title, [[menu.itemArray valueForKey:@"title"] componentsJoinedByString:@" | "]]);
+        // Finder and the folder are only opened on a drive that doesn't answer.
+        if (!getenv("DEAD_DRIVE")) continue;
+        NSMenuItem *item = [menu.title isEqual:@"Recent"] ? menu.itemArray.firstObject : [menu itemWithTitle:@"Open in Finder"];
+        [NSApp sendAction:item.action to:item.target from:item];
+    }
     for (NSString *name in @[@"showHistory", @"openSettings", @"showNews"]) {
+        // It runs the download tools too.
+        if (getenv("GRABBIT_START_NO_SETTINGS") && [name isEqual:@"openSettings"]) continue;
         SEL action = NSSelectorFromString(name);
         // Earlier versions don't have them all.
         if ([actions respondsToSelector:action]) ((void (*)(id, SEL))[actions methodForSelector:action])(actions, action);
@@ -153,6 +167,14 @@ __attribute__((constructor)) static void begin(void) {
     instead(NSWorkspace.class, @selector(openURL:), ^(id space, NSURL *url) { note(@"opens something"); return YES; });
     instead(NSWorkspace.class, @selector(activateFileViewerSelectingURLs:), ^(id space, id urls) { note(@"opens something"); });
     instead(SMAppService.class, @selector(registerAndReturnError:), ^(id service, NSError **error) { note(@"starts at login"); return YES; });
+
+    menus = [NSMutableArray new];
+    Method set = class_getInstanceMethod(NSMenu.class, @selector(setDelegate:));
+    void (*usual)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(set);
+    instead(NSMenu.class, @selector(setDelegate:), ^(NSMenu *menu, id delegate) {
+        usual(menu, @selector(setDelegate:), delegate);
+        if (delegate) [menus addObject:menu];
+    });
 
     double seconds = atof(getenv("GRABBIT_START_SECONDS") ?: "10");
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds / 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (getenv("GRABBIT_START_LOOK")) look(); });

@@ -107,7 +107,7 @@ enum Menus {
         menu.removeAllItems()
         // Folders that are gone, or on a drive that isn't connected, stay out until they're back.
         let list = (folders.contains(where: { same($0, current) }) ? folders : [current] + folders)
-            .filter { same($0, current) || FileManager.default.fileExists(atPath: $0.path) }
+            .filter { same($0, current) || Disk.has($0) }
         let names = list.map { $0.lastPathComponent }
         for (index, folder) in list.enumerated() {
             // Two folders with the same name get their parent folder after it.
@@ -126,8 +126,7 @@ enum Menus {
             item.representedObject = folder
             item.state = same(folder, current) ? .on : .off
             item.toolTip = (folder.path as NSString).abbreviatingWithTildeInPath
-            let exists = FileManager.default.fileExists(atPath: folder.path)
-            let icon = (exists ? NSWorkspace.shared.icon(forFile: folder.path) : NSImage(named: NSImage.folderName)?.copy() as? NSImage)
+            let icon = (Disk.has(folder) ? Disk.icon(folder, folder: true) : NSImage(named: NSImage.folderName)?.copy() as? NSImage)
                 ?? NSImage()
             icon.size = NSSize(width: 16, height: 16)
             item.image = icon
@@ -181,7 +180,7 @@ enum Menus {
             if let image = Thumbnails.shared.cached(first, size: size) {
                 item.image = image
             } else {
-                item.image = NSWorkspace.shared.icon(forFile: first.path)
+                item.image = Disk.icon(first)
                 item.image?.size = size
                 Thumbnails.shared.load(first, size: size, scale: 2) { [weak item] image in
                     image.size = size
@@ -195,6 +194,6 @@ enum Menus {
     }
 
     private static func same(_ a: URL, _ b: URL) -> Bool {
-        a.standardizedFileURL.path == b.standardizedFileURL.path
+        a.standardized.path == b.standardized.path
     }
 }

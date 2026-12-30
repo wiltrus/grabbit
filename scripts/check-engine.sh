@@ -4,7 +4,7 @@ set -euo pipefail
 setopt extendedglob
 cd "${0:A:h}/.."
 mkdir -p build/obj
-swiftc -target "$(uname -m)-apple-macos13" Sources/Runtime.swift Sources/Engine.swift Sources/Config.swift Sources/History.swift \
+swiftc -target "$(uname -m)-apple-macos13" Sources/Runtime.swift Sources/Engine.swift Sources/Config.swift Sources/History.swift Sources/Disk.swift \
     scripts/preview/engine/main.swift -o build/obj/engine-check
 build/obj/engine-check /usr/bin/python3 "$PWD/scripts/preview/engine/fake_save.py"
 

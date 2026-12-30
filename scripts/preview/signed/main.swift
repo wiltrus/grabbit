@@ -141,6 +141,13 @@ BrowserBridge.noneLeft()
 check(!BrowserBridge.accepts(pong, brave.merging(["extension": current]) { $1 }, .missing) && !BrowserBridge.accepts(file, [:], .missing) && told == 0, "and so do all others")
 check(BrowserBridge.accepts(pong, brave.merging(["extension": "0.9.0"]) { $1 }, .missing) && told == 1 && !BrowserBridge.accepts(result, brave, .missing),
       "one that turns up late is told to read the new extension")
+let late: [AnyHashable: Any] = ["browser": "com.vivaldi.Vivaldi", "extension": "0.10.0"]
+BrowserBridge.grace = 0.1
+check(BrowserBridge.accepts(pong, late, .right) && told == 1, "also when it signs, but not in the middle of a grab")
+wait(0.3)
+check(told == 2 && BrowserBridge.accepts(pong, late, .right) && BrowserBridge.accepts(pong, late.merging(["extension": current]) { $1 }, .right), "right after")
+wait(0.3)
+check(told == 2, "once, and not one that is new")
 let mine: [AnyHashable: Any] = ["browser": "com.example.browser", "host": 1]
 check(BrowserBridge.counts(mine, browser: "com.example.browser") && !BrowserBridge.counts(mine, browser: "com.google.Chrome"),
       "the browser that was asked answers, also when another app has come in front since")
