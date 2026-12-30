@@ -14,7 +14,7 @@ import * as fs from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path, { join } from "node:path"
 import vm from "node:vm"
-import { deflateSync } from "node:zlib"
+import { deflateSync, inflateSync } from "node:zlib"
 
 const [checkProgram, hostProgram, extension, half, other] = process.argv.slice(2), aside = other === "aside", firefox = aside ? null : other, sleep = ms => new Promise(done => setTimeout(done, ms))
 const home = mkdtempSync(join(tmpdir(), "grabbit-hylla-")), profile = join(home, "profile")
@@ -37,6 +37,15 @@ function png(width, height, [r, g, b], clear = false) {
     head.writeUInt32BE(width); head.writeUInt32BE(height, 4); head.set([8, 6, 0, 0, 0], 8)
     return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), part("IHDR", head), part("IDAT", deflateSync(Buffer.concat(Array(height).fill(row)))), part("IEND", Buffer.alloc(0))])
 }
+/** No two of 500 are alike. */
+const colourOf = n => [n * 37 % 256, n * 91 % 256, 120 + (n >> 8) * 60]
+/** The width of one of those, and its number, from the colour. */
+function readPng(file) {
+    const bytes = readFileSync(file), body = []
+    for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) if (bytes.toString("latin1", at + 4, at + 8) === "IDAT") body.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)))
+    const colour = [...inflateSync(Buffer.concat(body)).subarray(1, 4)]
+    return [bytes.readUInt32BE(16), Array.from({ length: 500 }, (_, n) => n).find(n => same(colourOf(n), colour))]
+}
 const gif = Buffer.from("47494638396178007800f00000ff000000ff0021ff0b4e45545343415045322e300301000000", "hex")
 const svg = shape => `<svg xmlns="http://www.w3.org/2000/svg" ${shape}><rect width="100%" height="100%" fill="#0a0"/></svg>`
 
@@ -58,7 +67,7 @@ function answer(question, reply) {
     const [, width, height, name] = /^\/(\d+)x(\d+)\/(.+)$/.exec(pathname) || []
     if (/\.svg$/.test(name || pathname)) return send("image/svg+xml", svg(searchParams.get("shape") || 'viewBox="0 0 40 20"'), more)
     if (!width) return send("text/plain", "not here", {}, 404)
-    const n = +(/\d+/.exec(name)?.[0] || 0), body = png(+width, +height, [n * 37 % 256, n * 91 % 256, 120], /clear/.test(name))
+    const n = +(/\d+/.exec(name)?.[0] || 0), body = png(+width, +height, colourOf(n), /clear/.test(name))
     setTimeout(send, +(searchParams.get("wait") || 0), "image/png", body, more)
 }
 let port = 0
@@ -95,6 +104,7 @@ function makePages() {
     pages["/snap"] = { html: `<title>Snap</title><style>html{scroll-snap-type:y mandatory;scroll-behavior:smooth}section{height:100vh;scroll-snap-align:start}</style>${grid}${Array.from({ length: 5 }, (_, i) => `<section>${img("cdn", `/900x600/n${i}.png`, "loading=lazy")}</section>`).join("")}` }
     pages["/short"] = { html: `<title>Short</title>${grid}${img("cdn", "/900x600/1.png")}` }
     pages["/many"] = { html: `<title>Many</title>${grid}${list(0, 500).replaceAll("900x600", "450x300")}` }
+    pages["/thumbs"] = { html: `<title>Thumbs</title>${grid}${[[1, "/1600x1067/n1.png"], [2, "/1600x1067/n2.png"], [3, "/gone/n3.png"]].map(([n, large]) => `<a href="${at("cdn", large)}">${img("cdn", `/300x200/n${n}.png`)}</a>`).join("")}` }
     pages["/other"] = { html: `<title>Other</title>${grid}${list(50, 90)}` }
 }
 
@@ -231,7 +241,18 @@ async function standIn(browser) {
 
 // MARK: The window
 
-const right = one => { const n = +/n(\d+)/.exec(one.entry)[1]; return [n * 37 % 256, n * 91 % 256, 120].every((value, i) => Math.abs(value - one.colour[i]) < 12) }
+/** Has save.py save this. right: whether these are the files, numbered from 1, and how wide they are. */
+async function saved(picked) {
+    const program = spawn("python3", ["-I", "-B", new URL("save.py", import.meta.url).pathname, port], { env, stdio: ["pipe", "pipe", "inherit"] })
+    program.stdin.end(JSON.stringify(picked))
+    let said = ""
+    for await (const part of program.stdout) said += part
+    try {
+        const answer = JSON.parse(said), sizes = answer.files.map(readPng), named = answer.files.map(file => +/^\d{3}/.exec(path.basename(file))?.[0])
+        return { ...answer, sizes, right: (numbers, wide) => same(named, upTo(numbers.length + 1).slice(1)) && same(sizes.map(one => one[1]), numbers) && (!wide || same(sizes.map(one => one[0]), wide)) }
+    } catch { return { right: () => false, said } }
+}
+const right = one => { const n = +/n(\d+)/.exec(one.entry)[1]; return colourOf(n).every((value, i) => Math.abs(value - one.colour[i]) < 12) }
 const all = now => now.seen?.length > 0 && now.seen.every(one => one.is === "picture")
 const until = async (enough, ms = 8000) => {
     for (let now, end = Date.now() + ms; ; await sleep(60)) if (enough(now = await ask("state")) || Date.now() > end) return now
@@ -272,7 +293,16 @@ async function withWindow(tab, list, endings) {
     }
     check(seen.size === 500 && !wrong.length, "each of the 500 is shown, and is the right one", [seen.size, wrong])
     console.log(`     after ${Date.now() - began} ms, with ${now.memory} MB`)
-    await ask("shut")
+    now = await ask("save")
+    const every = await saved({ page: at("shop", "/many"), title: "Many", links: now.answer })
+    check(every.right(upTo(500)), "all 500 are saved, in the order of the page", [every.message, every.files?.length])
+    // The small one is on the shelf, and what it links to is saved.
+    now = await start("/thumbs")
+    now = await until(all)
+    check(now.pictures === 3 && all(now), "small ones in a link to the large one", now.seen)
+    now = await ask("save")
+    const large = await saved({ page: at("shop", "/thumbs"), title: "Thumbs", links: now.answer })
+    check(large.right([1, 2, 3], [1600, 1600, 300]), "the large ones are saved, and the small one where there is none", [large.message, large.sizes])
 
     now = await looks()
     check(now.look === "Stop" && /^Looking… \d+ more$/.test(now.told) && kept(now), "on the way down", shows(now))
@@ -282,8 +312,15 @@ async function withWindow(tab, list, endings) {
     await ask("roll end")
     now = await until(all)
     check(all(now) && now.seen.every(right), "the new ones come too", now.seen)
+    // One of the first, one that came later, and in the wrong order.
+    await ask(`pick ${now.pictures - 1} 0`)
+    const last = now.pictures - 1
     now = await ask("save")
-    check(!now.open && same(now.answer.map(entry => +/n(\d+)/.exec(entry)[1]), [1, 3]), "saved are those that were picked", now.answer)
+    check(!now.open && same(now.answer.map(entry => +/n(\d+)/.exec(entry)[1]), [0, 1, 3, last]), "saved are those that were picked, in the order of the page", now.answer)
+    const page = at("shop", "/forever"), files = await saved({ page, title: "Endless", links: now.answer })
+    check(files.right([0, 1, 3, last]) && /^Saved 4 pictures from shop\.example to Grabbit\/.+_Endless$/.test(files.message), "and those are the files", files)
+    const again = await saved({ page, title: "Endless", links: [...now.answer, at("cdn", "/900x600/n77.png")] })
+    check(again.right([0, 1, 3, last, 77]) && /^Saved 1 more picture /.test(again.message), "the same page again the same day: only the new one, after the others", again)
     await sleep(300)
     check(await browser.run(tab, "scrollY") === 0 && await browser.run(tab, "typeof grabbitShelf") === "undefined", "and the page is as it was")
 
