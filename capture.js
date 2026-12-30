@@ -204,7 +204,9 @@ const pick = asked => {
         const FILM_FILE = /\.(?:mp4|mov|webm|m4v|ogv|avi|wmv|flv|3gp|mpe?g)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         // Hardly any browser plays these, but Grabbit can save them.
-        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i
+        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i, LINKED_SOUND = /\.(?:caf|midi?)$/i
+        // What a picture or a drawing was made in. A page often shows a small copy of it. And a document, which has a picture of its own.
+        const LINKED_PICTURE = /\.(?:psd|psb|jp2|tga|exr|dng|eps|ai)$/i, PAPER = /\.pdf$/i
         const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         // A frame can be without an address of its own (srcdoc, blob:, about:blank). Then it is that of the page that made it.
@@ -268,9 +270,9 @@ const pick = asked => {
         // What a link leads to, as far as it says so itself: "picture", "video", "sound" or "post".
         function kindOf(link) {
             if (!/^https:/.test(link)) return { "data:image": "picture", "data:video": "video", "data:audio": "sound" }[link.split("/")[0]] || ""
-            if (isFile(link, SOUND_FILE)) return "sound"
+            if (isFile(link, SOUND_FILE, LINKED_SOUND)) return "sound"
             if (isFile(link, FILM_FILE)) return "video"
-            if (isFile(link, PICTURE_FILE) || link.includes("&grabbit-picture")) return "picture"
+            if (isFile(link, PICTURE_FILE, LINKED_PICTURE) || link.includes("&grabbit-picture")) return "picture"
             const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
             const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
             if (!from) return ""
@@ -281,8 +283,11 @@ const pick = asked => {
 
         function mediaLink(href) {
             const found = withPage(href)
-            if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
-            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE) ? found : ""
+            if (found && isFile(found, SOUND_FILE, LINKED_SOUND) && pointed?.closest("img, picture, video")) return ""
+            // On the front page of a document it's that picture, as large as one. On a sign, and on the words, it's the document.
+            const front = found && isFile(found, PAPER) && pointed?.closest("img, picture, video")
+            if (front && !tooSmall(front, 100)) return ""
+            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
@@ -296,7 +301,7 @@ const pick = asked => {
 
         // A drawing is as sharp at any size, so a small one is worth having too.
         const DRAWING = 24
-        // grabbit-host takes a message of 1 MB at most.
+        // All the links of a page go in one message.
         const MOST = 900000
         const MOST_DRAWN = 20e6
 
@@ -304,7 +309,7 @@ const pick = asked => {
         // in it only keeps the place for another picture.
         function svgData(url) {
             const m = /^data:image\/svg\+xml([;,][^,]*)/i.exec(url || "")
-            if (!m || url.length >= MOST) return ""
+            if (!m || url.length >= MOST_DRAWN) return ""
             let text = url.slice(url.indexOf(",") + 1)
             try { text = /;base64/i.test(m[1]) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) {}
             return DRAWS.test(text) ? url.replace(/#/g, "%23") + from : ""
@@ -329,11 +334,34 @@ const pick = asked => {
         function handOver(src) {
             // Reading one is slow, and it can be asked for several times.
             if (!handed.has(src)) {
-                const file = src.startsWith("data:") ? src : src !== CANVAS && bytesOf(src)
-                handed.set(src, file && file.length < MOST_HANDED ? file : painted(...shownBy.get(src) || []))
+                const file = src.startsWith("data:") ? src : src !== CANVAS && bytesOf(src), layers = shownBy.get(src) || []
+                handed.set(src, file && file.length < MOST_HANDED ? file : src === CANVAS ? onCanvas(layers) : painted(...layers))
             }
             const file = handed.get(src)
-            return file && file.length < MOST_HANDED ? file + from : ""
+            return file && file.length < MOST_HANDED ? file + from + (file === SHOT ? AS_SHOWN : "") : ""
+        }
+        // What nobody can read, but anyone can see: a 3D view, a picture from another site painted on a canvas, or a map made
+        // of a hundred small ones. The browser can take a picture of the page as it shows, and that part of it is it. This
+        // only says which part. See grabbitReady().
+        const SHOT = "data:image/png,", AS_SHOWN = "&grabbit-shot"
+        function asShown(e) {
+            globalThis.grabbitShot = { element: e, box: () => shownOf(e), flash: () => flash(document, e, "data:,") }
+            return SHOT
+        }
+        function onCanvas(layers) {
+            if (layers[0].tagName !== "CANVAS") return asShown(layers[0])
+            const looks = layers.map(lookOf)
+            if (looks.includes("locked")) return asShown(layers[0])
+            const deep = layers.filter((e, n) => looks[n] === "empty" && is3D(e))
+            if (!deep.length) return painted(...layers)
+            // The browser throws a 3D view away once it shows. It is there right after the page has painted it, for as long as
+            // the page paints it again and again.
+            const [file] = filesOf([CANVAS], () => deep.some(e => lookOf(e) === "empty") ? "" : painted(...layers))
+            return file || asShown(deep[0])
+        }
+        // A canvas is either flat or 3D, and one that is 3D has nothing flat to give. One that is neither yet has no size of its own.
+        function is3D(e) {
+            try { return (e.width !== 300 || e.height !== 150) && !e.getContext("2d") } catch (error) { return true }
         }
         // The file as it is. Not for a stream (a video that comes in pieces), and some pages don't let scripts read one.
         function bytesOf(src) {
@@ -360,21 +388,22 @@ const pick = asked => {
                 return "data:" + type + ";base64," + btoa(parts.join(""))
             } catch (e) { return "" }
         }
-        // One or more things on the page, painted on top of each other as they lie there, as a picture. "" when one
-        // comes from another site, which can't be read, or when there is nothing: a 3D view, for one, is only
-        // there while it is being painted.
-        function painted(...layers) {
+        // "empty" when it's all one colour, and "locked" when something on it comes from another site.
+        function lookOf(e) {
             const small = document.createElement("canvas")
             small.width = small.height = 32
-            const seen = layers.filter(e => {
-                try {
-                    const look = small.getContext("2d", { willReadFrequently: true })
-                    look.clearRect(0, 0, 32, 32)
-                    look.drawImage(e, 0, 0, 32, 32)
-                    const dots = new Uint32Array(look.getImageData(0, 0, 32, 32).data.buffer)
-                    return e.tagName !== "CANVAS" || dots.some(dot => dot !== dots[0])
-                } catch (error) { return false }
-            })
+            try {
+                const look = small.getContext("2d", { willReadFrequently: true })
+                look.clearRect(0, 0, 32, 32)
+                look.drawImage(e, 0, 0, 32, 32)
+                const dots = new Uint32Array(look.getImageData(0, 0, 32, 32).data.buffer)
+                return e.tagName !== "CANVAS" || dots.some(dot => dot !== dots[0]) ? "painted" : "empty"
+            } catch (error) { return e.tagName === "CANVAS" && !(e.width && e.height) ? "empty" : "locked" }
+        }
+        // One or more things on the page, painted on top of each other as they lie there, as a picture. "" when one
+        // comes from another site, which can't be read, or when there is nothing.
+        function painted(...layers) {
+            const seen = layers.filter(e => lookOf(e) === "painted")
             if (!seen.length) return ""
             const copy = document.createElement("canvas"), size = e => [e.naturalWidth || e.width, e.naturalHeight || e.height]
             const largest = seen.reduce((a, b) => size(b)[0] > size(a)[0] ? b : a), box = largest.getBoundingClientRect()
@@ -460,6 +489,21 @@ const pick = asked => {
             return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
         }
 
+        // The map the pointer is on, all of it that shows. A map is many small pictures side by side, or a 3D view, with names
+        // and pins on top. A photo in it, or in what opens from a pin, is something of its own.
+        const MAP = ".leaflet-container, .ol-viewport, .gm-style, .mapboxgl-map, .maplibregl-map, .esri-view-root, .MicrosoftMap, .mk-map-view"
+        const TILE = /\/\d{1,2}\/\d{1,8}\/\d{1,8}(?:@\dx)?(?:\.\w+)?(?:$|[?#])|[?&](?:x|col|tilecol)=\d+&(?:.*&)?(?:y|row|tilerow)=\d+/i
+        function mapAt(element) {
+            const isTile = e => e.tagName === "IMG" && e.getBoundingClientRect && TILE.test(e.currentSrc || e.src) && Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) < 2 && !tooSmall(e, LEAST)
+            const img = element.closest("img"), whole = e => e && !tooSmall(e, 150) && isShowing(e) && e !== document.body
+            if (img && !isTile(img) && !tooSmall(img) || element.closest("video, iframe")) return null
+            const map = element.closest(MAP)
+            if (map) return whole(map) && (map.querySelector("canvas") || [...map.querySelectorAll("img")].filter(e => !tooSmall(e, LEAST)).length > 1) ? map : null
+            // One made by something else: the tiles say which one they are, and fill a box that cuts them off.
+            const tile = img || (document.elementsFromPoint && /^(?:DIV|A|svg|path|canvas)$/i.test(element.tagName) && stack(...spotIn(element.getBoundingClientRect(), element)).find(isTile))
+            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && [...e.querySelectorAll("img")].filter(isTile).length > 3) || null
+        }
+
         const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
 
         // An empty picture of a few pixels, stretched to keep the place for the real one: a background, or
@@ -494,25 +538,38 @@ const pick = asked => {
             return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
         }
 
-        // Files that are part of a drawing: the text of one, or a picture as data:. The browser nearly always has them already.
+        // Files that are part of a drawing: the text of one, or with kind a "picture" as data:, or its "dots". The browser nearly always has them already.
         // "" when it can't be read, as on another site that doesn't let the page. The first time this stops all of it, and
         // whenRead() tries again with what they are.
-        function filesOf(links, picture) {
+        function filesOf(links, kind) {
             const unread = links.filter(link => !read.has(link))
-            if (unread.length) throw { unread, picture, read, view: document.defaultView }
+            if (unread.length) throw { unread, read, view: document.defaultView, ...(typeof kind === "function" ? { paint: kind } : { kind }) }
             return links.map(link => read.get(link))
         }
         // Nothing may run when the file is opened, or when a part of another file is put in the page.
         function harmless(root) {
-            for (const e of root.querySelectorAll("script, iframe, object, embed, animate[attributeName$=href], set[attributeName$=href]")) e.remove()
+            for (const e of root.querySelectorAll("script, iframe, object, embed, link, meta, base, animate[attributeName$=href], set[attributeName$=href]")) e.remove()
             for (const e of [root, ...root.querySelectorAll("*")]) {
                 for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^javascript:/i.test(a.value.replace(/[\0- ]/g, ""))) e.removeAttributeNode(a)
             }
             return root
         }
         const asSvg = text => {
-            const root = /<svg/i.test(text) && new document.defaultView.DOMParser().parseFromString(text, "image/svg+xml").documentElement
+            const root = /<(?:[\w-]+:)?svg/i.test(text) && new document.defaultView.DOMParser().parseFromString(text, "image/svg+xml").documentElement
             return root && root.localName === "svg" && !root.querySelector("parsererror") ? root : null
+        }
+
+        // Drawings can have a name in front of all they are made of: <s:svg><s:path/></s:svg>. Few programs read those.
+        function plainly(root) {
+            for (const e of [...root.querySelectorAll("*"), root]) {
+                if (e.namespaceURI !== SVG || !e.prefix) continue
+                const own = e.ownerDocument.createElementNS(SVG, e.localName)
+                for (const a of [...e.attributes]) if (a.name !== "xmlns:" + e.prefix) own.setAttributeNode(e.removeAttributeNode(a))
+                own.append(...e.childNodes)
+                if (e === root) root = own
+                else e.replaceWith(own)
+            }
+            return root
         }
 
         // Another file with icons in it, that a drawing takes one from. That one is put in the page for a moment, out of
@@ -522,18 +579,39 @@ const pick = asked => {
             if (!root) return null
             host.style.setProperty("display", "none", "important")
             const inside = host.attachShadow({ mode: "open" }), base = document.createElementNS(SVG, "svg"), had = new Map()
-            for (const e of root.querySelectorAll("style")) inside.append(document.importNode(e, true))
-            inside.append(base)
-            document.documentElement.append(host)
-            const get = name => {
+            // In the page, what it has would run and be fetched at once. So how it looks is asked of one without all that. whole
+            // is the icon with its pictures, and stays out of the page.
+            const placed = (name, whole) => {
                 if (!had.has(name)) {
-                    const e = root.ownerDocument.getElementById(name), own = e && document.importNode(harmless(e), true)  // In the page, what it has would run at once.
+                    const own = whole && document.importNode(quiet(whole.cloneNode(true)), true)
                     if (own) base.append(own)
                     had.set(name, own)
                 }
                 return had.get(name)
             }
+            for (const e of root.querySelectorAll("style")) inside.append(document.importNode(quiet(e.cloneNode(true)), true))
+            inside.append(base)
+            document.documentElement.append(host)
+            const get = name => {
+                const e = root.ownerDocument.getElementById(name), whole = e && harmless(e)
+                return whole ? { whole, placed: placed(name, whole) } : null
+            }
             return { get, done: () => host.remove() }
+        }
+        // The same, with nothing in it that the browser would go and get: only what is in the file itself is left. A style
+        // sheet can write any letter as a number, so those come first.
+        function quiet(root) {
+            const css = text => text.replace(/\\([0-9a-f]{1,6})\s?|\\/gi, (_, code) => code ? String.fromCodePoint(Math.min(parseInt(code, 16), 0xffff)) : "")
+                .replace(/@(?!(?:media|supports|layer|container|(?:-webkit-)?keyframes)\b)/gi, "@not-").replace(/\b(?:url|src|(?:-webkit-)?image-set|(?:-webkit-)?cross-fade|image)\((?!\s*["']?#)/gi, "not(")
+            for (const e of [root, ...root.querySelectorAll("*")]) {
+                if (e.localName === "style") e.textContent = css(e.textContent)
+                for (const a of [...e.attributes]) {
+                    const near = /^\s*#/.test(a.value)
+                    if (!near && (/^(?:href|src|srcset|imagesrcset|data|poster|background|action|formaction|ping|content|srcdoc)$/i.test(a.localName) || /^\s*(?:\w+:)?\/\//.test(a.value) && !/^xmlns/.test(a.name))) e.removeAttributeNode(a)
+                    else if (/[(\\@]/.test(a.value) && a.localName !== "d") a.value = css(a.value)
+                }
+            }
+            return root
         }
 
         // What moves, turns and sizes a part of a drawing, as one matrix. In a style sheet it goes around a point of its
@@ -608,7 +686,8 @@ const pick = asked => {
             const OWN = { opacity: "1", display: "", "stop-color": "rgb(0, 0, 0)", "stop-opacity": "1", "clip-path": "none",
                 mask: "none", filter: "none", "mix-blend-mode": "normal", "vector-effect": "none" }
             const local = value => value.replace(/url\((["']?)[^"')]*#([^"')]+)\1\)/g, "url(#$2)")
-            const copy = root.cloneNode(true)
+            // Beside the page, where nothing in it is fetched or runs.
+            const beside = document.implementation.createHTMLDocument(""), copy = beside.importNode(root, true), words = []
             const originals = [root, ...root.querySelectorAll("*")], copies = [copy, ...copy.querySelectorAll("*")]
             if (originals.length > 5000) return ""
             // The style's variables, with the values they have here.
@@ -622,6 +701,10 @@ const pick = asked => {
             // above: the style it inherits from. use: it is shown by a <use>, and takes the colour of that instead.
             const dress = (e, to, above, use, whole) => {
                 const style = view.getComputedStyle(e), colour = style.getPropertyValue("color")
+                if (e.namespaceURI !== SVG || /^(?:text|tspan|textPath|a)$/.test(e.localName)) {
+                    const said = [...e.childNodes].filter(one => one.nodeType === 3).map(one => one.data).join("").replace(/\s+/g, "")
+                    if (said) words.push([style.getPropertyValue("font-family"), style.getPropertyValue("font-weight"), style.getPropertyValue("font-style"), said])
+                }
                 if (e.namespaceURI !== SVG) {
                     to.setAttribute("style", BOXED.map(name => name + ":" + style.getPropertyValue(name)).join(";"))
                     return to.removeAttribute("class")
@@ -668,7 +751,7 @@ const pick = asked => {
                 for (const e of [copy, ...copy.querySelectorAll("*")]) {
                     for (const a of e.attributes) {
                         for (const m of a.value.matchAll(/url\(\s*["']?#([^"')]+)/g)) names.add(m[1])
-                        if (a.localName !== "href" || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
+                        if (a.localName !== "href" || e.namespaceURI !== SVG || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
                         const [file, name] = a.value.split("#")
                         const from = file && new URL(file, address).href
                         // An icon can have the name of something in the page, so it gets another one.
@@ -687,15 +770,15 @@ const pick = asked => {
                 let added = false
                 for (const name of names) {
                     const [, at, bare] = /^(?:file(\d+)-)?(.*)$/s.exec(name), file = at && files[at]
-                    const other = file ? file.get(bare) : root.getRootNode().getElementById?.(name) || document.getElementById(name)
+                    const found = file?.get(bare), other = file ? found?.placed : root.getRootNode().getElementById?.(name) || document.getElementById(name)
                     if (!other || other.contains(root)) continue
                     let defs = [...copy.children].find(e => e.localName === "defs" && e.hasAttribute("data-borrowed"))
                     if (!defs) {
-                        defs = document.createElementNS(SVG, "defs")
+                        defs = beside.createElementNS(SVG, "defs")
                         defs.setAttribute("data-borrowed", "")
                         copy.prepend(defs)
                     }
-                    const borrowed = other.cloneNode(true), use = shown.has(name)
+                    const borrowed = beside.importNode(found?.whole || other, true), use = shown.has(name)
                     const from = [other, ...other.querySelectorAll("*")], to = [borrowed, ...borrowed.querySelectorAll("*")]
                     from.forEach((e, i) => dress(e, to[i], i || use ? view.getComputedStyle(e.parentElement || e) : null, use, true))
                     for (const e of file ? to : []) for (const a of e.attributes) {
@@ -711,14 +794,41 @@ const pick = asked => {
             // A picture in it goes along. One from another site can't be read here, see grabbitWhole().
             const pictures = [...copy.querySelectorAll("image")].map(e => [e, e.getAttribute("href") || e.getAttributeNS(XLINK, "href")])
                 .filter(([, href]) => href && !/^data:/i.test(href)).map(([e, href]) => [e, new URL(href, address)])
-            filesOf([...new Set(pictures.filter(([, link]) => link.origin === location.origin).map(([, link]) => link.href))], true)
+            filesOf([...new Set(pictures.filter(([, link]) => link.origin === location.origin).map(([, link]) => link.href))], "picture")
             for (const [e, { href }] of pictures) {
                 e.removeAttributeNS(XLINK, "href")
                 e.setAttribute("href", read.get(href) || href)
             }
             if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
-            const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
-            return text.length < MOST_DRAWN ? "data:image/svg+xml;charset=utf-8," + text + from : ""
+            const text = encodeURIComponent(new view.XMLSerializer().serializeToString(plainly(copy)))
+            return text.length < MOST_DRAWN ? "data:image/svg+xml;charset=utf-8," + text + from + fontsOf(words) : ""
+        }
+        // The page's own fonts for the words in a drawing, as its style sheets have them, and the style sheets it can't read
+        // itself. grabbitWhole() takes the ones that are needed, and puts them in the file.
+        function fontsOf(words) {
+            const names = new Set(), faces = [], sheets = new Set(), bare = name => name.trim().replace(/^(["'])(.*)\1$/, "$2").toLowerCase()
+            if (!words.length || task?.live || !document.fonts?.forEach) return ""
+            document.fonts.forEach(font => { if (font.status === "loaded") names.add(bare(font.family)) })
+            const used = words.map(([families, ...more]) => [(families.match(/"[^"]*"|'[^']*'|[^,]+/g) || []).map(bare).filter(name => names.has(name)), ...more]).filter(([families]) => families.length)
+            if (!used.length) return ""
+            let size = 0
+            const look = (rules, base) => {
+                for (const rule of rules) {
+                    const said = name => rule.style.getPropertyValue(name)
+                    if (rule.type === 3) open(rule.styleSheet)
+                    else if (rule.type === 5) {
+                        const family = bare(said("font-family")), src = said("src")
+                        if (used.some(([families]) => families.includes(family)) && (size += src.length) < 5e6) faces.push([family, said("font-weight"), said("font-style"), said("unicode-range"), src, base])
+                    } else if (rule.type !== 1 && rule.cssRules) look(rule.cssRules, base)
+                }
+            }
+            const open = sheet => {
+                let rules = []
+                try { rules = sheet.cssRules } catch (e) { sheets.add(sheet.href) }
+                look(rules, sheet?.href || document.baseURI)
+            }
+            try { for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets || []]) if (!sheet.disabled) open(sheet) } catch (e) { /* It has the name of the font, as before. */ }
+            return faces.length || sheets.size ? "&grabbit-fonts=" + encodeURIComponent(JSON.stringify({ words: used, faces, sheets: [...sheets].slice(0, 12) })) : ""
         }
 
         // An icon that is only a hole in a shade (mask), with the element's own colour behind it. The shape is a file, or
@@ -741,6 +851,20 @@ const pick = asked => {
             }
             return ""
         }
+        // The same with a picture for the hole: what is left of the colour.
+        function stencil(link, colour) {
+            if (/\.svg(?:$|[?#])|^data:image\/svg/i.test(link)) return ""
+            if (task?.live) return "data:image/png," + from
+            const [dots] = filesOf([new URL(link, address).href], "dots")
+            if (!dots) return ""
+            const canvas = Object.assign(document.createElement("canvas"), { width: dots.width, height: dots.height }), paper = canvas.getContext("2d")
+            paper.fillStyle = colour
+            paper.fillRect(0, 0, dots.width, dots.height)
+            paper.globalCompositeOperation = "destination-in"
+            paper.drawImage(dots, 0, 0)
+            const file = painted(canvas)
+            return file && file + from
+        }
         function shaded(link, colour, width, height) {
             let text = ""
             if (/^data:image\/svg/i.test(link)) {
@@ -750,8 +874,8 @@ const pick = asked => {
                 if (task?.live) return "data:image/svg+xml," + from
                 text = filesOf([new URL(link, address).href])[0]
             }
-            const svg = asSvg(text)
-            if (!svg) return ""
+            const own = asSvg(text), svg = own && plainly(own)
+            if (!svg) return stencil(link, colour)
             const paint = text => text.replace(/\b(fill|stroke)\s*:\s*(?!none|url|transparent)[^;}]+/gi, "$1:" + colour)
             for (const e of [harmless(svg), ...svg.querySelectorAll("*")]) {
                 if (e.closest("mask, filter")) continue
@@ -869,7 +993,20 @@ const pick = asked => {
             const found = streams(video)
             // A whole file, as chats have them, and not a stream.
             const whole = !task?.live && !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
-            return whole || address + found
+            return whole || (/^blob:/.test(src || "") && !/&grabbit-(?:stream=|locked)/.test(found) && inRanges()) || address + found
+        }
+
+        // A player without a list can get one whole file a part at a time. Then the browser has asked for the same address again and
+        // again. With a second one there, that can be the sound, or another film.
+        function inRanges() {
+            try {
+                const times = new Map()
+                for (const e of document.defaultView.performance.getEntriesByType("resource")) {
+                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
+                }
+                const [[link, count]] = times
+                return times.size === 1 && count > 1 && isFile(link, FILM_FILE) ? withPage(link) : ""
+            } catch (e) { return "" }
         }
 
         // The other files a video can be played from: another format, or another size for another screen. The browser
@@ -894,14 +1031,14 @@ const pick = asked => {
             if (video?.mediaKeys) return from + LOCKED
             if (task?.live) return from  // Reading the whole page takes time. That is for when it's let go.
             const lists = new Set()
-            const add = href => {
+            const add = (href, sure) => {
                 try {
                     const u = new URL(href, address)
                     u.hash = ""
                     // Some servers put the pieces under the list: /film.m3u8/piece-1.ts
                     const inside = /^(.*?\.(?:m3u8|mpd))\/./i.exec(u.pathname)
                     if (inside) { u.pathname = inside[1]; u.search = "" }
-                    if (u.protocol === "https:" && (/\.(?:m3u8|mpd)$/i.test(u.pathname) || /[?&(]format=(?:m3u8|mpd)/i.test(u.pathname + u.search))
+                    if (u.protocol === "https:" && (sure || /\.(?:m3u8|mpd)$/i.test(u.pathname) || /[?&(]format=(?:m3u8|mpd)/i.test(u.pathname + u.search))
                         && u.href.length < 3000 && !AD_PATH.test(u.href)) lists.add(u.href)
                 } catch (e) {}
             }
@@ -916,7 +1053,8 @@ const pick = asked => {
                 // The newest first: the video being watched was most likely the last to start.
                 const loaded = [...view.performance.getEntriesByType("resource")]
                 full = loaded.length >= 250
-                for (const e of loaded.reverse()) add(e.name)
+                // The address doesn't always say that it's a list, but the server does.
+                for (const e of loaded.reverse()) add(e.name, /mpegurl|dash\+xml/i.test(e.contentType || ""))
             } catch (e) {}
             // Pages with a lot in them fill up the browser's memory of what was loaded.
             const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
@@ -1136,9 +1274,27 @@ const pick = asked => {
             const style = styleOf(element)
             const image = () => /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
             const found = tooSmall(element) ? "" : drawnOn(element, style) || inStyle(image())
+            if (found && isTiled(element, style, found)) return ""
             if (!found || !isPlay(element, found)) return found
             arrow = arrow || found
             return ""
+        }
+
+        // Old pages lay a strip of a few dots side by side behind everything. How large it is, only the picture itself knows.
+        function isTiled(element, style, found) {
+            const { backgroundRepeat = "", backgroundSize = "" } = style || {}, link = found.split("#")[0], r = element.getBoundingClientRect()
+            if (!/^repeat/.test(backgroundRepeat)) return false
+            if (/^\S+(?: \S+)?$/.test(backgroundSize) && backgroundSize.includes("px")) return backgroundSize.split(" ").some((side, n) => /px$/.test(side) && parseFloat(side) < 64 && parseFloat(side) * 1.5 < [r.width, r.height][n])
+            if (task === true || task?.shelf || !/^https:/.test(link) || !/^(?:auto(?: auto)?)?$/.test(backgroundSize)) return false
+            // Nobody waits while the rabbit moves. It is known the next time.
+            if (task?.live && !read.has(link)) {
+                const picture = new document.defaultView.Image()
+                read.set(link, "")
+                picture.onload = () => read.set(link, [picture.naturalWidth, picture.naturalHeight])
+                picture.src = link
+            }
+            const [width, height] = filesOf([link], "size")[0] || []
+            return Math.min(width, height) < 64 && (width * 1.5 < r.width || height * 1.5 < r.height)
         }
 
         // Whether the background is drawn in its own size, or much smaller than the element. In a link over all of a picture
@@ -1595,6 +1751,13 @@ const pick = asked => {
             return logo && !more && isSilent(logo) ? take(logo, logo.tagName === "IMG" ? bestImage(logo) : drawing(logo)) : ""
         }
 
+        // The only drawing in the middle of a small card, below a layer with buttons to copy it. Pages with icons have those.
+        function belowButtons(element) {
+            const card = around(element, 3).find(e => { const { width, height } = e.getBoundingClientRect(); return Math.min(width, height) >= 64 && Math.max(width, height) <= 400 && e.querySelector("button, [role=button], [role=menuitem]") })
+            const found = card ? [...new Set(stack(...middle(card.getBoundingClientRect())).map(e => e.closest("svg")).filter(e => e && !card.contains(e)))] : []
+            return found.length === 1 && !tooSmall(found[0], DRAWING) && isShowing(found[0]) ? take(found[0], drawing(found[0])) : ""
+        }
+
         // A picture search shows small copies of pictures on other sites, and knows where each of them is: Google in
         // the link it puts under the pointer, Bing next to the picture, DuckDuckGo in the address when one is open.
         const SEARCH = /(?:^|\.)(google|bing|duckduckgo)\.[a-z.]{2,6}$/i.exec(location.hostname)?.[1].toLowerCase()
@@ -1648,13 +1811,15 @@ const pick = asked => {
             if (sound) return sound
             // Only instead of a picture, a locked video, or nothing.
             const locked = found.endsWith(LOCKED) ? LOCKED : ""
-            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE)) && ownVideo(element, locked ? "" : found)
+            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER)) && ownVideo(element, locked ? "" : found)
             if (own) return own + locked
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
         }
 
         function atPointer(element, pageAllowed) {
+            const map = pageAllowed && mapAt(element)
+            if (map) { shownBy.set(CANVAS, [map]); return take(map, CANVAS) }
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
@@ -1683,6 +1848,8 @@ const pick = asked => {
             const video = element.closest("video")
             const playing = video && isShowing(video) ? fromVideo(video, pageAllowed) : ""
             if (playing) return playing
+            const paper = element.tagName === "IFRAME" && withPage(element.getAttribute("src"))
+            if (paper && isFile(paper, PAPER)) return paper
             if (element.tagName === "IFRAME" && element.getAttribute("src") !== "") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
@@ -1736,16 +1903,18 @@ const pick = asked => {
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) || belowButtons(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
             const alike = e => e.tagName === "IMG" && size(e) * 2 > size(element) && size(element) * 2 > size(e) && !barOver(e, element)
             const real = layers.length && stack(...spotIn(element.getBoundingClientRect(), element)).find(alike)
             const last = found || (real && take(real, bestImage(real))) || (unseen ? fromVideo(unseen, pageAllowed, true) : "")
-            if (last || !layers.length) return last
-            shownBy.set(CANVAS, layers)
-            return CANVAS
+            // A map under a link over all of it.
+            const under = !last && !layers.length && pageAllowed && stack(...spotIn(element.getBoundingClientRect(), element)).map(e => e.closest(MAP)).find(e => e && size(e) * 2 > size(element) && mapAt(e))
+            if (last || !(layers.length || under)) return last
+            shownBy.set(CANVAS, under ? [under] : layers)
+            return under ? take(under, CANVAS) : CANVAS
         }
 
         // The large picture in a gallery that is open over the page. After "next" the pointer is still on the arrow. That is
@@ -1962,7 +2131,7 @@ const pick = asked => {
                     if (e.tagName === "IMG") {
                         if (onlyCopy(e) || nothing(e) || e.closest(ASK_BOXES)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
-                        const full = anchor && media(anchor) === "image" ? anchor : ""
+                        const full = anchor && isFile(anchor, PICTURE_FILE) ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
                         // Before it is put in, a lazy one can be a dot.
                         if (tooSmall(e, full ? 40 : LEAST) && !(later(e) && tooSmall(e, 3))) continue
@@ -2005,6 +2174,13 @@ const pick = asked => {
         if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
+        // A document that is open on its own. The browser shows it with a reader of its own, and the page has nothing to point at.
+        if (!found && !site && document.contentType === "application/pdf" && (found = withPage(page))) pointed ||= document.documentElement
+        // And in a page it takes the pointer with it, so Chrome says that nothing there has it.
+        if (!found && !site && !pointed && !task?.at && !task?.live) {
+            const papers = [...document.querySelectorAll("iframe, embed, object")].map(e => [e, withPage(e.getAttribute("src") || e.getAttribute("data"))]).filter(([e, link]) => link && isFile(link, PAPER) && !tooSmall(e, 150) && isShowing(e))
+            if (papers.length === 1) [[pointed, found]] = papers
+        }
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
@@ -2043,7 +2219,9 @@ const pick = asked => {
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
         // Grabbit has drawn a ring around it already when it was let go there. The rest of the post stays out of it when only
         // this one is saved.
-        if (!task?.at) part && site.alone ? flash(document, part, "data:,") : flash(document, shown, found)
+        // One that is to be taken as it shows gets it afterwards.
+        const onScreen = found === CANVAS && handOver(found).includes(AS_SHOWN)
+        if (!task?.at && !onScreen) part && site.alone ? flash(document, part, "data:,") : flash(document, shown, found)
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
@@ -2063,24 +2241,43 @@ const pick = asked => {
     function whenRead(find, now, end = Date.now() + 1500) {
         try { return find() } catch (e) {
             if (!e?.unread) throw e
-            const have = (link, text) => e.read.set(link, typeof text === "string" ? text : "")
+            const have = (link, found) => e.read.set(link, found || "")
             if (now || Date.now() >= end) {
                 for (const link of e.unread) have(link)
                 return whenRead(find, now, end)
             }
+            // One that is only there for a moment: right after the page has painted, a few times over. Nothing is painted in a window that is hidden.
+            if (e.paint) return new Promise(done => {
+                let left = 4
+                const late = setTimeout(done, 300), look = () => {
+                    const found = e.paint()
+                    if (!found && --left) return e.view.requestAnimationFrame(look)
+                    clearTimeout(late)
+                    done(found)
+                }
+                e.view.requestAnimationFrame(look)
+            }).then(found => { have(e.unread[0], found); return whenRead(find, now, end) })
             return Promise.all(e.unread.map(link => new Promise(done => {
+                if (e.kind === "size") {
+                    const picture = new e.view.Image()
+                    setTimeout(done, end - Date.now())
+                    picture.onload = () => done(have(link, [picture.naturalWidth, picture.naturalHeight]))
+                    picture.onerror = () => done(have(link))
+                    return void (picture.src = link)
+                }
                 const request = new e.view.XMLHttpRequest(), left = setTimeout(() => request.abort(), end - Date.now())
                 request.onloadend = () => {
                     clearTimeout(left)
                     const file = request.status === 200 && request.response
-                    if (!file || !e.picture) return done(have(link, file))
+                    if (!file || !e.kind) return done(have(link, file))
+                    if (e.kind === "dots") return e.view.createImageBitmap(file).then(dots => done(have(link, dots)), () => done(have(link)))
                     const reader = new e.view.FileReader()
                     reader.onloadend = () => done(have(link, /^data:image\//.test(reader.result) ? reader.result : ""))
                     reader.readAsDataURL(file)
                 }
                 try {
                     request.open("GET", link)
-                    request.responseType = e.picture ? "blob" : "text"
+                    request.responseType = e.kind ? "blob" : "text"
                     request.send()
                 } catch (error) { done(have(link)) }
             }))).then(() => whenRead(find, now, end))
@@ -2847,7 +3044,7 @@ const pick = asked => {
         // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
         // when there is no video there. A frame with nothing but a picture file in it is no player.
         const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-        const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+        const picture = !link.startsWith("data:image/png,#") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg|psd|psb|jp2|tga|exr|dng|eps|ai|pdf)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
         const still = outside && !own && (picture ? link.split("#")[0] !== page && maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
         const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
         return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
@@ -2890,22 +3087,146 @@ function grabbitMayFetch(link) {
         return protocol === "https:" && /\.[^.]*[a-z][^.]*\.?$/i.test(hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa)\.?$/i.test(hostname)
     } catch (e) { return false }
 }
-// A drawing with pictures from other sites in it. The page can't read those, and a file shows nothing from elsewhere, so
-// they are put in here. read gives one as data:, or nothing.
+// A drawing with pictures from other sites in it, or words in a font of the page's. The page can't read those, and a file
+// shows nothing from elsewhere, so they are put in here. read gives one as data:, or nothing. kind: image, font or css.
 async function grabbitWhole(link, read) {
-    if (typeof link !== "string" || !/^data:image\/svg\+xml;charset=utf-8,.*%3Cimage/s.test(link)) return link
+    if (typeof link !== "string" || !/^data:image\/svg\+xml;charset=utf-8,/.test(link)) return link
     let room = 60e6 - link.length  // grabbit-host takes 64 MB.
+    const get = async (address, kind) => grabbitMayFetch(address) && await read(address, kind).catch(() => "") || ""
     const [file, ...about] = link.split("#"), parts = file.split(/(%3Cimage%20.*?%3E)/s), had = new Map()
-    await Promise.all(parts.map(async (part, n) => {
+    const [fonts] = await Promise.all([grabbitFonts(link, get).catch(() => ""), ...parts.map(async (part, n) => {
         const [, src] = n % 2 && /href%3D%22(https%3A%2F%2F.+?)%22/.exec(part) || []
         if (!src || (!had.has(src) && had.size > 9)) return
-        const address = decodeURIComponent(src).replace(/&amp;/g, "&")
-        if (!had.has(src)) had.set(src, grabbitMayFetch(address) ? read(address).catch(() => "") : "")
+        if (!had.has(src)) had.set(src, get(decodeURIComponent(src).replace(/&amp;/g, "&"), "image"))
         const picture = await had.get(src)
         // The site says what kind it is, and could say more than that.
-        if (/^data:image\/[\w.+-]+;base64,/.test(picture || "") && (room -= picture.length * 1.1) > 0) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+        if (/^data:image\/[\w.+-]+;base64,/.test(picture) && (room -= picture.length * 1.1) > 0) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+    })])
+    const whole = parts.join(""), style = fonts && encodeURIComponent("<style>" + fonts + "</style>")
+    return [style && style.length < room ? whole.replace(/%3Csvg.*?%3E/s, root => root + style) : whole, ...about].join("#").replace(/&grabbit-fonts=[^&]*/, "")
+}
+// The fonts for the words in a drawing, as a style sheet with the files in it. A page can have a hundred files for a font,
+// and only those that have the letters, the weight and the slant are wanted. See fontsOf().
+async function grabbitFonts(link, get) {
+    const said = /&grabbit-fonts=([^&]*)/.exec(link)?.[1]
+    if (!said) return ""
+    const { words, faces, sheets } = JSON.parse(decodeURIComponent(said)), text = data => atob(data.slice(data.indexOf(",") + 1))
+    const until = Date.now() + 3000, soon = work => {
+        let timer
+        return Promise.race([work, new Promise(done => { timer = setTimeout(done, until - Date.now()) })]).finally(() => clearTimeout(timer))
+    }
+    const inSheet = async (address, more) => {
+        const css = text(await get(address, "css")).replace(/\/\*.*?\*\//gs, "")
+        for (const [, block] of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+            const of = name => new RegExp("(?:^|[;\\s])" + name + "\\s*:\\s*((?:url\\([^)]*\\)|[^;])+)", "gi")
+            const [family, weight, slant, range, src] = ["font-family", "font-weight", "font-style", "unicode-range", "src"].map(name => [...block.matchAll(of(name))].pop()?.[1].trim() || "")
+            faces.push([family.replace(/["']/g, "").toLowerCase(), weight, slant, range, src, address])
+        }
+        // One that only brings in another one.
+        if (more) await Promise.all([...css.matchAll(/@import\s+(?:url\()?\s*["']?([^"')\s;]+)/gi)].slice(0, 4).map(([, other]) => inSheet(new URL(other, address).href)))
+    }
+    await soon(Promise.all(sheets.map(address => inSheet(address, true).catch(() => {}))))
+
+    const has = (range, letter) => !range || range.split(",").some(part => {
+        const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-")
+        return letter >= parseInt(from.replace(/\?/g, "0"), 16) && letter <= parseInt(to.replace(/\?/g, "F"), 16)
+    })
+    // As the browser chooses: the slant first, then the nearest weight, a heavier one for heavy words and a lighter one for light.
+    const far = ([, weight, slant], wanted, leans) => {
+        const [least, most = least] = (weight || "400").replace("normal", "400").replace("bold", "700").split(" ").map(Number)
+        const off = wanted < least ? least - wanted : wanted > most ? most - wanted : 0
+        const wrong = wanted > 500 ? off < 0 : wanted < 400 ? off > 0 : off > 0 ? wanted + off > 500 && 2 : off < 0
+        return (/italic|oblique/.test(slant) === leans ? 0 : 10000) + wrong * 1000 + Math.abs(off)
+    }
+    const chosen = new Set()
+    for (const [families, weight, slant, said] of words) {
+        let letters = [...new Set(said + said.toUpperCase() + said.toLowerCase())].map(letter => letter.codePointAt())
+        for (const family of families) {
+            const own = faces.filter(face => face[0] === family && letters.some(letter => has(face[3], letter))), least = Math.min(...own.map(face => far(face, +weight, /italic|oblique/.test(slant))))
+            // Of two that say the same, the last one counts.
+            const best = [...new Map(own.filter(face => far(face, +weight, /italic|oblique/.test(slant)) === least).map(face => [face.slice(1, 4).join(), face])).values()]
+            for (const face of best) chosen.add(face)
+            letters = letters.filter(letter => !best.some(face => has(face[3], letter)))
+        }
+    }
+    const KINDS = { wOF2: "woff2", wOFF: "woff", "\0\x01\0\0": "ttf", true: "ttf", OTTO: "otf" }, plain = (text, right) => right.test(text) ? text : ""
+    let size = 0
+    const all = await Promise.all([...chosen].slice(0, 10).map(async ([family, weight, slant, range, src, base]) => {
+        for (const [, , url, format] of src.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)(?:\s*format\(\s*["']?([\w-]+))?/g)) {
+            if (/embedded|svg|collection/.test(format) || /\.(?:eot|svg)(?:$|[?#])/i.test(url)) continue
+            const file = url.startsWith("data:") ? url : await soon(get(new URL(url, base).href.split("#")[0], "font")) || ""
+            const bytes = file.slice(file.indexOf(",") + 1).trim()
+            if (!/;base64,/.test(file.slice(0, 200)) || /[^\w+/=]/.test(bytes)) continue
+            const kind = KINDS[atob(bytes.slice(0, 8)).slice(0, 4)]
+            if (!kind || (size += bytes.length) > 12e6) continue
+            return `@font-face{font-family:"${family.replace(/["\\<>&\n]/g, "")}";font-weight:${plain(weight, /^[\w .]+$/) || "normal"};font-style:${plain(slant, /^[\w .-]+$/) || "normal"};${range && plain(range, /^[U+\dA-F?,\s-]+$/i) && "unicode-range:" + range + ";"}src:url(data:font/${kind};base64,${bytes})}`
+        }
+        return ""
     }))
-    return [parts.join(""), ...about].join("#")
+    return all.join("")
+}
+// What is taken as it shows, because nobody can read it: see asShown(). What lies over it and isn't a part of it goes out of
+// sight first, and so do the buttons on it. Gives where it is in the window. Runs in the page or frame it is on.
+async function grabbitReady() {
+    const { element, box, flash } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
+    if (!element?.isConnected) return null
+    const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0), width = Math.min(r.right, innerWidth) - left, height = Math.min(r.bottom, innerHeight) - top
+    if (width < 24 || height < 24) return null
+    // Names and pins on a canvas can be beside it in the page, in a box of the same size. A map has its own inside.
+    const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
+    let home = element
+    while (element.localName === "canvas" && outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
+    const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
+    const hide = e => { if (!hidden.has(e) && hidden.size < 200) hidden.set(e, ["opacity", "transition"].map(name => [name, e.style.getPropertyValue(name), e.style.getPropertyPriority(name)])) }
+    // The buttons on it, but not who made the map, how far a kilometre is, or a pin that can be pressed.
+    const stays = "[class*=attribution], [class*=attrib], [class*=scale], [class*=marker i], .gm-style [role=button]"
+    for (const e of home.querySelectorAll("button, [role=button], input, select, .leaflet-control, .ol-control, .maplibregl-ctrl, .mapboxgl-ctrl, .gm-svpc")) if (!e.matches(stays) && !e.querySelector("canvas")) hide(e)
+    for (let n = 0; n < 280; n++) {
+        for (let on of document.elementsFromPoint(left + width * (n % 20 + 0.5) / 20, top + height * (Math.floor(n / 20) + 0.5) / 14)) {
+            if (on === element || on.contains(element)) break
+            if (part(on)) continue
+            while (outOf(on) && !outOf(on).contains(element) && outOf(on) !== root) on = outOf(on)
+            hide(on)
+        }
+    }
+    for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("opacity", "0", "important") }
+    const back = globalThis.grabbitShot = () => {
+        clearTimeout(late)
+        for (const [e, all] of hidden) { for (const one of all) e.style.setProperty(...one); if (!e.getAttribute("style")) e.removeAttribute("style") }
+        delete globalThis.grabbitShot
+        flash()
+    }
+    const late = setTimeout(back, 3000)  // Whatever happens to the one who asked.
+    if (hidden.size) await new Promise(done => { setTimeout(done, 200); requestAnimationFrame(() => requestAnimationFrame(done)) })
+    let depth = 0
+    for (let w = window; w !== w.parent; w = w.parent) depth++
+    return { box: [left, top, width, height], depth, inner: [innerWidth, innerHeight] }
+}
+function grabbitDone() { if (typeof globalThis.grabbitShot === "function") globalThis.grabbitShot() }
+// The way to it from the window: where in this page the frame with the pointer begins, how much larger it shows, and how large it is inside.
+function grabbitWhere() {
+    const at = globalThis.grabbitAt, { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}
+    let depth = 0, on = at ? document.elementFromPoint(at.x, at.y) : [...document.querySelectorAll(":hover:not(x-none)")].pop()
+    for (let w = window; w !== w.parent; w = w.parent) depth++
+    for (let inner; (inner = on?.shadowRoot && (at ? on.shadowRoot.elementFromPoint(at.x, at.y) : [...on.shadowRoot.querySelectorAll(":hover")].pop())) && inner !== on;) on = inner
+    const frame = on?.localName === "iframe" ? on : null, r = frame?.getBoundingClientRect(), style = frame && getComputedStyle(frame), size = r?.width / frame?.offsetWidth || 1
+    const pads = frame && ["Left", "Top", "Right", "Bottom"].map(side => parseFloat(style["padding" + side]) || 0)
+    return { depth, inner: [innerWidth, innerHeight], view: [innerWidth, offsetLeft, offsetTop, scale],
+        frame: frame && [r.left + (frame.clientLeft + pads[0]) * size, r.top + (frame.clientTop + pads[1]) * size, size, frame.clientWidth - pads[0] - pads[2], frame.clientHeight - pads[1] - pads[3]] }
+}
+// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't say.
+function grabbitPlaced({ box: [left, top, width, height], depth, inner }, pages) {
+    while (depth-- > 0) {
+        const frame = pages.find(page => page?.depth === depth && page.frame && [0, 1].every(n => Math.abs(page.frame[3 + n] - inner[n]) < 3))?.frame
+        if (!frame) return null
+        const [x, y, size] = frame;
+        [left, top, width, height] = [x + left * size, y + top * size, width * size, height * size]
+        if (left < 0) { width += left; left = 0 }
+        if (top < 0) { height += top; top = 0 }
+        inner = pages.find(page => page?.depth === depth && page.frame === frame).inner
+    }
+    const [wide, x, y, scale] = pages.find(page => page?.depth === 0)?.view || []
+    return wide && width > 24 && height > 24 ? [left - x, top - y, width, height].map(n => n * scale / wide) : null
 }
 // There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
 // page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
@@ -2938,16 +3259,28 @@ function grabbitAlone(SITES, where, moment) {
         // With a panel beside the page there is no telling on which side it is.
         if (side < 30 && on?.localName === "iframe" && !on.matches(":hover")) at = place
     }
-    const link = grabbitPick(SITES, null, null, at, true)
+    const link = grabbitPick(SITES, null, null, at, true).replace(/&grabbit-fonts=[^&]*|^data:image\/png,#.*/, "")  // Nobody to get them here, or to take a picture of the page.
+    delete globalThis.grabbitShot
     return JSON.stringify({ page, link, seen: link ? "" : grabbitSeen() })
 }
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
-const find = async (tab, at) => grabbitWhole(await point(tab, at), async src => {
+const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at)), async (src, kind) => {
     const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
-    return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
+    return answer.ok && (/^(?:font|css)$/.test(kind) || /^image\//.test(type)) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
 })
+// What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
+const shot = async (tab, link) => {
+    if (typeof link !== "string" || !link.startsWith("data:image/png,#")) return link
+    const frames = [tab, ...tab.frames().slice(1, 60)], ask = act => Promise.all(frames.map(f => Promise.race([f.evaluate(act), sleep(800)]).catch(() => null)))
+    try {
+        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere) : [], part = ready && grabbitPlaced(ready, pages)
+        const [x, y, width, height] = part ? part.map(n => n * pages[0].view[0]) : []
+        const picture = part && await Promise.race([tab.screenshot({ type: "png", clip: { x, y, width, height } }), sleep(3000)])
+        return picture ? "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") : ""
+    } catch (e) { return "" } finally { await ask(grabbitDone) }
+}
 const point = async (tab, at) => {
     let link = await tab.evaluate(pick, { at })
     if (typeof link !== "string" || link.startsWith("PAGE:") || (link && !link.includes("&grabbit-frame"))) return link

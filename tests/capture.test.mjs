@@ -507,7 +507,7 @@ function layered(html, boxes, styles = {}, at) {
     document.elementsFromPoint = (x, y) => [...document.querySelectorAll("*")].reverse().filter(e => holds(e, x, y) && plain(e).pointerEvents !== "none")
     view.getComputedStyle = (e, pseudo) => pseudo ? { content: "none", position: "static", backgroundImage: "none", ...styles[e.id + pseudo] } : plain(e)
     const on = (id, place) => resolve(sites, page.dom.window.location, document, document.getElementById(id), place && { at: place })
-    return { document, at: (id, place = at) => on(id, place).split("#")[0] }
+    return { document, dom: page.dom, at: (id, place = at) => on(id, place).split("#")[0] }
 }
 
 test("Any site: a picture or video that doesn't show isn't taken, also when it is on top", () => {
@@ -764,7 +764,7 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     // A canvas, when something is painted on it.
     assert.equal(look("<canvas id=x width=640 height=480></canvas>")[0], "data:image/png;base64,iVBO" + from)
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { dots: [7, 7] })[0], "")
-    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "")
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "data:image/png," + from + "&grabbit-shot")  // Locked: then it's taken as it shows.
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "data:," })[0], "")
     assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
     // Google's museums show a picture in square pieces. save.py finds all of it by the page, which also names it.
@@ -978,8 +978,9 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
 
 // The same, in a browser that knows more of CSS than jsdom does: data-css has what the style sheet gives an element, and
 // files what the page may read.
-function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about") {
+function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about", prepare = () => {}) {
     const dom = new JSDOM(html, { url }), { window } = dom, { document } = window, own = window.getComputedStyle.bind(window), asked = []
+    prepare(window)
     window.getComputedStyle = (e, part) => {
         const css = Object.fromEntries((e.getAttribute?.("data-css" + (part || "").replace("::", "-")) || "").split(/;(?=[\w-]+:|$)/).filter(Boolean).map(one => [one.slice(0, one.indexOf(":")).trim(), one.slice(one.indexOf(":") + 1).trim()]))
         const camel = name => name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), known = Object.fromEntries(Object.entries(css).map(([k, v]) => [camel(k), v])), real = own(e)
@@ -1053,6 +1054,84 @@ test("Any site: an icon from a file of its own on the same site", () => {
     assert.equal(styledIn(html, "#x", { [icons]: "<!doctype html><title>404</title>" }).link, "")
 })
 
+test("Any site: an icon file has nothing fetched when it's looked at", () => {
+    const away = "https://track.example.net/", file = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml"><style>@import url(${away}1); @\\69mport "${away}2"; @font-face{font-family:a;src:url(${away}3)} .k{fill:rgb(1, 2, 3);mask:u\\72l(${away}4)} .m{fill:url("#g")}</style>
+        <symbol id="x"><style>@import "${away}5";</style><path class="k" fill="url(${away}6)" style="cursor:image-set('${away}7' 1x)" d="M2 2h9"/><image href="${away}8.png" width="3"/><image href="//track.example.net/9.png" width="3"/><foreignObject><h:img src="${away}10"/><h:link rel="stylesheet" href="${away}11"/></foreignObject><use href="#g"/></symbol><path id="g"/></svg>`
+    const { svg, imported } = styledIn(`<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg>`, "#x", { "https://example.com/icons.svg": file })
+    assert.ok(imported.length > 2)
+    assert.doesNotMatch(imported.join().replace(/\bnot\([^)]*\)|@not-[^;}]*/g, ""), /track/)
+    assert.ok(imported.some(text => text.includes('fill:url("#g")') || text.includes("fill:url(&quot;#g&quot;)")), "what is in the file itself stays")
+    assert.ok(imported.some(text => text.includes('href="#g"')))
+    // The picture in it still goes along. grabbitWhole() gets that, and knows where it may.
+    assert.match(svg, /<image[^>]+href="https:\/\/track.example.net\/8.png"/)
+})
+
+test("Any site: a drawing where every part has a name in front", () => {
+    const { document, window } = new JSDOM("<body></body>", { url: "https://example.com/about" }).window, SVG = "http://www.w3.org/2000/svg"
+    const add = (to, name, all) => { const e = document.createElementNS(SVG, name); for (const [key, value] of Object.entries(all)) e.setAttribute(key, value); return to.appendChild(e) }
+    const root = add(document.body, "s:svg", { width: 80, height: 60, viewBox: "0 0 8 6" }), group = add(root, "s:g", { fill: "red" })
+    add(group, "s:path", { d: "M0 0h9", id: "a" })
+    add(root, "s:use", { href: "#a" })
+    const svg = decodeURIComponent(resolve(sites, document.defaultView.location, document, root))
+    assert.match(svg, /^data:image\/svg\+xml;charset=utf-8,<svg xmlns="http:\/\/www.w3.org\/2000\/svg"[^>]*><g[^>]*><path [^>]*d="M0 0h9"[^>]*\/><\/g><use [^>]*\/><\/svg>#/)
+    assert.doesNotMatch(svg, /[<\/ ]s:|xmlns:s/)
+})
+
+const inside = () => new Function(script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitWhole }")()
+const FONT = "data:font/woff2;base64," + btoa("wOF2 and so on")
+
+test("Any site: the page's own fonts for the words in a drawing are told, and nothing of it when there are none", () => {
+    const face = (family, src, weight = "") => ({ type: 5, style: { getPropertyValue: name => ({ "font-family": family, src, "font-weight": weight })[name] || "" } }), away = "https://cdn.example.net/a.css"
+    const styleSheets = [{ href: null, cssRules: [{ type: 1, cssRules: [] }, face('"Own"', `url(own.woff2) format("woff2")`), { type: 4, cssRules: [face("own", "url(bold.woff2)", "700")] }, face("Other", "url(other.woff2)")] },
+        { href: "https://example.com/css/b.css", cssRules: [{ type: 3, styleSheet: { href: away, get cssRules() { throw new Error("SecurityError") } } }] }]
+    const find = (body, fonts = [["Own", "loaded"]]) => {
+        const { window } = new JSDOM(body, { url: "https://example.com/about" }), { document } = window
+        Object.defineProperty(document, "styleSheets", { value: styleSheets })
+        document.fonts = fonts.map(([family, status]) => ({ family, status }))
+        const said = /&grabbit-fonts=([^&]*)/.exec(resolve(sites, window.location, document, document.querySelector("#x")))?.[1]
+        return said && JSON.parse(decodeURIComponent(said))
+    }
+    const words = `<svg id=x width="80" height="80"><text style="font-family:Missing, 'Own', serif;font-weight:bold">Ha <tspan>re</tspan></text></svg>`
+    const { words: said, faces, sheets } = find(words)
+    assert.deepEqual(said.map(([families, , , text]) => [families, text]), [[["own"], "Ha"], [["own"], "re"]])
+    assert.deepEqual(faces.map(([family, weight, , , src, base]) => [family, weight, src, base]), [["own", "", `url(own.woff2) format("woff2")`, "https://example.com/about"], ["own", "700", "url(bold.woff2)", "https://example.com/about"]])
+    assert.deepEqual(sheets, [away])
+    for (const [body, fonts] of [[words, []], [words, [["Own", "error"]]], [words, [["Other", "loaded"]]], [`<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`], [`<svg id=x width="80" height="80"><title>Own</title><path style="font-family:Own" d="M0 0h9"/></svg>`]]) assert.equal(find(body, fonts), undefined)
+})
+
+test("Any site: only the fonts with the right letters, weight and slant go into a drawing", async () => {
+    const { grabbitWhole } = inside(), base = "https://example.com/css/a.css"
+    const put = async (words, faces, sheets = [], files = {}) => {
+        const asked = [], said = JSON.stringify({ words, faces: faces.map(([family, weight, slant, range, src]) => [family, weight ?? "", slant ?? "", range ?? "", src ?? `url(${weight || slant || range || "a"}.woff2)`, base]), sheets })
+        const link = await grabbitWhole("data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="x" a="1 &gt; 0"><text>A</text></svg>`) + "#grabbit-from=x&grabbit-fonts=" + encodeURIComponent(said) + "&grabbit-b=1", async (src, kind) => { asked.push(kind + " " + src.replace("https://example.com/css/", "")); return files[src] ?? FONT })
+        assert.ok(link.endsWith("#grabbit-from=x&grabbit-b=1"), link)
+        return { asked, svg: decodeURIComponent(link.split("#")[0].split(",").slice(1).join(",")) }
+    }
+    const word = (weight = "400", slant = "normal", text = "Hare", families = ["own"]) => [[families, weight, slant, text]]
+    const one = await put(word(), [["own"]])
+    assert.match(one.svg, /^<svg xmlns="x" a="1 &gt; 0"><style>@font-face\{font-family:"own";font-weight:normal;font-style:normal;src:url\(data:font\/woff2;base64,[\w+/=]+\)\}<\/style><text>/)
+    const three = [["own", "300"], ["own", "400"], ["own", "700"], ["own", "400", "italic", "", "url(slant.woff2)"]], asked = async (...all) => (await put(...all)).asked.join()
+    for (const [weight, right] of [["100", "300"], ["400", "400"], ["500", "400"], ["600", "700"], ["900", "700"]]) assert.equal(await asked(word(weight), three), `font ${right}.woff2`, weight)
+    assert.equal(await asked(word("400", "italic"), three), "font slant.woff2")
+    assert.equal(await asked(word("550"), [["own", "100 900"], ["own", "700"]]), "font 100 900.woff2".replace(" 900", "%20900"))
+    // A font can be in many files, each with some of the letters.
+    const parts = [["own", "", "", "U+0-7F", "url(latin.woff2)"], ["own", "", "", "U+4??, U+500-52F", "url(cyrillic.woff2)"], ["own", "", "", "U+4E00-9FFF", "url(chinese.woff2)"]]
+    assert.equal(await asked(word("400", "normal", "Hareж"), parts), "font latin.woff2,font cyrillic.woff2")
+    assert.equal(await asked(word("400", "normal", "漢", ["own", "next"]), [...parts.slice(0, 2), ["next"], ["last"]]), "font a.woff2")
+    // The style sheet of another site, and one that it brings in. Only what is for old browsers is left out.
+    const sheet = "https://cdn.example.net/c/a.css", css = text => "data:text/css;base64," + btoa(text)
+    const away = await put(word("700"), [], [sheet], { [sheet]: css(`/* @font-face{ */@import url("b.css");@font-face{font-family:Own;src:url(x.eot);src:url(x.eot?#iefix) format("embedded-opentype"),url('../f/x.woff') format("woff")}`),
+        "https://cdn.example.net/c/b.css": css(`@font-face{font-family:'Own';font-weight:700;src:local("Own"),url(data:font/woff2;base64,${btoa("wOF2 here")})}`) })
+    assert.deepEqual(away.asked, ["css " + sheet, "css https://cdn.example.net/c/b.css"])
+    assert.match(away.svg, new RegExp(`font-weight:700;[^}]*base64,${btoa("wOF2 here")}`))
+    // Nothing from the local network, nothing that isn't a font, and nothing that could be more than that.
+    assert.deepEqual((await put(word(), [["own", "", "", "", "url(https://192.168.1.1/a.woff2)"]], ["https://router.local/a.css"])).asked, [])
+    for (const file of ["", "data:font/woff2;base64," + btoa("<html>"), FONT + `)}</style><script>go()</script>`]) assert.doesNotMatch((await put(word(), [["own"]], [], { "https://example.com/css/a.woff2": file })).svg, /style|script/)
+    const odd = (await put([[[`a"}</style><script>`], "400", "normal", "A"]], [[`a"}</style><script>`, "1;}", "x{", "U+0-FF;}<"]])).svg
+    assert.doesNotMatch(odd, /<script|1;\}|x\{|;\}</)
+    assert.equal(odd.match(/<\/style>/g).length, 1)
+})
+
 test("Any site: a file that never comes doesn't hold up the page, or the answer for long", async () => {
     const window = new JSDOM(`<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><image href="/a.png" width="9"/><circle r="4"/></svg>`, { url: "https://example.com/about" }).window
     const find = async (selector, answer) => {
@@ -1118,6 +1197,14 @@ test("Any site: an icon that is cut out of a colour (mask)", () => {
     const sign = (inside, size) => styledIn(`<a id=x data-box="0 0 ${size}" data-css-after="content:'';width:24px;height:24px;${css(link)}">${inside}</a>`, "#x", { [link]: icon }).link
     for (const inside of ["Read more", `<img alt="">`]) assert.equal(sign(inside, "300 30"), "", inside)
     assert.match(sign("<span>Home</span>", "30 30"), /^data:image\/svg/)  // Words that only a screen reader sees.
+    // A picture for the hole, from any site: the page is let to read it, or it wouldn't show.
+    const png = "https://cdn.example.net/a.png", canvas = {}
+    const { link: painted, asked } = styledIn(box(css(png)), "#x", { [png]: { width: 64, height: 32 } }, undefined, window => {
+        const paper = { clearRect() {}, fillRect: (...all) => { canvas.filled = [paper.fillStyle, ...all] }, drawImage: () => { canvas.how = paper.globalCompositeOperation }, getImageData: () => ({ data: { buffer: Uint32Array.from([1, 2]).buffer } }) }
+        window.HTMLCanvasElement.prototype.getContext = () => paper
+        window.HTMLCanvasElement.prototype.toDataURL = function () { return "data:image/png;base64," + this.width + "x" + this.height }
+    })
+    assert.deepEqual([painted.split("#")[0], asked, canvas.filled, canvas.how], ["data:image/png;base64,64x32", [png], ["rgb(192, 32, 128)", 0, 0, 64, 32], "destination-in"])
     // The page may not read it. Then it's the file, in its own colour.
     assert.equal(styledIn(box(css(link))).link.split("#")[0], link)
     assert.equal(styledIn(box(css("https://cdn.example.net/a.png"))).link.split("#")[0], "https://cdn.example.net/a.png")
@@ -1131,7 +1218,24 @@ test("Any site: links to files that hardly any browser plays, and a sound in the
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)
     for (const tag of ["object data", "embed src"]) assert.equal(run(page, `<${tag}="/f/scan.bmp" id=x>`, "#x"), "https://example.com/f/scan.bmp" + from)
-    for (const name of ["song.mid", "sound.caf", "text.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    for (const name of ["song.mid", "song.midi", "sound.caf", "text.pdf", "layers.psd", "layers.PSB", "logo.ai", "logo.eps", "scan.jp2", "a.tga", "a.exr", "a.dng?b=1"]) {
+        const file = "https://example.com/f/" + name + from
+        assert.equal(run(page, `<a href="/f/${name}"><b id=x>Here</b></a><video src="/film.mp4"></video>`, "#x"), file)
+        assert.equal(run(page, `<object data="/f/${name}" id=x>`, "#x"), file)
+    }
+    for (const name of ["page.html", "logo.ai/", "a.pdf.html", "?a=b.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    // The small copy goes along with what it was made from. A sound's cover and the front page of a document are pictures. A sign isn't.
+    const shown = (name, size = 300) => run(page, `<a href="/f/${name}"><img id=x src="/small.jpg" width=${size} height=${size}></a>`, "#x")
+    assert.equal(shown("layers.psd"), "https://example.com/f/layers.psd" + from + "&grabbit-image=" + encodeURIComponent("https://example.com/small.jpg"))
+    for (const name of ["sound.caf", "song.mid", "text.pdf"]) assert.equal(shown(name), "https://example.com/small.jpg" + from)
+    assert.match(shown("text.pdf", 48), /^https:\/\/example\.com\/f\/text\.pdf#/)
+    assert.equal(run(page, `<iframe id=x src="/f/text.pdf#page=2"></iframe>`, "#x"), "https://example.com/f/text.pdf" + from)
+    // Chrome's own reader takes the pointer with it. With two of them there is no telling.
+    const nowhere = html => run(page, html, null), reader = `<embed src="/f/text.pdf" width=600 height=400>`
+    assert.deepEqual([reader, reader + reader, "", `<iframe src="/f/page.html"></iframe>`, reader.replace("600", "9").replace("400", "9")].map(nowhere), ["https://example.com/f/text.pdf" + from, "", "", "", ""])
+    // The pictures on the page are still that, and not what they lead to.
+    const all = html => { const { window } = new JSDOM(html, { url: page }); return resolve(sites, window.location, window.document, null, true).links.map(link => link.split("#")[0]) }
+    assert.deepEqual(all(["layers.psd", "text.pdf", "film.mkv", "song.mid"].map((name, n) => `<a href="/f/${name}"><img src="/${n}.jpg" width=300 height=300></a>`).join("")), [0, 1, 2, 3].map(n => `https://example.com/${n}.jpg`))
     assert.match(run(page, `<audio id=x controls src="data:audio/wav;base64,UklGRg=="></audio>`, "#x"), /^data:audio\/wav;base64,UklGRg==#/)
 })
 
@@ -1316,7 +1420,7 @@ function playing(html, videos, loaded = [], script = "") {
         if (seconds !== undefined) Object.defineProperties(e, { duration: { value: seconds }, currentTime: { value: time }, mediaKeys: { value: key } })
         if (box) place(id, box)
     }
-    dom.window.performance.getEntriesByType = () => loaded.map(name => ({ name }))
+    dom.window.performance.getEntriesByType = () => loaded.map(e => e.name ? e : { name: e })
     if (script) dom.window.eval(script)
     const at = id => resolve(sites, location, document, document.getElementById(id))
     const streams = link => [...link.matchAll(/&grabbit-stream=([^&]*)/g)].map(m => decodeURIComponent(m[1]))
@@ -1333,6 +1437,21 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     // The newest first. A piece names its list, and a counter that mentions a list isn't one.
     assert.deepEqual(page.streams(link), ["https://cdn.example.com/a.mpd?t=1", "https://cdn.example.com/film.m3u8", "https://cdn.example.com/other.m3u8?a=1&b=2"])
     assert.ok(!link.includes("&grabbit-more"))
+})
+
+test("Any site: a list whose address doesn't say so, and a player that gets one whole file in parts", () => {
+    const html = `<video id=x src="blob:https://example.com/1"></video>`, cdn = "https://cdn.example.com/", get = (name, contentType = "", initiatorType = "fetch") => ({ name: cdn + name, contentType, initiatorType })
+    const at = (...loaded) => { const page = playing(html, { x: BOX }, loaded), link = page.at("x"); return page.streams(link).join() || link.split("&")[0] }
+    assert.equal(at(get("play/8?t=1", "application/vnd.apple.mpegurl"), get("play/9", "video/mp4")), cdn + "play/8?t=1")
+    assert.equal(at(get("play/8", "application/dash+xml")), cdn + "play/8")
+    const film = get("film.mp4?s=1"), none = PAGE + FROM
+    assert.equal(at(film, film, film), cdn + "film.mp4?s=1" + FROM)
+    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film. And a picture that moves in a list is no player's.
+    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
+    // A list goes first, and a locked one is only that.
+    assert.equal(at(film, film, get("a.m3u8")), cdn + "a.m3u8")
+    const locked = playing(html, { x: { ...BOX, key: {} } }, [film, film])
+    assert.match(locked.at("x"), /&grabbit-locked/)
 })
 
 test("Any site: the address of a list ends where the quote does, also in an attribute", () => {
@@ -1903,13 +2022,98 @@ test("Not a cookie box: an app, a side column or a shopping cart that stays wher
     assert.equal(at(`<iframe id="x" title="FastCMP" name="fast-cmp-iframe"></iframe>`), asks)
 })
 
+test("Any site: a strip that is laid side by side behind everything isn't a picture", async () => {
+    const tile = "https://example.com/bg.gif", at = async (size, css, live) => {
+        const { window } = new JSDOM(`<div id=x style="background-image:url(/bg.gif);${css}"><p>Words</p></div>`, { url: PAGE }), x = window.document.getElementById("x"), asked = []
+        x.getBoundingClientRect = () => ({ left: 0, top: 0, width: 700, height: 400, right: 700, bottom: 400 })
+        window.Image = class { set src(link) { asked.push(link); [this.naturalWidth, this.naturalHeight] = size || []; setTimeout(() => size ? this.onload() : this.onerror?.(), 1) } }
+        const { resolve, whenRead } = inCore(), look = () => resolve(sites, window.location, window.document, x, live)
+        if (live) { look(); await new Promise(done => setTimeout(done, 5)); return look().link.split("#")[0] }
+        return [(await whenRead(look)).split("#")[0], asked.length]
+    }
+    assert.deepEqual(await at([1, 27], "background-repeat:repeat"), ["", 1])
+    assert.deepEqual(await at([900, 60], "background-repeat:repeat-y"), ["", 1])
+    assert.equal(await at([1, 27], "background-repeat:repeat", { live: true }), "")
+    assert.deepEqual(await at(null, "background-repeat:repeat-y;background-size:100% 9px"), ["", 0])
+    // Many never say that a photo isn't to be repeated. One that nobody can size up is taken as before.
+    assert.deepEqual(await at([1600, 900], "background-repeat:repeat"), [tile, 1])
+    assert.deepEqual(await at(null, "background-repeat:repeat"), [tile, 1])
+    for (const css of ["background-repeat:no-repeat", "background-repeat:repeat;background-size:cover", "background-repeat:repeat;background-size:700px 400px"]) assert.deepEqual(await at([1, 27], css), [tile, 0])
+})
+
+test("Any site: an icon below the buttons to copy it", () => {
+    const icon = `<svg id=icon viewBox="0 0 24 24"><path d="M1 1h9v9z"/></svg>`, boxes = { card: [0, 0, 130, 136], icon: [53, 56, 24, 24], menu: [0, 0, 130, 136], copy: [4, 4, 122, 62] }
+    const page = (inside, over = "<div id=copy role=menuitem>Copy SVG</div>") => layered(`<div id=card><button>${inside}</button><div id=menu>${over}</div></div>`, boxes)
+    for (const id of ["menu", "copy"]) assert.match(page(icon).at(id), /^data:image\/svg/)
+    assert.equal(page(icon, "<p id=copy>Words</p>").at("menu"), "")  // Words on a decoration.
+    assert.equal(page("<i id=icon></i>").at("menu"), "")
+})
+
+test("Any site: what nobody can read is taken as it shows, and a 3D view right after the page has painted it", () => {
+    const from = FROM
+    const canvas = ({ deep = false, locked = false, dots = [7, 7], size = [640, 400] } = {}) => {
+        const page = layered("<canvas id=x></canvas>", { x: [0, 0, 640, 400] }), { window } = page.dom, x = window.document.getElementById("x")
+        const flat = { clearRect() {}, drawImage() {}, getImageData() { if (locked) throw new Error("SecurityError"); return { data: { buffer: new Uint32Array(dots).buffer } } } }
+        ;[x.width, x.height] = size
+        window.HTMLCanvasElement.prototype.getContext = function (kind) { return this === x && deep ? null : flat }
+        window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,iVBO"
+        return resolve(sites, window.location, window.document, x)
+    }
+    const shot = "data:image/png," + from + "&grabbit-shot"
+    assert.equal(canvas({ locked: true }), shot)
+    assert.equal(canvas({ deep: true }), shot)  // Nothing left of it, and nobody waits here.
+    assert.equal(canvas({ deep: true, dots: [1, 2] }), "data:image/png;base64,iVBO" + from)
+    assert.equal(canvas(), "")  // Flat, and nothing on it.
+    assert.equal(canvas({ size: [0, 0] }), "")
+})
+
+test("Any site: a map is all of it that shows, and a photo on it is a photo", () => {
+    const shot = "data:image/png,", tile = (x, y) => `<img id=t${x}${y} src="https://tile.example/12/${2170 + x}/${1190 + y}.png">`, tiles = tile(0, 0) + tile(1, 0) + tile(0, 1) + tile(1, 1)
+    const boxes = { map: [0, 0, 500, 500], t00: [0, 0, 256, 256], t10: [256, 0, 256, 256], t01: [0, 256, 256, 256], t11: [256, 256, 256, 256] }
+    const leaflet = layered(`<div id=map class=leaflet-container>${tiles}<div id=pop><img id=photo src="/photo.jpg"></div></div>`, { ...boxes, pop: [100, 100, 220, 170], photo: [110, 110, 200, 150] })
+    assert.deepEqual(["map", "t00", "t11", "photo"].map(id => leaflet.at(id)), [shot, shot, shot, "https://example.com/photo.jpg"])
+    // One that nobody has a name for says it with its tiles. The same pictures in a list of them are just pictures.
+    const own = layered(`<div id=map style="overflow-x: hidden">${tiles}</div>`, boxes), list = layered(`<div id=map>${tiles}</div>`, boxes)
+    assert.equal(own.at("t10"), shot)
+    assert.equal(list.at("t10"), "https://tile.example/12/2171/1190.png")
+    // Four photos in a slider aren't a map.
+    const slider = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/12\/(\d+)\/(\d+)/g, "photo-$1-$2")}</div>`, boxes)
+    assert.equal(slider.at("t10"), "https://tile.example/photo-2171-1190.png")
+})
+
+test("what is taken as it shows: where in the window it is, and what lies on it is back afterwards", async () => {
+    const say = "; return { grabbitPlaced, grabbitReady, grabbitDone }", code = script.split("// <inside>")[1].split("// </inside>")[0]
+    const { grabbitPlaced } = new Function(code + say)()
+    const top = { depth: 0, inner: [1000, 800], view: [1000, 0, 0, 1], frame: [200, 100, 1, 400, 300] }
+    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0, inner: [1000, 800] }, [top]), [0.1, 0.05, 0.5, 0.4])
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, [top, null]), [0.2, 0.1, 0.4, 0.3])
+    // Pinched to twice the size, and moved.
+    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0, inner: [1000, 800] }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
+    // The frame the pointer is in is another one than the one that answered, or it doesn't answer.
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1, inner: [300, 200] }, [top]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, []), null)
+
+    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
+    const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
+    by("map").getBoundingClientRect = () => box(0, 0, 600, 400)
+    document.elementsFromPoint = () => [by("cookies"), by("zoom"), by("tile"), by("map"), document.body]
+    let rung = 0
+    const scope = { grabbitShot: { element: by("map"), box: () => box(-50, 0, 600, 400), flash: () => rung++ } }
+    const { grabbitReady, grabbitDone } = new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", code + say)(scope, { get parent() { return this } }, document, 500, 900, done => setTimeout(done, 1))
+    const { box: at, depth } = await grabbitReady()
+    assert.deepEqual([at, depth, rung], [[0, 0, 500, 400], 0, 0])
+    assert.deepEqual(["map", "tile", "pin", "zoom", "cookies"].map(id => by(id).style.opacity), ["", "", "", "0", "0"])
+    grabbitDone(); grabbitDone()
+    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["opacity: 0.8;", null, 1, undefined])
+})
+
 test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {
     const film = "https://example.com/film.mp4", frame = `<iframe id=v src="https://www.youtube.com/embed/jNQXAC9IVRw"></iframe>`
     for (const player of ["<video id=v src=/film.mp4></video>", frame]) {
         const page = layered(`<main>${player}<p id=on>Title</p><p id=bar>0:12</p><p id=text>Words</p><canvas id=chart></canvas><p id=side>More</p></main>`,
             { v: [100, 0, 600, 340], on: [120, 20, 300, 40], bar: [100, 340, 600, 40], text: [100, 900, 600, 40], chart: [100, 345, 600, 60], side: [900, 100, 200, 60] })
         const link = player === frame ? "https://www.youtube.com/watch?v=jNQXAC9IVRw" : film
-        assert.deepEqual(["v", "on", "bar", "text", "chart", "side"].map(id => page.at(id)), [link, link, link, "", "", ""])
+        assert.deepEqual(["v", "on", "bar", "text", "chart", "side"].map(id => page.at(id)), [link, link, link, "", "data:image/png,", ""])  // The chart itself, as it shows: nothing can be painted here.
     }
     // One that waits for the pointer has no size yet. Then the card around it says how near it is.
     for (const [height, found] of [[300, film], [3000, ""]]) {

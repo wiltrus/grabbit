@@ -146,7 +146,9 @@ async function findLink(tabId, page, pulled = false, alone = false) {
         const at = pulled && (world === "MAIN" ? await run(() => globalThis.grabbitGot ? grabbitGot.place() : globalThis.grabbitAt ?? true, [], frameIds) : true)
         return at === null ? "" : run(grabbitPick, [sites, outside, null, at], frameIds, world)
     }
-    let link = await askPage("ISOLATED"), ask = () => askPage("MAIN")
+    // The browser shows a document in a reader of its own, where nobody else may look. Its address is all there is to know.
+    const document = /^https:\/\/[^?#]+\.pdf(?:[?#]|$)/i.test(page) && !pulled ? page.split("#")[0] + "#grabbit-from=" + encodeURIComponent(page.split("#")[0]) : ""
+    let link = await askPage("ISOLATED").catch((e) => { if (document) return ""; throw e }) || document, on = 0, ask = () => askPage("MAIN")
     if (typeof link !== "string") link = ""
     // It was let go on the page itself, and there is nothing there. A frame that the rabbit passed can think it's still in it.
     if (!link && pulled && await run(() => globalThis.grabbitGot?.here, [])) return ""
@@ -156,6 +158,7 @@ async function findLink(tabId, page, pulled = false, alone = false) {
         if (inside) {
             const right = all.find((frame) => frame.result?.link && inside.startsWith(frame.result.link))
             link = inside
+            on = right?.frameId ?? 0
             ask = async () => grabbitInside([await askPage("MAIN", [right.frameId], outside)], page)
         } else if (link) link = grabbitStill(answers, link)
     }
@@ -164,7 +167,40 @@ async function findLink(tabId, page, pulled = false, alone = false) {
         const same = !pulled || better?.split("#")[0] === link.split("#")[0]  // Something else can have come in its place.
         if (typeof better === "string" && better.includes("&grabbit-stream=") && same) link = better
     }
-    return link
+    return link.startsWith("data:image/png,#") ? (await within(4000, shoot(tabId, on, link).catch(() => ""))) || "" : link
+}
+
+// What nobody can read, but anyone can see: cut out of a picture of the page. See asShown() and grabbitReady() in capture.js.
+async function shoot(tabId, frameId, link) {
+    const tab = await ext.tabs.get(tabId)
+    if (tab.active === false) return ""  // Chrome only gives a picture of the one in use.
+    const run = (func, frameIds) => ext.scripting.executeScript({ target: { tabId, ...(frameIds ? { frameIds } : { allFrames: true }) }, injectImmediately: true, func }).then((all) => all.map((frame) => frame?.result))
+    try {
+        const [ready] = await run(grabbitReady, [frameId])
+        // An advertisement can hang in one of the frames, and only those around this one count.
+        const place = ready && grabbitPlaced(ready, ready.depth ? await within(800, run(grabbitWhere)) ?? [] : await run(grabbitWhere, [0]))
+        if (!place) return ""
+        // Chrome gives two of them a second.
+        const take = async (tries) => {
+            try { return await ext.tabs.captureVisibleTab(tab.windowId, { format: "png" }) } catch (e) {
+                if (!tries) throw e
+                await new Promise((done) => setTimeout(done, 550))
+                return take(tries - 1)
+            }
+        }
+        const page = await createImageBitmap(await (await fetch(await take(2))).blob())
+        if ((await ext.tabs.get(tabId)).active === false) return ""  // Someone went on to another one meanwhile.
+        const [x, y, width, height] = place.map((n) => Math.round(n * page.width)), wide = Math.min(width, page.width - x), high = Math.min(height, page.height - y)
+        const canvas = new OffscreenCanvas(wide, high), paper = canvas.getContext("2d")
+        paper.drawImage(page, -x, -y)
+        // All one colour is nothing.
+        const dots = new Uint32Array(paper.getImageData(0, 0, wide, high).data.buffer)
+        if (dots.every((dot) => dot === dots[0])) return ""
+        const file = async (how) => new Uint8Array(await (await canvas.convertToBlob(how)).arrayBuffer())
+        let kind = "png", bytes = await file({ type: "image/png" })
+        if (bytes.length > MOST) [kind, bytes] = ["jpeg", await file({ type: "image/jpeg", quality: 0.95 })]
+        return `data:image/${kind};base64,${inBase64(bytes)}#${link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown")}`
+    } finally { run(grabbitDone, [frameId]).catch(() => {}) }
 }
 
 // What the pointer was on when there was nothing to take, for Grabbit's log on this Mac.
@@ -251,7 +287,7 @@ async function onHostMessage(message) {
                 return
             }
             // The app waits for 6 seconds.
-            const find = message.type === "moment" ? findMoment : async (...one) => grabbitWhole(await findLink(...one), (src) => pictureIn(src, tab))
+            const find = message.type === "moment" ? findMoment : async (...one) => grabbitWhole(await findLink(...one), (src, kind) => pictureIn(src, tab, kind))
             const link = await within(5000, find(tab.id, tab.url || "", pulled, Boolean(message.alone)))
             if (link === null) reply.error = BUSY
             else if (link) { reply.link = link; remember(message.id, link, reply.page, tab.incognito) }
@@ -296,10 +332,10 @@ function siteOf(link) {
 const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
 // What is fetched here goes with the login and the cache of the ordinary windows. For a private one it does without both.
 const HIDDEN = { credentials: "omit", cache: "no-store" }
-// One that is part of a drawing. Never on to another address, which could be on the local network.
-async function pictureIn(src, tab) {
+// One that is part of a drawing, or a font for its words. Never on to another address, which could be on the local network.
+async function pictureIn(src, tab, kind) {
     const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000), ...(tab.incognito && HIDDEN) }), type = answer.headers.get("content-type") || ""
-    return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + inBase64(new Uint8Array(await answer.arrayBuffer()))
+    return answer.ok && (/^(?:font|css)$/.test(kind) || /^image\//.test(type)) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + inBase64(new Uint8Array(await answer.arrayBuffer()))
 }
 async function file({ id, grab, links }) {
     const found = answered.get(grab)
