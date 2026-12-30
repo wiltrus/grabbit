@@ -950,6 +950,26 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
     assert.doesNotMatch(svg, /var\(/)
 })
 
+test("Any site: the tracks a page lists among its own elements, by the row, the player or the wave under the pointer", () => {
+    const at = "https://archive.org/details/album", files = "https://archive.org/download/album/"
+    const track = (name, file) => `<div itemprop="hasPart" itemscope itemtype="http://schema.org/AudioObject"><meta itemprop="name" content="${name}">
+        ${[".ogg", "_64kb.mp3", ".mp3"].map(end => `<link itemprop="associatedMedia" href="${files}${file}${end}">`).join("")}</div>`
+    const row = (name, id) => `<button class="track"><span id="${id}">${name}</span> <span>08:26</span></button>`
+    const find = (tracks, id) => {
+        const dom = new JSDOM(`<div itemscope itemtype="http://schema.org/AudioObject"><meta itemprop="name" content="The album">${tracks}<play-av></play-av></div>`, { url: at })
+        const { document, location } = dom.window, root = document.querySelector("play-av").attachShadow({ mode: "open" })
+        root.innerHTML = `<div class="pill"><h2>Keyboard shortcuts</h2><div class="bar"><b id="play"></b></div><audio src="${files}two_64kb.mp3"></audio><div id="waveformer"><img id="wave" src="${files}two.png" width="400" height="60"></div></div>
+            <div class="list">${row("First", "a")}${row("Second", "b")}</div>`
+        return resolve(sites, location, document, root.getElementById(id))
+    }
+    const both = track("First", "one") + track("Second", "two"), says = (file, name) => files + file + ".mp3#grabbit-from=" + encodeURIComponent(at) + "&grabbit-name=" + name
+    assert.equal(find(both, "a"), says("one", "First"))
+    assert.equal(find(both, "b"), says("two", "Second"))
+    assert.equal(find(both, "play"), says("two", "Second"))  // What the player has loaded.
+    assert.equal(find(both, "wave"), says("two", "Second"))
+    assert.equal(find(track("Other", "nine") + track("More", "ten"), "a"), "")  // The page's list is about something else.
+})
+
 test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {
     const page = "https://example.com/about", icon = `<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`
     assert.match(run(page, `<div><a href="/home">${icon}</a></div>`, "a"), /^data:/)
