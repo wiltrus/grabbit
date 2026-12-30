@@ -618,7 +618,7 @@ final class ShelfGrid: NSView {
         let wanted = plan.slots.indices.filter { plan.slots[$0].cell.intersects(near) }
             .map { (place: $0, away: max(0, plan.slots[$0].cell.minY - seen.maxY, seen.minY - plan.slots[$0].cell.maxY)) }
             .sorted { ($0.away, $0.place) < ($1.away, $1.place) }
-        copies.want(wanted.map { pictures[$0.place].entry }, pixels: (measure?.column ?? 0) * (window?.backingScaleFactor ?? 2))
+        copies.want(wanted.map { pictures[$0.place].entry }, pixels: (plan.slots.map(\.box.width).max() ?? 0) * (window?.backingScaleFactor ?? 2))
     }
 
     /// Where the picture itself is.

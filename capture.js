@@ -2286,7 +2286,7 @@ const pick = asked => {
     async function shelf(SITES, id, tell) {
         if (id && globalThis.grabbitShelf?.id === id) return grabbitShelf.page  // Asked twice, because the page was slow.
         globalThis.grabbitShelf?.leave()
-        const SMALL = 320, AT_ONCE = 6, MOST = 500, LONGEST = 90000, STILL = 4
+        const AT_ONCE = 6, MOST = 500, LONGEST = 90000, STILL = 4
         const known = {}, wait = ms => new Promise(done => setTimeout(done, ms))
 
         // How large the file behind each link is. Only when the browser has that very file: a page can promise a copy that is
@@ -2323,8 +2323,10 @@ const pick = asked => {
             ready.push([link, copy])
             timer ||= setTimeout(() => { timer = 0; tell({ small: ready.splice(0) }) }, 30)
         }
+        // The window shows them larger when they are few, and gives a wide one two places. The same as in Sources/PageSource.swift.
+        const longest = (width, height) => known.all.size <= 2 ? 1280 : known.all.size <= 6 || width > height * 2 ? 800 : 320
         const paint = async (picture, width, height, drawing) => {
-            const less = Math.min(drawing ? Infinity : 1, SMALL / Math.max(width, height)), size = n => Math.max(1, Math.round(n * less))
+            const less = Math.min(drawing ? Infinity : 1, longest(width, height) / Math.max(width, height)), size = n => Math.max(1, Math.round(n * less))
             const canvas = new OffscreenCanvas(size(width), size(height)), paper = canvas.getContext("2d", { willReadFrequently: true })
             paper.imageSmoothingQuality = "high"
             paper.drawImage(picture, 0, 0, canvas.width, canvas.height)

@@ -76,11 +76,12 @@ final class PageSource: ShelfSource {
 
     /// JSON: one answer, or several. In the order they came, and away from the main thread, which has a window to draw.
     func hear(_ data: Data) {
+        let all = known.count
         darkroom.async { [weak self] in
             let json = try? JSONSerialization.jsonObject(with: data)
             for told in json as? [[String: Any]] ?? [json as? [String: Any] ?? [:]] {
                 // Nobody needs them once the window is closed.
-                let copies = (told["small"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], self == nil ? nil : PageSource.picture($0[1])) }
+                let copies = (told["small"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], self == nil ? nil : PageSource.picture($0[1], of: all)) }
                 DispatchQueue.main.async { self?.hear(told, copies) }
             }
         }
@@ -117,14 +118,16 @@ final class PageSource: ShelfSource {
         done?(why)
     }
 
-    /// The browser has made it small already. In Aside, one that the page may not read comes as it is.
-    static func picture(_ link: String) -> CGImage? {
+    /// The browser has made it small already. In Aside, one that the page may not read comes as it is. all: how many there are.
+    /// The window shows them larger when they are few, and gives a wide one two places. The same as in shelf() in capture.js.
+    private static func picture(_ link: String, of all: Int) -> CGImage? {
         guard let comma = link.firstIndex(of: ","), let data = Data(base64Encoded: String(link[link.index(after: comma)...])),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               // A small file can be made to take forever to open, and the others wait for it.
               let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let width = about[kCGImagePropertyPixelWidth] as? Double,
               let height = about[kCGImagePropertyPixelHeight] as? Double, width * height < 150e6 else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 320,
+        let longest = all <= 2 ? 1280 : all <= 6 || width > height * 2 ? 800 : 320
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longest,
                                                                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 }

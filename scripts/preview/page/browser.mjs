@@ -106,6 +106,8 @@ function makePages() {
     pages["/short"] = { html: `<title>Short</title>${grid}${img("cdn", "/900by600/1.png")}` }
     pages["/many"] = { html: `<title>Many</title>${grid}${list(0, 500).replaceAll("900by600", "450by300")}` }
     pages["/thumbs"] = { html: `<title>Thumbs</title>${grid}${[[1, "/1600by1067/n1.png"], [2, "/1600by1067/n2.png"], [3, "/gone/n3.png"]].map(([n, large]) => `<a href="${at("cdn", large)}">${img("cdn", `/300by200/n${n}.png`)}</a>`).join("")}` }
+    pages["/one"] = { html: `<title>One</title>${grid}${img("cdn", "/1600by1200/n1.png")}` }
+    pages["/wide"] = { html: `<title>Wide</title>${grid}${img("cdn", "/2400by700/n1.png")}${list(2, 14)}` }
     pages["/other"] = { html: `<title>Other</title>${grid}${list(50, 90)}` }
 }
 
@@ -304,6 +306,14 @@ async function withWindow(tab, list, endings) {
     now = await ask("save")
     const large = await saved({ page: at("shop", "/thumbs"), title: "Thumbs", links: now.answer })
     check(large.right([1, 2, 3], [1600, 1600, 300]), "the large ones are saved, and the small one where there is none", [large.message, large.sizes])
+
+    // One alone fills the window, and a wide one gets two places.
+    for (const path of ["/one", "/wide"]) {
+        now = await start(path)
+        now = await until(all)
+        check(all(now) && now.seen[0].dots > 1.5, path + ": the large one is as sharp as the others", now.seen.map(one => one.dots))
+        await ask("shut")
+    }
 
     now = await looks()
     check(now.look === "Stop" && /^Looking… \d+ more$/.test(now.told) && kept(now), "on the way down", shows(now))

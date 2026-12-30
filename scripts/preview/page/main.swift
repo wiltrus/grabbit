@@ -140,7 +140,9 @@ func state() -> [String: Any] {
     told["seen"] = grid.plan.slots.indices.filter { grid.plan.slots[$0].cell.intersects(seen) }.compactMap { place -> [String: Any]? in
         let entry = grid.pictures[place].entry
         guard let tile = grid.tiles[entry] else { return nil }
-        return ["place": place, "entry": entry, "is": tile.isWaiting ? "waiting" : tile.isGone ? "gone" : "picture", "colour": tile.shows.map(colour) ?? []]
+        // How many of its dots there are for each point across it.
+        let box = grid.plan.slots[place].box, dots = tile.shows.map { Double($0.width) / min(box.width, box.height * Double($0.width) / Double($0.height)) }
+        return ["place": place, "entry": entry, "is": tile.isWaiting ? "waiting" : tile.isGone ? "gone" : "picture", "colour": tile.shows.map(colour) ?? [], "dots": dots ?? 0]
     }
     return told
 }
