@@ -985,6 +985,28 @@ test("Any site: a part of a drawing that has its shape from the style sheet", ()
     assert.match(svg, /<path[^>]*? d="M1 1h1"/)
 })
 
+test("Any site: an icon from a file of its own on the same site", () => {
+    const icons = "https://example.com/icons.svg", file = `<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="g"><stop offset="1"/></linearGradient>
+        <symbol id="x" viewBox="0 0 24 24"><path class="k" data-css="fill:rgb(1, 2, 3)" onclick="go()" d="M2 2h9"/><circle r="3" data-css='fill:url("#g")'/><use href="#part"/><script>go()</script></symbol><symbol id="part"><rect width="4" height="4"/></symbol><symbol id="other"><text>B</text></symbol></svg>`
+    const html = `<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><use href="https://cdn.example.net/icons.svg#x"/></svg>`
+    const { svg, asked, document } = styledIn(html, "#x", { [icons]: file })
+    assert.deepEqual(asked, [icons])
+    // It has the name of the drawing itself here.
+    assert.match(svg, /<use href="#file0-x"/)
+    assert.match(svg, /<symbol[^>]*id="file0-x"[^>]*viewBox="0 0 24 24"/)
+    assert.match(svg, /<path[^>]+d="M2 2h9"[^>]*fill="rgb\(1, 2, 3\)"/)
+    assert.match(svg, /url\(#file0-g\)/)
+    for (const id of ["file0-g", "file0-part"]) assert.ok(svg.includes(`id="${id}"`), id + " in " + svg)
+    assert.doesNotMatch(svg, /script|onclick|class=|<text/)
+    // Nothing of it is left in the page.
+    assert.equal(document.querySelectorAll("div").length, 0)
+    // One on another site isn't asked for, and one that can't be read or has no such icon gives nothing.
+    const away = styledIn(html, "#y", { [icons]: file })
+    assert.deepEqual([away.link, away.asked], ["", []])
+    assert.equal(styledIn(html, "#x").link, "")
+    assert.equal(styledIn(html, "#x", { [icons]: "<!doctype html><title>404</title>" }).link, "")
+})
+
 test("Any site: words of the page inside a drawing keep how they look", () => {
     const { svg } = styledIn(`<svg id=x width="80" height="80"><foreignObject width="80" height="80"><div xmlns="http://www.w3.org/1999/xhtml" class="note" data-css="background-color:rgb(255, 204, 0);font-size:30px">Hello</div></foreignObject><rect width="1"/></svg>`)
     assert.match(svg, /<div[^>]+style="[^"]*background-color:rgb\(255, 204, 0\)[^"]*font-size:30px/)

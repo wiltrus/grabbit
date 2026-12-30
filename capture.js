@@ -493,6 +493,55 @@ const pick = asked => {
             return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
         }
 
+        const read = new Map()
+        // A text file of the site's own. The browser nearly always has it already. "" when it can't be read.
+        function fileText(link) {
+            if (!read.has(link)) {
+                let text = ""
+                try {
+                    const request = new document.defaultView.XMLHttpRequest()
+                    request.open("GET", link, false)
+                    request.send()
+                    if (request.status === 200) text = request.responseText
+                } catch (e) { /* Another site that doesn't let the page read it. */ }
+                read.set(link, text)
+            }
+            return read.get(link)
+        }
+        // Nothing may run when the file is opened, or when a part of another file is put in the page.
+        function harmless(root) {
+            for (const e of root.querySelectorAll("script, iframe")) e.remove()
+            for (const e of [root, ...root.querySelectorAll("*")]) {
+                for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
+            }
+            return root
+        }
+        const asSvg = text => {
+            const root = /<svg/i.test(text) && new document.defaultView.DOMParser().parseFromString(text, "image/svg+xml").documentElement
+            return root && root.localName === "svg" && !root.querySelector("parsererror") ? root : null
+        }
+
+        // Another file with icons in it, that a drawing takes one from. That one is put in the page for a moment, out of
+        // sight, since only then the browser tells how it looks.
+        function iconFile(link) {
+            const root = asSvg(fileText(link)), host = root && document.createElement("div")
+            if (!root) return null
+            host.style.setProperty("display", "none", "important")
+            const inside = host.attachShadow({ mode: "open" }), base = document.createElementNS(SVG, "svg"), had = new Map()
+            for (const e of root.querySelectorAll("style")) inside.append(document.importNode(e, true))
+            inside.append(base)
+            document.documentElement.append(host)
+            const get = name => {
+                if (!had.has(name)) {
+                    const e = root.ownerDocument.getElementById(name), own = e && harmless(document.importNode(e, true))
+                    if (own) base.append(own)
+                    had.set(name, own)
+                }
+                return had.get(name)
+            }
+            return { get, done: () => host.remove() }
+        }
+
         // What moves, turns and sizes a part of a drawing, as one matrix. In a style sheet it goes around a point of its
         // own, and a file can't say which.
         function movedBy(e, style) {
@@ -548,6 +597,10 @@ const pick = asked => {
             let root = element.closest("svg")
             while (root?.parentElement?.closest("svg")) root = root.parentElement.closest("svg")
             if (!root || !view || tooSmall(root, DRAWING)) return ""
+            const files = []
+            try { return drawn(root, view, files) } finally { for (const file of files) file?.done() }
+        }
+        function drawn(root, view, files) {
             const INHERITED = ["fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
                 "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "color",
                 "clip-rule", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor",
@@ -604,6 +657,12 @@ const pick = asked => {
             if (width && height) { copy.setAttribute("width", +width.toFixed(2)); copy.setAttribute("height", +height.toFixed(2)) }
             // What it points to outside itself, and what that points to.
             const shown = new Set()  // Through a <use>.
+            const links = [], markOf = link => {
+                if (new URL(link).origin !== location.origin) return null
+                if (!links.includes(link)) { links.push(link); files.push(iconFile(link)) }
+                const at = links.indexOf(link)
+                return files[at] ? "file" + at + "-" : null
+            }
             const missing = () => {
                 const names = new Set()
                 for (const e of [copy, ...copy.querySelectorAll("*")]) {
@@ -611,9 +670,12 @@ const pick = asked => {
                         for (const m of a.value.matchAll(/url\(\s*["']?#([^"')]+)/g)) names.add(m[1])
                         if (a.localName !== "href" || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
                         const [file, name] = a.value.split("#")
-                        if (file && new URL(file, address).href !== page) return null
-                        if (name) { names.add(name); a.value = "#" + name }
-                        if (name && e.localName === "use") shown.add(name)
+                        const from = file && new URL(file, address).href
+                        // An icon can have the name of something in the page, so it gets another one.
+                        const mark = from && from !== page ? markOf(from) : ""
+                        if (mark === null) return null
+                        if (name) { names.add(mark + name); a.value = "#" + mark + name }
+                        if (name && e.localName === "use") shown.add(mark + name)
                     }
                 }
                 const have = new Set([...copy.querySelectorAll("[id]")].map(e => e.id))
@@ -624,7 +686,8 @@ const pick = asked => {
                 if (!names) return ""
                 let added = false
                 for (const name of names) {
-                    const other = (root.getRootNode().getElementById?.(name)) || document.getElementById(name)
+                    const [, at, bare] = /^(?:file(\d+)-)?(.*)$/s.exec(name), file = at && files[at]
+                    const other = file ? file.get(bare) : root.getRootNode().getElementById?.(name) || document.getElementById(name)
                     if (!other || other.contains(root)) continue
                     let defs = [...copy.children].find(e => e.localName === "defs" && e.hasAttribute("data-borrowed"))
                     if (!defs) {
@@ -635,21 +698,19 @@ const pick = asked => {
                     const borrowed = other.cloneNode(true), use = shown.has(name)
                     const from = [other, ...other.querySelectorAll("*")], to = [borrowed, ...borrowed.querySelectorAll("*")]
                     from.forEach((e, i) => dress(e, to[i], i || use ? view.getComputedStyle(e.parentElement || e) : null, use, true))
+                    for (const e of file ? to : []) for (const a of e.attributes) {
+                        a.value = a.name === "id" ? "file" + at + "-" + a.value : a.localName === "href" ? a.value.replace(/^#/, "#file" + at + "-") : a.value.replace(/url\((["']?)#/g, "url($1#file" + at + "-")
+                    }
                     defs.append(borrowed)
                     added = true
                 }
                 if (!added) break
             }
-            // Nothing in it may run when the file is opened.
-            for (const e of copy.querySelectorAll("script, style, iframe")) e.remove()
-            for (const e of [copy, ...copy.querySelectorAll("*")]) {
-                for (const a of [...e.attributes]) {
-                    if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
-                }
-                if (e.localName === "image") {
-                    const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
-                    if (href && !/^data:/i.test(href)) e.setAttribute("href", new URL(href, location.href).href)
-                }
+            harmless(copy)
+            for (const e of copy.querySelectorAll("style")) e.remove()
+            for (const e of copy.querySelectorAll("image")) {
+                const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
+                if (href && !/^data:/i.test(href)) e.setAttribute("href", new URL(href, location.href).href)
             }
             if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
             const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
