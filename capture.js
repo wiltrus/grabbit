@@ -74,6 +74,10 @@ const pick = asked => {
             return ""
         }
 
+        // part: the only pages of that address that are the site, when the rest is something else.
+        function isOn(site, host, path) {
+            return site.rules.some(rule => full(rule.host, host)) && (!site.part || full(site.part, path))
+        }
         // Some blogs have an address of their own, and say in their code what the site they are on calls them: then
         // that is the host. "" on every other page.
         function homeOf(site) {
@@ -274,7 +278,7 @@ const pick = asked => {
             if (isFile(link, FILM_FILE)) return "video"
             if (isFile(link, PICTURE_FILE, LINKED_PICTURE) || link.includes("&grabbit-picture")) return "picture"
             const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
-            const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
+            const from = SITES.find(site => normalize(site, link)) || SITES.find(site => isOn(site, host, pathname))
             if (!from) return ""
             // A site where a video is what it looks for first, and never pictures in the page, is there for videos.
             const ways = from.download?.methods || [], films = ways[0] === "video" && !ways.includes("page") && !/\/photo\b/.test(pathname)
@@ -2181,7 +2185,7 @@ const pick = asked => {
         if (task === true || task?.shelf) return pictures(task.shelf)
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
-        const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost))) || SITES.find(homeOf)
+        const site = SITES.find(s => isOn(s, pageHost, location.pathname)) || SITES.find(homeOf)
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         if (task?.moment) return moment(task)
