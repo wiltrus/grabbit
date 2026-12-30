@@ -45,9 +45,9 @@ import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
-from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
+escape = functools.partial(html.escape, quote=False)  # The one in xml.sax brings all of urllib.request with it.
 # Keeps the downloaders away from the local network. In a file of its own, since it also runs inside them.
 spec = importlib.util.spec_from_file_location("grabbit_guard", HERE / "guard.py")
 guard = importlib.util.module_from_spec(spec)
