@@ -148,7 +148,9 @@ async function findLink(tabId, page, pulled = false, alone = false) {
     }
     // The browser shows a document in a reader of its own, where nobody else may look. Its address is all there is to know.
     const document = /^https:\/\/[^?#]+\.pdf(?:[?#]|$)/i.test(page) && !pulled ? page.split("#")[0] + "#grabbit-from=" + encodeURIComponent(page.split("#")[0]) : ""
-    let link = await askPage("ISOLATED").catch((e) => { if (document) return ""; throw e }) || document, on = 0, ask = () => askPage("MAIN")
+    let link = await askPage("ISOLATED").catch((e) => { if (document) return ""; throw e }), on = 0, ask = () => askPage("MAIN")
+    // A page can have a name like one: /wiki/File:Report.pdf
+    if (!link && document && !/html/.test(await run(() => globalThis.document.contentType, []).catch(() => ""))) link = document
     if (typeof link !== "string") link = ""
     // It was let go on the page itself, and there is nothing there. A frame that the rabbit passed can think it's still in it.
     if (!link && pulled && await run(() => globalThis.grabbitGot?.here, [])) return ""
@@ -167,18 +169,27 @@ async function findLink(tabId, page, pulled = false, alone = false) {
         const same = !pulled || better?.split("#")[0] === link.split("#")[0]  // Something else can have come in its place.
         if (typeof better === "string" && better.includes("&grabbit-stream=") && same) link = better
     }
-    return link.startsWith("data:image/png,#") ? (await within(4000, shoot(tabId, on, link).catch(() => ""))) || "" : link
+    return link.startsWith("data:image/png,#") ? (await within(4000, shoot(tabId, on, link))) || "" : link
 }
 
 // What nobody can read, but anyone can see: cut out of a picture of the page. See asShown() and grabbitReady() in capture.js.
+// One at a time: what is out of sight for one of them has to be back before the next.
+let lastShot = null
 async function shoot(tabId, frameId, link) {
+    const before = lastShot, own = lastShot = (async () => { await before; return await within(3500, cutOut(tabId, frameId, link).catch(() => "")) })()
+    return await own || ""
+}
+async function cutOut(tabId, frameId, link, again = true) {
     const tab = await ext.tabs.get(tabId)
     if (tab.active === false) return ""  // Chrome only gives a picture of the one in use.
-    const run = (func, frameIds) => ext.scripting.executeScript({ target: { tabId, ...(frameIds ? { frameIds } : { allFrames: true }) }, injectImmediately: true, func }).then((all) => all.map((frame) => frame?.result))
+    const run = (func, frameIds, args = []) => ext.scripting.executeScript({ target: { tabId, ...(frameIds ? { frameIds } : { allFrames: true }) }, injectImmediately: true, func, args }).then((all) => all.map((frame) => frame?.result))
+    let [ready] = await run(grabbitReady, [frameId]), around = [], stays = false
+    const own = ready && !ready.depth ? [0] : undefined  // In a frame, those around it have a part in it.
     try {
-        const [ready] = await run(grabbitReady, [frameId])
-        // An advertisement can hang in one of the frames, and only those around this one count.
-        const place = ready && grabbitPlaced(ready, ready.depth ? await within(800, run(grabbitWhere)) ?? [] : await run(grabbitWhere, [0]))
+        // An advertisement can hang in one of the frames.
+        const pages = !ready ? [] : own ? await run(grabbitWhere, own, [""]) : await within(800, run(grabbitWhere, own, [String(Math.random())])) ?? []
+        if (ready?.depth) around = await within(800, run(grabbitReady, own, [true])) ?? []
+        const place = ready && grabbitPlaced(ready, pages, around)
         if (!place) return ""
         // Chrome gives two of them a second.
         const take = async (tries) => {
@@ -188,19 +199,25 @@ async function shoot(tabId, frameId, link) {
                 return take(tries - 1)
             }
         }
-        const page = await createImageBitmap(await (await fetch(await take(2))).blob())
+        const picture = await take(2)
         if ((await ext.tabs.get(tabId)).active === false) return ""  // Someone went on to another one meanwhile.
+        // Someone can have scrolled, or gone to another page. Then there is something else in that place.
+        const now = await run(grabbitDone, own), was = [ready, ...around].filter(Boolean).map((one) => one.box)
+        stays = was.every((box) => now.some((other) => other?.every((n, i) => Math.abs(n - box[i]) < 1.5)))
+        if (!stays) return again ? await cutOut(tabId, frameId, link, false) : ""
+        const page = await createImageBitmap(await (await fetch(picture)).blob())
         const [x, y, width, height] = place.map((n) => Math.round(n * page.width)), wide = Math.min(width, page.width - x), high = Math.min(height, page.height - y)
         const canvas = new OffscreenCanvas(wide, high), paper = canvas.getContext("2d")
         paper.drawImage(page, -x, -y)
         // All one colour is nothing.
         const dots = new Uint32Array(paper.getImageData(0, 0, wide, high).data.buffer)
         if (dots.every((dot) => dot === dots[0])) return ""
+        run(() => { globalThis.grabbitShot?.flash?.(); delete globalThis.grabbitShot }, [frameId]).catch(() => {})
         const file = async (how) => new Uint8Array(await (await canvas.convertToBlob(how)).arrayBuffer())
         let kind = "png", bytes = await file({ type: "image/png" })
         if (bytes.length > MOST) [kind, bytes] = ["jpeg", await file({ type: "image/jpeg", quality: 0.95 })]
         return `data:image/${kind};base64,${inBase64(bytes)}#${link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown")}`
-    } finally { run(grabbitDone, [frameId]).catch(() => {}) }
+    } finally { if (!stays) run(grabbitDone, own).catch(() => {}) }
 }
 
 // What the pointer was on when there was nothing to take, for Grabbit's log on this Mac.

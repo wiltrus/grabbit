@@ -74,6 +74,10 @@ const pick = asked => {
             return ""
         }
 
+        // part: the only pages of that address that are the site, when the rest is something else.
+        function isOn(site, host, path) {
+            return site.rules.some(rule => full(rule.host, host)) && (!site.part || full(site.part, path))
+        }
         // Some blogs have an address of their own, and say in their code what the site they are on calls them: then
         // that is the host. "" on every other page.
         function homeOf(site) {
@@ -274,7 +278,7 @@ const pick = asked => {
             if (isFile(link, FILM_FILE)) return "video"
             if (isFile(link, PICTURE_FILE, LINKED_PICTURE) || link.includes("&grabbit-picture")) return "picture"
             const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
-            const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
+            const from = SITES.find(site => normalize(site, link)) || SITES.find(site => isOn(site, host, pathname))
             if (!from) return ""
             // A site where a video is what it looks for first, and never pictures in the page, is there for videos.
             const ways = from.download?.methods || [], films = ways[0] === "video" && !ways.includes("page") && !/\/photo\b/.test(pathname)
@@ -287,6 +291,8 @@ const pick = asked => {
             // On the front page of a document it's that picture, as large as one. On a sign, and on the words, it's the document.
             const front = found && isFile(found, PAPER) && pointed?.closest("img, picture, video")
             if (front && !tooSmall(front, 100)) return ""
+            // Far more companies than drawings end in .ai, and a link to one of those often has its logo in it.
+            if (found && isFile(found, /\.ai$/i) && pointed?.closest("a[href]")?.querySelector("img, picture, video, svg, [style*=background]")) return ""
             return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER) ? found : ""
         }
 
@@ -501,7 +507,23 @@ const pick = asked => {
             if (map) return whole(map) && (map.querySelector("canvas") || [...map.querySelectorAll("img")].filter(e => !tooSmall(e, LEAST)).length > 1) ? map : null
             // One made by something else: the tiles say which one they are, and fill a box that cuts them off.
             const tile = img || (document.elementsFromPoint && /^(?:DIV|A|svg|path|canvas)$/i.test(element.tagName) && stack(...spotIn(element.getBoundingClientRect(), element)).find(isTile))
-            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && [...e.querySelectorAll("img")].filter(isTile).length > 3) || null
+            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && isLaid([...e.querySelectorAll("img")].filter(isTile))) || null
+        }
+        // Whether they are parts of one picture. Photos in a gallery can have a date or a number in the same place in the address.
+        // Tiles lie edge to edge, and count by one to the side, and in another number down. They aren't links of their own either.
+        function isLaid(tiles) {
+            if (tiles.length < 4 || tiles.length > 400) return false
+            const all = tiles.map(e => ({ r: e.getBoundingClientRect(), in: e.closest("a[href], button, li, figure, article"), wide: e.naturalWidth || 256, numbers: TILE.exec(e.currentSrc || e.src)[0].match(/\d+/g).map(Number) }))
+            const near = (a, b) => Math.abs(a - b) < 1.5, places = { left: new Set(), top: new Set() }
+            let laid = 0, apart = 0
+            for (const a of all) for (const b of all) for (const [side, size, other] of [["left", "width", "top"], ["top", "height", "left"]]) {
+                if (!near(a.r[side] + a.r[size], b.r[side]) || !near(a.r[other], b.r[other]) || !near(a.r.width, b.r.width)) continue
+                const steps = a.numbers.map((n, i) => Math.abs(n - b.numbers[i])), at = steps.findIndex(n => n)
+                if (a.in === b.in && steps[at] === 1 && steps.filter(n => n).length === 1 && ++laid) places[side].add(at)
+                else apart++
+            }
+            const [[x], [y]] = [[...places.left], [...places.top]]
+            return all.every(e => Math.log2(e.wide) % 1 === 0) && places.left.size < 2 && places.top.size < 2 && apart * 4 <= laid && laid > 0 && x !== y
         }
 
         const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
@@ -1000,9 +1022,10 @@ const pick = asked => {
         // again. With a second one there, that can be the sound, or another film.
         function inRanges() {
             try {
-                const times = new Map()
-                for (const e of document.defaultView.performance.getEntriesByType("resource")) {
-                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
+                const times = new Map(), loaded = document.defaultView.performance.getEntriesByType("resource")
+                if (loaded.length >= 250) return ""  // The browser has stopped counting, so this can be an earlier film.
+                for (const e of loaded) {
+                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && (/^(?:video|audio)\//i.test(e.contentType) || isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i)) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
                 }
                 const [[link, count]] = times
                 return times.size === 1 && count > 1 && isFile(link, FILM_FILE) ? withPage(link) : ""
@@ -2165,7 +2188,7 @@ const pick = asked => {
         if (task === true || task?.shelf) return pictures(task.shelf)
 
         const pageHost = location.hostname.toLowerCase().replace(PREFIX, "")
-        const site = SITES.find(s => s.rules.some(r => full(r.host, pageHost))) || SITES.find(homeOf)
+        const site = SITES.find(s => isOn(s, pageHost, location.pathname)) || SITES.find(homeOf)
         // Known sites first. If they find nothing, the picture or video under the pointer. Only
         // unknown sites may fall back to the page for a video: on known sites that page isn't a post.
         if (task?.moment) return moment(task)
@@ -3116,8 +3139,10 @@ async function grabbitFonts(link, get) {
         return Promise.race([work, new Promise(done => { timer = setTimeout(done, until - Date.now()) })]).finally(() => clearTimeout(timer))
     }
     const inSheet = async (address, more) => {
-        const css = text(await get(address, "css")).replace(/\/\*.*?\*\//gs, "")
-        for (const [, block] of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+        // Cut up, and not searched for from each place it could begin: a file made to be slow would stop all of Grabbit here.
+        const css = text(await get(address, "css")).split("/*").map((part, n) => n ? part.slice((part.indexOf("*/") + 1 || part.length) + 1) : part).join("")
+        for (const part of css.split(/@font-face\s*\{/i).slice(1)) {
+            const block = part.slice(0, part.indexOf("}") + 1 || part.length).replace("}", "")
             const of = name => new RegExp("(?:^|[;\\s])" + name + "\\s*:\\s*((?:url\\([^)]*\\)|[^;])+)", "gi")
             const [family, weight, slant, range, src] = ["font-family", "font-weight", "font-style", "unicode-range", "src"].map(name => [...block.matchAll(of(name))].pop()?.[1].trim() || "")
             faces.push([family.replace(/["']/g, "").toLowerCase(), weight, slant, range, src, address])
@@ -3127,10 +3152,14 @@ async function grabbitFonts(link, get) {
     }
     await soon(Promise.all(sheets.map(address => inSheet(address, true).catch(() => {}))))
 
-    const has = (range, letter) => !range || range.split(",").some(part => {
-        const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-")
-        return letter >= parseInt(from.replace(/\?/g, "0"), 16) && letter <= parseInt(to.replace(/\?/g, "F"), 16)
-    })
+    // Read once: a Japanese font is in hundreds of files, with a hundred ranges each.
+    const read = new Map(), has = (range, letter) => {
+        if (range && !read.has(range)) read.set(range, range.split(",").map(part => {
+            const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-")
+            return [parseInt(from.replace(/\?/g, "0"), 16), parseInt(to.replace(/\?/g, "F"), 16)]
+        }))
+        return !range || read.get(range).some(([from, to]) => letter >= from && letter <= to)
+    }
     // As the browser chooses: the slant first, then the nearest weight, a heavier one for heavy words and a lighter one for light.
     const far = ([, weight, slant], wanted, leans) => {
         const [least, most = least] = (weight || "400").replace("normal", "400").replace("bold", "700").split(" ").map(Number)
@@ -3138,8 +3167,14 @@ async function grabbitFonts(link, get) {
         const wrong = wanted > 500 ? off < 0 : wanted < 400 ? off > 0 : off > 0 ? wanted + off > 500 && 2 : off < 0
         return (/italic|oblique/.test(slant) === leans ? 0 : 10000) + wrong * 1000 + Math.abs(off)
     }
-    const chosen = new Set()
+    // A chart can have a thousand words, and nearly all of them look the same.
+    const chosen = new Set(), looks = new Map()
     for (const [families, weight, slant, said] of words) {
+        const look = JSON.stringify([families, weight, slant])
+        looks.set(look, (looks.get(look) || "") + said)
+    }
+    for (const [look, said] of looks) {
+        const [families, weight, slant] = JSON.parse(look)
         let letters = [...new Set(said + said.toUpperCase() + said.toLowerCase())].map(letter => letter.codePointAt())
         for (const family of families) {
             const own = faces.filter(face => face[0] === family && letters.some(letter => has(face[3], letter))), least = Math.min(...own.map(face => far(face, +weight, /italic|oblique/.test(slant))))
@@ -3166,64 +3201,103 @@ async function grabbitFonts(link, get) {
     return all.join("")
 }
 // What is taken as it shows, because nobody can read it: see asShown(). What lies over it and isn't a part of it goes out of
-// sight first, and so do the buttons on it. Gives where it is in the window. Runs in the page or frame it is on.
-async function grabbitReady() {
-    const { element, box, flash } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
-    if (!element?.isConnected) return null
-    const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0), width = Math.min(r.right, innerWidth) - left, height = Math.min(r.bottom, innerHeight) - top
+// sight first, and so do the buttons on it, and all that comes from another page: nobody asked for that. Gives where it is in
+// the window. Runs in the page or frame it is on, and then in those around it, where it is the frame.
+async function grabbitReady(around) {
+    const { element, box } = globalThis.grabbitShot || {}, hidden = new Map()
+    if (!element?.isConnected || (around && globalThis.grabbitBack)) return null
+    globalThis.grabbitBack?.()  // What is out of sight for another one would stay there.
+    for (const e of document.querySelectorAll("div[data-grabbit-flash]")) e.remove()
+    const place = () => {
+        const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0)
+        return [left, top, Math.min(r.right, innerWidth) - left, Math.min(r.bottom, innerHeight) - top]
+    }
+    const at = place(), [left, top, width, height] = at
     if (width < 24 || height < 24) return null
     // Names and pins on a canvas can be beside it in the page, in a box of the same size. A map has its own inside.
     const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
     let home = element
     while (element.localName === "canvas" && outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
-    const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
+    const part = e => home.contains(e) || home.getRootNode().host?.contains(e), own = new Set()
+    for (let e = element; e; e = outOf(e)) own.add(e)  // All that it is in, also out of web components.
     const hide = e => { if (!hidden.has(e) && hidden.size < 200) hidden.set(e, ["opacity", "transition"].map(name => [name, e.style.getPropertyValue(name), e.style.getPropertyPriority(name)])) }
+    for (const e of new Set([document, home.getRootNode()].flatMap(all => [...all.querySelectorAll("iframe, object, embed")]))) {
+        const r = e.getBoundingClientRect()
+        if (e !== element && r.right > left && r.bottom > top && r.left < left + width && r.top < top + height) hide(e)
+    }
     // The buttons on it, but not who made the map, how far a kilometre is, or a pin that can be pressed.
     const stays = "[class*=attribution], [class*=attrib], [class*=scale], [class*=marker i], .gm-style [role=button]"
     for (const e of home.querySelectorAll("button, [role=button], input, select, .leaflet-control, .ol-control, .maplibregl-ctrl, .mapboxgl-ctrl, .gm-svpc")) if (!e.matches(stays) && !e.querySelector("canvas")) hide(e)
     for (let n = 0; n < 280; n++) {
         for (let on of document.elementsFromPoint(left + width * (n % 20 + 0.5) / 20, top + height * (Math.floor(n / 20) + 0.5) / 14)) {
-            if (on === element || on.contains(element)) break
+            if (own.has(on)) break
             if (part(on)) continue
-            while (outOf(on) && !outOf(on).contains(element) && outOf(on) !== root) on = outOf(on)
+            while (outOf(on) && !own.has(outOf(on))) on = outOf(on)
             hide(on)
         }
     }
     for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("opacity", "0", "important") }
-    const back = globalThis.grabbitShot = () => {
+    const back = globalThis.grabbitBack = () => {
         clearTimeout(late)
         for (const [e, all] of hidden) { for (const one of all) e.style.setProperty(...one); if (!e.getAttribute("style")) e.removeAttribute("style") }
-        delete globalThis.grabbitShot
-        flash()
+        delete globalThis.grabbitBack
+        return element.isConnected ? place() : null
     }
     const late = setTimeout(back, 3000)  // Whatever happens to the one who asked.
     if (hidden.size) await new Promise(done => { setTimeout(done, 200); requestAnimationFrame(() => requestAnimationFrame(done)) })
     let depth = 0
     for (let w = window; w !== w.parent; w = w.parent) depth++
-    return { box: [left, top, width, height], depth, inner: [innerWidth, innerHeight] }
+    return { box: at, depth, inner: [innerWidth, innerHeight] }
 }
-function grabbitDone() { if (typeof globalThis.grabbitShot === "function") globalThis.grabbitShot() }
-// The way to it from the window: where in this page the frame with the pointer begins, how much larger it shows, and how large it is inside.
-function grabbitWhere() {
-    const at = globalThis.grabbitAt, { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}
-    let depth = 0, on = at ? document.elementFromPoint(at.x, at.y) : [...document.querySelectorAll(":hover:not(x-none)")].pop()
+// All is back in sight. Gives where it is now: one that has moved meanwhile isn't what the picture shows.
+function grabbitDone() { return globalThis.grabbitBack?.() ?? null }
+// The way to it from the window. Runs in all the frames at once: the one that has it calls to the one around it, and that one
+// calls further out. There is nobody to wait for without a call. Only so it is known which frame it is: several can have the same size, and the browser doesn't always
+// tell a page that the pointer is in a frame from another site.
+async function grabbitWhere(call) {
+    const { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}, found = e => [...e.querySelectorAll("iframe, object")]
+    const inShadows = root => [...root.querySelectorAll("*")].flatMap(e => e.shadowRoot ? [...found(e.shadowRoot), ...inShadows(e.shadowRoot)] : [])
+    let depth = 0, frame = null
     for (let w = window; w !== w.parent; w = w.parent) depth++
-    for (let inner; (inner = on?.shadowRoot && (at ? on.shadowRoot.elementFromPoint(at.x, at.y) : [...on.shadowRoot.querySelectorAll(":hover")].pop())) && inner !== on;) on = inner
-    const frame = on?.localName === "iframe" ? on : null, r = frame?.getBoundingClientRect(), style = frame && getComputedStyle(frame), size = r?.width / frame?.offsetWidth || 1
-    const pads = frame && ["Left", "Top", "Right", "Bottom"].map(side => parseFloat(style["padding" + side]) || 0)
-    return { depth, inner: [innerWidth, innerHeight], view: [innerWidth, offsetLeft, offsetTop, scale],
-        frame: frame && [r.left + (frame.clientLeft + pads[0]) * size, r.top + (frame.clientTop + pads[1]) * size, size, frame.clientWidth - pads[0] - pads[2], frame.clientHeight - pads[1] - pads[3]] }
+    const hear = event => {
+        if (event.data !== call) return
+        event.stopImmediatePropagation()
+        const from = e => e.contentWindow === event.source
+        frame ||= found(document).find(from) || inShadows(document).find(from) || null
+    }
+    addEventListener("message", hear, true)
+    for (let n = 0; n < 8 && call; n++) {
+        if (depth && (frame || globalThis.grabbitBack)) parent.postMessage(call, "*")
+        await new Promise(done => setTimeout(done, 30))
+    }
+    removeEventListener("message", hear, true)
+    const page = { depth, view: [innerWidth, offsetLeft, offsetTop, scale] }
+    if (!frame) {
+        if (!globalThis.grabbitBack) delete globalThis.grabbitShot  // Of another time.
+        return page
+    }
+    const box = () => {
+        const { left, top, right, bottom } = frame.getBoundingClientRect(), r = { left, top, right, bottom }
+        for (let e = frame.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+            if (!/hidden|clip|auto|scroll/.test(getComputedStyle(e).overflowX)) continue
+            const own = e.getBoundingClientRect()
+            Object.assign(r, { left: Math.max(r.left, own.left), top: Math.max(r.top, own.top), right: Math.min(r.right, own.right), bottom: Math.min(r.bottom, own.bottom) })
+        }
+        return r
+    }
+    globalThis.grabbitShot = { element: frame, box }
+    const r = frame.getBoundingClientRect(), style = getComputedStyle(frame), size = (frame.offsetWidth && r.width / frame.offsetWidth) || 1, pad = side => parseFloat(style["padding" + side]) || 0
+    return { ...page, frame: [r.left + (frame.clientLeft + pad("Left")) * size, r.top + (frame.clientTop + pad("Top")) * size, size] }
 }
-// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't say.
-function grabbitPlaced({ box: [left, top, width, height], depth, inner }, pages) {
+// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't
+// say. around: what grabbitReady() said in each of those.
+function grabbitPlaced({ box: [left, top, width, height], depth }, pages, around = []) {
     while (depth-- > 0) {
-        const frame = pages.find(page => page?.depth === depth && page.frame && [0, 1].every(n => Math.abs(page.frame[3 + n] - inner[n]) < 3))?.frame
-        if (!frame) return null
-        const [x, y, size] = frame;
-        [left, top, width, height] = [x + left * size, y + top * size, width * size, height * size]
-        if (left < 0) { width += left; left = 0 }
-        if (top < 0) { height += top; top = 0 }
-        inner = pages.find(page => page?.depth === depth && page.frame === frame).inner
+        const frame = pages.find(page => page?.depth === depth && page.frame)?.frame, shown = around.find(one => one?.depth === depth)?.box
+        if (!frame || !shown) return null
+        const [x, y, size] = frame, right = Math.min(x + (left + width) * size, shown[0] + shown[2]), bottom = Math.min(y + (top + height) * size, shown[1] + shown[3]);
+        [left, top] = [Math.max(x + left * size, shown[0]), Math.max(y + top * size, shown[1])];
+        [width, height] = [right - left, bottom - top]
     }
     const [wide, x, y, scale] = pages.find(page => page?.depth === 0)?.view || []
     return wide && width > 24 && height > 24 ? [left - x, top - y, width, height].map(n => n * scale / wide) : null
@@ -3273,9 +3347,10 @@ const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at
 // What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
 const shot = async (tab, link) => {
     if (typeof link !== "string" || !link.startsWith("data:image/png,#")) return link
-    const frames = [tab, ...tab.frames().slice(1, 60)], ask = act => Promise.all(frames.map(f => Promise.race([f.evaluate(act), sleep(800)]).catch(() => null)))
+    const frames = [tab, ...tab.frames().slice(1, 60)], ask = (act, one) => Promise.all(frames.map(f => Promise.race([f.evaluate(act, one), sleep(800)]).catch(() => null)))
     try {
-        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere) : [], part = ready && grabbitPlaced(ready, pages)
+        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere, ready.depth ? String(Math.random()) : "") : []
+        const part = ready && grabbitPlaced(ready, pages, ready.depth ? await ask(grabbitReady, true) : [])
         const [x, y, width, height] = part ? part.map(n => n * pages[0].view[0]) : []
         const picture = part && await Promise.race([tab.screenshot({ type: "png", clip: { x, y, width, height } }), sleep(3000)])
         return picture ? "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") : ""

@@ -68,6 +68,13 @@ test("SoundCloud: the album at the top, and each album in a list", () => {
     assert.equal(run("https://soundcloud.com/forss", list("x") + list("other"), "#x"), "https://soundcloud.com/forss/sets/x")
 })
 
+test("BBC Sounds is a part of the BBC's address, and the rest of it is like any other site", () => {
+    const logo = `<ul><li><svg id=x viewBox="0 0 100 100"><path d="M0 0h9v9z"/></svg></li></ul>`, sound = `<li><a href="/sounds/play/p0ptdf2t">Hør</a><i id=x></i></li>`
+    for (const host of ["www.bbc.com", "www.bbc.co.uk"]) assert.match(run(`https://${host}/news`, logo, "#x"), /^data:image\/svg/)
+    assert.equal(run("https://www.bbc.co.uk/sounds", sound, "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
+    assert.equal(run("https://www.bbc.co.uk/news", sound.replace("<i id=x></i>", "").replace("<a", "<a id=x"), "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
+})
+
 test("Reddit: the open post wins, a card gives its permalink", () => {
     assert.equal(run("https://www.reddit.com/r/a/comments/abc123/t/", "<div id=x></div>", "#x"),
         "https://www.reddit.com/comments/abc123/")
@@ -1114,6 +1121,12 @@ test("Any site: only the fonts with the right letters, weight and slant go into 
     for (const [weight, right] of [["100", "300"], ["400", "400"], ["500", "400"], ["600", "700"], ["900", "700"]]) assert.equal(await asked(word(weight), three), `font ${right}.woff2`, weight)
     assert.equal(await asked(word("400", "italic"), three), "font slant.woff2")
     assert.equal(await asked(word("550"), [["own", "100 900"], ["own", "700"]]), "font 100 900.woff2".replace(" 900", "%20900"))
+    // A chart with many words in a font that is in hundreds of files, and a style sheet made to be slow: nothing else can run meanwhile.
+    const ranges = n => Array.from({ length: 100 }, (_, i) => "U+" + (0x3000 + n * 100 + i).toString(16)).join(), slow = "https://cdn.example.com/slow.css"
+    const began = Date.now(), many = Array.from({ length: 1000 }, (_, i) => word("400", "normal", String.fromCharCode(0x3000 + i))[0])
+    await put(many, Array.from({ length: 400 }, (_, n) => ["own", "", "", ranges(n), `url(${n}.woff2)`]))
+    for (const css of ["@font-face{".repeat(40000), "/* ".repeat(150000)]) await put(word(), [], [slow], { [slow]: "data:text/css;base64," + btoa(css) })
+    assert.ok(Date.now() - began < 3000, Date.now() - began + " ms")
     // A font can be in many files, each with some of the letters.
     const parts = [["own", "", "", "U+0-7F", "url(latin.woff2)"], ["own", "", "", "U+4??, U+500-52F", "url(cyrillic.woff2)"], ["own", "", "", "U+4E00-9FFF", "url(chinese.woff2)"]]
     assert.equal(await asked(word("400", "normal", "Hareж"), parts), "font latin.woff2,font cyrillic.woff2")
@@ -1223,6 +1236,8 @@ test("Any site: links to files that hardly any browser plays, and a sound in the
         assert.equal(run(page, `<a href="/f/${name}"><b id=x>Here</b></a><video src="/film.mp4"></video>`, "#x"), file)
         assert.equal(run(page, `<object data="/f/${name}" id=x>`, "#x"), file)
     }
+    // A company can be named like a drawing, and then the link has its logo in it.
+    assert.equal(run(page, `<a href="/companies/character.ai"><img id=x src="/logo.jpg" width=200 height=200></a>`, "#x"), "https://example.com/logo.jpg" + from)
     for (const name of ["page.html", "logo.ai/", "a.pdf.html", "?a=b.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
     // The small copy goes along with what it was made from. A sound's cover and the front page of a document are pictures. A sign isn't.
     const shown = (name, size = 300) => run(page, `<a href="/f/${name}"><img id=x src="/small.jpg" width=${size} height=${size}></a>`, "#x")
@@ -1446,8 +1461,9 @@ test("Any site: a list whose address doesn't say so, and a player that gets one 
     assert.equal(at(get("play/8", "application/dash+xml")), cdn + "play/8")
     const film = get("film.mp4?s=1"), none = PAGE + FROM
     assert.equal(at(film, film, film), cdn + "film.mp4?s=1" + FROM)
-    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film. And a picture that moves in a list is no player's.
-    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
+    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film, also when the address of one
+    // doesn't say so, or the browser has stopped counting: then it's an earlier film. And a picture that moves in a list is no player's.
+    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [film, film, get("play/9", "video/mp4")], [film, film, ...Array.from({ length: 250 }, (_, i) => get(i + ".js"))], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
     // A list goes first, and a locked one is only that.
     assert.equal(at(film, film, get("a.m3u8")), cdn + "a.m3u8")
     const locked = playing(html, { x: { ...BOX, key: {} } }, [film, film])
@@ -2079,32 +2095,74 @@ test("Any site: a map is all of it that shows, and a photo on it is a photo", ()
     // Four photos in a slider aren't a map.
     const slider = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/12\/(\d+)\/(\d+)/g, "photo-$1-$2")}</div>`, boxes)
     assert.equal(slider.at("t10"), "https://tile.example/photo-2171-1190.png")
+    // Nor is a wall of square photos with a date and a number in the address, also when they lie edge to edge: each in a link, or not.
+    for (const wrap of [img => `<a href="/item">${img}</a>`, img => img]) {
+        let n = 0
+        const wall = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/<img.*?>/g, img => wrap(img.replace(/12\/\d+\/\d+/, () => "12/31/" + (4500 + n++))))}</div>`, boxes)
+        assert.equal(wall.at("t10"), "https://tile.example/12/31/4501.png")
+    }
 })
 
-test("what is taken as it shows: where in the window it is, and what lies on it is back afterwards", async () => {
-    const say = "; return { grabbitPlaced, grabbitReady, grabbitDone }", code = script.split("// <inside>")[1].split("// </inside>")[0]
-    const { grabbitPlaced } = new Function(code + say)()
-    const top = { depth: 0, inner: [1000, 800], view: [1000, 0, 0, 1], frame: [200, 100, 1, 400, 300] }
-    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0, inner: [1000, 800] }, [top]), [0.1, 0.05, 0.5, 0.4])
-    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, [top, null]), [0.2, 0.1, 0.4, 0.3])
-    // Pinched to twice the size, and moved.
-    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0, inner: [1000, 800] }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
-    // The frame the pointer is in is another one than the one that answered, or it doesn't answer.
-    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1, inner: [300, 200] }, [top]), null)
-    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, []), null)
+const shotCode = script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitPlaced, grabbitReady, grabbitWhere, grabbitDone }"
+const boxed = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
+const readyIn = (scope, window, size = [500, 900]) => new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", "getComputedStyle", "addEventListener", "removeEventListener", "parent", shotCode)(
+    scope, { get parent() { return this } }, window.document, ...size, done => setTimeout(done, 1), window.getComputedStyle, (...a) => window.addEventListener(...a), (...a) => window.removeEventListener(...a), null)
 
-    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
-    const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
-    by("map").getBoundingClientRect = () => box(0, 0, 600, 400)
+test("what is taken as it shows: where in the window it is", () => {
+    const { grabbitPlaced } = new Function(shotCode)()
+    const top = { depth: 0, view: [1000, 0, 0, 1], frame: [200, 100, 1] }, whole = { depth: 0, box: [200, 100, 400, 300] }
+    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0 }, [{ ...top, frame: null }]), [0.1, 0.05, 0.5, 0.4])
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, [top, null], [whole, null]), [0.2, 0.1, 0.4, 0.3])
+    // The page cuts the frame off, and shows something else below.
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, [top], [{ depth: 0, box: [200, 100, 400, 150] }]), [0.2, 0.1, 0.4, 0.15])
+    // Pinched to twice the size, and moved.
+    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0 }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
+    // The page around it doesn't know the frame, doesn't show it, or doesn't answer.
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1 }, [{ ...top, frame: undefined }], [whole]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1 }, [top], [null]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, []), null)
+})
+
+test("what is taken as it shows: what lies on it, and all from other pages, is out of sight and then back", async () => {
+    const { window } = new JSDOM(`<div id=map><img id=tile><iframe id=pop></iframe><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div><iframe id=clear></iframe><iframe id=far></iframe>`), { document } = window, by = id => document.getElementById(id)
+    by("map").getBoundingClientRect = () => boxed(0, 0, 600, 400)
+    for (const [id, box] of [["pop", [10, 10, 100, 100]], ["clear", [200, 10, 100, 100]], ["far", [0, 600, 100, 100]]]) by(id).getBoundingClientRect = () => boxed(...box)
     document.elementsFromPoint = () => [by("cookies"), by("zoom"), by("tile"), by("map"), document.body]
-    let rung = 0
-    const scope = { grabbitShot: { element: by("map"), box: () => box(-50, 0, 600, 400), flash: () => rung++ } }
-    const { grabbitReady, grabbitDone } = new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", code + say)(scope, { get parent() { return this } }, document, 500, 900, done => setTimeout(done, 1))
+    let left = -50
+    const shot = { element: by("map"), box: () => boxed(left, 0, 600, 400) }, scope = { grabbitShot: shot }, { grabbitReady, grabbitDone } = readyIn(scope, window)
+    const all = ["map", "tile", "pin", "far", "zoom", "cookies", "pop", "clear"], sight = () => all.map(id => by(id).style.opacity)
     const { box: at, depth } = await grabbitReady()
-    assert.deepEqual([at, depth, rung], [[0, 0, 500, 400], 0, 0])
-    assert.deepEqual(["map", "tile", "pin", "zoom", "cookies"].map(id => by(id).style.opacity), ["", "", "", "0", "0"])
-    grabbitDone(); grabbitDone()
-    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["opacity: 0.8;", null, 1, undefined])
+    assert.deepEqual([at, depth], [[0, 0, 500, 400], 0])
+    assert.deepEqual(sight(), ["", "", "", "", "0", "0", "0", "0"])
+    // Asked for once more before the first one was done, and by someone who never came back.
+    await grabbitReady()
+    assert.equal(await grabbitReady(true), null)
+    left = 20
+    assert.deepEqual([grabbitDone(), grabbitDone()], [[20, 0, 480, 400], null])  // It has moved, and that is told.
+    assert.deepEqual([sight(), by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), scope.grabbitBack], [["", "", "", "", "0.8", "", "", ""], "opacity: 0.8;", null, undefined])
+})
+
+test("what is taken as it shows: one inside a web component doesn't take the page out of sight", async () => {
+    const { window } = new JSDOM("<div id=host></div><div id=cookies>OK</div>"), { document } = window, by = id => document.getElementById(id)
+    by("host").attachShadow({ mode: "open" }).innerHTML = "<canvas></canvas>"
+    document.elementsFromPoint = () => [by("cookies"), by("host"), document.body, document.documentElement]
+    const { grabbitReady } = readyIn({ grabbitShot: { element: by("host").shadowRoot.firstChild, box: () => boxed(0, 0, 400, 300) } }, window)
+    await grabbitReady()
+    assert.deepEqual([by("cookies"), by("host"), document.body].map(e => e.style.opacity), ["0", "", ""])
+})
+
+test("what is taken as it shows: which frame it is in, when several have the same size", async () => {
+    const { window } = new JSDOM(`<iframe id=a></iframe><div id=cut style="overflow-x: hidden"><iframe id=b></iframe></div>`), { document } = window, by = id => document.getElementById(id)
+    by("a").getBoundingClientRect = () => boxed(0, 0, 300, 200); by("b").getBoundingClientRect = () => boxed(0, 300, 300, 200); by("cut").getBoundingClientRect = () => boxed(0, 300, 300, 120)
+    const scope = {}, { grabbitWhere } = readyIn(scope, window), heard = []
+    window.addEventListener("message", e => heard.push(e.data))
+    const asked = grabbitWhere("0.5"), call = data => window.dispatchEvent(new window.MessageEvent("message", { data, source: by("b").contentWindow }))
+    call("0.4"); call("0.5")
+    assert.deepEqual((await asked).frame, [0, 300, 1])
+    assert.deepEqual([scope.grabbitShot.element, scope.grabbitShot.box()], [by("b"), { left: 0, top: 300, right: 300, bottom: 420 }])
+    assert.deepEqual(heard, ["0.4"])  // The page doesn't get to hear it.
+    assert.equal((await grabbitWhere("0.6")).frame, undefined)
+    assert.equal(scope.grabbitShot, undefined)
 })
 
 test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {

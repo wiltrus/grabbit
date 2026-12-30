@@ -44,6 +44,7 @@ You can also put a file in `~/Library/Application Support/Grabbit/sites/` to add
 | `download.soundArgs` | Extra yt-dlp arguments for **Save Sound**. TikTok lists the song a video uses as a sound of its own, without what is said in the video, so there Grabbit takes the sound out of the video. |
 | `short` | Short links and share links that lead to a post, such as `pin.it/…`: a list of `{ "host": …, "url": … }`, matched like the rules below. Grabbit asks where they lead first, and then uses the rules. |
 | `at` | How a link to the post says where in the video to start, with `$1` for the seconds: `&t=$1s` on YouTube. **Save Video Frame** saves that link with the picture. |
+| `part` | The only pages at the address that are this site, as a pattern for the path, when the rest is something else: `"/sounds(?:/.*)?"` for BBC Sounds. |
 | `several` | `true` when a post can hold several pictures. With **Save every picture in a post** off, only the one under the pointer is saved. Without this the site always gives the whole post. |
 | `place` | How a link to the post says which one it is about, with the number as group 1: `[?&]img_index=(\\d+)` on Instagram. |
 | `many` | Pages with many posts, such as a profile or a playlist: a list like `short`. When someone pastes one, Grabbit asks them to open the post they want instead of taking the first one. |

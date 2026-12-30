@@ -226,6 +226,18 @@ test("a player in a frame, and a player that has to be asked", async () => {
     // One that is to be taken as it shows, in a tab that nobody looks at any more. An address that only says so is an address.
     chrome.api.tabs.get = async () => ({ active: false })
     assert.equal((await grab(() => "data:image/png,#grabbit-from=x&grabbit-shot"))[0] ?? "", "")
+    // Someone went on to another page while the picture was taken: tried once more, and nothing is better than the wrong place.
+    let pictures = 0
+    chrome.api.tabs.get = async () => ({ active: true, windowId: 1 })
+    chrome.api.tabs.captureVisibleTab = async () => { pictures++; return "data:image/png;base64,iVBO" }
+    const calls = [], place = { depth: 0, box: [0, 0, 400, 300] }, plain = chrome.api.scripting
+    chrome.api.scripting = { executeScript: async ({ func }) => {
+        calls.push(func.name)
+        return [{ frameId: 0, result: { grabbitPick: "data:image/png,#grabbit-from=x&grabbit-shot", grabbitReady: place, grabbitWhere: { depth: 0, view: [1000, 0, 0, 1] }, grabbitDone: [0, 90, 400, 300] }[func.name] ?? null }]
+    } }
+    await chrome.hear[0]({ type: "grab", id: "b" })
+    assert.deepEqual([chrome.sent.at(-1).link ?? "", pictures, calls.filter(name => name === "grabbitDone").length >= 2], ["", 2, true])
+    chrome.api.scripting = plain
     const named = "https://a.example/a.png?b=&grabbit-shot#grabbit-from=x"
     assert.equal((await grab(() => named))[0], named)
     // A document in the browser's own reader, where nobody may look.
@@ -234,6 +246,9 @@ test("a player in a frame, and a player that has to be asked", async () => {
         chrome.api.tabs = { query: async () => [{ id: 2, url }] }
         for (const answer of [refused, () => ""]) assert.equal((await grab(answer))[0] ?? "", link, url)
     }
+    // A page that is only named like one, and nothing under the pointer.
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://wiki.example.com/File:A.pdf" }] }
+    assert.equal((await grab((frames, world, outside) => frames ? [] : outside === undefined ? "text/html" : ""))[0] ?? "", "")
     chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
     // Nothing at all: what the pointer was on goes along for the log.
     await grab((frames, world, outside) => frames ? [] : outside === undefined ? "10x10 div" : "")
