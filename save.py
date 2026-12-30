@@ -1691,22 +1691,26 @@ def on_their_drives(files):
     with contextlib.ExitStack() as after:
         there, rooms = {}, {}
         for i, p in enumerate(files):
-            kind = kind_of(p)
-            folder = folders[kind]
+            folder = folders[kind_of(p)]
             there[p] = p, folder
-            if folder.stat().st_dev == p.stat().st_dev:
-                continue
             try:
+                if folder.stat().st_dev == p.stat().st_dev:
+                    continue
                 if folder not in rooms:
-                    rooms[folder] = tempfile.TemporaryDirectory(dir=folder, prefix=".grabbit-")
-                    after.callback(rooms[folder].cleanup)
-                copy = Path(shutil.copyfile(p, Path(rooms[folder].name, f"{i}{p.suffix}")))
+                    rooms[folder] = tempfile.mkdtemp(dir=folder, prefix=".grabbit-")
+                    after.callback(shutil.rmtree, rooms[folder], ignore_errors=True)  # The drive can be gone by then.
+                copy = Path(shutil.copyfile(p, Path(rooms[folder], f"{i}{p.suffix}")))
                 copy_notes(p, copy)
                 there[p] = copy, folder
             except OSError:
-                folder = in_save_folder(kind)  # That one can be a link to the same drive.
-                there[p] = p, folder if folder.stat().st_dev == p.stat().st_dev else ROOT
+                there[p] = p, close_by(p)
         yield there
+
+
+def close_by(path):
+    """The folder in the save folder for a file that's being worked on. That one can be a link to another drive."""
+    folder = in_save_folder(kind_of(path))
+    return folder if folder.stat().st_dev == path.stat().st_dev else ROOT
 
 
 def copy_notes(path, target):
@@ -4729,7 +4733,7 @@ def download(post):
                 number = last = max(map(number_of, existing), default=0)
                 with on_their_drives(ready) as there, defer_stop(committing=True):
                     for p, title, came in zip(ready, titles, files):
-                        p, folder = there[p]
+                        at, folder = there[p]
                         if came in numbers:  # Unless another one has it already.
                             number = numbers[came] - 1 if numbers[came] not in map(number_of, existing) else max(last, *numbers.values(), picked["of"] if picked else 0)
                         # On a case-insensitive volume, IG_Abc and IG_abc can collide.
@@ -4737,8 +4741,13 @@ def download(post):
                             number += 1
                             stem = file_stem(f"{title}_{key}" if title else key, number, account, naming)
                             dest = folder / (stem + p.suffix.lower())
-                            if not os.path.lexists(dest) and publish(p, dest, source) is not False:
-                                break
+                            try:
+                                if not os.path.lexists(dest) and publish(at, dest, source) is not False:
+                                    break
+                            except OSError:
+                                if at == p:
+                                    raise
+                                at, folder, number = p, close_by(p), number - 1  # The drive has been taken out.
                         saved.append(dest)
                     every = {**notes, **dict(zip(saved, map(prints.get, files)))}
                     if any(ROOT in p.parents for p in every):

@@ -1382,6 +1382,24 @@ class SortedIntoFolders(unittest.TestCase):
             self.assertEqual(self.grab("1.mp4", key="big")["message"], "Saved 1 from Instagram to Grabs/Videos")
         self.assertEqual([p.name for p in disk.iterdir() if p.name.startswith(".grabbit")], [])
 
+    def test_a_drive_that_is_taken_out_on_the_way(self):
+        """The film was lost, and the next grab said that it was here: the picture had got its place."""
+        disk, real, names = self.disk(kind="HFS+"), shutil.copyfile, ("1.jpg", "2.mp4", "3.mp4")
+        own = disk / "Films"
+        self.config["sortFolders"] = {"videos": str(own)}
+        for last in "1.mp4", "2.mp4":  # After the first film was copied there, and after both.
+            own.mkdir()
+            def out(source, target, last=last):
+                real(source, target)
+                if Path(target).name == last:
+                    own.rename(disk / last)
+                return target
+            with self.subTest(last), mock.patch.object(save.shutil, "copyfile", out):
+                first = self.grab(*names, key=last[0])
+                self.assertEqual((first["message"], len(first["files"])), ("Saved 3 from Instagram to Grabs", 3))
+                self.assertEqual([Path(f).read_bytes()[-5:].decode() for f in first["files"]], list(names))
+                self.assertEqual(self.grab(*names, key=last[0])["message"], "Already in Grabs")
+
     def disk(self, name="disk", kind="MS-DOS"):
         """A drive of its own, that nobody sees."""
         at = self.top / name
