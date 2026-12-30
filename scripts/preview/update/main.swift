@@ -6,7 +6,7 @@ let place = Bundle.main.bundleURL.deletingLastPathComponent()
 let plan = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle.main.url(forResource: "plan", withExtension: "json")!)) as! [String: Any]
 if plan["broken"] as? Bool == true { exit(1) }
 // `open` starts the new one without the old one's surroundings.
-let home = place.appendingPathComponent("home").path
+let home = (plan["home"] == nil ? place.appendingPathComponent("home") : place.deletingLastPathComponent()).path
 if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != home {
     setenv("CFFIXED_USER_HOME", home, 1)
     var arguments = CommandLine.arguments.map { strdup($0) } + [nil]

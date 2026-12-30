@@ -401,7 +401,10 @@ final class Updater: NSObject {
     /// Whether Grabbit may do it without being asked. Without a certificate there's no telling who made the new one, and macOS
     /// would forget what Grabbit is allowed to do.
     private func alone(_ version: String) -> Bool {
-        Config.shared.autoUpdate && !Onboarding.isNeeded && UpdateFiles.identity != nil && attempts.isLeft(version)
+        // In these, macOS would ask someone who has done nothing if Grabbit may use the folder.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path, place = Bundle.main.bundleURL.standardizedFileURL.path
+        if ["Downloads", "Documents", "Desktop"].contains(where: { place.hasPrefix("\(home)/\($0)/") }) { return false }
+        return Config.shared.autoUpdate && !Onboarding.isNeeded && UpdateFiles.identity != nil && attempts.isLeft(version)
     }
 
     private func check(automatic: Bool) {
