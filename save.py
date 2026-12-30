@@ -1144,6 +1144,151 @@ def mime_type(path):
     return look_closer(path, kind) if kind in LOOK_CLOSER else kind
 
 
+# ---------------------------------------------------------------- files that stop in the middle
+
+# Not every server says how long a file is, and then nobody hears about it when one stops halfway. Most kinds of files tell:
+# in what comes last, or in how long they say that they are. Whatever isn't sure counts as whole.
+
+PARTS_TO_COUNT = 100_000  # More than in the longest film. A file can be made of nothing else, to keep Grabbit busy.
+
+
+def lacks_some(path):
+    """Whether some of a JPEG or GIF without an end is missing. A few cameras and programs leave out the end, and nothing else."""
+    return bool(tool("ffmpeg")) and bool(subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True).stderr)
+
+
+def jpeg_stops(data, path):
+    at = 2
+    while at + 4 <= len(data) and data[at] == 0xFF:
+        mark = data[at + 1]
+        if mark == 0xDA:  # The picture itself, after which the end can't be taken for that of a small copy inside.
+            if data.find(b"\xff\xd9", at) > 0:
+                return False
+            return lacks_some(path)
+        at += 1 if mark == 0xFF else 2 if mark == 1 or 0xD0 <= mark <= 0xD8 else 2 + int.from_bytes(data[at + 2:at + 4], "big")
+    return at + 4 > len(data)
+
+
+def png_stops(f, size):
+    at = 8
+    for _ in range(PARTS_TO_COUNT):
+        if at + 8 > size:
+            return True
+        f.seek(at)
+        head = f.read(8)
+        at += 12 + int.from_bytes(head[:4], "big")
+        if head[4:] == b"IEND":
+            return False
+        if not head[4:].isalpha():
+            break  # Something else is wrong with it.
+    return False
+
+
+def gif_stops(data, path):
+    flags = data[10] if len(data) > 12 else 0
+    at = 13 + (3 << (flags & 7) + 1 if flags & 128 else 0)
+    while at < len(data):
+        if data[at] == 0x2C and at + 10 <= len(data):
+            at += 11 + (3 << (data[at + 9] & 7) + 1 if data[at + 9] & 128 else 0)
+        elif data[at] == 0x21:
+            at += 2
+        else:
+            return False  # The end, or something else after the last picture.
+        while at < len(data) and data[at]:
+            at += 1 + data[at]
+        at += 1
+    return len(data) < 13 or at > len(data) and lacks_some(path)
+
+
+def boxes_stop(f, size):
+    """An mp4, a MOV or an AVIF. One that is written while it's filmed has its index last, and shows nothing without it."""
+    at, names = 0, set()
+    for _ in range(PARTS_TO_COUNT):
+        if at + 8 > size:
+            return b"mdat" in names and not names & {b"moov", b"meta"}
+        f.seek(at)
+        head = f.read(16)
+        length = int.from_bytes(head[8:] if head[:4] == b"\0\0\0\1" else head[:4], "big")
+        if length == 0:  # Goes on to the end, wherever that is.
+            return False
+        if length < 8 or not at and head[4:8] not in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            return False
+        if at + length > size:
+            return head[4:8] in (b"mdat", b"moov", b"moof", b"meta")
+        names.add(head[4:8])
+        at += length
+    return False
+
+
+def webm_stops(f, size):
+    f.seek(0)
+    data, at = f.read(4096), 4
+
+    def number(at):
+        first = data[at]
+        length = 9 - first.bit_length()
+        value = int.from_bytes(data[at:at + length], "big") & (1 << 7 * length) - 1
+        return (None if value == (1 << 7 * length) - 1 else value), at + length
+
+    with contextlib.suppress(IndexError):
+        head, at = number(at)
+        if head is not None and data[at + head:at + head + 4] == b"\x18\x53\x80\x67":
+            long, at = number(at + head + 4)
+            return long is not None and at + long > size  # Nobody knows how long a broadcast gets.
+    return False
+
+
+def svg_stops(data):
+    if re.search(rb"</(?:[\w.-]+:)?svg\s*>\s*$", data[-200:]):
+        return False
+    from xml.parsers import expat
+    reader = expat.ParserCreate()
+    try:
+        reader.Parse(data, True)
+    except expat.ExpatError as e:
+        return e.code in (3, 4, 5, 6, 20) and e.lineno >= data.count(b"\n")  # Of all that can be wrong, only that there was no more.
+    return False
+
+
+def stops_early(path):
+    """Whether a file is only the first part of one."""
+    size = path.stat().st_size
+    with open(path, "rb") as f:
+        start = f.read(16)
+        f.seek(max(0, size - (1 << 16)))
+        end = f.read()
+        if start.startswith(b"\x89PNG"):
+            return png_stops(f, size)
+        if start[:4] in (b"RIFF", b"FORM"):  # WebP, AVI, WAV and AIFF. A program that couldn't know how long it got says a very large number.
+            long = int.from_bytes(start[4:8], "little" if start[:1] == b"R" else "big")
+            return long < 0x7fff0000 and long + 8 > size + 16
+        if start.startswith(b"\x1a\x45\xdf\xa3"):
+            return webm_stops(f, size)
+        if start.startswith(b"%PDF"):
+            return b"%%EOF" not in end and b"startxref" not in end
+        if start[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            return boxes_stop(f, size)
+    if size > 128 << 20:  # Those that are left are read whole.
+        return False
+    if start.startswith(b"\xff\xd8\xff"):
+        return jpeg_stops(path.read_bytes(), path)
+    if start.startswith(b"GIF8"):
+        return gif_stops(path.read_bytes(), path)
+    if b"\0" not in start and mime_type(path) == "image/svg+xml":
+        return svg_stops(path.read_bytes())
+    return False
+
+
+def can_be_seen(path):
+    """Whether there is anything to see or hear in the first part of a file."""
+    kind = mime_type(path)
+    if kind.startswith("image/") and kind != "image/svg+xml":
+        return len(set(shades(path, 8) or [])) > 1
+    with contextlib.suppress(FileNotFoundError):
+        return kind.startswith(("video/", "audio/")) and bool(video_codec(path) or sound_in(path))
+    return False
+
+
 # What a downloader left in a folder. On exFAT and FAT drives macOS keeps what it knows about a file in one of its own
 # next to it, "._name", which comes and goes with that one.
 SHOWN = "[!.]*"
@@ -2037,6 +2182,7 @@ FAILURES = [
      "The site has trouble right now. Try again in a few minutes."),
     ("local", r"from this Mac or your local network",
      "Grabbit only saves from the web, not from this Mac or your local network."),
+    ("network", r"The file stopped in the middle", "The site stopped before the whole file had come. Try again."),
     ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error|broken)|"
                 r"transfer closed|more expected|getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
@@ -3442,6 +3588,8 @@ def largest(files):
     A guess is only used when it shows the same, moves if that one does, and is about as large or larger. The
     file itself can be a little smaller than what a server blows it up to."""
     shown = files[-1]
+    early = {p for p in files if p.is_file() and p.stat().st_size and stops_early(p)}
+    files = [p for p in files if p not in early] if len(early) < sum(p.is_file() for p in files) and shown not in early else files
     kinds = {p: mime_type(p) for p in files if p.is_file() and p.stat().st_size}
     came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS
             and (p == shown or EXTENSIONS[kinds[p]] not in WORK_FILES)]
@@ -4898,7 +5046,7 @@ def download(post):
         if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
             return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
-        by_name = False
+        by_name = half = False
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
                 cmd = cmd()
@@ -5013,6 +5161,22 @@ def download(post):
                     return result(False, message, reason=reason, **about)
             except OSError:
                 continue
+            if sub == "f" and (found := Path(tmp) / sub / "download").exists() and found.stat().st_size and stops_early(found):
+                if cmd[0] == "/usr/bin/curl" and "--parallel" not in cmd and arrived(Path(tmp) / "answer", found) is None:
+                    first = found.rename(Path(tmp) / "first")  # Nobody said how long it is. The next answer can be all of it.
+                    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                        code, deadline, _ = run_download(cmd, tmp, max(deadline, time.monotonic() + IDLE_SECONDS))
+                        if code:
+                            found.unlink(missing_ok=True)
+                    if not found.exists() or found.stat().st_size < first.stat().st_size:
+                        first.replace(found)
+                    code = 0
+                if stops_early(found):
+                    if any(sub == "f" for _, sub in commands[at + 1:]) or not can_be_seen(found):
+                        found.unlink()
+                        errors.append("The file stopped in the middle")
+                        continue
+                    half = True
             if sub == "f":
                 found = Path(tmp) / sub / "download"
                 # Only the requested page can identify the picture. A guessed URL may lead to a site's error page.
@@ -5055,10 +5219,22 @@ def download(post):
                 # gallery-dl does the same with pictures, and doesn't say that one is missing.
                 files, code = [p for p in files if p not in pages], code or 1
                 errors.append("Found another kind of file")
+            if sub in ("g", "p") and (parts := [p for p in files if stops_early(p)]):
+                for p in parts:  # Not kept, so that the next grab fetches it.
+                    p.unlink()
+                files, code = [p for p in files if p not in parts], code or 1
+                errors.append("The file stopped in the middle")
             if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                 continue
+            if sub == "v" and files and any(map(stops_early, files)):
+                files = [p for p in files if not stops_early(p) or can_be_seen(p)]
+                half = bool(files)
+                if not files:
+                    errors.append("The file stopped in the middle")
+                    shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                    continue
             if sub == "v" and not only_sound and tool("ffmpeg"):
                 files = [put_right(p) for p in files]
             if sub == "v" and not code and not files:
@@ -5116,7 +5292,7 @@ def download(post):
                 # means something is missing. A page reader exits 0 as long as one file came.
                 failed = code != 0 or sub == "p"
                 gaps = sub == "v" and GAP in err
-                partial = gaps or not picked and failed and (total < expected if expected else code != 0)
+                partial = gaps or half or not picked and failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 known, naming = known_about(post, tmp, sub, files, account), config.get("naming", "date")
@@ -5179,7 +5355,7 @@ def download(post):
                         return already(existing)
                 if partial:
                     count = f"{total} of {expected}" if expected else str(total)
-                    missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
+                    missed = "" if expected else " Some of the video didn't come through." if gaps else " It stops in the middle, so some of it is missing." if half else " Some files didn't come through."
                     # A video that is private or gone stays missing, so say so instead of asking for a retry.
                     why, advice = explain(errors, missing)
                     retry = ("The rest is private, gone or needs a login, so grabbing it again won't help." if why in PERMANENT
@@ -5613,10 +5789,15 @@ def save_page(data, drive=None):
         home = in_save_folder("pictures")
     with only_one("grabs.lock", f"page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
-        arrived, errors = {}, []
+        arrived, halves, errors = {}, {}, []
+
+        def keep(i, path, kind):
+            half = stops_early(path)  # Used when nothing better comes.
+            (halves if half else arrived)[i] = path.rename(path.with_name(f"{i:04}{'-half' * half}{EXTENSIONS[kind]}"))
+
         came, asked = larger_pictures(pictures, referer, tmp)
         for i, path in came.items():
-            arrived[i] = path.rename(path.with_suffix(EXTENSIONS[mime_type(path)]))
+            keep(i, path, mime_type(path))
         for turn in range(max(map(len, pictures))):
             # The next link to try, for those that haven't come yet.
             links = {f"{i:04}": found[turn] for i, found in enumerate(pictures) if i not in arrived and turn < len(found)}
@@ -5629,9 +5810,11 @@ def save_page(data, drive=None):
                 path = Path(tmp) / name
                 kind = mime_type(path) if path.exists() and path.stat().st_size else ""
                 if kind.startswith("image/") and kind in EXTENSIONS and EXTENSIONS[kind] not in WORK_FILES:
-                    arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
+                    keep(int(name), path, kind)
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
+        halves = {i: path for i, path in halves.items() if i not in arrived and can_be_seen(path)}
+        arrived.update(halves)
         missed = len(pictures) - len(arrived)
         if drive and missed and explain(errors, [])[0] == "full":
             raise OSError("no room there")
@@ -5685,12 +5868,14 @@ def save_page(data, drive=None):
     picked = {"picked": list(dict.fromkeys(str(have[x]) for x in picked))}
     where = lambda files: " and ".join(f"{folder_name([folder])}/{folder.name}" for folder in dict.fromkeys(p.parent for p in files))
     lost = f" {missed} didn't come through." if missed else ""
+    if halves:
+        lost += f" {len(halves)} stop{'s' if len(halves) == 1 else ''} in the middle."
     crowded = still or any(left.values())
     if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
         lost += " " + why[1]
     elif crowded:
         lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
-    reason = "partial" if missed else "original" if crowded else None
+    reason = "partial" if missed or halves else "original" if crowded else None
     if not saved and not converted:
         return {**result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about), **picked}
     several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"

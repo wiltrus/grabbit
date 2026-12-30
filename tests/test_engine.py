@@ -5,6 +5,7 @@ import base64
 import contextlib
 import errno
 import gzip
+import hashlib
 import http.server
 import importlib.util
 import io
@@ -3906,6 +3907,20 @@ class LargestVersion(unittest.TestCase):
         with mock.patch.object(save, "moves", lambda p: p.name == "1"):
             self.assertEqual(self.largest(drawing(960, 640), drawing(240, 160)), 1)
 
+    def test_a_larger_one_that_stops_before_the_end(self):
+        """Only the last lines are missing, and that is too little to look like another picture."""
+        def spotted(side):
+            """Large spots, with a grain in them that makes the file grow with every line."""
+            rows = []
+            for y in range(side):
+                spots, dots = hashlib.shake_128(bytes([y * 16 // side])).digest(16), hashlib.shake_128(y.to_bytes(2, "big")).digest(side)
+                rows.append(b"\0" + bytes(spots[x * 16 // side] * 7 // 8 + dots[x] % 9 for x in range(side)))
+            return png(side, side, b"".join(rows))
+
+        whole, shown = spotted(960), spotted(240)
+        self.assertEqual(self.largest(whole, shown), 0)
+        self.assertEqual(self.largest(whole[:len(whole) * 97 // 100], shown), 1)
+
     def test_a_drawing_beats_its_pictures(self):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>'
         self.assertEqual(self.largest(svg, drawing(240, 160)), 0)
@@ -4437,6 +4452,106 @@ class OtherSounds(Fetched, unittest.TestCase):
                 self.assertEqual(save.kind_of(Path(tmp, name)), kind)
 
 
+def grain(seed=1):
+    """A PNG with something else in every dot, so that half of the file is half of the picture."""
+    return png(240, 160, b"".join(b"\0" + hashlib.shake_128(bytes([seed, y])).digest(240) for y in range(160)))
+
+
+class StopsEarly(Fetched, unittest.TestCase):
+    """A server that doesn't say how long a file is, and stops in the middle of it. Nobody hears about that from curl."""
+    LINK = "https://example.com/a"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files, folder = {".png": grain(), ".svg": b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h9v9z"/><g><path d="M1 1h2v2z"/></g></svg>\n',
+                             ".pdf": ToWorkIn.PDF}, tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        Path(folder.name, "a.png").write_bytes(cls.files[".png"])
+        for ending, how in ((".jpg", []), (".gif", []), (".webp", None), (".mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]), (".mov", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]),
+                            (".fast.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]), (".webm", []), (".mkv", ["-c:v", "libx264"]), (".wav", None), (".avi", ["-c:v", "libx264"])):
+            path = Path(folder.name, "a" + ending)
+            if how is not None and save.tool("ffmpeg"):
+                source = ["-i", folder.name + "/a.png"] if ending in (".jpg", ".gif") else ["-f", "lavfi", "-i", "testsrc=s=320x240:d=2"]
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *source, *how, str(path)], check=True)
+                cls.files[ending] = path.read_bytes()
+        cls.files[".wav"] = b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt \x10\0\0\0\1\0\1\0\x40\x1f\0\0\x80\x3e\0\0\2\0\x10\0data" + (4000).to_bytes(4, "little") + bytes(range(250)) * 16
+
+    def early(self, data):
+        path = self.enterContext(tempfile.TemporaryDirectory()) + "/a"
+        Path(path).write_bytes(data)
+        return save.stops_early(Path(path))
+
+    def test_whole_and_cut(self):
+        for ending, data in self.files.items():
+            with self.subTest(ending):
+                self.assertFalse(self.early(data))
+                for part in (.3, .5, .97):
+                    self.assertTrue(self.early(data[:int(len(data) * part)]), part)
+
+    def test_what_is_whole_all_the_same(self):
+        """Programs and cameras leave things out, or add some. A file that opens must not be called half."""
+        png, svg, wav = self.files[".png"], self.files[".svg"], self.files[".wav"]
+        whole = {"more after a PNG": png + bytes(50), "words after a drawing": svg + b"<!-- Made in Inkscape -->\n", "a drawing with a mistake": b'<svg xmlns="http://www.w3.org/2000/svg"><g></p></svg>',
+                 "a drawing in one tag": b'<svg xmlns="http://www.w3.org/2000/svg"/>', "a sound from a program that didn't know how long": wav[:4] + b"\xff" * 4 + wav[8:],
+                 "a sound whose length counts the start too": wav[:4] + len(wav).to_bytes(4, "little") + wav[8:]}
+        if save.tool("ffmpeg"):
+            whole |= {"a JPEG without its end": self.files[".jpg"].removesuffix(b"\xff\xd9"), "more after a JPEG": self.files[".jpg"] + bytes(500), "a GIF without its end": self.files[".gif"].removesuffix(b";"),
+                      "a film with something after it": self.files[".mp4"] + bytes(300)}
+        for what, data in whole.items():
+            self.assertFalse(self.early(data), what)
+
+    def test_asked_once_more(self):
+        """The next answer is often all of it."""
+        link, data = self.LINK + ".png", self.files[".png"]
+        answer = self.grab(link, {link: [data[:900], data]}, length=False)
+        self.assertEqual((answer["message"].partition(" to ")[0], answer["reason"], Path(answer["files"][0]).read_bytes()), ("Saved 1 from example.com", None, data))
+        self.assertEqual((self.names(answer), self.asked), ([".png"], [link, link]))
+        # Not when the server said how long it is: then it's the file itself that is like that.
+        self.grab(link, {link: data[:900]})
+        self.assertEqual(self.asked, [link])
+        self.grab(link, {link: data}, length=False)
+        self.assertEqual(self.asked, [link])
+
+    def test_the_part_that_came_is_not_called_all_of_it(self):
+        link, data = self.LINK + ".png", self.files[".png"]
+        answer = self.grab(link, {link: data[:len(data) // 2]}, length=False)
+        self.assertEqual((answer["ok"], answer["reason"], "stops in the middle" in answer["message"], self.names(answer)), (True, "partial", True, [".png"]))
+        for ending, much in ((".png", 60), (".svg", 80)):  # Nothing to see in it.
+            answer = self.grab(self.LINK + ending, {self.LINK + ending: self.files[ending][:much]}, length=False)
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_film_without_its_index_is_no_film(self):
+        """It comes last in many, and half of such a film can't be opened."""
+        data = self.files[".mp4"]
+        for ending, half in (("mp4", data[:len(data) // 2]), ("mov", self.files[".mov"][:-1500])):
+            link = f"{self.LINK}.{ending}"
+            answer = self.grab(link, {link: half}, length=False)
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
+        link = self.LINK + ".mp4"
+        answer = self.grab(link, {link: self.files[".fast.mp4"][:-2000]}, length=False)
+        self.assertEqual((answer["reason"], self.names(answer)), ("partial", [".mp4"]))
+
+    def test_a_post_where_one_picture_stops(self):
+        """Not kept, so that the next grab gets all of it."""
+        whole, folder = grain(), self.enterContext(tempfile.TemporaryDirectory())
+        post = save.parse("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v")
+
+        def grab(second):
+            def run(cmd, tmp, deadline):
+                (Path(tmp) / "g").mkdir()
+                for name, data in ("1.png", whole), ("2.png", second), ("3.png", grain(3)):
+                    (Path(tmp) / "g" / name).write_bytes(data)
+                return 0, deadline, ""
+
+            with mock.patch.multiple(save, ROOT=Path(folder), load_config=AS_IT_CAME, run_download=run, build_commands=lambda *a: ([(["gallery-dl"], "g")], [])):
+                return save.download(post)
+
+        answer = grab(grain(2)[:20_000])
+        self.assertEqual((answer["ok"], answer["reason"], len(answer["files"])), (True, "partial", 2), answer)
+        self.assertEqual(sorted(Path(f).read_bytes() for f in grab(grain(2))["files"]), sorted((whole, grain(2), grain(3))))
+
+
 class WholePage(Drives, unittest.TestCase):
     """Save All Pictures, with a stand-in for curl's part."""
 
@@ -4718,6 +4833,13 @@ class WholePage(Drives, unittest.TestCase):
         with mock.patch.object(save, "load_config", AS_IT_CAME):
             out = self.grab("https://example.com/work.psd#" + small, "https://example.com/work.pdf#" + small, other, "https://example.com/psd.png")
         self.assertEqual(([Path(f).read_bytes() for f in out["files"]], out["reason"]), ([self.files[small]], "partial"), out)
+
+    def test_a_picture_that_stops_in_the_middle(self):
+        links = [f"https://example.com/{n}.png" for n in range(3)]
+        self.files = {link: grain(n) for n, link in enumerate(links)}
+        self.files[links[1]] = self.files[links[1]][:20_000]
+        out = self.grab(*links)
+        self.assertEqual((len(out["files"]), out["reason"], out["message"][-24:]), (3, "partial", ". 1 stops in the middle."))
 
     def test_a_link_never_becomes_a_whole_page(self):
         asked = json.dumps({"page": "https://example.com", "title": "", "links": ["https://example.com/a.png"] * 2})
