@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Checks the window to pick pictures from, from the page to the app, in Chrome and the way Aside does it. Nothing shows. Takes
-# most of a minute. Firefox too, when its program is given:
+# Checks the window to pick pictures from, from the page to the app, in Chrome and the way Aside does it. The third part has the
+# real window over the page. Nothing shows. Takes most of a minute. Firefox too, when its program is given:
 #   scripts/preview/page/check.sh [/Applications/Firefox.app/Contents/MacOS/firefox …]
 set -euo pipefail
 setopt extendedglob
@@ -23,12 +23,12 @@ CFFIXED_USER_HOME=$W/grabbit-hylla-home HOME=$W/grabbit-hylla-home ./page-check 
 
 # Each has a home folder, a browser and a site of its own, so they can go at the same time.
 typeset -A runs
-start() {  # <name> <extension> <half> [what else]
-    node "$HERE/scripts/preview/page/browser.mjs" "$W/page-check" "$W/host" "$W/$2" "${@:3}" > "$W/$1 $3.txt" 2>&1 &
+start() {  # <name> <extension> <part> [what else]
+    node scripts/preview/page/browser.mjs "$PWD/build/obj/page-check" "$PWD/build/obj/page/host" "$PWD/build/obj/page/$2" "${@:3}" > "build/obj/page/$1 $3.txt" 2>&1 &
     runs+=("$1 $3" $!)
 }
 number=0
-for half in 1 2; do
+for half in 1 2 3; do
     start Chrome chrome $half
     start Aside chrome $half aside
 done

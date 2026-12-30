@@ -2,12 +2,17 @@
 // pictures on its page, as Save All Pictures on Page does, and then does what is asked on a line of its own: pictures [the
 // browser], or aside [the folder with its tool and capture.js], then small [how many] [from], scroll [seconds, then it's
 // stopped], close. Tells what it got as JSON. Used by browser.mjs. With "itself" it only checks its own part.
+//
+// Or with the real window over it, which is never shown: window, look, hide, pick [places], roll [how far down, or
+// end], state, save and shut. Each tells what someone would see then.
 import AppKit
 
 guard SignedCenter.keyFile.path.contains("grabbit-hylla") else { print("needs a home folder of its own"); exit(1) }
 setbuf(stdout, nil)
 func tell(_ what: [String: Any]) { print(String(decoding: try! JSONSerialization.data(withJSONObject: what, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)) }
 
+NSApplication.shared.setActivationPolicy(.prohibited)
+Rabbit.logo = { NSImage(contentsOfFile: "assets/appicon-1024.png") }
 BrowserBridge.center.renewKey()
 var page: BrowserBridge.Page?, all: [ShelfPicture] = [], began = Date()
 let ms = { Int(Date().timeIntervalSince(began) * 1000) }
@@ -63,8 +68,59 @@ func checkItself() {
     exit(right ? 0 : 1)
 }
 
+// MARK: The window
+
+let window = ShelfWindow()
+var answer: [String]??  // Outer nil: it's still open.
+
+/// What colour a small copy has, to see that it's the right one.
+func colour(_ image: CGImage) -> [Int] {
+    var dot = [UInt8](repeating: 0, count: 4)
+    let context = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return dot.prefix(3).map(Int.init)
+}
+func state() -> [String: Any] {
+    let grid = window.grid, seen = grid.visibleRect
+    var told: [String: Any] = ["open": window.isOpen, "pictures": grid.pictures.count, "picked": grid.pictures.indices.filter { grid.picked.contains(grid.pictures[$0].entry) },
+                               "save": window.saveButton.title, "told": window.told.stringValue, "looking": window.looking, "high": Int(grid.bounds.height), "memory": memory()]
+    if !window.lookButton.isHidden { told["look"] = window.lookButton.title }
+    if !window.smallButton.isHidden { told["small"] = window.smallButton.title }
+    if case .some(let entries) = answer { told["answer"] = entries ?? NSNull() }
+    told["seen"] = grid.plan.slots.indices.filter { grid.plan.slots[$0].cell.intersects(seen) }.compactMap { place -> [String: Any]? in
+        let entry = grid.pictures[place].entry
+        guard let tile = grid.tiles[entry] else { return nil }
+        return ["place": place, "entry": entry, "is": tile.isWaiting ? "waiting" : tile.isGone ? "gone" : "picture", "colour": tile.shows.map(colour) ?? []]
+    }
+    return told
+}
+func inWindow(_ words: [String]) -> Bool {
+    let grid = window.grid
+    switch words.first {
+    case "window":
+        guard let found = page else { tell(["window": "no page"]); return true }
+        answer = nil
+        window.room = NSRect(x: 0, y: 0, width: 1512, height: 900)
+        window.prepare(found, from: found.source, folder: "Grabbit") { answer = .some($0) }
+        page = nil  // The window has it now.
+    case "look": window.lookButton.performClick(nil)
+    case "hide": window.smallButton.performClick(nil)
+    case "pick": for place in words.dropFirst().compactMap({ Int($0) }) { grid.toggle(grid.pictures[place].entry) }
+    case "roll":
+        let end = grid.bounds.height - grid.visibleRect.height
+        grid.scroll(NSPoint(x: 0, y: words[1] == "end" ? end : min(end, Double(words[1])!)))
+    case "state": break
+    case "save": window.saveButton.performClick(nil)
+    case "shut": window.window?.performClose(nil)
+    default: return false
+    }
+    tell(state())
+    return true
+}
+
 func ask(_ words: [String]) {
     began = Date()
+    if inWindow(words) { return }
     switch words.first {
     case "pictures":
         BrowserBridge.pictures(from: words.count > 1 ? words[1] : "com.google.Chrome") { outcome in

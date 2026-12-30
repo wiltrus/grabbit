@@ -1,6 +1,7 @@
 // Checks the window to pick pictures from in a real browser that shows nothing, on made-up pages: the extension, the real
 // grabbit-host and the app's own side of it (main.swift here). Run by check.sh.
-//   node browser.mjs <page-check> <grabbit-host> <extension> <1 or 2: which half> [Firefox's program, or aside]
+//   node browser.mjs <page-check> <grabbit-host> <extension> <1, 2, or 3: which part> [Firefox's program, or aside]
+// 3 is with the real window over the page.
 // aside is not the real one, which can't run without a window. It's Chrome, with a tool in place of Aside's that runs what
 // it is given with the names a script has there.
 import { spawn, execFileSync } from "node:child_process"
@@ -93,6 +94,7 @@ function makePages() {
         <script>const main = document.getElementById("main"); let more = 0; main.addEventListener("scroll", () => { if (!more && main.scrollTop > 2000) { more = 1; main.insertAdjacentHTML("beforeend", ${JSON.stringify(list(20, 24))}) } })</script>` }
     pages["/snap"] = { html: `<title>Snap</title><style>html{scroll-snap-type:y mandatory;scroll-behavior:smooth}section{height:100vh;scroll-snap-align:start}</style>${grid}${Array.from({ length: 5 }, (_, i) => `<section>${img("cdn", `/900x600/n${i}.png`, "loading=lazy")}</section>`).join("")}` }
     pages["/short"] = { html: `<title>Short</title>${grid}${img("cdn", "/900x600/1.png")}` }
+    pages["/many"] = { html: `<title>Many</title>${grid}${list(0, 500).replaceAll("900x600", "450x300")}` }
     pages["/other"] = { html: `<title>Other</title>${grid}${list(50, 90)}` }
 }
 
@@ -133,7 +135,9 @@ async function chrome() {
         show: tab => { front = tab; return send("Target.activateTarget", { targetId: tab.targetId }) },
         shut: tab => { tabs.delete(tab.targetId); return send("Target.closeTarget", { targetId: tab.targetId }) },
         run,
-        quit: () => { app.kill(); return new Promise(done => app.on("exit", done)) },
+        wheel: (tab, by) => send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 300, y: 300, deltaX: 0, deltaY: by }, tab.session),
+        renew: () => send("Extensions.loadUnpacked", { path: extension }),
+        quit() { tabs.clear(); app.kill(); return this.gone ??= new Promise(done => app.on("exit", done)) },
     }
 }
 
@@ -225,6 +229,84 @@ async function standIn(browser) {
     writeFileSync(join(home, "capture.js"), readFileSync(root + "capture.js", "utf8").replace("/*SITES*/[]", () => JSON.stringify(sites)))
 }
 
+// MARK: The window
+
+const right = one => { const n = +/n(\d+)/.exec(one.entry)[1]; return [n * 37 % 256, n * 91 % 256, 120].every((value, i) => Math.abs(value - one.colour[i]) < 12) }
+const all = now => now.seen?.length > 0 && now.seen.every(one => one.is === "picture")
+const until = async (enough, ms = 8000) => {
+    for (let now, end = Date.now() + ms; ; await sleep(60)) if (enough(now = await ask("state")) || Date.now() > end) return now
+}
+const shows = ({ told, look, save, small }) => [told, look ?? "", save, small ?? ""].join(" | ")
+
+async function withWindow(tab, list) {
+    const start = async (path, pick = "") => {
+        if (path) await browser.go(tab, at("shop", path))
+        await list()
+        await ask("window")
+        return pick ? ask("pick " + pick) : ask("state")
+    }
+    // 500 of them, up and down as fast as it goes. Then all the way, and each has to be the right one.
+    let now = await start("/many"), began = Date.now()
+    check(now.pictures === 500 && now.save === "Save All 500", "500 on the shelves", now.save)
+    for (let n = 0; n < 120; n++) { tell("roll " + (n % 7 === 6 ? "end" : (n * 7919) % now.high)); waits.push(() => {}); await sleep(8) }
+    now = await until(all)
+    check(all(now) && now.seen.every(right), "all that can be seen come, after going up and down fast", now.seen)
+    console.log(`     after ${Date.now() - began} ms`)
+    const seen = new Set(), wrong = []
+    began = Date.now()
+    for (let y = 0; y < now.high; y += 400) {
+        await ask("roll " + y)
+        now = await until(all, 5000)
+        for (const one of now.seen) { seen.add(one.place); if (one.is !== "picture" || !right(one)) wrong.push([one.place, one.is, one.colour]) }
+    }
+    check(seen.size === 500 && !wrong.length, "each of the 500 is shown, and is the right one", [seen.size, wrong])
+    console.log(`     after ${Date.now() - began} ms, with ${now.memory} MB`)
+    await ask("shut")
+
+    // Look for More, and what someone sees after each way it can end.
+    const looks = async (path = "/forever") => {
+        await start(path, "1 3")
+        await ask("look")
+        return until(now => now.pictures > 16)
+    }
+    const kept = now => same(now.picked, [1, 3]) && now.save === "Save 2"
+    now = await looks()
+    check(now.look === "Stop" && /^Looking… \d+ more$/.test(now.told) && kept(now), "on the way down", shows(now))
+    await ask("look")
+    now = await until(now => !now.looking)
+    check(now.look === "Look for More" && /^Found \d+ more$/.test(now.told) && kept(now), "stopped", shows(now))
+    await ask("roll end")
+    now = await until(all)
+    check(all(now) && now.seen.every(right), "the new ones come too", now.seen)
+    now = await ask("save")
+    check(!now.open && same(now.answer.map(entry => +/n(\d+)/.exec(entry)[1]), [1, 3]), "saved are those that were picked", now.answer)
+    await sleep(300)
+    check(await browser.run(tab, "scrollY") === 0 && await browser.run(tab, "typeof grabbitShelf") === "undefined", "and the page is as it was")
+
+    for (const [what, act, back, goesOn] of [
+        ["someone scrolls the page", () => browser.wheel(tab, -300), 1, true],
+        ["the page is loaded again", () => browser.go(tab, at("shop", "/forever")), 0, false],
+        ["another page is opened there", () => browser.go(tab, at("shop", "/other")), 0, false],
+    ]) {
+        if (!browser.wheel && what === "someone scrolls the page") continue
+        await looks()
+        await act()
+        const since = Date.now()
+        now = await until(now => !now.looking, 25000)
+        const took = Date.now() - since
+        check(!now.looking && /^Found \d+ more$/.test(now.told) && kept(now) && (now.look === "Look for More") === goesOn && took < 4000, what + ": it ends, and nothing that was picked is lost", shows(now) + ` after ${took} ms`)
+        const place = await browser.run(tab, "scrollY")
+        check((place > 0) === Boolean(back), what + ": the page is where it should be", place)
+        await ask("shut")
+    }
+
+    now = await start("/inside")
+    await ask("look")
+    now = await until(now => !now.looking, 20000)
+    check(!now.look && now.told === "Found 4 more", "the bottom", shows(now))
+    await ask("shut")
+}
+
 // MARK: The checks
 
 const key = join(home, "key.pem"), cert = join(home, "cert.pem")
@@ -294,6 +376,8 @@ try {
     first = await list(); down = await ask("scroll")
     check(first.canScroll && down.all?.length === 5 && down.ms > 5000 && await browser.run(tab, "scrollY") === start, "one that jumps to the next part by itself", [down, start])
     await ask("close")
+    } else if (half === "3") {
+    await withWindow(tab, list)
     } else {
     let down
     await browser.go(tab, at("shop", "/forever"))
