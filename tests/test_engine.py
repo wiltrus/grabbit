@@ -620,6 +620,14 @@ class Results(unittest.TestCase):
                 save.compatible_copy("a.webm", "b.mp4")
                 self.assertEqual("-hwaccel" in run.call_args[0][0], chip)
 
+    def test_when_the_chip_cannot_read_a_film_it_still_writes_it(self):
+        """It gives up when the picture changes size without a key frame. Without it, writing takes five times as long."""
+        for size, ways in (("1920x1080", [(True, True), (False, True), (False, False)]), ("640x360", [(False, False)])):
+            with self.subTest(size), mock.patch.object(save, "probe", return_value=f"Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv), {size}, 25 fps"), \
+                    mock.patch.object(save.subprocess, "run", side_effect=[mock.Mock(returncode=x) for x in [1] * (len(ways) - 1) + [0]]) as run:
+                save.compatible_copy("a.webm", "b.mp4")
+                self.assertEqual([("-hwaccel" in x[0][0], "h264_videotoolbox" in x[0][0]) for x in run.call_args_list], ways)
+
     def crowded(self, came, convert, free, config=None, about=""):
         """A post with this one file, on a drive with so much room. Returns the answer, and whether it was downloaded."""
         post, asked = save.generic("https://example.com/a.webm#grabbit-from=https%3A%2F%2Fexample.com%2Fpage" + about), []
@@ -3131,6 +3139,7 @@ class ToolUpdate(unittest.TestCase):
         self.assertFalse((self.support / "vendor/old").exists())
 
     def test_what_the_app_has_as_new_takes_no_space(self):
+        """But gallery-dl leaves some films to the yt-dlp next to it, like those on Pinterest."""
         app = self.support / "app"
         app.mkdir()
         shutil.copy(ROOT / "guard.py", app)
@@ -3140,7 +3149,8 @@ class ToolUpdate(unittest.TestCase):
                 for package in ("yt_dlp", "gallery_dl"):
                     (Path(cmd[cmd.index("--target") + 1]) / package / "version.py").write_text("__version__ = '2027.1.2'")
             return done
-        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"gallery_dl"}),
+        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"}),
+                               ({"yt_dlp": "2026.12.12", "gallery_dl": "2027.1.3"}, {"yt_dlp"}),
                                ({"yt_dlp": "2026.12.12", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"})):
             for package, version in versions.items():
                 (app / "vendor" / package).mkdir(parents=True, exist_ok=True)

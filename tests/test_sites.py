@@ -398,9 +398,10 @@ class Codec(unittest.TestCase):
         for old in ("a.ogv", "a.AVI", "a.wmv", "a.mpg"):  # No one asks what is in these.
             self.assertTrue(save.needs_conversion(Path(old)))
         for audio, expected in (("opus", "aac"), ("aac", "copy")):
-            # The chip first. When it says no, libx264 does it, and only what that says counts.
+            # The chip first, for reading too, and then for writing alone. When it says no, libx264 does it, and only what that
+            # says counts.
             # With a small picture, libx264 is as quick, and makes a smaller file.
-            for answers, encoders, size in (([0], ["h264_videotoolbox"], "1080x1920"), ([187, 0], ["h264_videotoolbox", "libx264"], "1280x720"),
+            for answers, encoders, size in (([0], ["h264_videotoolbox"], "1080x1920"), ([187, 187, 0], ["h264_videotoolbox", "h264_videotoolbox", "libx264"], "1280x720"),
                                             ([0], ["libx264"], "854x480")):
                 with self.subTest(audio=audio, answers=answers, size=size), mock.patch.object(save.subprocess, "run") as run:
                     told = mock.Mock(stderr="  Stream #0:0: Video: vp9 (Profile 0) (vp09 / 0x39307076), yuv420p(tv, bt709), "

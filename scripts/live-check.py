@@ -7,8 +7,8 @@
     live-check.py --keep           keep the downloads and print where they are
 
 Everything is saved into a new temporary folder through GRABBIT_FOLDER, never into the save folder
-from the settings, and the folder is removed at the end. The settings and download tools are the
-ones in ~/Library/Application Support/Grabbit, so the check uses the same tools as the app. With
+from the settings, and the folder is removed at the end. The settings are the ones in ~/Library/Application Support/Grabbit, and the download tools those of the
+Grabbit in ~/Applications or /Applications, or the newer ones it has downloaded, as in the app. With
 --no-login, the settings are replaced by empty ones (GRABBIT_SUPPORT) that still use those tools.
 
 Links marked "login": true need the browser login. They count as skipped with --no-login.
@@ -29,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SUPPORT = Path.home() / "Library/Application Support/Grabbit"
+INSIDE = "Grabbit.app/Contents/Resources"
 IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".tif", ".svg"}
 VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 SOUNDS = {".mp3", ".m4a", ".wav", ".flac", ".aac", ".aif"}
@@ -57,6 +58,19 @@ def empty_settings(folder):
             (folder / name).symlink_to(SUPPORT / name)
 
 
+def engine(folder):
+    """A copy of save.py that has the tools of the installed app next to it, as in the app. An update leaves nothing of what
+    the app has as new, and save.py would otherwise take whatever else is on this Mac."""
+    folder.mkdir()
+    for name in ("save.py", "guard.py"):
+        shutil.copy(ROOT / name, folder)
+    (folder / "sites").symlink_to(ROOT / "sites")
+    app = next((a for a in (Path.home() / "Applications", Path("/Applications")) if (a / INSIDE / "vendor").is_dir()), None)
+    for name in ("vendor", "bin") if app else ():
+        (folder / name).symlink_to(app / INSIDE / name)
+    return folder / "save.py"
+
+
 def kind_of(files):
     kinds = {"image" if f.suffix.lower() in IMAGES else "video" if f.suffix.lower() in VIDEOS else
              "sound" if f.suffix.lower() in SOUNDS else "other"
@@ -70,14 +84,14 @@ def width(path):
     return int(out[-1]) if out and out[-1].isdigit() else 0
 
 
-def check(entry, python, folder, support):
+def check(entry, python, script, folder, support):
     env = dict(os.environ, GRABBIT_FOLDER=str(folder))
     if support:
         env["GRABBIT_SUPPORT"] = str(support)
     folder.mkdir(parents=True)
     start = time.monotonic()
     try:
-        run = subprocess.run([python, "-I", str(ROOT / "save.py"), "url"], input=entry["url"].encode(),
+        run = subprocess.run([python, "-I", str(script), "url"], input=entry["url"].encode(),
                              capture_output=True, env=env, timeout=TIMEOUT)
         answer = json.loads(run.stdout.decode().strip().splitlines()[-1])
     except subprocess.TimeoutExpired:
@@ -136,7 +150,7 @@ def main():
         entries = [e for e in entries if e["site"].lower() in wanted]
     python = find_python(args.python)
     temp = Path(tempfile.mkdtemp(prefix="grabbit-live-"))
-    support = None
+    script, support = engine(temp / "engine"), None
     if args.no_login:
         support = temp / "settings"
         empty_settings(support)
@@ -149,7 +163,7 @@ def main():
             if args.no_login and entry.get("login"):
                 return {"site": entry["site"], "kind": entry["kind"], "ok": None, "files": 0, "bytes": 0,
                         "seconds": 0, "note": "skipped: needs login", "names": []}
-            row = check(entry, python, temp / f"{i:02}", support)
+            row = check(entry, python, script, temp / f"{i:02}", support)
             print(f"[{i}/{len(entries)}] {entry['site']} {entry['kind']}: {entry['url']}\n"
                   f"    {'pass' if row['ok'] else 'FAIL'}  {row['files']} files, {size(row['bytes'])}, "
                   f"{row['seconds']:.1f} s  {row['note']}", flush=True)
