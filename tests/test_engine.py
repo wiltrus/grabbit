@@ -2891,6 +2891,8 @@ for player in eval(sys.argv[1]):
                                 ("video/quicktime", b"\0\0\0\x08wide" + old[int.from_bytes(old[:4], "big"):]),
                                 ("image/avif", b"\0\0\0\x18ftypmiaf\0\0\0\0avifmif1"), ("image/heic", b"\0\0\0\x18ftypmif1\0\0\0\0mif1heic"),
                                 ("image/heic", b"\0\0\0\x18ftyphevc\0\0\0\0msf1hevc"),
+                                # A raw picture from a Canon camera has its previews as films, and no film to play.
+                                ("application/octet-stream", mp4(film, b"crx ")),
                                 ("application/octet-stream", b"\0\0\0\x18ftypnone" + bytes(12)), ("application/octet-stream", bytes(40))):
                 with self.subTest(kind, start=holds[4:12]):
                     Path(folder, "download").write_bytes(holds)

@@ -1026,6 +1026,8 @@ def in_boxes(path):
             f.seek(at + 8)
             if name == b"ftyp" and not at:
                 names = f.read(min(size, 1000) - 8)
+                if names[:4] == b"crx ":  # A raw picture from a Canon camera. Its previews are films too.
+                    return None
                 brands = {names[i:i + 4] for i in range(0, len(names), 4) if i != 4}
                 if brands & {b"avif", b"avis"}:
                     return "image/avif"
