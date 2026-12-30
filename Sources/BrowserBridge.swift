@@ -453,14 +453,17 @@ enum BrowserBridge {
     /// went away with the script after twenty seconds, and macOS 13 took that as a no for good. Never on the main queue.
     static func mayAsk(_ bundleID: String) -> Bool {
         if permission(bundleID, false) == OSStatus(errAEEventWouldRequireUserConsent) {
-            DispatchQueue.main.async { question(browsers[bundleID]?.name ?? "the browser") }
+            let name = browsers[bundleID]?.name ?? "the browser"
+            DispatchQueue.main.async { question(name, true) }
+            defer { DispatchQueue.main.async { question(name, false) } }
             return permission(bundleID, true) != OSStatus(errAEEventNotPermitted)
         }
         return permission(bundleID, false) != OSStatus(errAEEventNotPermitted)
     }
 
-    /// Called when macOS asks, with the name of the browser. For telling what the question is about.
-    static var question: (String) -> Void = { _ in }
+    /// Called when macOS asks, with the name of the browser and true, for telling what the question is about. With false once
+    /// someone has answered.
+    static var question: (String, Bool) -> Void = { _, _ in }
 
     /// What macOS says about it, after asking if it may ask. Something else in the tests.
     static var permission: (String, Bool) -> OSStatus = { bundleID, ask in

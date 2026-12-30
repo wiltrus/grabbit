@@ -129,7 +129,7 @@ check(!top.closed(), "and what comes after it isn't taken for read")
 var asks = [Bool](), told = [String](), outcome: BrowserBridge.Outcome?
 let sayNo = DispatchSemaphore(value: 0), permission = BrowserBridge.permission
 func turn(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
-BrowserBridge.question = { told.append($0) }
+BrowserBridge.question = { told.append($0 + ($1 ? " asks" : " is asked")) }
 BrowserBridge.permission = { _, ask in
     asks.append(ask)
     if ask { sayNo.wait() }
@@ -137,10 +137,11 @@ BrowserBridge.permission = { _, ask in
 }
 BrowserBridge.page(of: "com.apple.Safari") { outcome = $0 }
 turn(0.5)
-check(outcome == nil && told == ["Safari"] && asks == [false, true], "while macOS asks, Grabbit says what it's about, and waits")
+check(outcome == nil && told == ["Safari asks"] && asks == [false, true], "while macOS asks, Grabbit says what it's about, and waits")
 sayNo.signal()
 turn(0.5)
 if case .noAnswer? = outcome { check(true, "after a no, it doesn't ask Safari") } else { check(false, "after a no, it doesn't ask Safari") }
+check(told == ["Safari asks", "Safari is asked"], "and it stops telling people to say yes as soon as they have answered: \(told)")
 (told, asks, outcome) = ([], [], nil)
 BrowserBridge.permission = { _, ask in asks.append(ask); return OSStatus(errAEEventNotPermitted) }
 BrowserBridge.page(of: "com.apple.Safari") { outcome = $0 }
