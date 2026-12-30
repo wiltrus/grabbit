@@ -1,0 +1,18 @@
+{
+  "name": "Apple Podcasts",
+  "key": "ApplePodcasts",
+  "download": { "methods": ["video"], "sound": true },
+  "rules": [
+    {
+      "host": "podcasts\\.apple\\.com",
+      "url": "/((?:\\w\\w/)?)podcast/(?:[^/?]+/)?id(\\d+)/?\\?(?:.*&)?i=(\\d+)(?:&.*)?",
+      "query": true,
+      "id": "$3",
+      "canonical": "https://podcasts.apple.com/$1podcast/id$2?i=$3"
+    }
+  ],
+  "capture": {
+    "cards": [".episode", ".episode-lockup", "li"],
+    "links": ["a[href*='?i=']", "a[href*='&i=']"]
+  }
+}

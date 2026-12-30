@@ -25,7 +25,7 @@
     },
     {
       "host": "tiktok\\.com",
-      "url": "/(?:share/video|embed(?:/v2)?)/(\\d+)/?",
+      "url": "/(?:share/video|embed(?:/v2)?|player/v1)/(\\d+)/?",
       "id": "$1",
       "canonical": "https://www.tiktok.com/share/video/$1"
     },
