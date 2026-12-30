@@ -109,13 +109,16 @@ let film = work.appendingPathComponent("clip.mp4"), sound = work.appendingPathCo
 var rabbit: NSRect? = NSRect(x: 1000, y: 944, width: 30, height: 38)
 /// The rabbit is pulled out, or its menu is open.
 var away = false
+/// How far below the menu bar its words go.
+var bubble: CGFloat = 0
 var sack = Sack(under: { rabbit }, waits: { away })
 func fresh() {
-    away = false
+    (away, bubble) = (false, 0)
     sack.putAway()
     (Fake.mouse, Fake.buttons, Fake.drag, Fake.opened, Fake.shown) = (NSPoint(x: 300, y: 300), 0, [], [], false)
     (rabbit, FakeScreen.screens, FakeScreen.front) = (NSRect(x: 1000, y: 944, width: 30, height: 38), [FakeScreen(NSRect(x: 0, y: 0, width: 1512, height: 982), bar: 38, notch: 38)], 0)
     sack = Sack(under: { rabbit }, waits: { away })
+    sack.saying = { bubble }
 }
 /// Lets the sack's own clock run for this long.
 func pass(_ seconds: Double) {
@@ -127,7 +130,7 @@ func event(_ type: NSEvent.EventType, _ at: NSPoint, clicks: Int = 1) -> NSEvent
 /// The middle of a picture, or somewhere on the cloth, in the window.
 func place(_ part: SackView.Part) -> NSPoint {
     let view = sack.view
-    guard case .one(let file) = part, let box = view.box(of: file) else { return view.convert(NSPoint(x: view.neck, y: 20), to: nil) }
+    guard case .one(let file) = part, let box = view.box(of: file) else { return view.convert(NSPoint(x: view.neck, y: view.root.position.y + 20), to: nil) }
     return view.convert(NSPoint(x: box.midX, y: box.midY), to: nil)
 }
 func point(at part: SackView.Part) { Fake.mouse = sack.panel.convertPoint(toScreen: place(part)) }
@@ -387,6 +390,43 @@ Fake.quickLook!.isVisible = false
 pass(0.1)
 check(!sack.isInUse, "but it can when that's closed")
 
+// The rabbit says something, in a bubble right under it.
+/// How far below the menu bar the cloth begins.
+func clothTop() -> CGFloat { rabbit!.minY - sack.panel.convertToScreen(sack.view.convert(sack.view.root.convert(sack.view.cloth.path!.boundingBox, to: sack.view.layer), to: nil)).maxY }
+fresh()
+sack.add([ten[0]])
+let usual = clothTop()
+bubble = 55
+pass(0.05)
+check(usual < 10 && clothTop() > 55, "it hangs below what the rabbit says: \(clothTop())")
+check(sack.panel.frame.maxY == 944 && sack.view.rope.path!.boundingBox.minY + clothTop() < 5, "on a longer rope, all the way from the menu bar")
+bubble = 0
+pass(1)
+check(clothTop() > 55, "and stays there when the words are gone")
+pull(.one(ten[0]))
+check(carried() == [ten[0]], "where it can be dragged from")
+letGo(taken: false)
+point(at: .one(ten[0]))
+pass(0.3)
+bubble = 90
+let under = sack.panel.frame
+pass(0.3)
+check(sack.panel.frame == under, "what is pointed at doesn't move")
+Fake.mouse = NSPoint(x: 300, y: 300)
+pass(0.1)
+check(clothTop() > 90, "before the pointer is somewhere else")
+bubble = 0
+pass(6)
+sack.add([ten[0]])
+check(clothTop() == usual, "and the next one hangs where it used to")
+bubble = 40
+away = true
+sack.hide()
+pass(0.5)
+away = false
+pass(0.5)
+check(Fake.shown && clothTop() > 40, "one that comes back with the rabbit leaves room for what it says")
+
 // Files that go away.
 fresh()
 let doomed = [picture("a.jpg", 90, 60, 0.1), picture("b.jpg", 90, 60, 0.4)]
@@ -461,8 +501,10 @@ for (name, screens, front, icon, top) in [
 ] as [(String, [FakeScreen], Int, NSRect?, CGFloat)] {
     (FakeScreen.screens, FakeScreen.front, rabbit) = (screens, front, icon)
     sack = Sack(under: { rabbit }, waits: { away })
-    for (count, open) in [(1, false), (10, false), (2, true), (4, true), (100, true)] {
+    sack.saying = { bubble }
+    for (count, open, words) in [(1, false, 0), (10, false, 0), (2, true, 0), (4, true, 0), (100, true, 0), (100, true, 110)] as [(Int, Bool, CGFloat)] {
         sack.putAway()
+        bubble = words
         (Fake.mouse, Fake.shown) = (NSPoint(x: -9999, y: -9999), false)
         sack.add(count == 100 ? hundred : Array(ten.prefix(count)))
         if open { pass(0.5); point(at: .all); pass(0.3) }

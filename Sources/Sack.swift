@@ -12,6 +12,8 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     /// The rabbit is out itself, or its menu is open. Until it's back, the sack is out of sight.
     private let waits: () -> Bool
     init(under icon: @escaping () -> NSRect?, waits: @escaping () -> Bool) { (self.icon, self.waits) = (icon, waits) }
+    /// How far below the menu bar the rabbit's words go, when it says something. The sack hangs below them, on a longer rope.
+    var saying: () -> CGFloat = { 0 }
 
     /// Whether it can be seen.
     private(set) var isOut = false
@@ -76,6 +78,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         if came {
             (isOut, resting, overSince, cameAt) = (true, NSEvent.mouseLocation, nil, now)
             view.empty()  // The last one can still be on its way up.
+            slack = 0
         }
         refresh(added: true)
         if came { view.come() }
@@ -129,7 +132,9 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         view.scale = screen.backingScaleFactor
         // The tag hangs out on the right.
         let neck = min(area.maxX - SackView.tagged - SackView.margin, max(area.minX + SackView.rest / 2 + SackView.margin, at.x))
-        view.lay(pile.count, room: (neck - area.minX - SackView.margin, area.maxX - neck - SackView.margin), rope: at.x - neck)
+        // It never goes up again while someone may be on the way to it.
+        slack = max(slack, saying())
+        view.lay(pile.count, room: (neck - area.minX - SackView.margin, area.maxX - neck - SackView.margin), rope: at.x - neck, slack)
         // Larger at once, and smaller when it has stopped moving. In another place, it's a new one.
         let snug = view.reach, was = panel.isVisible && at == hangs ? view.reach(of: panel.frame, neck, at.y) : snug
         hangs = at
@@ -141,7 +146,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
             if self?.fitting == fitting, self?.isOut == true { self?.fit(snug, neck, at.y) }
         }
     }
-    private var hangs = NSPoint.zero, fitting = 0
+    private var hangs = NSPoint.zero, fitting = 0, slack: CGFloat = 0
 
     /// reach counts from the neck and down.
     private func fit(_ reach: CGRect, _ neck: CGFloat, _ top: CGFloat) {
@@ -187,7 +192,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         if view.open != was {
             if view.open { sort() }
             if isOut { refresh() }
-        } else if overSince == nil, pressed == nil, spot().map({ $0.at != hangs }) == true { refresh() }  // The icon has moved.
+        } else if overSince == nil, pressed == nil, spot().map({ $0.at != hangs }) == true || saying() > slack { refresh() }  // The icon has moved.
         if overSince != nil || !dragged.isEmpty || menuIsOpen || looking { until = max(until, now + Sack.linger) }
         if now > until { leave() }
     }
@@ -394,7 +399,7 @@ final class SackView: NSView {
     private static let step = CGSize(width: 58, height: 45), under: CGFloat = 125
 
     private unowned let sack: Sack
-    /// Everything counts from the neck and down.
+    /// Everything counts from the neck and down. That is at the menu bar, or further down on a longer rope.
     private let root = CALayer(), belly = CALayer()
     private let rope = CAShapeLayer(), stitches = CAShapeLayer(), rim = CAShapeLayer(), cloth = CAShapeLayer(), folds = CAShapeLayer()
     private let cord = CAShapeLayer(), thread = CAShapeLayer(), ticket = CALayer(), grid = CALayer(), bar = CALayer()
@@ -407,7 +412,7 @@ final class SackView: NSView {
     /// The room it needs, from the neck and down. The tag can stick out a little.
     var reach: CGRect {
         let margin = SackView.margin, right = max(sides.right, words.map { $0.size.width + 22 } ?? 0) + margin
-        return CGRect(x: -sides.left - margin, y: 0, width: sides.left + margin + right, height: low + margin)
+        return CGRect(x: -sides.left - margin, y: 0, width: sides.left + margin + right, height: slack + low + margin)
     }
     /// The same for the window it has now.
     func reach(of frame: NSRect, _ neck: CGFloat, _ top: CGFloat) -> CGRect {
@@ -415,7 +420,14 @@ final class SackView: NSView {
     }
     /// Where the neck is in the window.
     var neck: CGFloat = 0 {
-        didSet { still { root.position = CGPoint(x: neck, y: 0) } }
+        didSet { still { root.position.x = neck } }
+    }
+    private var slack: CGFloat = 0 {
+        didSet {
+            guard slack != oldValue else { return }
+            still { root.position.y = slack }
+            if !pile.isEmpty, !Motion.reduced { Motion.from(oldValue, "position.y", on: root) }
+        }
     }
     private var words: NSImage?
 
@@ -519,8 +531,9 @@ final class SackView: NSView {
     }
 
     /// Finds the size for this many files. room is what there is to the left and right of the neck, and rope is where
-    /// that comes from, when the sack has to hang a little to the side.
-    func lay(_ count: Int, room: (left: CGFloat, right: CGFloat), rope from: CGFloat) {
+    /// that comes from, when the sack has to hang a little to the side. slack is how much longer it is than it has to be.
+    func lay(_ count: Int, room: (left: CGFloat, right: CGFloat), rope from: CGFloat, _ slack: CGFloat) {
+        self.slack = slack
         let others = open ? max(0, count - 1) : 0
         columns = min(4, max(1, others))
         // The longer it is, the further down are its shoulders, and the picture on top has to be inside them.
@@ -532,7 +545,7 @@ final class SackView: NSView {
         sides = (wide - right, right)
         words = count < 2 ? nil : SackView.ticket(open ? "All \(count)" : "\(count)")
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: max(-SackView.rest / 2, min(SackView.tagged, from)), y: -4))
+        path.move(to: CGPoint(x: max(-SackView.rest / 2, min(SackView.tagged, from)), y: -4 - slack))
         path.addLine(to: CGPoint(x: 0, y: 12))
         (rope.path, stitches.path) = (path, path)
     }
@@ -732,7 +745,7 @@ final class SackView: NSView {
     func come() {
         root.removeAllAnimations()
         guard !Motion.reduced else { return Motion.from(0, "opacity", on: root, duration: 0.2) }
-        play(root, "transform.translation.y", [-low, 7, -2, 0], [0, 0.55, 0.8, 1], 0.33)
+        play(root, "transform.translation.y", [-slack - low, 7, -2, 0], [0, 0.55, 0.8, 1], 0.33)
         stretch([1, 1.07, 0.98, 1], [0, 0.6, 0.82, 1], 0.33)
     }
 
@@ -740,7 +753,7 @@ final class SackView: NSView {
         CATransaction.begin()
         CATransaction.setCompletionBlock(done)
         let up = CABasicAnimation(keyPath: Motion.reduced ? "opacity" : "transform.translation.y")
-        up.toValue = Motion.reduced ? 0 : -low - SackView.margin
+        up.toValue = Motion.reduced ? 0 : -slack - low - SackView.margin
         up.duration = 0.2
         up.timingFunction = CAMediaTimingFunction(name: .easeIn)
         // Stays there until the window is gone.
@@ -796,7 +809,7 @@ final class SackView: NSView {
 
     /// What is at a place in the window.
     func part(at point: NSPoint) -> Part? {
-        let at = convert(point, from: nil), place = CGPoint(x: at.x - neck, y: at.y)
+        let at = convert(point, from: nil), place = CGPoint(x: at.x - neck, y: at.y - slack)
         if !ticket.isHidden, ticket.frame.contains(place) { return .all }
         if let first = pile.first, let card = cards[first], card.frame.contains(place) { return .one(first) }
         if !grid.isHidden, grid.frame.contains(place), let file = pile.first(where: { $0 != pile.first && cards[$0]?.isHidden == false
@@ -807,7 +820,7 @@ final class SackView: NSView {
     /// Where a picture is, in the view.
     func box(of file: URL) -> NSRect? {
         guard let card = cards[file], !card.isHidden, let home = card.superlayer else { return nil }
-        return home === grid ? card.frame.offsetBy(dx: neck + grid.frame.minX, dy: grid.frame.minY) : card.frame.offsetBy(dx: neck, dy: 0)
+        return home === grid ? card.frame.offsetBy(dx: neck + grid.frame.minX, dy: slack + grid.frame.minY) : card.frame.offsetBy(dx: neck, dy: slack)
     }
 
     /// Each file on its own, as file URLs: what Finder, Premiere and Photoshop take. Those that aren't seen come from
@@ -818,7 +831,7 @@ final class SackView: NSView {
         return files.map { file in
             let item = NSDraggingItem(pasteboardWriter: file as NSURL), card = cards[file]
             let image = card.map { SackView.paper($0.picture, SackView.fit($0.picture), edge: 2.2, symbol: SackView.symbol(file), text: $0.length) } ?? blank
-            let from = box(of: file) ?? CGRect(x: neck, y: SackView.middle, width: 0, height: 0)
+            let from = box(of: file) ?? CGRect(x: neck, y: slack + SackView.middle, width: 0, height: 0)
             item.setDraggingFrame(NSRect(x: from.midX - image.size.width / 2, y: from.midY - image.size.height / 2, width: image.size.width, height: image.size.height),
                                   contents: seen.contains(file) ? image : nil)
             return item
@@ -874,7 +887,7 @@ final class SackView: NSView {
         override func accessibilityLabel() -> String? { file?.lastPathComponent ?? view.map { "All \($0.pile.count) files" } }
         /// Where it is by now. The sack grows and shrinks, and what is in it can be scrolled.
         override func accessibilityFrame() -> NSRect {
-            guard let view, let window = view.window, let box = file.map({ view.box(of: $0) }) ?? view.ticket.frame.offsetBy(dx: view.neck, dy: 0) else { return .zero }
+            guard let view, let window = view.window, let box = file.map({ view.box(of: $0) }) ?? view.ticket.frame.offsetBy(dx: view.neck, dy: view.slack) else { return .zero }
             return window.convertToScreen(view.convert(box, to: nil))
         }
         override func accessibilityPerformPress() -> Bool {
