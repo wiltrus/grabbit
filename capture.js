@@ -2413,8 +2413,14 @@ const pick = asked => {
         const copyOf = async (link, { element, src, loaded }) => {
             const img = element?.deref()?.closest("img") || element?.deref()?.querySelector?.("img")
             loaded ||= img?.naturalWidth > 16 && img.currentSrc === src  // Someone has been there since.
+            const own = /^https?:/.test(src) && new URL(src).origin === location.origin, firefox = typeof cloneInto === "function"
+            // The file opens beside the page. Painted from the page, a large photo holds everything there up while it opens.
+            if (loaded && own && !firefox && performance.getEntriesByName(src)[0]?.encodedBodySize > 1e6) try {
+                const answer = await fetch(src, { cache: "force-cache", signal: AbortSignal.timeout(8000) }), copy = answer.ok && await fromFile(await answer.blob())
+                if (copy) return copy
+            } catch (e) { /* Then from the page. */ }
             // The page's own, one that is written into it, or any in Firefox, which is where cloneInto is.
-            if (loaded && img?.currentSrc === src && (typeof cloneInto === "function" || img.crossOrigin !== null || /^(?:data|blob):/.test(src) || new URL(src).origin === location.origin)) {
+            if (loaded && img?.currentSrc === src && (firefox || own || img.crossOrigin !== null || /^(?:data|blob):/.test(src))) {
                 try { return await paint(img, img.naturalWidth, img.naturalHeight, /\.svg(?:$|[?#])/i.test(src)) } catch (e) { /* It came from another site after all. */ }
             }
             // The browser kept it when the page showed it. Most sites let the page read it from there, and don't hear of it.
