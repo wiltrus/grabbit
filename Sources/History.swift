@@ -119,14 +119,13 @@ final class History {
     /// Adds a grab at the top. The same files again move their entry to the top instead. So do more
     /// files that include them, when the rest of a post came through later, and fewer, when some of
     /// them were deleted in Finder, also if those came again with other names.
-    /// new: those that weren't there before, when the files are more than that. asked: when someone asked for it.
-    func record(files: [String], new: [String]? = nil, page: String?, site: String?, account: String?, by: String? = nil,
+    /// picked: those someone took now, when the files are more than that. asked: when someone asked for it.
+    func record(files: [String], picked: [String]? = nil, page: String?, site: String?, account: String?, by: String? = nil,
                 asked: Date? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
         var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
         grab.haul = isAfterPause(asked ?? date) ? date : grabs[0].haul ?? grabs[0].date
-        // A page that was saved before is here in full because someone asked for it again.
-        var came = Set(new.flatMap { $0.isEmpty ? nil : $0 } ?? files)
+        var came = Set(picked ?? files)
         let paths = Set(files)
         let samePost = { (old: Grab) in
             let others = old.files.filter { !paths.contains($0) }

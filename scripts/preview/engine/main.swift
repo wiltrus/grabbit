@@ -263,8 +263,8 @@ func checkStorage() throws {
     do {
         let file = root.appendingPathComponent("haul.json"), start = Date(timeIntervalSince1970: 1_800_000_000)
         var haul = History(file: file)
-        func grab(_ names: String..., new: [String]? = nil, asked: Double? = nil, at minute: Double) {
-            haul.record(files: names.map { "/y/" + $0 }, new: new?.map { "/y/" + $0 }, page: nil, site: nil, account: nil,
+        func grab(_ names: String..., picked: [String]? = nil, asked: Double? = nil, at minute: Double) {
+            haul.record(files: names.map { "/y/" + $0 }, picked: picked?.map { "/y/" + $0 }, page: nil, site: nil, account: nil,
                         asked: asked.map { start.addingTimeInterval($0 * 60) }, date: start.addingTimeInterval(minute * 60))
         }
         var names: String { haul.haul.map(\.lastPathComponent).joined(separator: " ") }
@@ -294,12 +294,12 @@ func checkStorage() throws {
         grab("b", at: 122)
         check(names == "c a b", "and then the next one of it: \(names)")
         grab("p1", "p2", "p3", at: 140)
-        grab("p1", "p2", "p3", "p4", new: ["p4"], at: 160)
-        check(names == "p4", "of a page from before, what is new: \(names)")
-        grab("p1", "p2", "p3", "p4", new: [], at: 180)
-        check(names == "p1 p2 p3 p4", "or all of it when nothing is: \(names)")
-        grab("p1", "p2", "p3", "p4", "p5", new: ["p5"], at: 181)
-        check(names == "p1 p2 p3 p4 p5", "and what comes a moment later is added: \(names)")
+        grab("p1", "p2", "p3", "p4", picked: ["p2", "p4"], at: 160)
+        check(names == "p2 p4", "of a page from before, those that were picked now: \(names)")
+        grab("p1", "p2", "p3", "p4", "p5", picked: ["p5"], at: 161)
+        check(names == "p2 p4 p5", "and what comes a moment later is added: \(names)")
+        grab("p1", "p2", "p3", "p4", "p5", picked: [], at: 180)
+        check(names.isEmpty, "and nothing when none of them came: \(names)")
         // History from before there was such a thing.
         try Data(#"[{"id":"1","date":"2026-12-29T10:01:00Z","files":["/y/x"]},{"id":"2","date":"2026-12-29T10:00:00Z","files":["/y/w"]}]"#.utf8).write(to: file)
         haul = History(file: file)

@@ -720,7 +720,7 @@ class Actions: NSObject {
              !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved)
         if ok {
             History.shared.record(files: files,
-                                  new: answer["new"] as? [String],
+                                  picked: answer["picked"] as? [String],
                                   page: page,
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
                                   account: answer["account"] as? String,
