@@ -625,6 +625,10 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "")
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "data:," })[0], "")
     assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
+    // Google's museums show a picture in square pieces. save.py finds all of it by the page, which also names it.
+    const work = "https://artsandculture.google.com/asset/a/EQEK8tVXdwAFpw"
+    assert.equal(run(work, "<img id=x src='blob:https://artsandculture.google.com/1-2'>", "#x"), work + "#grabbit-from=" + encodeURIComponent(work) + "&grabbit-picture")
+    assert.deepEqual(wholePage(work, "<img src='blob:https://artsandculture.google.com/1-2' width=300 height=300>").links, [])
     // A link to the file itself wins, and the preview has nothing to add.
     assert.equal(look(`<a href="/whole.jpg">${blob}</a>`)[0], "https://chat.example/whole.jpg" + from)
 })

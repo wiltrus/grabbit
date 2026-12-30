@@ -643,6 +643,8 @@ const pick = asked => {
         }
 
         function ownImage(img) {
+            // Google's museums show a picture as square pieces. save.py finds all of it by the page.
+            if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
@@ -1637,7 +1639,7 @@ const pick = asked => {
             const fileOf = link => isFile(link, PICTURE_FILE) && bareName(link).length > 7 ? link.split("?")[0] : link
             let { length = 0 } = shelf
             const add = (link, picture, element, tile = element, size) => {
-                if (!link.startsWith("https:") || all.size >= MOST_PICTURES) return
+                if (!link.startsWith("https:") || isPage(link) || all.size >= MOST_PICTURES) return
                 const bare = link.split("#")[0], own = (picture?.startsWith("https:") ? picture : link).split("#")[0]
                 if (shown.has(own) || shown.has(bare)) return
                 // It was given before the page had put in the large one. A list can also use an element again for the next picture.

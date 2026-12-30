@@ -1022,7 +1022,10 @@ class PicturePages(unittest.TestCase):
             return 0, deadline, ""
 
         for link, right in (("https://work.example.com/files/photo.jpg", False), ("https://work.example.com/files/film.mp4", False),
-                            ("https://work.example.com/files/logo.jpg", True), ("https://work.example.com/pictures/7", True)):
+                            ("https://work.example.com/files/logo.jpg", True), ("https://work.example.com/pictures/7", True),
+                            # What was pointed at is a picture on another page, and then one in pieces, for which capture.js gives the page itself.
+                            ("https://work.example.com/7#grabbit-from=https%3A%2F%2Fwork.example.com%2F&grabbit-picture", False),
+                            ("https://work.example.com/7#grabbit-from=https%3A%2F%2Fwork.example.com%2F7&grabbit-picture", True)):
             asked.clear()
             with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                     mock.patch.object(save, "run_download", run), \

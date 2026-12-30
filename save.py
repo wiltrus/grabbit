@@ -494,7 +494,7 @@ def generic(url, content_type=None):
         "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown,
-        "shows": shows,
+        "shows": shows and link != page,  # capture.js gives the page itself for a picture in pieces. The page names all of it.
         "referer": page,
         "about": said_in(url.partition(FROM_PAGE)[2]),
         "streams": streams,
