@@ -400,7 +400,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         shortcutButton.setAccessibilityLabel("Press the new keys")
         shortcutNote.stringValue = "Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels."
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.recording else { return event }
+            // Also hears what is pressed in Grabbit's other windows.
+            guard let self, self.recording, event.window === self.window else { return event }
             if event.keyCode == UInt16(kVK_Escape) { self.refresh(); return nil }
             if let shortcut = Self.shortcut(from: event) {
                 self.apply(shortcut)

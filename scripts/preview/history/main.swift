@@ -450,6 +450,17 @@ check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: setting
 check(spoken("Press Keys…") == "Press the new keys", "and VoiceOver says so")
 shortcutButton?.performClick(nil)
 check(shows("Click the keys to change them.", in: settings.window!.contentView), "another click cancels")
+do {
+    // While it waits, someone can go to another of Grabbit's windows and close it with ⌘W. Without the last monitor, it would beep.
+    var passed = false
+    shortcutButton?.performClick(nil)
+    let last = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { _ in passed = true; return nil }!
+    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: empty.window!.windowNumber, context: nil,
+                                     characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: UInt16(kVK_ANSI_W))!)
+    check(passed && Config.shared.shortcut == .standard, "keys pressed in another window meanwhile are for that one")
+    shortcutButton?.performClick(nil)
+    NSEvent.removeMonitor(last)
+}
 // With Control held, a key can arrive as a control character. ⇧ makes another character of it.
 func label(_ characters: String, _ flags: NSEvent.ModifierFlags) -> String? {
     NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
