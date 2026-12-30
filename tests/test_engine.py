@@ -1411,6 +1411,34 @@ class SortedIntoFolders(unittest.TestCase):
         self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Grabs")
         self.assertEqual(save.places(), [self.root])
 
+    def test_a_post_in_two_projects(self):
+        """The films of both go in the same folder. The pictures of the post are only in the first one."""
+        own, other = self.top / "Films", self.top / "Other"
+        own.mkdir(), other.mkdir()
+        self.config["sortFolders"] = {"videos": str(own)}
+        names = "1.jpg", "2.mp4", "3.jpg"
+        self.grab(*names)
+        with mock.patch.object(save, "ROOT", other):
+            out = self.grab(*names)
+            self.assertEqual((out["message"], len(out["files"])), ("Saved 3 from Instagram to Other/Pictures and Films", 3))
+            self.assertEqual(self.tree(other), [self.named("Pictures/", 1, "jpg"), self.named("Pictures/", 3, "jpg")])
+            self.assertEqual(self.grab(*names)["message"], "Already in Other/Pictures and Films")
+        self.assertEqual(self.tree(own), [self.named("", 2, "mp4")])  # Not twice.
+        self.assertEqual(self.grab(*names)["message"], "Already in Grabs/Pictures and Films")
+        # When only some of it comes the second time.
+        self.grab(*names, key="part")
+        with mock.patch.object(save, "ROOT", other):
+            some = self.grab(*names[:2], count=3, code=4, key="part")
+            self.assertEqual((some["message"][:13], some["reason"], len(some["files"])), ("Saved 2 of 3 ", "partial", 2))
+            self.assertEqual(len(self.grab(*names, count=3, key="part")["files"]), 3)
+            self.assertEqual(self.tree(other / "Pictures")[2:], [self.named("", 1, "jpg", "part"), self.named("", 3, "jpg", "part")])
+        self.assertEqual(self.grab(*names, key="part")["message"], "Already in Grabs/Pictures and Films")
+        self.assertEqual(self.tree(own), [self.named("", 2, "mp4"), self.named("", 2, "mp4", "part")])
+        # What someone has thrown away doesn't come back in the same one.
+        self.grab(*names, key="gone")
+        shutil.rmtree(self.root / "Pictures")
+        self.assertEqual(self.grab(*names, key="gone")["message"], "Already in Films")
+
     def test_a_link_to_a_full_drive(self):
         disk = self.disk(kind="ExFAT")
         (self.root / "Videos").symlink_to(disk)

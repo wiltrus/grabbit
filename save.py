@@ -1713,6 +1713,15 @@ def copy_notes(path, target):
     ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(target), None, ctypes.c_uint32(4))  # COPYFILE_XATTR
 
 
+# A file in a folder someone chose for its kind, when the rest of its post is in the save folder, has this one: which
+# save folder that was, not by name, and the fingerprint it had when it came. Another project has a save folder of its own.
+REST = "no.wiltrus.grabbit.rest"
+
+
+def this_folder():
+    return hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
+
+
 # And a film in pieces this one: which list of pieces it came from.
 STREAM = "no.wiltrus.grabbit.stream"
 
@@ -4429,6 +4438,12 @@ def download(post):
     existing, converted, still = convert_waiting(existing, config)
     notes = {p: note(p, "-p") for p in existing}
     alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
+    inside = [p for p in existing if ROOT in p.parents]
+    if not inside or any(notes[p] for p in inside):  # The rest is in the save folder of another project, or didn't all come.
+        for p in (p for p in existing if p not in inside):
+            where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
+            if came and (inside or where != this_folder()):
+                notes[p], alone[p] = notes[p] or came, alone[p] or "-"
 
     def already(files):
         if set(files) & set(converted):
@@ -4723,6 +4738,11 @@ def download(post):
                             if not os.path.lexists(dest) and publish(p, dest, source) is not False:
                                 break
                         saved.append(dest)
+                    every = {**notes, **dict(zip(saved, map(prints.get, files)))}
+                    if any(ROOT in p.parents for p in every):
+                        for p, came in every.items():
+                            if came and ROOT not in p.parents:
+                                note(p, "-w", f"{this_folder()} {came}", name=REST)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
                     if not partial and not picked:
                         for p, noted in notes.items():
