@@ -3041,6 +3041,13 @@ class WhatCame(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(self.grab(tmp, {"00001.mp4": b"\0\0\0\x20ftypXAVC\0\0\2\0" + bytes(200)})["ok"])
 
+    def test_a_sound_of_another_kind(self):
+        """Someone who points at a song knows that there is no picture. It's a kind of sound that Grabbit can't save."""
+        song = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+        for link, reason in (("https://example.com/a.mp3", "filetype"), ("https://example.com/page", "sound")):
+            with self.subTest(link), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.grab(tmp, {"00001.mid": song}, link=link)["reason"], reason)
+
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
         with tempfile.TemporaryDirectory() as tmp:

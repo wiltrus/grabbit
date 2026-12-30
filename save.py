@@ -4916,7 +4916,7 @@ def download(post):
                 files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others if mime_type(p) in OLD_FILMS
                          or p.suffix == ".unknown_video" and EXTENSIONS.get(mime_type(p)) in wanted]
             if sub == "v" and not code and not files:
-                sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
+                sound = post.get("kind") != "audio" and all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
                 errors.append("Unsupported URL" if not others else "Found only sound" if sound
                               else "Found another kind of file")
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
