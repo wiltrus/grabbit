@@ -301,17 +301,20 @@ async function withWindow(tab, list, endings) {
         ["the page is loaded again", () => browser.go(tab, at("shop", "/forever")), 0, false],
         ["the page makes itself into another one", () => browser.run(tab, "history.pushState(null, '', '/elsewhere')"), 1, false],
         ["another page is opened there", () => browser.go(tab, at("shop", "/other")), 0, false],
+        ["the extension is loaded again", () => browser.renew(), 0, false],
     ]) {
-        if (!browser.wheel && what === "someone scrolls the page") continue
+        if (!browser.wheel && what === "someone scrolls the page" || (aside || !browser.renew) && /extension/.test(what)) continue
         await looks()
         const after = await act(), since = Date.now()
         now = await until(now => !now.looking, 25000)
         const took = Date.now() - since
         check(!now.looking && /^Found \d+ more$/.test(now.told) && kept(now) && (now.look === "Look for More") === goesOn && took < (goesOn ? 20000 : 4000), what + ": it ends, and nothing that was picked is lost", shows(now) + ` after ${took} ms`)
         if (typeof after === "function") await after()
+        await sleep(300)
         const place = await browser.run(tab, "scrollY")
         check((place > 0) === Boolean(back), what + ": the page is where it should be", place)
         await ask("shut")
+        if (/extension/.test(what)) await sleep(1500)
     }
 
     // With nothing found on the way, it has to say why, and not that this was all.
@@ -331,6 +334,15 @@ async function withWindow(tab, list, endings) {
     now = await until(now => !now.looking, 9000)
     check(!now.look && now.told === "The page isn’t open any more", "a page that was left before that", shows(now))
     await ask("shut")
+
+    // The browser quits.
+    await looks()
+    const since = Date.now()
+    await browser.quit()
+    now = await until(now => !now.looking, 25000)
+    check(!now.look && /^Found/.test(now.told) && kept(now) && Date.now() - since < 4000, "the browser quits", shows(now) + ` after ${Date.now() - since} ms`)
+    now = await ask("save")
+    check(now.answer?.length === 2, "and what was picked can still be saved", now.answer)
     }
 }
 

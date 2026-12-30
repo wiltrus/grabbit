@@ -7,6 +7,8 @@ final class PageSource: ShelfSource {
     private let say: (_ what: String, _ entries: [String]) -> Void
     /// How many seconds the browser may be quiet when something was asked for. Those the Mac sleeps don't count.
     private let patience: Double
+    /// Whether whoever passes it on is there. It quits with the browser, and nobody says so.
+    fileprivate var isThere: () -> Bool = { true }
     private var known: Set<String>, waiting: [String: [(String, CGImage?) -> Void]] = [:]
     private var found: (([ShelfPicture]) -> Void)?, done: ((ShelfEnd) -> Void)?
     private var closed = false, watching = false, quiet = 0.0
@@ -66,7 +68,7 @@ final class PageSource: ShelfSource {
             self.watching = false
             guard self.waits else { return }
             self.quiet += pause
-            if self.quiet > self.patience { self.gone() } else { self.watch() }
+            if self.quiet > self.patience || !self.isThere() { self.gone() } else { self.watch() }
         }
     }
 
@@ -142,6 +144,7 @@ extension BrowserBridge {
             post("askShelf", ["id": id, "host": host, "what": what, "links": entries])
             if what == "leave", let heard = token { center.removeObserver(heard); token = nil }
         }
+        source.isThere = { pid_t(exactly: host).map { kill($0, 0) == 0 } ?? false }
         token = listen("shelf") { [weak source] info in
             guard info["id"] as? String == id, info["host"] as? Int == host, let text = written(in: info) else { return }
             source?.hear(Data(text.utf8))
