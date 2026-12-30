@@ -552,6 +552,20 @@ sack.add([ten[0]])
 Config.shared.sack = false
 check(done(answer([ten[1]])).told, "also when it was turned off while it's out")
 Config.shared.sack = true
+// A page that was saved from earlier today. The history has all of it.
+fresh()
+_ = done(answer(Array(ten.prefix(6)), "Saved 6 pictures"), "page")
+fresh()
+_ = done(answer(Array(ten.prefix(8)), "Saved 2 more pictures"), "page")
+check(sack.files == [ten[6], ten[7]], "with more pictures from the same page, only the new ones are in the sack: \(sack.files.count)")
+check(History.shared.grabs.first?.files.count == 8, "and all of them in the history")
+fresh()
+_ = done(answer(Array(ten.prefix(8)), "Already in Grabbit"), "page")
+check(sack.files.count == 8, "with nothing new, it has them all")
+fresh()
+_ = done(answer(Array(ten.prefix(8)), "Saved 8 from Instagram"))
+check(sack.files.count == 8, "and a post always comes whole")
+
 // VoiceOver.
 fresh()
 sack.add(Array(ten.prefix(3)))
