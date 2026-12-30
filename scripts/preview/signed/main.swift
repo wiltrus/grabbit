@@ -185,6 +185,11 @@ for mine in [false, true] {
     wait(0.4)
     check(got == "data:image/png;base64,AA", "and hands it over")
 }
+// The extension goes on with a new helper if the one it had has stopped, and still knows what it found.
+asked = []
+BrowserBridge.file(["https://example.com/2.jpg"], grab: "p@99999999") { _ in }
+wait(0.4)
+check(asked.contains { $0["type"] as? String == "file" && $0["grab"] as? String == "p" }, "a helper that has stopped is replaced by the one that is there")
 // Save All Pictures with two profiles open. The one behind says at once that it isn't in front, and the other can have a long
 // page to go through. Nothing is wrong with its window, and it gets the time it needs.
 for (what, both, right) in [("a slow page isn't called a private window when another profile is open", false, "page"), ("but it is when none of them has it in front", true, "hidden")] {

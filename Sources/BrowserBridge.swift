@@ -349,8 +349,11 @@ enum BrowserBridge {
             guard note.userInfo?["id"] as? String == id else { return }
             finish(link(in: note.userInfo ?? [:]).flatMap { $0.hasPrefix(itself) ? $0 : nil })
         }
-        // Only the one that found it. Another profile may have found something else, and would say no at once.
-        post("askFile", ["id": id, "grab": from.first ?? "", "host": from.last.flatMap { Int($0) } ?? 0, "links": links])
+        // Only the one that found it. Another profile may have found something else, and would say no at once. If it has
+        // stopped since, the browser has started a new one that nobody here knows, so then all are asked.
+        var host = from.last.flatMap { Int32($0) } ?? 0
+        if kill(host, 0) != 0, errno == ESRCH { host = 0 }
+        post("askFile", ["id": id, "grab": from.first ?? "", "host": Int(host), "links": links])
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { finish(nil) }
     }
 
