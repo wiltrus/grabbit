@@ -289,6 +289,19 @@ class Progress(unittest.TestCase):
                     child.kill()
                     child.wait()
 
+    def test_cancel_twice(self):
+        """Someone who quits after Cancel, or presses it again. That stopped the clean-up, and a hidden folder was left."""
+        previous = signal.signal(signal.SIGTERM, save.stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        for held in False, True:  # The first one can come while something is finished first.
+            done = []
+            signal.signal(signal.SIGTERM, save.stop)
+            with self.subTest(held=held), self.assertRaises(save.Stopped), contextlib.ExitStack() as after:
+                after.callback(lambda: (signal.raise_signal(signal.SIGTERM), done.append("cleaned up")))
+                with save.defer_stop() if held else contextlib.nullcontext():
+                    signal.raise_signal(signal.SIGTERM)
+            self.assertEqual(done, ["cleaned up"])
+
     def test_cancel_just_as_the_download_ends(self):
         # macOS then says that Grabbit isn't allowed to stop it. That came instead of the cancel, and the next tool was started.
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(save.Stopped):

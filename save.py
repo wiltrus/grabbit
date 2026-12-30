@@ -1939,7 +1939,7 @@ def defer_stop(committing=False):
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN if committing else stop)
     if pending and not committing:
-        raise Stopped()
+        stop()
 
 
 @contextmanager
@@ -5583,9 +5583,11 @@ class Stopped(BaseException):
     that carries on after an error (reading cookies, yt-dlp's own code) carries on after this."""
 
 
-def stop(signum, frame):
+def stop(signum=None, frame=None):
     # Python would otherwise die on the spot, leaving yt-dlp and ffmpeg running in their own
     # process groups and the temporary folder in the save folder. Raising runs the clean-up.
+    # Cancel can come again meanwhile, also when Grabbit quits. That must not stop the clean-up.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise Stopped()
 
 
