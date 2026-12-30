@@ -1517,6 +1517,23 @@ class SortedIntoFolders(Drives, unittest.TestCase):
         shutil.rmtree(self.root / "Pictures")
         self.assertEqual(self.grab(*names, key="gone")["message"], "Already in Films")
 
+    def test_a_post_in_two_projects_when_the_films_go_in_the_first_one(self):
+        """The folder for them can be in a save folder, or be one. The pictures never came to the second project."""
+        names = "1.jpg", "2.mp4", "3.jpg"
+        for own in self.root / "Films", self.root:
+            with self.subTest(own.name):
+                own.mkdir(exist_ok=True)
+                other = self.top / f"Other {own.name}"
+                other.mkdir()
+                self.config["sortFolders"] = {"videos": str(own)}
+                self.grab(*names, key=own.name)
+                with mock.patch.object(save, "ROOT", other):
+                    out = self.grab(*names, key=own.name)
+                    self.assertEqual((out["message"], len(out["files"])), (f"Saved 3 from Instagram to {other.name}/Pictures and {own.name}", 3))
+                    self.assertEqual(self.grab(*names, key=own.name)["message"], f"Already in {other.name}/Pictures and {own.name}")
+                self.assertEqual(self.grab(*names, key=own.name)["message"], "Already in Grabs")
+                self.assertEqual(self.tree(own).count(self.named("", 2, "mp4", own.name)), 1)
+
     def test_a_link_to_a_full_drive(self):
         disk = self.disk(kind="ExFAT")
         (self.root / "Videos").symlink_to(disk)

@@ -140,15 +140,19 @@ def chosen_folders():
     return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path))} if isinstance(own, dict) else {}
 
 
+def own_folders():
+    """All the folders someone chose for a kind, now and before. They can be shared with other save folders."""
+    before = load_config().get("sortedBefore")
+    return [*chosen_folders().values(), *filter(None, map(as_folder, before if isinstance(before, list) else []))]
+
+
 def places():
     """Every folder a file can be in from before, also when it's sorted another way now, or not any more. Each of them
     once: a link, or small letters for large ones, can lead to one that is there already."""
     config, found = load_config(), {}
-    before = config.get("sortedBefore")  # The app writes it the first time someone sorts.
-    if config.get("sort") is not True and not isinstance(before, list):
+    if config.get("sort") is not True and not isinstance(config.get("sortedBefore"), list):  # The app writes it the first time someone sorts.
         return [ROOT]
-    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values(),
-                   *filter(None, map(as_folder, before if isinstance(before, list) else []))]:
+    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *own_folders()]:
         with contextlib.suppress(OSError):  # Not there now, or in one that is locked.
             if folder.is_dir():
                 at = folder.stat()
@@ -4444,7 +4448,8 @@ def download(post):
     notes = {p: note(p, "-p") for p in existing}
     alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
     placed = {number_of(p): p for p in existing if alone[p]}  # Only these are known to have the number they have in the post.
-    inside = [p for p in existing if ROOT in p.parents]
+    own = set(map(os.path.realpath, own_folders()))  # Another project can have its files there too, also when that is in this save folder.
+    inside = [p for p in existing if os.path.realpath(p.parent) not in own]
     if not inside or any(notes[p] for p in inside):  # The rest is in the save folder of another project, or didn't all come.
         for p in (p for p in existing if p not in inside):
             where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
@@ -4749,10 +4754,11 @@ def download(post):
                                 at, folder, number = p, close_by(p), number - 1  # The drive has been taken out.
                         saved.append(dest)
                     every = {**notes, **dict(zip(saved, map(prints.get, files)))}
-                    if any(ROOT in p.parents for p in every):
-                        for p, came in every.items():
-                            if came and came != WHOLE and ROOT not in p.parents:
-                                note(p, "-w", f"{this_folder()} {came}", name=REST)
+                    shared = [p for p in every if os.path.realpath(p.parent) in own]
+                    if len(shared) < len(every):
+                        for p in shared:
+                            if every[p] and every[p] != WHOLE:
+                                note(p, "-w", f"{this_folder()} {every[p]}", name=REST)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
                     if not partial and not picked and any(notes.values()):
                         for p in [*existing, *saved]:
