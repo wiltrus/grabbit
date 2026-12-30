@@ -517,6 +517,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// "2026-12-21_@natgeo_Instagram_C0ffee_01.jpg"
     private func showNamingExample() {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")  // As the file gets it, also where this is the year 2569.
         formatter.dateFormat = "yyyy-MM-dd"
         let date = formatter.string(from: Date())
         switch Config.shared.naming {
