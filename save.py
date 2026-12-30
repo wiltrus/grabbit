@@ -5154,9 +5154,10 @@ def page_folder(page, title, host, home):
     raise OSError("too many folders")
 
 
-def save_page(data):
+def save_page(data, drive=None):
     """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
-    main() gets here by the mode "page" alone, never by a link."""
+    main() gets here by the mode "page" alone, never by a link. drive: where they go, when that is another drive than
+    the save folder is on. It's an error when there isn't room for them all there."""
     global furthest
     furthest = -1
     try:
@@ -5174,7 +5175,11 @@ def save_page(data):
     referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
     sweep()
     SUPPORT.mkdir(parents=True, exist_ok=True)
-    home = place_for("pictures")
+    home = drive or place_for("pictures")
+    if not drive and home.stat().st_dev != ROOT.stat().st_dev:
+        with contextlib.suppress(OSError):  # Full, or taken out on the way. Then they go in the save folder.
+            return save_page(data, home)
+        home = in_save_folder("pictures")
     with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
         arrived, errors = {}, []
@@ -5197,6 +5202,8 @@ def save_page(data):
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
         missed = len(pictures) - len(arrived)
+        if drive and missed and explain(errors, [])[0] == "full":
+            raise OSError("no room there")
         small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
         with defer_stop():
             dest, made, before = page_folder(page, title, host, home)

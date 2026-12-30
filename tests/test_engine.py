@@ -3855,6 +3855,26 @@ class WholePage(Drives, unittest.TestCase):
             self.assertEqual((more["message"], len(more["files"])), (f"Saved 1 more picture from example.com to Grabs/Pictures/{name}", 3))
             self.assertEqual(self.grab(*links)["message"], f"Already in disk/{name} and Grabs/Pictures/{name}.")
 
+    def test_there_is_no_room_where_pictures_go(self):
+        """It stopped there, and said to choose another folder under Save To. That is not where they go."""
+        links = [f"https://a.example.com/{n}.png" for n in range(3)]
+        self.files = {link: self.picture(link.encode()) for link in links}
+        disk, fetch = self.disk(kind="HFS+"), save.fetch_pictures
+        def full(links, referer, tmp, *more):
+            came, said = fetch(links, referer, tmp, *more)
+            if disk not in Path(tmp).parents:
+                return came, said
+            if full.at == "once":
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return came[:1], save.NOT_WRITTEN
+        for full.at in "once", "on the way":
+            title = full.at.title()
+            with self.subTest(title), mock.patch.object(save, "fetch_pictures", full), \
+                    mock.patch.object(save, "load_config", lambda: {"sort": True, "sortFolders": {"pictures": str(disk)}}):
+                out = self.grab(*links, page=f"https://www.example.com/{title}", title=title)
+                self.assertEqual(out["message"], f"Saved 3 pictures from example.com to Grabs/Pictures/{save.day()}_example.com_{title.replace(' ', '_')}")
+                self.assertEqual([p.name for p in disk.iterdir() if re.match(r"\.grabbit|2", p.name)], [])
+
     def test_the_advice_is_for_a_page_and_not_for_a_post(self):
         links = [f"https://a.example.com/{n}.png" for n in range(3)]
         for came, code, reason, said in ((0, 418, "failed", "Could not download the pictures. Try one at a time."),
