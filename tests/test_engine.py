@@ -1,6 +1,7 @@
 """File names, duplicates, progress and the result fields the app keeps in its history.
 Run with: python3 -m unittest discover -s tests"""
 import ast
+import base64
 import contextlib
 import errno
 import gzip
@@ -2915,6 +2916,29 @@ for player in eval(sys.argv[1]):
                              {**{f"{i:02}.avif": f"{i:02}.jpg" for i in range(19) if i != 8}, "03.webp": "03.webp.jpg"})
             self.assertEqual({save.mime_type(q) for q in made.values()}, {"image/jpeg"})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), sorted(["source.png", *(p.name for p in [*pictures, *made.values()])]))
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_every_picture_a_browser_shows_is_one(self):
+        """Browsers show BMP and ICO too, and some of them JPEG XL. Grabbit said that there was nothing there."""
+        xl = base64.b64decode("/woIELASCAgQAFwASxLFgkWAHL0xqnCBCV0qDp901Te/5QM=")
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "source.png")
+            source.write_bytes(drawing(64, 64))
+            for kind in ("bmp", "ico"):
+                subprocess.run(["/usr/bin/sips", "-s", "format", kind, str(source), "--out", str(Path(folder, "a." + kind))], capture_output=True)
+            for kind, data in (("bmp", Path(folder, "a.bmp").read_bytes()), ("ico", Path(folder, "a.ico").read_bytes()), ("jxl", xl)):
+                with self.subTest(kind), tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), \
+                        mock.patch.object(save, "load_config", AS_IT_CAME):
+                    answer = save.save_handed(f"data:image/{kind};base64," + base64.b64encode(data).decode() + "#grabbit-from=https%3A%2F%2Fexample.com%2F")
+                    self.assertTrue(answer["ok"], answer["message"])
+                    saved = Path(answer["files"][0])
+                    self.assertEqual((saved.suffix, saved.read_bytes()), ("." + kind, data))
+                    self.assertEqual(save.kind_of(saved), "pictures")
+                    self.assertEqual(save.generic(f"https://example.com/a.{kind}")["kind"], "image")
+            # Few programs open JPEG XL, so with "Common formats" it's a JPEG or a PNG, like WebP.
+            (picture := Path(folder, "b.jxl")).write_bytes(xl)
+            if save.picture_sizes([picture]):  # From macOS 14.
+                self.assertIn(save.everyday_pictures([picture])[picture].suffix, (".jpg", ".png"))
 
     @unittest.skipUnless(Path("/usr/bin/xattr").exists(), "needs macOS")
     def test_what_is_written_about_a_file_can_be_read_again(self):

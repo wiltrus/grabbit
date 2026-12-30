@@ -66,7 +66,7 @@ os.environ["PATH"] = ":".join([*paths, "/usr/bin", "/bin"])
 # so they are saved as an mp4.
 OLD_FILMS = {"video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/x-ms-asf": ".wmv", "video/mpeg": ".mpg",
              "video/x-flv": ".flv", "video/3gpp": ".3gp", "application/vnd.rn-realmedia": ".rm"}
-MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg",
+MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl",
          ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
 SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
@@ -329,7 +329,7 @@ def on_tumblr(url):
 
 # ---------------------------------------------------------------- any other site
 
-GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
+GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl"}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
@@ -360,6 +360,7 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "image/avif": ".avif", "video/mp4": ".mp4", "video/quicktime": ".mov",
               "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv",
               "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
+              "image/bmp": ".bmp", "image/x-ms-bmp": ".bmp", "image/vnd.microsoft.icon": ".ico", "image/x-icon": ".ico", "image/jxl": ".jxl",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
               "audio/ogg": ".ogg", **OLD_FILMS}
@@ -2766,7 +2767,7 @@ def write_in(files):
 
 
 # WebP and AVIF are what sites send browsers, to save time. Many programs can't open them, Premiere among them.
-WEB_PICTURES = (".webp", ".avif")
+WEB_PICTURES = (".webp", ".avif", ".jxl")
 
 
 def see_through(path):
@@ -2793,7 +2794,7 @@ def lossless(path):
 
 
 def everyday_pictures(paths):
-    """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
+    """JPEG or PNG copies of those that are WebP, AVIF or JPEG XL: {path: the copy}. PNG for what can be seen through, and for
     what came without loss. An animation stays as it is."""
     paths, copies = [p for p in paths if p.suffix.lower() in WEB_PICTURES and not moves(p)], {}
     # So does one that is huge. A small file can be made to take many gigabytes to open, and there are eight at a time.
