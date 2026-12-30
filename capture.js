@@ -229,6 +229,8 @@ const pick = asked => {
             if (!href) return ""  // new URL(undefined) would make a link to "/undefined".
             let u
             try { u = new URL(href, address) } catch (e) { return "" }
+            // On a secure page the browser gets such pictures over https too. Old blogs are full of them.
+            if (/^https:/.test(address) && !u.port) u.href = u.href.replace(/^http:/, "https:")
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
             u.hash = ""
             return (u.hostname === "format.creatorcdn.com" && !task?.live ? largestOnFormat(u.href) : u.href) + from

@@ -114,6 +114,18 @@ test("Any site: a picture in a link named like a file goes along, in case the li
     assert.equal(run(PAGE, `<a href="/a.jpg"><img id=x src="/a.jpg"></a>`, "#x"), "https://example.com/a.jpg" + FROM)
 })
 
+test("Any site: an address with http on a secure page, where the browser uses https", () => {
+    const html = `<a href="http://example.com/full.jpg"><img id=x src="/small.jpg"></a>
+        <div id=y style="background-image: url(http://example.com/hero.jpg)"></div><video id=z src="http://example.com/film.mp4"></video>
+        <img id=v src="http://example.com:8080/other.jpg">`
+    assert.equal(run(PAGE, html, "#x"), "https://example.com/full.jpg" + FROM + "&grabbit-image=" + encodeURIComponent("https://example.com/small.jpg"))
+    assert.equal(run(PAGE, html, "#y"), "https://example.com/hero.jpg" + FROM)
+    assert.equal(run(PAGE, html, "#z"), "https://example.com/film.mp4" + FROM)
+    // Another port has no https to go to, and a page without it says nothing about the picture.
+    assert.equal(run(PAGE, html, "#v"), "")
+    assert.equal(run(PAGE.replace("https", "http"), html, "#y"), "")
+})
+
 test("Any site: a <picture> with sources, a lazy picture, and icons", () => {
     const picture = `<picture><source type="image/avif" srcset="/big.avif 2000w, /small.avif 400w">
         <img id=x src="/fallback.jpg"></picture>`
@@ -154,7 +166,7 @@ test("Any site: the other files of a video go along, so the best can be chosen",
     const file = (...names) => names.map(name => "&grabbit-file=" + encodeURIComponent("https://example.com/" + name)).join("")
     const html = `<video id=x data-src="/v-big.mp4"><source src="/v.webm"><source src="/v.mp4"><source data-src="/v.mp4"><source src="/v.m3u8">
         <source src="http://example.com/old.mp4"></video>`
-    assert.equal(run(PAGE, html, "#x"), "https://example.com/v.webm" + FROM + file("v-big.mp4", "v.mp4"))
+    assert.equal(run(PAGE, html, "#x"), "https://example.com/v.webm" + FROM + file("v-big.mp4", "v.mp4", "old.mp4"))
     // One that only has its address in a data attribute until it is needed.
     assert.equal(run(PAGE, `<video id=x><source data-src="/later.mp4"></video>`, "#x"), "https://example.com/later.mp4" + FROM)
     // Never more than a few.
@@ -1174,7 +1186,7 @@ test("The whole page: every picture once, at its largest, without icons, videos 
     const { title, links } = wholePage("https://example.com/birds", GALLERY)
     assert.equal(title, "Birds")
     assert.deepEqual([...links], ["a-2000.jpg", "full/b.jpg#https://example.com/thumb/b.jpg", "c.webp", "lazy.jpg",
-        "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p))
+        "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p).concat("https://insecure.com/x.jpg"))
 })
 
 const GOOGLE = `<script>x=[1,[0,"aB_1-x",["https://encrypted-tbn0.gstatic.com/images?q\\u003dtbn:A\\u0026s",168,300],["https://a.example/one.jpg?w\\u003d9",1080,1920],null]]</script>
