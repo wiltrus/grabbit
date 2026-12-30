@@ -1802,6 +1802,8 @@ FAILURES = [
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
     ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host|"
                 r"failed to connect to", UNREACHABLE),
+    # What Vimeo's says about that has the word "cookies" in it.
+    ("refused", r"blocked due to its TLS fingerprint", TURNED_AWAY + NEWER_TOOLS),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),

@@ -102,6 +102,8 @@ class Sites(unittest.TestCase):
             "curl: (18) transfer closed with 726674 bytes remaining to read": "network",
             "ERROR: [download] Got error: 443634 bytes read, 1069779 more expected. Giving up after 1 retries": "network",
             "[downloader.http][warning] ('Connection broken: IncompleteRead(5 bytes read)', IncompleteRead(5 bytes read))": "network",
+            "ERROR: [vimeo] 1: This request has been blocked due to its TLS fingerprint. Install a required impersonation dependency if possible, or else "
+            "if you are okay with compromising your security/cookies, try replacing \"https:\" with \"http:\" in the input URL.": "refused",
             # Offline. Vimeo then goes on to gallery-dl, which doesn't know the site.
             "Failed to resolve 'player.vimeo.com' ([Errno 8] nodename nor servname provided, or not known)\n"
             "[gallery-dl][error] Unsupported URL 'https://vimeo.com/1'": "network",
