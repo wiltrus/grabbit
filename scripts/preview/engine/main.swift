@@ -366,6 +366,7 @@ check(held.allSatisfy { $0.forSound == nil || $0.forSound != $0.withOneMore && $
 // And the one that copies. ⌘C stays what it is, and ⌃ is always there.
 let copies = (held + [Shortcut(keyCode: 8, modifiers: UInt32(controlKey | optionKey), label: "C")]).map { $0.forCopy?.display ?? "none" }
 check(copies == ["⌃⌥C", "⌃⇧⌘C", "⌃⌥⌘C", "⌃⌘C", "⌃⌥C", "⌃⌥C", "⌃⌘C", "⌃⌥⇧C", "⌃⌥⇧⌘C", "⌃⌥⇧⌘C"], "the shortcut that copies: \(copies)")
+check(Shortcut(keyCode: .max, modifiers: .max, label: "?").forCopy?.display == "⌃⌥⇧⌘C", "also with settings that make no sense")
 
 // S is what people are told to press, wherever it is on their keyboard.
 let places = ["US", "Norwegian", "French", "German", "Dvorak", "Colemak", "Turkish"].map { name -> Int in

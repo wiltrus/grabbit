@@ -45,7 +45,7 @@ struct Shortcut: Equatable {
     /// The one that copies the last run: the same keys with C, ⌃⌥C. ⌃ is always one of them, since ⌘C and ⌥⌘C are other
     /// apps'. With more keys when someone has chosen C for the first one.
     var forCopy: Shortcut? {
-        let c = Shortcut(keyCode: UInt32(Shortcut.key(for: "C") ?? kVK_ANSI_C), modifiers: modifiers | UInt32(controlKey), label: "C")
+        let c = Shortcut(keyCode: UInt32(Shortcut.key(for: "C") ?? kVK_ANSI_C), modifiers: modifiers & UInt32(optionKey | shiftKey | cmdKey) | UInt32(controlKey), label: "C")
         return (max(2, c.modifiers.nonzeroBitCount)...4).lazy.compactMap { c.held($0, [optionKey, cmdKey, shiftKey]) }
             .first { ![self, withOneMore, forSound].contains($0) }
     }

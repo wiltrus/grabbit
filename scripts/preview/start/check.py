@@ -33,7 +33,7 @@ def case(name, make=lambda c: None, **more):
 
 
 class Case:
-    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="123", kept=(), before="", deny="", says=(), warms=False):
+    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="1234", kept=(), before="", deny="", says=(), warms=False):
         self.name, self.make, self.welcome, self.asks, self.keys, self.kept = name, make, welcome, asks, keys, kept
         self.place = W / "cases" / (folder or name.replace(" ", "-").replace(".", "-"))
         self.home = Path(home) if home.startswith("/") else self.place / home
@@ -201,8 +201,8 @@ for name, text, welcome in [
     ("many folders", {**NOW, "recentFolders": [f"/tmp/{n}" for n in range(20000)]}, False),
 ]:
     case(f"settings {name}", lambda c, text=text: (settled(c), c.put("config.json", text)), welcome=welcome if name != "odd folder" else False, kept=["config.json"])
-for name, shortcut, keys in [("nothing", {"keyCode": 0, "modifiers": 0, "label": ""}, "123"), ("too large", {"keyCode": 2**40, "modifiers": -1, "label": "S"}, "123"),
-                             ("every bit", {"keyCode": 2**32 - 1, "modifiers": 2**32 - 1, "label": "😀" * 300}, "1"), ("fractions", {"keyCode": 1.5, "modifiers": 6144.5, "label": "S"}, "123")]:
+for name, shortcut, keys in [("nothing", {"keyCode": 0, "modifiers": 0, "label": ""}, "1234"), ("too large", {"keyCode": 2**40, "modifiers": -1, "label": "S"}, "1234"),
+                             ("every bit", {"keyCode": 2**32 - 1, "modifiers": 2**32 - 1, "label": "😀" * 300}, "14"), ("fractions", {"keyCode": 1.5, "modifiers": 6144.5, "label": "S"}, "1234")]:
     case(f"shortcut {name}", lambda c, shortcut=shortcut: c.put("config.json", {**NOW, "shortcut": shortcut}), keys=keys)
 case("settings nobody may read", lambda c: (settled(c), (c.support / "config.json").chmod(0)), welcome=True)
 case("settings is a folder", lambda c: (c.support / "config.json").mkdir(parents=True), welcome=True)
