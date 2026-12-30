@@ -52,8 +52,7 @@ function connect() {
 // Grabbit replaces the extension's folder when it is updated. When Chrome starts after that, it reads
 // the new manifest but goes on with the old code, which it keeps a copy of. Only a reload takes the
 // new code. Once per version, so it can never go round in circles.
-async function renew() {
-    const wanted = ext.runtime.getManifest().version
+async function renew(wanted = ext.runtime.getManifest().version) {
     if (wanted === GRABBIT_CODE) return
     try {
         const tried = await caches.open("grabbit"), mark = "https://grabbit.invalid/" + wanted
@@ -63,8 +62,11 @@ async function renew() {
     } catch {}
 }
 
+// Never more than one of these. Something else may have tried in the meantime.
+let nextTry = 0
 function retryLater() {
-    setTimeout(connect, retryDelay)
+    clearTimeout(nextTry)
+    nextTry = setTimeout(connect, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 60000)
 }
 
@@ -210,6 +212,8 @@ async function onHostMessage(message) {
     if (message.type === "hello") {
         state = { connected: true, error: "", app: message.version }
         retryDelay = 1000
+        // This slept while Grabbit was updated. It didn't hear that, and all of it is old.
+        if (message.version?.localeCompare(GRABBIT_CODE, "en", { numeric: true }) > 0) renew(message.version)
         return
     }
     // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.
@@ -244,7 +248,7 @@ async function onHostMessage(message) {
             // The app waits for 6 seconds.
             const link = await within(5000, (message.type === "moment" ? findMoment : findLink)(tab.id, tab.url || "", pulled, Boolean(message.alone)))
             if (link === null) reply.error = BUSY
-            else if (link) { reply.link = link; remember(message.id, link, reply.page) }
+            else if (link) { reply.link = link; remember(message.id, link, reply.page, tab.incognito) }
             else if (message.type === "grab") reply.seen = await within(400, sight(tab.id, pulled)).catch(() => "") || ""
         }
     } catch (e) {
@@ -266,12 +270,12 @@ function inBase64(bytes) {
 // fetches the one file the pointer was on, and hands it over: the first of the links that is a file.
 // Any program on the Mac can ask, so it's only for what was just found here, once, and only from the sites it is on.
 const answered = new Map()
-function remember(grab, link, page) {
+function remember(grab, link, page, hidden) {
     let text = link.startsWith("data:") ? "" : link
     // Each part by itself: a percent sign in the words about a picture can't be decoded twice.
     for (const part of link.split("&")) try { text += " " + decodeURIComponent(decodeURIComponent(part)) } catch {}
     const sites = [page, ...text.match(/https:\/\/[^\s"'<>&#/?]+/g) ?? []].map(siteOf).filter(Boolean)
-    answered.set(grab, { sites: new Set(sites), at: Date.now() })
+    answered.set(grab, { sites: new Set(sites), at: Date.now(), hidden })
     while (answered.size > 30) answered.delete(answered.keys().next().value)
 }
 // example.com for img.example.com, and example.co.uk for img.example.co.uk.
@@ -284,6 +288,8 @@ function siteOf(link) {
 }
 
 const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
+// What is fetched here goes with the login and the cache of the ordinary windows. For a private one it does without both.
+const HIDDEN = { credentials: "omit", cache: "no-store" }
 async function file({ id, grab, links }) {
     const found = answered.get(grab)
     if (!found) return  // Another profile or browser found it.
@@ -293,7 +299,7 @@ async function file({ id, grab, links }) {
     let link = ""
     for (const url of right) {
         try {
-            const answer = await fetch(url, { credentials: "include" })
+            const answer = await fetch(url, found.hidden ? HIDDEN : { credentials: "include" })
             const type = (answer.headers.get("content-type") || "").split(";")[0].trim().toLowerCase()
             // A page that asks for a login is a page, not a file.
             if (!answer.ok || !/^(?:(?:image|video|audio)\/|\w+\/octet-stream$)/.test(type) || answer.headers.get("content-length") > MOST) continue
@@ -542,7 +548,7 @@ async function heardShelf({ id, fetch: wanted, ...told }, tab) {
     const { link, src, loaded } = wanted
     let type = "", text = ""
     try {
-        const answer = grabbitMayFetch(src) && await fetch(src, { cache: "force-cache", redirect: "error", credentials: loaded ? "include" : "omit", signal: AbortSignal.timeout(8000) })
+        const answer = grabbitMayFetch(src) && await fetch(src, { cache: "force-cache", redirect: "error", credentials: loaded ? "include" : "omit", signal: AbortSignal.timeout(8000), ...(tab.incognito && HIDDEN) })
         if (answer?.ok && !(answer.headers.get("content-length") > MOST)) {
             const bytes = new Uint8Array(await answer.arrayBuffer())
             if (bytes.length < MOST) [type, text] = [answer.headers.get("content-type") || "", inBase64(bytes)]
@@ -552,6 +558,9 @@ async function heardShelf({ id, fetch: wanted, ...told }, tab) {
 }
 
 ext.runtime.onStartup.addListener(connect)
+// Someone who comes back from opening Grabbit doesn't have to wait for the next try. The browser may also have stopped
+// this, and then only something that happens wakes it up.
+ext.windows?.onFocusChanged?.addListener(connect)
 ext.runtime.onInstalled.addListener(() => { connect(); showAccess() })
 ext.permissions.onAdded?.addListener(showAccess)
 ext.permissions.onRemoved?.addListener(showAccess)

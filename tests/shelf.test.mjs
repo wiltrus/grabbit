@@ -261,7 +261,7 @@ function extension() {
         } })
     for (const file of [core, sites, background]) vm.runInContext(file, context)
     sent.length = 0
-    return { sent, ran, asked, state, ask: async message => { ran.length = 0; await ask(message); await sleep(5) }, tell: async (shelf, tab = 2) => { tell({ shelf }, { tab: { id: tab } }, () => {}); await sleep(5) }, change: async (tab, what) => { changed(tab, what, { id: tab }); await sleep(5) } }
+    return { sent, ran, asked, state, ask: async message => { ran.length = 0; await ask(message); await sleep(5) }, tell: async (shelf, tab = 2, incognito = false) => { tell({ shelf }, { tab: { id: tab, incognito } }, () => {}); await sleep(5) }, change: async (tab, what) => { changed(tab, what, { id: tab }); await sleep(5) } }
 }
 
 test("the extension: sizes and small copies go along, for that page and that window only", async () => {
@@ -291,6 +291,9 @@ test("the extension: the login goes only where the page has shown the picture fr
     await tell({ id: "a", fetch: { link: "three", src: "https://192.168.1.1/3.png", loaded: true } })
     assert.deepEqual(asked, [["https://b.example/1.png", "include", "error"], ["https://b.example/2.png", "omit", "error"]])
     assert.deepEqual(ran, [[2, "a", "one", "image/png", btoa("bytes")], [2, "a", "two", "image/png", btoa("bytes")], [2, "a", "three", "", ""]])
+    // The login here is not the one in a private window, and the site would learn who it is.
+    await tell({ id: "a", fetch: { link: "four", src: "https://b.example/4.png", loaded: true } }, 2, true)
+    assert.deepEqual(asked.at(-1), ["https://b.example/4.png", "omit", "error"])
 })
 
 test("the extension: when the page is gone, the window hears of it", async () => {

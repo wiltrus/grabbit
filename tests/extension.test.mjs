@@ -66,7 +66,7 @@ test("the Firefox build's scripts parse", () => {
 // A fake browser, just enough for background.js to start and say hello to grabbit-host.
 function fakeBrowser() {
     const listener = () => ({ addListener() {} })
-    const sent = [], reloads = [], hear = [], told = new Set()
+    const sent = [], reloads = [], hear = [], focus = [], told = new Set()
     const api = {
         runtime: {
             connectNative: () => ({
@@ -80,8 +80,9 @@ function fakeBrowser() {
         permissions: { contains: async () => true, onAdded: listener(), onRemoved: listener() },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         tabs: { onActivated: listener(), onUpdated: listener() },
+        windows: { onFocusChanged: { addListener: (f) => focus.push(f) } },
     }
-    return { api, sent, reloads, hear, told }
+    return { api, sent, reloads, hear, told, focus }
 }
 
 test("the extension reads itself again when the app asks", () => {
@@ -93,8 +94,23 @@ test("the extension reads itself again when the app asks", () => {
     assert.equal(chrome.reloads.length, 1)
 })
 
+test("someone who comes back to the browser doesn't wait for the next try", () => {
+    const chrome = fakeBrowser(), { connectNative } = chrome.api.runtime
+    chrome.api.runtime.connectNative = () => { throw new Error("Specified native messaging host not found.") }
+    const tries = new Set(), wait = (f) => { const one = { f }; tries.add(one); return one }
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout: (one) => tries.delete(one), setTimeout: wait, GRABBIT_CODE: "1", importScripts() {} })
+    assert.equal(chrome.sent.length, 0)
+    // Grabbit may be gone for good, and then this would never sleep again.
+    for (let n = 0; n < 5; n++) chrome.focus[0](n)
+    assert.equal(tries.size, 1)
+    chrome.api.runtime.connectNative = connectNative
+    chrome.focus[0](1)
+    chrome.focus[0](-1)
+    assert.deepEqual(chrome.sent.map((one) => one.type), ["hello"])
+})
+
 test("old code under a new manifest reloads itself, once", async () => {
-    const run = async (manifest, marks) => {
+    const run = async (manifest, marks, app) => {
         const chrome = fakeBrowser()
         chrome.api.runtime.getManifest = () => ({ version: manifest })
         const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, Response, caches: {
@@ -103,6 +119,7 @@ test("old code under a new manifest reloads itself, once", async () => {
         for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
             vm.runInContext(readFileSync(join(out, file), "utf8"), context)
         }
+        if (app) chrome.hear[0]({ type: "hello", version: app })
         await new Promise((r) => setTimeout(r, 20))
         return { reloads: chrome.reloads.length, code: chrome.sent[0].code }
     }
@@ -110,6 +127,10 @@ test("old code under a new manifest reloads itself, once", async () => {
     assert.deepEqual(await run(version, marks), { reloads: 0, code: version })
     assert.equal((await run("99.0", marks)).reloads, 1)
     assert.equal((await run("99.0", marks)).reloads, 0)
+    // It slept while Grabbit was updated, so nobody told it. The browser still has the old manifest too.
+    assert.equal((await run(version, marks, "98.0")).reloads, 1)
+    assert.equal((await run(version, marks, "98.0")).reloads, 0)
+    assert.equal((await run(version, marks, "0")).reloads, 0)
 })
 
 test("background.js loads the page script only where nothing loaded it yet", () => {
@@ -395,6 +416,11 @@ test("a file the site only gives to the browser", async () => {
     assert.deepEqual(asked, links.slice(1).map(link => [link, "include"]))
     assert.deepEqual(await ask("b", ["https://a.example/login"]), [{ type: "file", id: "f", link: "" }], "also when something else was taken since")
     assert.deepEqual(await ask("a", ["https://a.example/yes"]), [], "only once")
+    // The login here is not the one in a private window, and the site would learn who it is.
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://a.example/", incognito: true }] }
+    await chrome.hear[0]({ type: "grab", id: "c" })
+    await ask("c", ["https://a.example/yes"])
+    assert.deepEqual(asked.at(-1), ["https://a.example/yes", "omit"])
 })
 
 test("the browser only gives files from the sites of what was found", async () => {

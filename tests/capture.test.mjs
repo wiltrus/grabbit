@@ -312,6 +312,20 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: a card where the picture is a background, through the link over all of it", () => {
+    const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
+        <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,
+        { card: [0, 0, 400, 500], photo: [0, 0, 400, 300], link: [20, 340, 200, 30], wide: [0, 600, 1200, 500], large: [0, 600, 700, 500], more: [900, 800, 60, 30] })
+    const view = page.dom.window, { document } = view, plain = view.getComputedStyle.bind(view)
+    document.elementsFromPoint = (x, y) => [...document.querySelectorAll("div")].reverse().filter(e => { const r = e.getBoundingClientRect(); return r.left <= x && x < r.left + r.width && r.top <= y && y < r.top + r.height })
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""', width: "400px", height: "500px" }
+        : pseudo === "::after" && e.id === "more" ? { position: "absolute", content: '""', width: "60px", height: "2px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+    // A line under a link next to a picture covers nothing.
+    assert.equal(page.at("more"), "")
+})
+
 test("Any site: a link stretched over its card with an empty element, and not an ::after", () => {
     // A story with its picture beside the words, as on ABC in Australia and with Tailwind.
     const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><h3><a id=link href="/story/1"><span id=layer style="position: absolute"></span>Title</a></h3></div>
