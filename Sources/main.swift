@@ -630,7 +630,7 @@ class Actions: NSObject {
     func copyHaul() {
         // While the browser is asked, there is one more on its way.
         Haul.copy(waiting: jobs.map(\.since) + (capturing ? [Date()] : [])) { message, mark in
-            show(message, mark, seen: mark == .note("✓"))
+            show(message, mark, keep: mark != .note("✓"), seen: mark == .note("✓"))  // Nothing else says what is missing.
             if mark != .note("✓") { NSSound.beep() }
         }
     }
