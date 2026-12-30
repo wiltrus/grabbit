@@ -93,7 +93,8 @@ enum BrowserBridge {
     static let itself = "data:"
 
     enum Outcome {
-        /// The post under the pointer, and which question that answered, for file(). hidden: it was in a private window.
+        /// The post under the pointer, and which question that answered and the grabbit-host it came from, for file().
+        /// hidden: it was in a private window.
         case link(String, grab: String, hidden: Bool = false)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
@@ -141,6 +142,8 @@ enum BrowserBridge {
     private static var waiting: [String: Question] = [:]
     /// The browsers whose helper has answered the last ping, and the version of the extension there.
     private static var there: [String: String] = [:]
+    /// And the helpers in each. Every profile has its own.
+    private static var helpers: [String: Set<Int>] = [:]
     private static var observing = false
     static let center = SignedCenter { accepts($1, $2, $3) }
 
@@ -198,7 +201,9 @@ enum BrowserBridge {
         guard !observing else { return }
         observing = true
         center.addObserver(forName: .init("no.wiltrus.grabbit.pong"), object: nil, queue: .main) { note in
-            if let browser = note.userInfo?["browser"] as? String { there[browser] = note.userInfo?["extension"] as? String ?? "" }
+            guard let browser = note.userInfo?["browser"] as? String else { return }
+            there[browser] = note.userInfo?["extension"] as? String ?? ""
+            if let host = note.userInfo?["host"] as? Int { helpers[browser, default: []].insert(host) }
         }
         center.addObserver(forName: .init("no.wiltrus.grabbit.result"), object: nil, queue: .main) { note in
             let info = note.userInfo ?? [:]
@@ -208,7 +213,7 @@ enum BrowserBridge {
             let error = info["error"] as? String ?? ""
             if error == working { waiting[id]?.working = true; return }
             let outcome: Outcome, hidden = info["hidden"] as? Bool ?? false
-            if let link = link(in: info) { outcome = found(link, grab: id, hidden: hidden) }
+            if let link = link(in: info) { outcome = found(link, grab: id + "@\(info["host"] as? Int ?? 0)", hidden: hidden) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
@@ -275,7 +280,7 @@ enum BrowserBridge {
     /// See connected().
     static func whoIsThere() {
         observe()
-        there = [:]
+        (there, helpers) = ([:], [:])
         pinged = CACurrentMediaTime()
         post("ping")
     }
@@ -332,7 +337,7 @@ enum BrowserBridge {
     /// to fetch it: the first of the links that is a file. Calls back on the main queue with the file as a data:
     /// link, or nil.
     static func file(_ links: [String], grab: String, done: @escaping (String?) -> Void) {
-        let id = UUID().uuidString
+        let id = UUID().uuidString, from = grab.split(separator: "@").map(String.init)
         var token: NSObjectProtocol?
         func finish(_ file: String?) {
             guard let observer = token else { return }
@@ -344,8 +349,11 @@ enum BrowserBridge {
             guard note.userInfo?["id"] as? String == id else { return }
             finish(link(in: note.userInfo ?? [:]).flatMap { $0.hasPrefix(itself) ? $0 : nil })
         }
-        center.postNotificationName(.init("no.wiltrus.grabbit.askFile"), object: nil,
-                                    userInfo: ["id": id, "grab": grab, "links": links], deliverImmediately: true)
+        // Only the one that found it. Another profile may have found something else, and would say no at once. If it has
+        // stopped since, the browser has started a new one that nobody here knows, so then all are asked.
+        var host = from.last.flatMap { Int32($0) } ?? 0
+        if kill(host, 0) != 0, errno == ESRCH { host = 0 }
+        post("askFile", ["id": id, "grab": from.first ?? "", "host": Int(host), "links": links])
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { finish(nil) }
     }
 
@@ -391,7 +399,9 @@ enum BrowserBridge {
         observe()
         let id = UUID().uuidString
         var token: NSObjectProtocol?
-        var hidden = false
+        // How many profiles have said that they don't have the window in front. Only when all have, nobody can see it.
+        var behind = 0
+        var hidden: Bool { behind > 0 && behind >= helpers[bundleID]?.count ?? 0 }
         func finish(_ outcome: PageOutcome) {
             guard let observer = token else { return }
             token = nil
@@ -405,7 +415,7 @@ enum BrowserBridge {
             guard from.isEmpty || from == bundleID else { return }
             let error = info["error"] as? String ?? ""
             // Another profile of the same browser may still have the window in front.
-            if error == notInFront { hidden = true; return }
+            if error == notInFront { behind += 1; return }
             if error == noAccess { return finish(.noAnswer) }
             if !error.isEmpty { return finish(.unreadable) }
             let flat = info["sizes"] as? [Int] ?? [], sizes = stride(from: 0, to: flat.count - 1, by: 2).map { [flat[$0], flat[$0 + 1]] }

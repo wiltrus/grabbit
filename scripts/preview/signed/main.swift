@@ -165,6 +165,48 @@ say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused":
 wait(0.4)
 check(link == "https://example.com/2.jpg", "the shortcut works also when the key has been cleaned away")
 check(hidden, "and says that it was in a private window")
+// The site turned Grabbit away, and the browser has to fetch the file. Two profiles can both have found something for that
+// press, and one that hasn't got the file says so before the other has fetched it.
+for mine in [false, true] {
+    var grab = "", got: String?? = nil
+    asked = []
+    BrowserBridge.take(page, pull: "p") { if case .link(_, let one, _) = $0 { grab = one } }
+    wait(0.4)
+    let id = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
+    say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused": true])
+    wait(0.4)
+    if !mine { grab = grab.replacingOccurrences(of: "\(host.processIdentifier)", with: "1") }
+    BrowserBridge.file(["https://example.com/2.jpg"], grab: grab) { got = $0 }
+    wait(0.4)
+    let question = asked.first { $0["type"] as? String == "file" }
+    check((question != nil) == mine && (!mine || question?["grab"] as? String == id), mine ? "the browser that found it is asked for the file" : "and no other one")
+    guard mine else { continue }
+    say(["type": "file", "id": question?["id"] ?? "", "link": "data:image/png;base64,AA"])
+    wait(0.4)
+    check(got == "data:image/png;base64,AA", "and hands it over")
+}
+// The extension goes on with a new helper if the one it had has stopped, and still knows what it found.
+asked = []
+BrowserBridge.file(["https://example.com/2.jpg"], grab: "p@99999999") { _ in }
+wait(0.4)
+check(asked.contains { $0["type"] as? String == "file" && $0["grab"] as? String == "p" }, "a helper that has stopped is replaced by the one that is there")
+// Save All Pictures with two profiles open. The one behind says at once that it isn't in front, and the other can have a long
+// page to go through. Nothing is wrong with its window, and it gets the time it needs.
+for (what, both, right) in [("a slow page isn't called a private window when another profile is open", false, "page"), ("but it is when none of them has it in front", true, "hidden")] {
+    let chrome = "com.google.Chrome", began = Date()
+    var got = "", took = 0.0
+    let browser = [BrowserBridge.listen("ping") { _ in for one in [1, 2] { BrowserBridge.post("pong", ["browser": chrome, "extension": current, "host": one]) } },
+                   BrowserBridge.listen("askPictures") { asked in
+        let answer = { (info: [String: Any]) in BrowserBridge.post("pictures", info.merging(["id": asked["id"]!, "browser": chrome]) { $1 }) }
+        answer(["error": "not-in-front"])
+        if both { return answer(["error": "not-in-front"]) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { answer(["links": ["https://example.com/1.jpg"], "page": "https://example.com/", "focused": true]) }
+    }]
+    BrowserBridge.pictures(from: chrome) { (got, took) = ("\($0)", Date().timeIntervalSince(began)) }
+    for _ in 0..<90 where got.isEmpty { wait(0.1) }
+    check(got.hasPrefix(right) && took < (both ? 4.5 : 6), "\(what): \(got.prefix(8)) after \(took)")
+    for token in browser { BrowserBridge.center.removeObserver(token) }
+}
 let folder = SignedCenter.keyFile.deletingLastPathComponent()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
 try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
