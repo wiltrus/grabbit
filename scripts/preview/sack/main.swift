@@ -665,6 +665,31 @@ fresh()
 sack.add(Array(ten.prefix(3)))
 let spoken = (sack.view.accessibilityChildren() as? [NSAccessibilityElement])?.compactMap { $0.accessibilityLabel() } ?? []
 check(sack.view.accessibilityLabel() == "Sack with 3 files" && spoken == ten.prefix(3).map(\.lastPathComponent) + ["All 3 files"], "VoiceOver finds each of them, and all: \(spoken)")
+check(sack.view.isAccessibilityElement(), "and the sack itself, with how many there are")
+/// What it finds now, and which of them it would show in the wrong place.
+func found() -> (names: [String], misplaced: [String]) {
+    let all = sack.view.accessibilityChildren() as? [NSAccessibilityElement] ?? []
+    return (all.compactMap { $0.accessibilityLabel() }, zip(sack.pile.filter { sack.view.box(of: $0) != nil }, all).compactMap { file, one in
+        let box = sack.panel.convertToScreen(sack.view.convert(sack.view.box(of: file)!, to: nil)), its = one.accessibilityFrame()
+        return abs(box.minX - its.minX) < 1 && abs(box.minY - its.minY) < 1 && abs(box.height - its.height) < 1 ? nil : "\(file.lastPathComponent) \(its) \(box)"
+    })
+}
+func showing() -> [String] { sack.pile.filter { sack.view.box(of: $0) != nil }.map(\.lastPathComponent) + ["All \(sack.pile.count) files"] }
+fresh()
+sack.add(hundred)
+pass(0.5)
+point(at: .all)
+pass(0.3)
+wait(0.4)
+check(found().names == showing() && found().misplaced.isEmpty, "opened, it finds those that show, where they are \(found().misplaced.prefix(2))")
+let first = (sack.view.accessibilityChildren() as? [NSAccessibilityElement])?.first, top = showing()
+sack.view.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -500, wheel2: 0, wheel3: 0)!)!)
+check(showing() != top && found().names == showing() && found().misplaced.isEmpty, "scrolled, it finds the ones that came up, and not those that went away: \(found().names.prefix(3)) \(found().misplaced.prefix(2))")
+check((sack.view.accessibilityChildren() as? [NSAccessibilityElement])?.first === first, "and stays on the one it was on")
+Fake.mouse = NSPoint(x: 300, y: 300)
+pass(0.5)
+wait(0.4)
+check(!sack.view.open && found().names == showing() && found().misplaced.isEmpty, "also when it has closed \(found().misplaced.prefix(2))")
 sack.putAway()
 
 // MARK: Pictures

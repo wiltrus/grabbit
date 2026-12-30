@@ -446,6 +446,7 @@ final class SackView: NSView {
         both.move(to: CGPoint(x: -10, y: SackView.tie))
         both.addQuadCurve(to: CGPoint(x: 10, y: SackView.tie), control: CGPoint(x: 0, y: SackView.tie + 4))
         thread.path = both
+        setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
 
@@ -573,18 +574,18 @@ final class SackView: NSView {
         CATransaction.commit()
         light()
         move(from: before.pile, before.path, added: added)
-        speak()
+        setAccessibilityLabel(pile.count == 1 ? "Sack with 1 file" : "Sack with \(pile.count) files")
+        NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
     /// Nobody sees it now. The small pictures take up memory, and the next sack has its own shape from the start.
     func empty() {
         cards.values.forEach { $0.removeFromSuperlayer() }
-        (cards, pile, open, lit) = ([:], [], false, nil)
+        (cards, pile, spoken, open, lit) = ([:], [], [:], false, nil)
         for shape in [rim, cloth] {
             shape.path = nil
             shape.removeAllAnimations()
         }
-        setAccessibilityChildren([])
     }
 
     /// Puts every picture in its place, and draws those that can be seen.
@@ -835,7 +836,9 @@ final class SackView: NSView {
     override func scrollWheel(with event: NSEvent) {
         guard !grid.isHidden else { return }
         scrolled -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 12)
+        let before = pictures
         still(spread)
+        if pictures != before { NSAccessibility.post(element: self, notification: .layoutChanged) }
         sack.look(at: NSEvent.mouseLocation)
     }
 
@@ -849,28 +852,34 @@ final class SackView: NSView {
         sack.lookedEnough()
     }
 
-    /// One for each picture that shows, and one for all of them.
-    private func speak() {
-        let words = pile.count == 1 ? "Sack with 1 file" : "Sack with \(pile.count) files"
-        setAccessibilityLabel(words)
-        var parts = pile.filter { box(of: $0) != nil }.map { file in
-            Spoken(file.lastPathComponent, box(of: file) ?? .zero, in: self) { [weak self] in self?.sack.quickLook([file]) }
-        }
-        if pile.count > 1 { parts.append(Spoken("All \(pile.count) files", ticket.frame.offsetBy(dx: neck, dy: 0), in: self) { [weak self] in self.map { $0.sack.quickLook($0.pile) } }) }
-        setAccessibilityChildren(parts)
+    /// One for each picture that shows now, and one for all of them. Each is the same one the next time, so VoiceOver stays on it.
+    private var spoken: [URL?: Spoken] = [:]
+    override func accessibilityChildren() -> [Any]? {
+        let files = pile.filter { box(of: $0) != nil }.map { Optional($0) } + (pile.count > 1 ? [nil] : [])
+        spoken = Dictionary(uniqueKeysWithValues: files.map { ($0, spoken[$0] ?? Spoken($0, in: self)) })
+        return files.compactMap { spoken[$0] }
     }
-}
 
-/// What VoiceOver finds in the sack. Pressing it shows the file.
-private final class Spoken: NSAccessibilityElement {
-    private var press: () -> Void = {}
-    convenience init(_ words: String, _ box: NSRect, in view: NSView, press: @escaping () -> Void) {
-        self.init()
-        self.press = press
-        setAccessibilityParent(view)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(words)
-        setAccessibilityFrameInParentSpace(NSRect(x: box.minX, y: view.bounds.height - box.maxY, width: box.width, height: box.height))
+    /// What VoiceOver finds in the sack: a file, or all of them. Pressing it shows that.
+    private final class Spoken: NSAccessibilityElement {
+        private var file: URL?
+        private weak var view: SackView?
+        convenience init(_ file: URL?, in view: SackView) {
+            self.init()
+            (self.file, self.view) = (file, view)
+            setAccessibilityParent(view)
+            setAccessibilityRole(.button)
+        }
+        override func accessibilityLabel() -> String? { file?.lastPathComponent ?? view.map { "All \($0.pile.count) files" } }
+        /// Where it is by now. The sack grows and shrinks, and what is in it can be scrolled.
+        override func accessibilityFrame() -> NSRect {
+            guard let view, let window = view.window, let box = file.map({ view.box(of: $0) }) ?? view.ticket.frame.offsetBy(dx: view.neck, dy: 0) else { return .zero }
+            return window.convertToScreen(view.convert(box, to: nil))
+        }
+        override func accessibilityPerformPress() -> Bool {
+            guard let view else { return false }
+            view.sack.quickLook(file.map { [$0] } ?? view.pile)
+            return true
+        }
     }
-    override func accessibilityPerformPress() -> Bool { press(); return true }
 }
