@@ -981,6 +981,7 @@ class MoreSites(unittest.TestCase):
             "https://www.facebook.com/NASA/posts/pfbid02Z98C4": ["gallery", "video"],
             "https://www.linkedin.com/feed/update/urn:li:activity:7539091194685865985/": ["page", "video"],
             "https://www.threads.com/@nasa/post/DgqUeutEh_9": ["page"],
+            "https://www.instagram.com/p/DgqSvVqn29N/": ["gallery", "page", "video"],
             "https://dribbble.com/shots/27998324": ["page"],
             "https://www.artstation.com/artwork/XaG1Aa": ["gallery"],
         }
@@ -1600,6 +1601,32 @@ class PageReaders(unittest.TestCase):
         self.assertEqual(save.from_downloader(save.threads_words(page, "https://www.threads.com/@nasa/post/NONE")), {"date": "2025-12-12"})
         for reader in ("threads", "mastodon"):
             self.assertIn(reader, save.PAGE_WORDS)
+
+    def test_instagram_in_an_article(self):
+        """The page that shows a post inside an article has all of it, also for those who aren't logged in."""
+        url = "https://www.instagram.com/p/DgqSvVqn29N/"
+        self.assertEqual(save.page_address("instagram", url), url + "embed/captioned/")
+
+        def page(post):
+            return 'x,"contextJSON":' + json.dumps(json.dumps({"gql_data": {"shortcode_media": post}})) + "}]"
+        about = {"owner": {"username": "nasa"}, "edge_media_to_caption": {"edges": [{"node": {"text": "Look \"up\""}}]}}
+        picture, film = {"display_url": "https://a.example/1.jpg", "is_video": False}, {"display_url": "https://a.example/2.jpg", "is_video": True}
+        several = {**about, **picture, "edge_sidecar_to_children": {"edges": [{"node": picture}, {"node": {**film, "video_url": "https://a.example/2.mp4"}}, {"node": film}]}}
+        # Never the still instead of the video.
+        self.assertEqual(save.instagram_media(page(several), url), [["https://a.example/1.jpg"], ["https://a.example/2.mp4"], []])
+        self.assertEqual(save.STILLS["instagram"](page(several), url), [["https://a.example/1.jpg"], ["https://a.example/2.jpg"], ["https://a.example/2.jpg"]])
+        self.assertEqual(save.instagram_media(page({**about, **film, "video_url": "https://a.example/2.mp4"}), url), [["https://a.example/2.mp4"]])
+        self.assertEqual(save.from_downloader(words := save.instagram_words(page(several), url)), {"caption": 'Look "up"'})
+        self.assertEqual(save.account_in(words), "nasa")
+        # With one picture, there is only the page itself.
+        one = ('"contextJSON":null<img class="EmbeddedMediaImage" alt="a" src="https://a.example/1.jpg?a=1&amp;b=2" srcset="x"/><div class="Caption">'
+               '<a class="CaptionUsername" href="/nasa/">nasa</a><br /><br />Look<br />up <a href="/x">#sky</a><div class="CaptionComments">View all 7</div></div>')
+        self.assertEqual(save.instagram_media(one, url), [["https://a.example/1.jpg?a=1&b=2"]])
+        self.assertEqual({**save.instagram_words(one, url), **save.from_downloader(save.instagram_words(one, url))}["caption"], "Look up #sky")
+        for private in ('"contextJSON":null', page(None), page({**about, **film})):
+            with self.assertRaises(save.CantRead) as said:
+                save.instagram_media(private, url)
+            self.assertEqual(save.explain([str(said.exception)], [])[0], "login")
 
     def test_mastodon_hears_who_asks(self):
         """infosec.exchange and chaos.social turn away a program that says it is Chrome. The other sites want a browser."""

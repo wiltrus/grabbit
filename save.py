@@ -3615,6 +3615,42 @@ def threads_words(text, url):
     return {"description": (post["caption"] or {}).get("text"), "upload_date": day_of(post.get("taken_at"))}
 
 
+def instagram_post(text):
+    """What Instagram tells the page that shows a post inside an article, which anyone can see. {} when it says nothing."""
+    for m in re.finditer(r'"contextJSON":("(?:[^"\\]|\\.)*")', text):
+        with contextlib.suppress(ValueError, LookupError, TypeError):
+            return json.loads(json.loads(m[1]))["gql_data"]["shortcode_media"] or {}
+    return {}
+
+
+def instagram_parts(text):
+    """(The link of the video, those of the picture) for each of them. A video has its still as the picture, and None
+    when there is no link to it. For a post with one picture, the page only has the picture."""
+    post = instagram_post(text)
+    parts = [x["node"] for x in (post.get("edge_sidecar_to_children") or {}).get("edges") or []] or [post]
+    found = [(part.get("video_url") if part.get("is_video") else "", [part["display_url"]]) for part in parts if part.get("display_url")]
+    if not found and (shown := re.search(r'<img[^<>]*\bclass="EmbeddedMediaImage"[^<>]*?\ssrc="([^"]+)"', text)):
+        found = [("", [html.unescape(shown[1])])]
+    return found
+
+
+def instagram_media(text, url):
+    found = [([video] if video else []) if video != "" else images for video, images in instagram_parts(text)]
+    if not any(found):
+        raise CantRead("Instagram wants you to log in to see this")
+    return found
+
+
+def instagram_words(text, url):
+    post = instagram_post(text)
+    if post:
+        said = post["edge_media_to_caption"]["edges"]
+        return {"uploader": post["owner"]["username"], "description": said[0]["node"]["text"] if said else "",
+                "upload_date": day_of(post.get("taken_at_timestamp"))}
+    name, said = re.search(r'<a class="CaptionUsername"[^<>]*>([^<>]+)</a>(.*?)<div', text, re.S).groups()
+    return {"uploader": name, "description": html.unescape(re.sub(r"<[^<>]+>", "", re.sub(r"<br[^<>]*>", "\n", said)))}
+
+
 def dribbble_media(text, url):
     """A Dribbble shot lists its uploads in window.__INITIAL_STATE__: the original file of each
     picture and video, which the shot itself shows smaller. Older shots only name one picture."""
@@ -3951,6 +3987,8 @@ def page_address(reader, url):
         name, post = BLUESKY_POST.fullmatch(urlsplit(url).path).groups()
         return ("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?depth=0&parentHeight=0&uri="
                 + quote(f"at://{name}/app.bsky.feed.post/{post}", safe=""))
+    if reader == "instagram":
+        return url + "embed/captioned/"
     if reader == "mastodon":
         u = urlsplit(url)
         return f"https://{u.netloc}/api/v1/statuses/{MASTODON_POST.fullmatch(u.path)[1]}"
@@ -3964,9 +4002,10 @@ def page_address(reader, url):
 # visitors who aren't logged in. "later" is for those that show most posts to anyone, and some only with a login.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
          "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
-         "bluesky": (bluesky_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
+         "bluesky": (bluesky_media, False), "instagram": (instagram_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
 # What some pages say about the post, in the words of yt-dlp.
-PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words}
+PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
+              "instagram": instagram_words}
 WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
@@ -3975,6 +4014,7 @@ LOGIN_FIRST = re.compile(r"login_required|blog_auth")
 SENT_AWAY = re.compile(r"https://www\.(?:threads\.(?:com|net)/login|linkedin\.com/(?:signup|login|authwall|uas/login))\b")
 # For a post with several: what a page may show of each one instead of the file, like the still of a video. In the same order.
 STILLS = {"threads": lambda text, url: [images for videos, images in threads_items(text, url)],
+          "instagram": lambda text, url: [images for video, images in instagram_parts(text)],
           "mastodon": lambda text, url: [[item["preview_url"]] if isinstance(item.get("preview_url"), str) else []
                                          for item in json.loads(text).get("media_attachments") or []
                                          if any(isinstance(item.get(k), str) for k in ("url", "remote_url"))]}
