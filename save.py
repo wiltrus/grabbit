@@ -684,7 +684,7 @@ RESIZING = frozenset("""w h width height wid hei sw sh sm sfrm imwidth imheight 
     format fm fmt output dpr mode rmode ranchor rxy cc x y heightx heighty heightw heighth bg bgcolor background trim pad
     sharp sharpen strip optimize compression anchor upscale enlarge scale downsize gravity cbr progressive scl preset
     tight usefocuspointforresize borderwidth mw mh iar tr twic resizeid profile s x-oss-process x-image-process
-    x-tos-process x-bce-process""".split())
+    x-tos-process x-bce-process t[]""".split())
 # A signed link only works as it is.
 SIGNATURES = frozenset("s sig sign signature token hash hmac hm ik-s policy expires x-amz-signature x-goog-signature".split())
 PICTURE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:$|[?#])", re.I)

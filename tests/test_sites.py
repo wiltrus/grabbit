@@ -1285,6 +1285,7 @@ class MoreSites(unittest.TestCase):
             "https://example.com/a.jpg?$large$&v=3": ["https://example.com/a.jpg?v=3"],
             "https://example.com/a.jpg?twic=v1/resize=400": ["https://example.com/a.jpg"],
             "https://example.com/a.jpg?tr=w-400&updatedAt=1": ["https://example.com/a.jpg?updatedAt=1"],
+            "https://images.stream.schibsted.media/users/vgtv/images/1ae5.jpg?t[]=764x430q50": ["https://images.stream.schibsted.media/users/vgtv/images/1ae5.jpg"],
             "https://example.com/a.jpg": [],
             "https://example.com/image/upload/c_fill,w_400/q_auto/v1/a.jpg": ["https://example.com/image/upload/v1/a.jpg"],
             "https://example.com/image/upload/f_auto,q_auto:best/if_w_gt_1920,w_1920/a_b.jpg": ["https://example.com/image/upload/a_b.jpg"],
