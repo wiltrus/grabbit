@@ -9,7 +9,9 @@ HERE=$PWD
 # Not in Documents. The browser starts grabbit-host as a program of its own, so macOS would ask if that may read the folder,
 # and every program that needs a permission waits until someone answers.
 W=$(mktemp -d); W=${W:A}; mkdir "$W/grabbit-hylla-home"
-trap 'rm -rf "$W"' EXIT INT TERM
+trap 'rm -rf "$W"' EXIT
+# Stopped because something hangs. How far each of them came tells what.
+trap 'tail -n 2 "$W"/*.txt; exit 1' INT TERM
 target="$(uname -m)-apple-macos13"
 swiftc -target $target Host/main.swift Sources/SignedCenter.swift -o "$W/host" &
 swiftc -suppress-warnings -target $target Sources/^main.swift(.) scripts/preview/page/main.swift -o "$W/page-check"
