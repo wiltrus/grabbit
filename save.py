@@ -4888,7 +4888,7 @@ def download_alone(post):
     if ONLY_SOUND and post.get("kind") != "audio":  # That is a sound already, and saved as one.
         # With a name of its own. The video can be here too, or come later.
         post = {**post, "only_sound": True, "key": post["key"] + "_Sound"}
-    with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
+    with only_one("grabs.lock", post["key"]):  # Also in another save folder. They can have one for films in common.
         return download(post)
 
 
@@ -5186,7 +5186,7 @@ def save_page(data, drive=None):
         with contextlib.suppress(OSError):  # Full, or taken out on the way. Then they go in the save folder.
             return save_page(data, home)
         home = in_save_folder("pictures")
-    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
+    with only_one("grabs.lock", f"page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
         arrived, errors = {}, []
         came, asked = larger_pictures(pictures, referer, tmp)

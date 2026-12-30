@@ -1534,6 +1534,18 @@ class SortedIntoFolders(Drives, unittest.TestCase):
                 self.assertEqual(self.grab(*names, key=own.name)["message"], "Already in Grabs")
                 self.assertEqual(self.tree(own).count(self.named("", 2, "mp4", own.name)), 1)
 
+    def test_two_projects_take_turns_with_the_same_post(self):
+        """They can have a folder for films or pictures in common, and it was saved there twice."""
+        turns = []
+        page = json.dumps({"page": "https://example.com/a", "links": ["https://example.com/a.png"]}).encode()
+        with mock.patch.object(save, "only_one", lambda file, name: turns.append((file, name)) or contextlib.nullcontext()), \
+                mock.patch.object(save, "fetch_pictures", return_value=([], "")), mock.patch.object(save, "is_local", return_value=False):
+            for root in self.root, self.top / "Other":
+                root.mkdir(exist_ok=True)
+                with mock.patch.object(save, "ROOT", root), mock.patch.object(save, "download"):
+                    save.download_alone(save.parse("https://instagram.com/p/abc/")), save.save_page(page)
+        self.assertEqual((turns[:2], len(set(turns))), (turns[2:], 2))
+
     def test_a_link_to_a_full_drive(self):
         disk = self.disk(kind="ExFAT")
         (self.root / "Videos").symlink_to(disk)
