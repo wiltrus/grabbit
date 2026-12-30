@@ -297,15 +297,17 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         quickLook.reloadData()
     }
 
-    /// It's closed. Back to what was in front.
+    /// It's closed, and then it's back to what was in front. Or it belongs to another window of Grabbit now, like the history,
+    /// since that is in use.
     fileprivate func lookedEnough() {
         guard panel.canLead else { return }
+        let used = NSApp.keyWindow, isOurs = used == nil || used === panel || used is QLPreviewPanel
         (previewed, panel.canLead) = ([], false)
         if panel.isKeyWindow {
             panel.orderOut(nil)
             if isOut { panel.orderFrontRegardless() }
         }
-        if NSApp.isActive { before?.activate() }
+        if NSApp.isActive, isOurs { before?.activate() }
         before = nil
     }
 

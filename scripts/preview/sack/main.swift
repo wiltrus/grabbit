@@ -5,6 +5,7 @@
 //   check <output folder> <work folder> [<folder with photos> [<picture of a web page>]]
 import AppKit
 import Metal
+import Quartz
 import QuartzCore
 
 let arguments = CommandLine.arguments
@@ -36,6 +37,8 @@ final class FakeScreen {
 enum Fake {
     static var mouse = NSPoint(x: 300, y: 300), buttons = 0, time = 100.0, shown = false, active = 0, reduced = false, contrast = false
     static var drag: [NSDraggingItem] = [], opened: [URL] = [], revealed: [URL] = []
+    /// The window in use, and how often the app that was in front before got its place back.
+    static var key: NSWindow?, back = 0
     static let quickLook: Panel! = Panel(), clipboard = NSPasteboard(name: .init("GrabbitSackCheck\(getpid())"))
     final class Panel {
         var isVisible = false
@@ -473,6 +476,21 @@ sack.quickLook([ten[0]])
 check(!Fake.shown && !sack.looking, "someone who asks for a picture after it's gone doesn't get an empty sack that never leaves")
 Fake.quickLook!.isVisible = false
 sack.lookedEnough()
+
+// Quick Look goes over to another window by itself when that is taken into use.
+fresh()
+sack.add([ten[0]])
+Fake.back = 0
+sack.quickLook([ten[0]])
+let history = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+Fake.key = history
+sack.view.endPreviewPanelControl(QLPreviewPanel.shared())
+check(Fake.back == 0, "the history doesn't end up behind the browser when it takes over Quick Look")
+Fake.key = nil
+sack.quickLook([ten[0]])
+Fake.quickLook!.isVisible = false
+pass(0.1)
+check(Fake.back == 1, "but when Quick Look is closed, it's back to the app that was in front")
 
 // VoiceOver.
 fresh()

@@ -13,6 +13,7 @@ sed -E -e 's/(file)?private(\(set\))? //g; s/NSScreen/FakeScreen/g; s/to screen:
     -e 's/(self\?\.)?panel\.(orderOut|orderFrontRegardless|makeKeyAndOrderFront)\((nil)?\)/Fake.\2()/g; s/panel\.isVisible/Fake.shown/g' \
     -e 's/view\.beginDraggingSession\(with: (.*), event: event, source: self\)\.draggingFormation = .*/Fake.drag = \1/' \
     -e 's/QLPreviewPanel\.sharedPreviewPanelExists\(\)/true/g; s/QLPreviewPanel\.shared\(\)/Fake.quickLook/g; s/NSApp\.activate\(.*/Fake.active += 1/' \
+    -e 's/NSApp\.isActive/true/g; s/NSApp\.keyWindow/Fake.key/g; s/before\?\.activate\(\)/Fake.back += 1/' \
     -e 's/NSWorkspace\.shared\.(open|activateFileViewerSelecting)/Fake.\1/g; s/to: \.general/to: Fake.clipboard/' Sources/Sack.swift > "$WORK/Sack.swift"
 sed -E 's/NSWorkspace\.shared\.accessibilityDisplayShouldReduceMotion/Fake.reduced/; s/NSWorkspace\.shared\.accessibilityDisplayShouldIncreaseContrast/Fake.contrast/' \
     Sources/Style.swift > "$WORK/Style.swift"
