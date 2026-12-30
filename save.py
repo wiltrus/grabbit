@@ -4626,6 +4626,9 @@ def download(post):
             where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
             if came and (inside or where != this_folder()):
                 notes[p], alone[p] = came, alone[p] or "-"
+    elif COMPLETE not in notes.values():  # All of it is here. The other project didn't get everything, and those are its own.
+        existing = [p for p in existing if not notes[p]]
+        notes = dict.fromkeys(existing, "")
 
     def already(files):
         if set(files) & set(converted):

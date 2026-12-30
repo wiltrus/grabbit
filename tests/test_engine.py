@@ -1646,6 +1646,23 @@ class SortedIntoFolders(Drives, unittest.TestCase):
                 self.assertEqual(self.grab(*names, key=own.name)["message"], "Already in Grabs")
                 self.assertEqual(self.tree(own).count(self.named("", 2, "mp4", own.name)), 1)
 
+    def test_a_whole_post_when_another_project_only_got_some_of_it(self):
+        """The pictures of both projects go in the same folder now. This one has had all of the post since before that."""
+        names = "1.jpg", "2.jpg", "3.jpg"
+        other = self.top / "Other"
+        other.mkdir()
+        self.config["sort"] = False
+        first = self.grab(*names)
+        with mock.patch.object(save, "ROOT", other):
+            self.assertEqual(self.grab("2.jpg", "3.jpg", count=3, code=4)["reason"], "partial")
+            self.config.update(sort=True, sortFolders={"pictures": str(other)})
+        again = self.grab(*names)
+        self.assertEqual((again["message"], again["files"]), ("Already in Grabs", first["files"]))
+        # The other one still gets the rest.
+        with mock.patch.object(save, "ROOT", other):
+            self.assertEqual(self.grab(*names, count=3)["message"][:5], "Saved")
+        self.assertEqual((len(self.tree(other)), len(self.tree())), (3, 3))
+
     def test_two_folders_with_the_same_name(self):
         self.config["sortFolders"] = {"pictures": str(self.top / "a/Loot"), "videos": str(self.top / "b/Loot")}
         (self.top / "a/Loot").mkdir(parents=True), (self.top / "b/Loot").mkdir(parents=True)
