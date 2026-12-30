@@ -51,7 +51,6 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         until = now + Sack.stay
         if came {
             (isOut, resting, overSince, cameAt) = (true, NSEvent.mouseLocation, nil, now)
-            (view.open, view.lit) = (false, nil)
         }
         refresh(added: true)
         if came { view.come() }
@@ -66,14 +65,19 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     /// Away at once: the rabbit is being pulled down, or its menu opens.
     func putAway() {
         stop()
-        panel.orderOut(nil)
+        vanish()
     }
 
     /// Up behind the menu bar again.
     private func leave() {
         guard isOut else { return }
         stop()
-        view.go { [weak self] in if self?.isOut == false { self?.panel.orderOut(nil) } }
+        view.go { [weak self] in if self?.isOut == false { self?.vanish() } }
+    }
+
+    private func vanish() {
+        panel.orderOut(nil)
+        view.empty()
     }
 
     private func stop() {
@@ -531,6 +535,14 @@ final class SackView: NSView {
         light()
         move(from: before.pile, before.path, added: added)
         speak()
+    }
+
+    /// Nobody sees it now. The small pictures take up memory, and the next sack has its own shape from the start.
+    func empty() {
+        cards.values.forEach { $0.removeFromSuperlayer() }
+        (cards, pile, open, lit) = ([:], [], false, nil)
+        for shape in [rim, cloth] { shape.path = nil }
+        setAccessibilityChildren([])
     }
 
     /// Puts every picture in its place, and draws those that can be seen.
