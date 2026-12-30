@@ -43,6 +43,7 @@
   {"url": "https://www.tiktok.com/@nasa/photo/7720374260904037646", "key": "TikTok_7720374260904037646", "canonical": "https://www.tiktok.com/@nasa/photo/7720374260904037646"},
   {"url": "https://www.tiktok.com/share/video/7719814009528290582", "key": "TikTok_7719814009528290582", "canonical": "https://www.tiktok.com/share/video/7719814009528290582"},
   {"url": "https://www.tiktok.com/embed/v2/7719814009528290582", "key": "TikTok_7719814009528290582", "canonical": "https://www.tiktok.com/share/video/7719814009528290582"},
+  {"url": "https://www.tiktok.com/player/v1/7720719284049022221?controls=1", "key": "TikTok_7720719284049022221", "canonical": "https://www.tiktok.com/share/video/7720719284049022221"},
   {"url": "https://vm.tiktok.com/ZMabc123/", "key": "TikTok_ZMabc123", "canonical": "https://vm.tiktok.com/ZMabc123/"},
   {"url": "https://vt.tiktok.com/ZSxyz789", "key": "TikTok_ZSxyz789", "canonical": "https://vm.tiktok.com/ZSxyz789/"},
   {"url": "https://www.tiktok.com/t/ZT8abcdef/", "key": "TikTok_ZT8abcdef", "canonical": "https://www.tiktok.com/t/ZT8abcdef/"},
