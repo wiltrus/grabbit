@@ -57,7 +57,7 @@ if not (solver.core() and solver.lib()):
 
 
 def engine(mode, url=""):
-    proc = subprocess.run([sys.executable, "-IB", str(res / "save.py"), mode],
+    proc = subprocess.run([sys.executable, "-IB", str(res / "save.pyc"), mode],
                           input=url, text=True, capture_output=True, timeout=180, check=True)
     return json.loads(proc.stdout)
 

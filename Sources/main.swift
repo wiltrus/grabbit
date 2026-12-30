@@ -144,11 +144,13 @@ func updateTools(done: @escaping ([String: Any]?) -> Void) {
 /// progress is called on the main queue for each progress line. Tool updates run on their own
 /// queue, so a slow update never holds up a download.
 let updater = DispatchQueue(label: "grabbit-update")
+/// save.py ready to run, which half of its start goes to otherwise. Only made for the Python inside the app.
+let engine = resources + (Runtime.bundled && FileManager.default.fileExists(atPath: resources + "/save.pyc") ? "/save.pyc" : "/save.py")
 func runEngine(_ mode: String, input: Data = Data(), timeout: TimeInterval = 600,
                on queue: DispatchQueue = .global(qos: .userInitiated),
                job: EngineJob? = nil, progress: ((EngineProgress) -> Void)? = nil,
                done: @escaping ([String: Any]?) -> Void) {
-    runScript(python: Runtime.python, script: resources + "/save.py", mode, input: input, timeout: timeout,
+    runScript(python: Runtime.python, script: engine, mode, input: input, timeout: timeout,
               on: queue, job: job, progress: progress, done: done)
 }
 
