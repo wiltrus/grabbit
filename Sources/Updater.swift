@@ -210,6 +210,9 @@ enum UpdateFiles {
     /// The new Grabbit is up, and stays up. The script that put it in place waits for this, and goes back to the old one if it never comes.
     static func arrived(_ staging: URL) { try? FileManager.default.removeItem(at: staging.appendingPathComponent("waiting")) }
 
+    /// What says that an update they asked for didn't work, when no Grabbit is up to do it. Something else in the tests.
+    static var teller = "/usr/bin/osascript"
+
     // Pass paths as arguments. Keep the previous copy until the new one has started.
     // quietly: nobody asked, so it doesn't come to the front or say that it didn't work.
     static func swap(_ installed: URL, staging: URL, quietly: Bool = false) throws {
@@ -257,8 +260,8 @@ enum UpdateFiles {
             fi
             [ -e "$old" ] || /bin/rm -rf "$3"
             /usr/bin/open $4 "$2"
-            [ -n "$4" ] || /usr/bin/osascript -e 'display alert "Grabbit could not install the update."'
-            """, "grabbit-update", String(getpid()), installed.path, staging.path, quietly ? "-g" : ""]
+            [ -n "$4" ] || "$5" -e 'display alert "Grabbit could not install the update."'
+            """, "grabbit-update", String(getpid()), installed.path, staging.path, quietly ? "-g" : "", teller]
         helper.standardInput = FileHandle.nullDevice
         helper.standardOutput = FileHandle.nullDevice
         helper.standardError = FileHandle.nullDevice

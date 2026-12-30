@@ -42,17 +42,21 @@ class Case:
         (support / "config.json").write_text(json.dumps({"setupDone": True, "folder": str(self.place / "home/grabs"), "notifications": False, **(config or {})}))
         for file in files:
             (self.place / file).touch()
+        # What would come up on the screen when an update they asked for didn't work.
+        teller = self.place / "teller.sh"
+        teller.write_text('#!/bin/sh\necho "$2" >> "${0%/*}/told.txt"\n')
+        teller.chmod(0o755)
         self.asked = []
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self.handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        github = f"http://127.0.0.1:{self.server.server_port}/"
+        always = {"github": f"http://127.0.0.1:{self.server.server_port}/", "teller": str(teller)}
         self.dmg = self.place / "new.dmg"
-        self.make(self.place / "image/Grabbit.app", "1.1", {"github": github, **(new or {})}, signer)
+        self.make(self.place / "image/Grabbit.app", "1.1", {**always, **(new or {})}, signer)
         made = run("/usr/bin/hdiutil", "create", "-quiet", "-srcfolder", self.place / "image", "-format", "UDZO", "-volname", "Grabbit", self.dmg)
         assert made.returncode == 0, made.stderr
         self.sum = "0" * 64 if spoil else hashlib.sha256(self.dmg.read_bytes()).hexdigest()
         self.app = self.place / "Grabbit.app"
-        self.make(self.app, "1.0", {"github": github, **(plan or {})}, "ours")
+        self.make(self.app, "1.0", {**always, **(plan or {})}, "ours")
         if locked:
             self.app.chmod(0o555)
         self.open()
@@ -113,6 +117,10 @@ class Case:
     @property
     def version(self):
         return plistlib.loads((self.app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+
+    @property
+    def told(self):
+        return (self.place / "told.txt").exists()
 
     @property
     def menu(self):
@@ -294,6 +302,12 @@ def broken(c):
     yield "the old one comes back", c.wait(lambda c: c.log.count("1.0 started") == 2 and c.version == "1.0" and c.running, 60)
     time.sleep(4)
     yield "and doesn't try again", c.log.count("1.0 started") == 2 and c.log.count("1.1 started") < 2 and sum(a.endswith(".dmg") for a in c.asked) == 1 and not c.rests
+    yield "or say a word about it", not c.told
+
+
+def asked_for(c):
+    yield "one they asked for that doesn't start says so", c.wait(lambda c: c.told, 60)
+    yield "and the old one is back", c.wait(lambda c: c.log.count("1.0 started") > 1)
 
 
 def leaves(c):
@@ -400,6 +414,7 @@ CASES = [
     (dict(name="no certificate", signer="none"), refused),
     (dict(name="another file", spoil=True), refused),
     (dict(name="does not start", new={"broken": True}), broken),
+    (dict(name="hurry and does not start", files=["at-the-mac"], plan={"hurry": True}, new={"broken": True}), asked_for),
     (dict(name="crashes soon", new={"crash": 3}), leaves),
     (dict(name="quits soon", new={"quits": 2}), quits_early),
     (dict(name="comes back"), stays),

@@ -38,6 +38,8 @@ let opens: @convention(block) (NSWorkspace, URL) -> Bool = {
 }
 instead(of: "runModal", in: NSAlert.self, answers)
 instead(of: "openURL:", in: NSWorkspace.self, opens)
+// The script that swaps the copies says it with this, also after this app is gone.
+UpdateFiles.teller = plan["teller"] as! String
 UpdateFiles.api = URL(string: plan["github"] as! String + "latest")!
 UpdateFiles.downloads = URL(string: plan["github"] as! String + "download/")!
 note("started")
