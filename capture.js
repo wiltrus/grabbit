@@ -2263,12 +2263,20 @@ const pick = asked => {
         function spot(e) { corner = [e.screenX, e.screenY, e.clientX, e.clientY] }
 
         // Let go before this was here, or before the browser had heard that there was something to take. Then Grabbit knows
-        // the place on the screen, and where the window is. The page fills it below the toolbar, next to a panel on the left
-        // if there is one. The pointer knows better, if it moved.
-        globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots) => {
+        // the place on the screen, and where the window is. The page fills it below the toolbar, next to a panel if there is one.
+        // The pointer knows better, if it moved. It also knows on which side the panel is, so that waits a moment for it, and
+        // then for what the browser says the pointer is on. If nothing says so, the panel is on the left.
+        globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots, tries = 0) => {
             if (dropped) return
             density = dots
             const side = width - innerWidth * scale(), panel = side > 30, edge = panel ? 0 : side / 2
+            if (panel && !corner && view.mozInnerScreenX === undefined) {
+                clearTimeout(asked)
+                const on = from => (e => e?.matches(":hover") && !e.querySelector(":hover") || false)(deepest((x - from) / scale(), innerHeight - (top + height - y) / scale()))
+                const [first, second] = [on(left), on(left + side)]
+                if (first !== second) corner = [first ? left : left + side, top + height - innerHeight * scale(), 0, 0]
+                else if (tries < 6) { asked = setTimeout(globalThis.grabbitPlace, 50, [x, y], [left, top, width, height], dots, tries + 1); return }
+            }
             let page = view.mozInnerScreenX !== undefined ? [view.mozInnerScreenX * scale(), view.mozInnerScreenY * scale()]
                 : [left + (panel ? side : edge), top + height - innerHeight * scale() - edge]
             // Some browsers make up where the window is. But with their tools open below the page, it does begin higher up.
