@@ -25,17 +25,17 @@
     }
   },
   "quickjs-ng": {
-    "version": "0.18.0",
+    "version": "0.19.0",
     "license": "MIT",
     "source": "https://github.com/quickjs-ng/quickjs",
-    "url": "https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz",
-    "sha256": "28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd"
+    "url": "https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.19.0.tar.gz",
+    "sha256": "99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf"
   },
   "gallery-dl": {
-    "version": "1.32.22",
+    "version": "1.32.23",
     "license": "GPL-2.0-only",
     "source": "https://codeberg.org/mikf/gallery-dl",
-    "sha256": "f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655",
+    "sha256": "f21e8e5f821e631f5c0e4a38fb33603ce5c00a7cb7ff16866327296133eeac8c",
     "extras": {
       "requests==2.34.2": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
       "urllib3==2.8.1": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
