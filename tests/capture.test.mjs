@@ -985,6 +985,12 @@ test("Any site: a part of a drawing that has its shape from the style sheet", ()
     assert.match(svg, /<path[^>]*? d="M1 1h1"/)
 })
 
+test("Any site: words of the page inside a drawing keep how they look", () => {
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><foreignObject width="80" height="80"><div xmlns="http://www.w3.org/1999/xhtml" class="note" data-css="background-color:rgb(255, 204, 0);font-size:30px">Hello</div></foreignObject><rect width="1"/></svg>`)
+    assert.match(svg, /<div[^>]+style="[^"]*background-color:rgb\(255, 204, 0\)[^"]*font-size:30px/)
+    assert.doesNotMatch(svg, /class=/)
+})
+
 test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)

@@ -535,6 +535,11 @@ const pick = asked => {
             }
         }
 
+        // Words and boxes of the page inside a drawing.
+        const BOXED = ["display", "position", "top", "left", "box-sizing", "width", "height", "margin", "padding", "border", "border-radius", "background-color", "opacity",
+            "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-transform", "white-space", "overflow",
+            "flex-direction", "align-items", "justify-content", "gap", "transform"]
+
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
         // sheet says about it is written into it, and what it borrows from elsewhere in the page (<use>,
         // gradients) comes along. "" when it borrows from another file, which can't be read from here.
@@ -564,6 +569,10 @@ const pick = asked => {
             // above: the style it inherits from. use: it is shown by a <use>, and takes the colour of that instead.
             const dress = (e, to, above, use, whole) => {
                 const style = view.getComputedStyle(e), colour = style.getPropertyValue("color")
+                if (e.namespaceURI !== SVG) {
+                    to.setAttribute("style", BOXED.map(name => name + ":" + style.getPropertyValue(name)).join(";"))
+                    return to.removeAttribute("class")
+                }
                 const set = (name, value) => { if (value) to.setAttribute(name, local(value)) }
                 for (const name of INHERITED) {
                     const value = style.getPropertyValue(name)
