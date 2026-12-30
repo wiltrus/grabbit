@@ -54,6 +54,13 @@ test("X: the timestamp of the tweet under the pointer", () => {
     assert.equal(run("https://x.com/home", html, "#y"), "https://x.com/other/status/222")
 })
 
+test("X shows visitors who aren't logged in another page: no names on the posts, and the time only as a link", () => {
+    const post = (id, n) => `<article role="none"><a href="/NASA"><img src="https://pbs.twimg.com/profile_images/1/a_normal.jpg"></a>
+        <a href="/NASA/status/${n}">7h</a><div><img id=${id} src="https://pbs.twimg.com/media/${id}?format=jpg&name=large"></div></article>`
+    const got = run("https://x.com/NASA", post("x", 111) + post("y", 222), "#y")
+    assert.match(got, /^https:\/\/x\.com\/NASA\/status\/222(#|$)/)
+})
+
 test("SoundCloud: the album at the top, and each album in a list", () => {
     const set = "https://soundcloud.com/forss/sets/soulhack"
     assert.equal(run(set, "<div class=fullHero__artwork><span id=x></span></div>", "#x"), set)
