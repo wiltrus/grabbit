@@ -188,6 +188,20 @@ def waits(c):
     yield "but when they have left", c.wait(updated)
 
 
+def never_leaves(c):
+    yield "it is fetched", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    yield "someone who never leaves is told in the end", c.wait(lambda c: c.kept("notifiedVersion") == "1.1", 10)
+    yield "and it isn't put in place meanwhile", c.version == "1.0" and c.log.count("started") == 1
+    (c.place / "at-the-mac").unlink()
+    yield "but when they do", c.wait(updated)
+
+
+def soon_leaves(c):
+    yield "it is fetched", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    time.sleep(5)
+    yield "one that just came out is waited for in silence", c.version == "1.0" and c.running and not c.kept("notifiedVersion")
+
+
 def pulled_back(c):
     c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
     c.gone = True
@@ -204,6 +218,13 @@ def come_back(c):
     (c.place / "at-the-mac").touch()
     time.sleep(4)
     return c.version == "1.0" and len(c.rests) == 1
+
+
+def pulled_back_there(c):
+    c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    c.gone = True
+    yield "one that is pulled back isn't offered in the menu for good while they stay", c.wait(lambda c: c.menu == "Check for Updates", 15)
+    yield "and they aren't told about it", not c.kept("notifiedVersion") and c.version == "1.0" and c.running
 
 
 def pulled_back_late(c):
@@ -335,7 +356,10 @@ def leaves_early(c):
 CASES = [
     (dict(name="by itself"), by_itself),
     (dict(name="someone is there", files=["at-the-mac"]), waits),
+    (dict(name="never leaves", age=200, files=["at-the-mac"], plan={"patience": 2}), never_leaves),
+    (dict(name="soon leaves", files=["at-the-mac"], plan={"patience": 2}), soon_leaves),
     (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
+    (dict(name="pulled back while they stay", age=200, files=["at-the-mac"], plan={"patience": 4}), pulled_back_there),
     (dict(name="pulled back late"), pulled_back_late),
     (dict(name="quits while it waits"), quits),
     (dict(name="no answer", files=["at-the-mac"]), no_answer),

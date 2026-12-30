@@ -312,6 +312,8 @@ final class Updater: NSObject {
     var idle: () -> TimeInterval = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     /// Long enough to have left the Mac, or to be watching something.
     nonisolated static let away: TimeInterval = 180
+    /// How long it waits for that before it asks GitHub again.
+    var patience: TimeInterval = 2 * 3600
     private var pause: UInt64 = 5_000_000_000
 
     func start(after delay: TimeInterval = 60, every interval: TimeInterval = 1800, pause: TimeInterval = 5) {
@@ -464,12 +466,12 @@ final class Updater: NSObject {
         idle() >= Updater.away && Updater.onScreen && !NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
     }
 
-    /// Comes back when Grabbit can restart.
-    private func whenFree() async throws {
+    /// Comes back when Grabbit can restart, or when it has waited for long enough.
+    private func whenFree(before late: Date) async throws {
         while true {
             if quietly {
                 guard Config.shared.autoUpdate else { throw CancellationError() }
-                if unseen && !busy() { return }
+                if unseen && !busy() || Date() > late { return }
                 try await Task.sleep(nanoseconds: pause)
             } else {
                 guard busy() else { return }
@@ -482,7 +484,8 @@ final class Updater: NSObject {
     /// The same, when the new one still is the latest. It can have waited for hours, and been pulled back meanwhile.
     private func whenReady(_ version: String) async throws {
         while true {
-            try await whenFree()
+            let late = Date().addingTimeInterval(patience)
+            try await whenFree(before: late)
             guard quietly else { return }
             let latest: UpdateFiles.Release?
             do { latest = try await UpdateFiles.latest() } catch {
@@ -498,6 +501,9 @@ final class Updater: NSObject {
             }
             // Someone can have come back while GitHub answered.
             if quietly && unseen && !busy() { return }
+            // Some are never away for that long, or never close a window. They're told, and not left waiting for good. By the age
+            // of the version, since a Mac that is shut down every night begins to wait anew.
+            if quietly, let latest, Date() > late, -latest.rested.timeIntervalSinceNow > 3 * 86400 { tell(version) }
         }
     }
 

@@ -36,6 +36,7 @@ DispatchQueue.main.async {
     let updater = Updater.shared
     updater.idle = { there("at-the-mac") ? 0 : 3600 }
     updater.busy = { there("saving") }
+    if let patience = plan["patience"] as? Double { updater.patience = patience }
     updater.changed = { title, progress in
         try? title.write(to: place.appendingPathComponent("menu.txt"), atomically: true, encoding: .utf8)
         if let progress { note("says " + progress) }
