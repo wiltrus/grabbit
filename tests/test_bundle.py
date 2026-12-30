@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("save", ROOT / "save.py")
 save = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(save)
+FFMPEG = ROOT / "build/Grabbit.app/Contents/Resources/bin/ffmpeg"
 
 
 class Bundle(unittest.TestCase):
@@ -117,3 +119,25 @@ class Bundle(unittest.TestCase):
             message = save.explain(errors, missing)[1]
             self.assertIn("Download Grabbit again", message)
             self.assertNotRegex(message, "brew|Terminal|xcode-select|ffmpeg|yt-dlp|gallery")
+
+
+@unittest.skipUnless(FFMPEG.is_file(), "needs a built app with tools")
+class OwnFfmpeg(unittest.TestCase):
+    """The one in the app has only the filters that somebody thought of. The other tests use the one on this Mac."""
+
+    def test_a_picture_from_a_see_through_film(self):
+        # Its colours are mixed with black already, and ffmpeg puts in a filter of its own to undo that.
+        with tempfile.TemporaryDirectory() as tmp:
+            film, picture = Path(tmp, "film.mov"), Path(tmp, "picture.png")
+            subprocess.run([str(FFMPEG), "-v", "error", "-f", "rawvideo", "-pix_fmt", "argb", "-s", "2x2", "-i", "-",
+                            "-vf", "setparams=alpha_mode=premultiplied", "-c:v", "rawvideo", str(film)], input=bytes([128, 100, 50, 0]) * 4, check=True)
+            told = subprocess.run([str(FFMPEG), "-hide_banner", "-i", str(film)], capture_output=True, text=True).stderr
+            subprocess.run([str(FFMPEG), "-nostdin", "-v", "error", "-i", str(film), "-vf", save.as_a_browser(told), "-frames:v", "1", str(picture)], check=True)
+            dots = subprocess.run([str(FFMPEG), "-nostdin", "-v", "error", "-i", str(picture), "-pix_fmt", "argb", "-f", "rawvideo", "-"],
+                                  capture_output=True, check=True).stdout
+            for got, wanted in zip(dots, [128, 199, 100, 0]):
+                self.assertAlmostEqual(got, wanted, delta=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

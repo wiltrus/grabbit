@@ -11,6 +11,7 @@ Downloads are cached in build/cache and checked against the SHA-256 in tools.jso
   vendor/             yt-dlp, gallery-dl and their dependencies, pure Python, works on both arches
 """
 import hashlib
+import http.client
 import inspect
 import json
 import os
@@ -37,16 +38,32 @@ def fetch(url, sha256):
     path = CACHE / name
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
         print("Downloading", url, flush=True)
-        part = path.with_suffix(path.suffix + ".part")
+        part = Path(f"{path}.{os.getpid()}.part")  # Another build can be fetching the same one.
         request = urllib.request.Request(url, headers={"User-Agent": "grabbit-build"})
-        with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
-            shutil.copyfileobj(response, out)
-        part.rename(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != sha256:
-        path.unlink()
-        sys.exit(f"Checksum mismatch for {url}\n  expected {sha256}\n  got      {digest}")
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
+                shutil.copyfileobj(response, out)
+            digest = hashlib.sha256(part.read_bytes()).hexdigest()
+            if digest != sha256:
+                sys.exit(f"Checksum mismatch for {url}\n  expected {sha256}\n  got      {digest}\n"
+                         "Run this again. If it says the same, what is there has changed.")
+            part.rename(path)
+        except (OSError, http.client.HTTPException) as error:
+            sys.exit(f"Couldn't download {url}\n  {error}\nIs this Mac online? If the file has moved, find the same one "
+                     f"elsewhere, and change url in scripts/tools.json. Its checksum has to stay.")
+        finally:
+            if part.exists():
+                part.unlink()
     return path
+
+
+def pip(python_exe, target, wanted, *more):
+    """Installs these packages, given as {name==version: SHA-256}, and nothing else."""
+    run = subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                          "--only-binary=:all:", "--require-hashes", "--target", str(target), *more, "-r", "/dev/stdin"],
+                         input="".join(f"{package} --hash=sha256:{digest}\n" for package, digest in wanted.items()), text=True)
+    if run.returncode:
+        sys.exit("Couldn't install " + ", ".join(wanted) + "\npip says why above. Is this Mac online?")
 
 
 def unpack(archive, tmp):
@@ -102,7 +119,7 @@ def zip_pip(site):
 FFMPEG = """--enable-gpl --enable-version3 --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-ffprobe
 --enable-videotoolbox --enable-zlib --enable-bzlib --enable-iconv --enable-libxml2 --enable-openssl --enable-libx264 --enable-libdav1d
 --disable-encoders --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,png,mjpeg,rawvideo,wrapped_avframe,libx264,h264_videotoolbox,movtext,srt,subrip,webvtt,ass
---disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps
+--disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps,premultiply_dynamic
 --disable-indevs --disable-outdevs"""
 OPENSSL = """no-shared no-module no-tests no-docs no-apps no-legacy no-engine no-comp no-dtls no-srp no-psk no-idea no-camellia no-seed
 no-aria no-sm2 no-sm3 no-sm4 no-gost no-cms no-ts no-ct no-ocsp no-quic"""
@@ -125,9 +142,7 @@ def build_ffmpeg(arch, python_exe):
         for part in [entry, *(x for name, x in entry["parts"].items() if name != "nasm" or intel)]:
             unpack(fetch(part["url"], part["sha256"]), src)
         folder = {path.name.split("-")[0]: path for path in src.iterdir()}
-        subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps",
-                        "--only-binary=:all:", "--require-hashes", "--target", str(tmp / "py"), "-r", "/dev/stdin"],
-                       input="".join(f"{x} --hash=sha256:{y}\n" for x, y in entry["build"].items()), text=True, check=True)
+        pip(python_exe, tmp / "py", entry["build"], "--no-deps")
         # ffmpeg asks this where the libraries are. They are all in one place.
         (tmp / "bin/pkg-config").write_text(f"""#!/bin/sh
 case "$*" in *--libs*) for x in "$@"; do case $x in *x264*) echo -lx264;; *dav1d*) echo -ldav1d;; *openssl*) echo -lssl -lcrypto;;
@@ -141,7 +156,9 @@ libxml*) echo -lxml2;; esac; done;; *--cflags*libxml*) echo "-I$(xcrun --show-sd
             for command in commands:
                 done = subprocess.run(command, cwd=folder[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if done.returncode:
-                    sys.exit(f"Building {name} failed:\n" + done.stdout.decode(errors="replace")[-3000:])
+                    # What went wrong with the compiler is only in a log, which goes with the folder.
+                    logs = [log.read_bytes()[-3000:] for log in folder[name].rglob("config.log") if command[0] == "./configure"]
+                    sys.exit(f"Building {name} failed:\n" + b"\n".join([*logs, done.stdout[-3000:]]).decode(errors="replace"))
 
         jobs = f"-j{max(2, (os.cpu_count() or 4) // 2)}"
         make, install = ["make", jobs], ["make", "install"]
@@ -167,16 +184,20 @@ endian = 'little'
             [*make, "build_libs"], ["make", "install_dev"])
         run("ffmpeg", ["./configure", f"--arch={cpu}", *(["--enable-cross-compile", "--target-os=darwin"] if platform.machine() != arch else []), "--cc=clang",
                        f"--extra-cflags={flag} -I{out}/include", f"--extra-ldflags={flag} -L{out}/lib -Wl,-dead_strip", "--extra-libs=-liconv", *FFMPEG.split()])
-        # A name it doesn't know is only left out, without an error.
+        # A name it doesn't know is only left out, without an error. And some filters it puts in on its own, when a film
+        # needs them. Without one of those, only that film fails.
         has = (folder["ffmpeg"] / "config_components.h").read_text()
-        for kind in "encoder", "filter":
-            for name in re.search(rf"--enable-{kind}=(\S+)", FFMPEG)[1].split(","):
+        own = re.findall(r'(?:conversion_filter\s*=|insert_filter\([^;"]*)\s*"(\w+)"', "".join(
+            (folder["ffmpeg"] / file).read_text() for file in ("libavfilter/formats.c", "fftools/ffmpeg_filter.c")))
+        for kind, more in ("encoder", []), ("filter", own):
+            for name in re.search(rf"--enable-{kind}=(\S+)", FFMPEG)[1].split(",") + more:
                 if f"#define CONFIG_{name.upper()}_{kind.upper()} 1\n" not in has:
                     sys.exit(f"ffmpeg would be without the {kind} {name}")
         run("ffmpeg", [*make, "ffmpeg"])
         CACHE.mkdir(parents=True, exist_ok=True)
-        shutil.copy(folder["ffmpeg"] / "ffmpeg", str(made) + ".part")
-        Path(str(made) + ".part").rename(made)
+        part = Path(f"{made}.{os.getpid()}.part")
+        shutil.copy(folder["ffmpeg"] / "ffmpeg", part)
+        part.rename(made)
     return made
 
 
@@ -236,10 +257,7 @@ def packages(resources, python_exe):
     for name in ("gallery-dl", "yt-dlp"):
         wanted.update({name + "==" + TOOLS[name]["version"]: TOOLS[name]["sha256"], **TOOLS[name]["extras"]})
     # Pure-Python wheels only, so one copy works on both processor types.
-    subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-                    "--no-compile", "--target", str(vendor), "--only-binary=:all:", "--platform", "any",
-                    "--implementation", "py", "--python-version", "3.12", "--require-hashes", "-r", "/dev/stdin"],
-                   input="".join(f"{package} --hash=sha256:{digest}\n" for package, digest in wanted.items()), text=True, check=True)
+    pip(python_exe, vendor, wanted, "--no-compile", "--platform", "any", "--implementation", "py", "--python-version", "3.12")
     for junk in ("bin", "share"):  # Scripts, man pages and shell completions.
         shutil.rmtree(vendor / junk, ignore_errors=True)
 
