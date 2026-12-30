@@ -870,7 +870,7 @@ final class SackView: NSView {
     private var spoken: [URL?: Spoken] = [:]
     override func accessibilityChildren() -> [Any]? {
         let files = pile.filter { box(of: $0) != nil }.map { Optional($0) } + (pile.count > 1 ? [nil] : [])
-        spoken = Dictionary(uniqueKeysWithValues: files.map { ($0, spoken[$0] ?? Spoken($0, in: self)) })
+        spoken = Dictionary(files.map { ($0, spoken[$0] ?? Spoken($0, in: self)) }) { $1 }
         return files.compactMap { spoken[$0] }
     }
 

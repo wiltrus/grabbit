@@ -550,7 +550,9 @@ fresh()
 sack.add([ten[0]])
 check(movements().compactMap { ($0 as? CAPropertyAnimation)?.keyPath } == ["opacity"], "with Reduce Motion it only fades")
 sack.add([ten[1]])
-check(!movements().contains { ($0 as? CAPropertyAnimation)?.keyPath?.hasPrefix("transform") == true }, "also when more comes")
+bubble = 40
+pass(0.05)
+check(clothTop() > 40 && !movements().contains { let key = ($0 as? CAPropertyAnimation)?.keyPath; return key?.hasPrefix("transform") == true || key == "position.y" }, "also when more comes, or the rabbit says something")
 sack.leave()
 wait(5) { !Fake.shown }
 check(!Fake.shown, "and fades away")
@@ -759,6 +761,11 @@ Fake.mouse = NSPoint(x: 300, y: 300)
 pass(0.5)
 wait(0.4)
 check(!sack.view.open && found().names == showing() && found().misplaced.isEmpty, "also when it has closed \(found().misplaced.prefix(2))")
+fresh()
+sack.add([ten[0], ten[1], ten[0]])
+check(found().names.last == "All 3 files", "and a file that is there twice is no problem")
+let its = sack.panel.convertToScreen(sack.view.convert(sack.view.box(of: ten[0])!, to: nil))
+check((sack.view.accessibilityHitTest(NSPoint(x: its.midX, y: its.midY)) as? NSAccessibilityElement)?.accessibilityLabel() == ten[0].lastPathComponent, "it finds the one under the pointer")
 sack.putAway()
 
 // MARK: Pictures
