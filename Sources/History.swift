@@ -224,6 +224,8 @@ final class Thumbnails {
 
     init() { cache.totalCostLimit = 60_000_000 }  // bytes of pixels
 
+    func forget() { cache.removeAllObjects() }
+
     func cached(_ url: URL, size: CGSize) -> NSImage? {
         cache.object(forKey: key(url, size))
     }
