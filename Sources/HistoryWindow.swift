@@ -144,7 +144,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
 
     func reload() {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        let found = history.grabs.filter { grab in
+        let found = history.listed.filter { grab in
             guard !words.isEmpty else { return true }
             let text = grab.searchText
             return words.allSatisfy { Grab.finds($0, in: text) }
@@ -154,7 +154,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
         shown = found
         collection.reloadData()
         select(shown.indices.filter { kept.contains(shown[$0].id) }, scroll: false)
-        let count = history.grabs.count
+        let count = history.listed.count
         window?.subtitle = !query.isEmpty ? "\(shown.count) of \(count)" : count == 0 ? "" : count == 1 ? "1 grab" : "\(count) grabs"
         emptyView.isHidden = !shown.isEmpty
         if count == 0 {

@@ -156,7 +156,7 @@ let before = history.grabs.count
 var scanned = false
 history.prune { scanned = true }
 while !scanned { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-let pruned = "Pruning kept \(history.grabs.count) of \(before) grabs (the deleted file's grab goes, the missing drive's stays)."
+let pruned = "Pruning kept \(history.listed.count) of \(before) grabs (the deleted file's grab goes, the missing drive's stays)."
 let controller = HistoryWindow(history: history)
 controller.build()
 let window = controller.window!
