@@ -90,6 +90,9 @@ class Sites(unittest.TestCase):
             # A post with only text. Reddit's own address said so, and gallery-dl was then turned away.
             "Found no pictures or videos in this post\nYou've been blocked by network security.": "nomedia",
             "HTTP Error 429: Too Many Requests": "ratelimit",
+            "ERROR: [youtube] a: Video unavailable. This content isn't available, try again later. The current session has been rate-limited by "
+            "YouTube for up to an hour. It is recommended to use `-t sleep` to add a delay between video requests to avoid exceeding the rate limit.": "ratelimit",
+            "ERROR: [youtube] a: Video unavailable. YouTube is requiring a captcha challenge before playback": "check",
             "curl: (22) The requested URL returned error: 522": "ratelimit",
             "Temporary failure in name resolution": "network",
             "curl: (6) Could not resolve host: example.com": "network",
@@ -128,6 +131,15 @@ class Sites(unittest.TestCase):
         self.assertEqual(says("ERROR: [vk] 1: vk said: You have to log in")[0], "login")
         self.assertEqual(says("ERROR: nobody said: anything at all")[1], "nobody says: anything at all.")
         self.assertEqual(says("she said: hello")[1], "Could not download this post.")
+
+    def test_every_reason_says_what_to_do(self):
+        # Nothing helps against these.
+        final = {"nosound", "nomedia", "hidden", "geo", "local", "toolarge", "sound", "filetype", "drm"}
+        advice = re.compile(r"Try again|try again|[Pp]ick |[Cc]hoose |Check |Grab it |Point at |Download Grabbit")
+        for reason, _, message in save.FAILURES:
+            if reason not in final:
+                with self.subTest(reason=reason, message=message):
+                    self.assertRegex(message, advice)
 
     def test_the_name_of_the_save_folder_is_no_reason(self):
         with mock.patch.object(save, "ROOT", Path("/Users/a/Private/log in")):
@@ -200,6 +212,7 @@ class Cookies(unittest.TestCase):
         with mock.patch.object(save, "has_cookies", lambda b: True):
             self.assertIn("even with your login from Chrome", ask({"cookiesFrom": "chrome"}))
             self.assertIn("Open it in Arc", ask({"cookiesFrom": "arc"}, "check"))
+            self.assertIn("Check that you can see it in Chrome", ask({"cookiesFrom": "chrome"}, "private"))
         with mock.patch.object(save, "has_cookies", lambda b: False):
             self.assertIn("found no login in Chrome", ask({"cookiesFrom": "chrome"}))
             self.assertIn("Full Disk Access", ask({"cookiesFrom": "safari"}))

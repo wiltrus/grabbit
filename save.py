@@ -1665,6 +1665,10 @@ LOCKED = "This video is DRM protected, so it can't be downloaded."
 NO_ROOM = "There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar."
 NO_FOLDER = "Grabbit couldn't save here. Choose another folder under Save To in the menu bar."
 TURNED_AWAY = "The site turned Grabbit away. Try again in a few minutes."
+FAILED = "Could not download this post."
+# When it isn't known why, or is something a site does to all but the newest tools. The last one is for what goes wrong in Grabbit.
+NEWER_TOOLS = " If that doesn't help, click Update next to Download tools in Grabbit's settings."
+BROKEN = FAILED + " Try again. If it happens again, choose Report a Bug under Help in the rabbit's menu."
 NO_SOUND = "There is no sound here to save. Point at a video with sound."
 # Why a download failed, from what the downloader printed. The first match wins.
 FAILURES = [
@@ -1676,13 +1680,15 @@ FAILURES = [
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),
-    ("check", r"asked for a browser check",
+    ("check", r"asked for a browser check|requiring a captcha",
      "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
      "Facebook hides this post from visitors who aren't logged in. Pick the browser you're logged in with, under Use login in Grabbit's settings."),
     # Before "blocked": Reddit's own address for the post answered, and then gallery-dl was turned away.
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
+    # YouTube calls the video unavailable at the same time.
+    ("ratelimit", r"rate-limited by YouTube", "YouTube wants Grabbit to take a break. Try again in an hour."),
     ("blocked", r"blocked by network security",
      "Reddit is turning Grabbit away. Pick the browser you're logged in to Reddit with, under Use login in Grabbit's settings."),
     # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
@@ -1695,10 +1701,10 @@ FAILURES = [
     ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),
     ("private", r"private|members.only|protected by a password|only available to|not available in your",
-     "This post is private or not available to you."),
+     "This post is private or not available to you. If you can see it in your browser, pick that one under Use login in Grabbit's settings."),
     # Said about the post itself. What comes after it is from a tool that knew less.
     ("missing", r"Requested \w+ not available|Video not available, status code|^\[\w+\]\[error\] HttpError: '404 Not Found' for",
-     "The post is gone or unavailable."),
+     "The post is gone or unavailable. Check that it still opens in your browser."),
     # gallery-dl found the post but nothing in it to save. Before "missing": the video tool then follows
     # a link in the post, like a tweet's card, and reports that page's 404.
     ("nomedia", r"No results for", "This post has no pictures or videos to save."),
@@ -1708,7 +1714,7 @@ FAILURES = [
      "The site has too much to do right now. Try again in a few minutes."),
     ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable|"
                 r"recording is not available",
-     "The post is gone or unavailable."),
+     "The post is gone or unavailable. Check that it still opens in your browser."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
      "The site is limiting requests. Try again in a few minutes."),
     # 520 to 530 are Cloudflare's, for a site it can't get hold of.
@@ -1753,14 +1759,14 @@ def explain(errors, missing_tools):
     if said := SAID.search(text):
         words = textwrap.shorten(re.sub(r"<[^>]*>", " ", said[2]).strip(". "), 140, placeholder="…")
         return "failed", f"{said[1]} says: {words}" + ("" if words.endswith(("…", "!", "?")) else ".")
-    return "failed", "Could not download this post."
+    return "failed", FAILED
 
 
 def login_advice(reason, message, config, site):
     """The advice for posts that need a login says to pick a browser in Settings. When one is picked
     already, that is no help, so say what else can be wrong."""
     browser = str(config.get("cookiesFrom") or "").lower()
-    if not browser or reason not in ("login", "wrongpost", "blocked", "check"):
+    if not browser or reason not in ("login", "wrongpost", "blocked", "check", "private"):
         return message
     name = browser.capitalize()
     if not has_cookies(browser):
@@ -4555,9 +4561,9 @@ def download(post):
                     count = f"{total} of {expected}" if expected else str(total)
                     missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
                     # A video that is private or gone stays missing, so say so instead of asking for a retry.
-                    why = explain(errors, missing)[0]
+                    why, advice = explain(errors, missing)
                     retry = ("The rest is private, gone or needs a login, so grabbing it again won't help." if why in PERMANENT
-                             else NO_ROOM if why == "full" else "Grab it again to try the rest.")
+                             else advice if why in ("full", "ratelimit") else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = (". There wasn't room on the disk to convert it, so you got the original." if crowded
@@ -4589,7 +4595,9 @@ def download(post):
     # A browser can copy a picture, and not a video. What helps there is a newer yt-dlp, when it isn't over by itself.
     if reason == "refused" and (post.get("only_sound") or post.get("kind") in ("video", "audio") or post.get("length")
                                 or post["site"].get("key") in ("YT", "VM", "TikTok", "NRK") and post.get("methods") != ["gallery"]):
-        message = TURNED_AWAY + " If that doesn't help, click Update next to Download tools in Grabbit's settings."
+        message = TURNED_AWAY + NEWER_TOOLS
+    if message == FAILED:
+        message += " Copy the picture in your browser and choose Save from Clipboard." if post.get("kind") == "image" else " Try again." + NEWER_TOOLS
     return result(False, login_advice(reason, message, config, name), reason=reason, **about)
 
 
@@ -4744,13 +4752,13 @@ def save_post(url):
             return result(False, REINSTALL, reason="ffmpeg")
         if not ROOT.is_dir():
             raise
-        return result(False, "Could not download this post.", reason="failed")
+        return result(False, BROKEN, reason="failed")
     except OSError as e:
         if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.EDQUOT):
             raise  # The save folder: a locked or full drive, or one macOS doesn't let Grabbit into.
-        return result(False, "Could not download this post.", reason="failed")
+        return result(False, BROKEN, reason="failed")
     except subprocess.SubprocessError:
-        return result(False, "Could not download this post.", reason="failed")
+        return result(False, BROKEN, reason="failed")
 
 
 # ---------------------------------------------------------------- all pictures on a page
@@ -4993,7 +5001,9 @@ def save_page(data):
             if arrived:
                 return result(False, "Found only icons on this page.", reason="unsupported", **about)
             reason, message = explain(errors, [])
-            return result(False, message.replace("this post", "the pictures"), reason=reason, **about)
+            if reason in ("failed", "login", "private", "missing"):  # The login isn't used here. One at a time, the browser gets to try.
+                message = "Could not download the pictures. Try one at a time."
+            return result(False, message, reason=reason, **about)
         numbers = [int(m[0]) for p in existing if (m := re.match(r"\d+", p.name))]
         config = load_config()
         everyday = everyday_pictures([p for _, p, _ in new]) if config.get("commonPictures") is not False else {}
@@ -5014,8 +5024,8 @@ def save_page(data):
                 saved.append(target)
     where = f"{folder_name()}/{dest.name}"
     lost = f" {missed} didn't come through." if missed else ""
-    if missed and explain(errors, [])[0] == "full":
-        lost += " " + NO_ROOM
+    if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
+        lost += " " + why[1]
     if not saved:
         return result(True, f"Already in {where}.{lost}", existing, reason="partial" if missed else "already", **about)
     text = f"Saved {len(saved)}{' more' if existing else ''} picture{'' if len(saved) == 1 else 's'} from {host} to {where}"
@@ -5153,7 +5163,8 @@ def moment_from_file(url, at, about=""):
                     return save_moment(picture.read_bytes(), page, at, about)
     reason, message = explain(errors, [])
     # Nor can a browser copy the picture a video shows.
-    return result(False, TURNED_AWAY if reason == "refused" else message, reason=reason, page=page)
+    message = {"refused": TURNED_AWAY, "failed": "Could not download this video. Try again, or take a screenshot of it."}.get(reason, message)
+    return result(False, message, reason=reason, page=page)
 
 
 def save_image(data):
@@ -5361,5 +5372,5 @@ if __name__ == "__main__":
         # Without an answer, the app says that Grabbit is damaged and must be downloaded again.
         traceback.print_exc()
         out = result(False, "Update failed. Try again later.", reason="update") if mode == "update" else \
-            result(False, "Could not download this post.", reason="failed")
+            result(False, BROKEN, reason="failed")
     print(json.dumps(out))

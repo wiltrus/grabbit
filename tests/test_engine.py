@@ -519,6 +519,23 @@ class Results(unittest.TestCase):
                 came, err = save.fetch_pictures({"0": "https://example.com/1.jpg"}, None, tmp, 0, 1)
         self.assertEqual((came, save.explain([err], [])[0]), ([], "full"))
 
+    def test_when_nobody_knows_why_there_is_still_something_to_try(self):
+        link, page = "https://example.com/a", "#grabbit-from=https%3A%2F%2Fexample.com%2Fpage"
+        strange = ("echo 'curl: (22) The requested URL returned error: 418' >&2; exit 22", "f")
+        for ending, advice in ((".jpg", "Copy the picture in your browser and choose Save from Clipboard."),
+                               (".mp4", "Try again. If that doesn't help, click Update next to Download tools in Grabbit's settings.")):
+            with self.subTest(ending):
+                answer = self.shell(strange, link=link + ending + page)[0]
+                self.assertEqual((answer["reason"], answer["message"]), ("failed", "Could not download this post. " + advice))
+        # What the site said is the whole reason.
+        said = self.shell(("echo 'ERROR: [NRK] 1: NRK said: Kommer om 10 dager' >&2; exit 1", "v"))[0]
+        self.assertEqual(said["message"], "NRK says: Kommer om 10 dager.")
+        # Something in Grabbit itself went wrong, and then a newer yt-dlp is no help.
+        for error in FileNotFoundError(2, "No such file", "x"), OSError(5, "Input/output error"), subprocess.CalledProcessError(1, "ffmpeg"):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.multiple(save, ROOT=Path(tmp), download=mock.Mock(side_effect=error)):
+                self.assertIn("choose Report a Bug under Help", save.save_post(link + ".mp4")["message"])
+
     def test_no_room_to_put_a_film_together(self):
         """That takes as much room again, and yt-dlp only says that it failed. Everything was fetched once more, and then
         Grabbit didn't know why either."""
@@ -808,7 +825,7 @@ class PartialPosts(unittest.TestCase):
         """A site that asks for a pause gets one from gallery-dl, and nothing more comes."""
         pause = "echo '[twitter][info] Waiting for 10 minutes until 11:25:19 (rate limit)' >&2; exec sleep 30"
         eight = "mkdir -p g; " + "".join(f"""printf 'picture {n}' > g/{n}.jpg; printf '{{"count": 10, "num": {n}}}' > g/{n}.jpg.json; """ for n in range(1, 9))
-        for script, reason, said in ((eight + pause, "partial", "Saved 8 of 10 from Instagram to Refs. Grab it again to try the rest."),
+        for script, reason, said in ((eight + pause, "partial", "Saved 8 of 10 from Instagram to Refs. The site is limiting requests. Try again in a few minutes."),
                                      (pause, "ratelimit", "The site is limiting requests. Try again in a few minutes."),
                                      ("exec sleep 30", "timeout", save.SILENT)):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
@@ -3406,6 +3423,21 @@ class WholePage(unittest.TestCase):
         self.assertFalse(set(one["files"]) & set(two["files"]))
         # The same page again finds its own.
         self.assertEqual(self.grab(*second, page="https://www.example.com/other")["message"][:10], "Already in")
+
+    def test_the_advice_is_for_a_page_and_not_for_a_post(self):
+        links = [f"https://a.example.com/{n}.png" for n in range(3)]
+        for came, code, reason, said in ((0, 418, "failed", "Could not download the pictures. Try one at a time."),
+                                         (0, 401, "login", "Could not download the pictures. Try one at a time."),  # The login isn't used here.
+                                         (0, 404, "missing", "Could not download the pictures. Try one at a time."),
+                                         (0, 429, "ratelimit", "The site is limiting requests. Try again in a few minutes."),
+                                         (2, 429, "partial", " 1 didn't come through. The site is limiting requests. Try again in a few minutes."),
+                                         (3, 429, "partial", " 1 didn't come through. The site is limiting requests. Try again in a few minutes.")):
+            self.files.update({link: self.picture(link.encode()) for link in links[:min(came, 2)]})
+            with self.subTest(came=came, code=code), mock.patch.object(save, "fetch_pictures", lambda *args, code=code: (
+                    self.fetch(*args)[0], f"curl: (56) The requested URL returned error: {code}")):
+                answer = self.grab(*links)
+                self.assertEqual(answer["reason"], reason)
+                self.assertTrue(answer["message"].endswith(said), answer["message"])
 
     def test_a_camera_among_them_does_not_hold_up_the_rest(self):
         """It sends one picture after the other for as long as someone looks. After three hours, nothing was saved."""
