@@ -223,6 +223,11 @@ test("a player in a frame, and a player that has to be asked", async () => {
     // A picture or a known post is never looked up again.
     assert.deepEqual(await grab(() => "https://vimeo.com/2"), ["https://vimeo.com/2", ["page ISOLATED"]])
     assert.equal(chrome.sent.at(-1).seen, undefined)
+    // One that is to be taken as it shows, in a tab that nobody looks at any more. An address that only says so is an address.
+    chrome.api.tabs.get = async () => ({ active: false })
+    assert.equal((await grab(() => "data:image/png,#grabbit-from=x&grabbit-shot"))[0] ?? "", "")
+    const named = "https://a.example/a.png?b=&grabbit-shot#grabbit-from=x"
+    assert.equal((await grab(() => named))[0], named)
     // A document in the browser's own reader, where nobody may look.
     const refused = () => { throw new Error("Missing host permission for the tab") }, pdf = "https://news.example.com/a.pdf"
     for (const [url, link] of [[pdf + "?b=1#page=2", pdf + "?b=1#grabbit-from=" + encodeURIComponent(pdf + "?b=1")], ["https://news.example.com/?a=.pdf", ""], ["http://news.example.com/a.pdf", ""]]) {

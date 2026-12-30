@@ -167,7 +167,7 @@ async function findLink(tabId, page, pulled = false, alone = false) {
         const same = !pulled || better?.split("#")[0] === link.split("#")[0]  // Something else can have come in its place.
         if (typeof better === "string" && better.includes("&grabbit-stream=") && same) link = better
     }
-    return link.includes("&grabbit-shot") ? (await within(4000, shoot(tabId, on, link).catch(() => ""))) || "" : link
+    return link.startsWith("data:image/png,#") ? (await within(4000, shoot(tabId, on, link).catch(() => ""))) || "" : link
 }
 
 // What nobody can read, but anyone can see: cut out of a picture of the page. See asShown() and grabbitReady() in capture.js.

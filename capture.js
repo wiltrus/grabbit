@@ -3044,7 +3044,7 @@ const pick = asked => {
         // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
         // when there is no video there. A frame with nothing but a picture file in it is no player.
         const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-        const picture = !link.includes("&grabbit-shot") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg|psd|psb|jp2|tga|exr|dng|eps|ai|pdf)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+        const picture = !link.startsWith("data:image/png,#") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg|psd|psb|jp2|tga|exr|dng|eps|ai|pdf)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
         const still = outside && !own && (picture ? link.split("#")[0] !== page && maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
         const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
         return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
@@ -3272,7 +3272,7 @@ const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at
 })
 // What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
 const shot = async (tab, link) => {
-    if (typeof link !== "string" || !link.includes("&grabbit-shot")) return link
+    if (typeof link !== "string" || !link.startsWith("data:image/png,#")) return link
     const frames = [tab, ...tab.frames().slice(1, 60)], ask = act => Promise.all(frames.map(f => Promise.race([f.evaluate(act), sleep(800)]).catch(() => null)))
     try {
         const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere) : [], part = ready && grabbitPlaced(ready, pages)
