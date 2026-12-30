@@ -1020,7 +1020,11 @@ def is_svg(data):
     at = 0
     while m := SVG_LEAD.match(data, at):
         at = m.end()
-    return re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I) is not None
+    if re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I):
+        return True
+    # The name can have anything in front, when the drawing says that it stands for SVG.
+    root = re.match(rb"<([A-Za-z_][\w.-]{0,60}):svg\s[^<>]*", data[at:])
+    return bool(root and re.search(rb"xmlns:" + re.escape(root[1]) + rb"\s*=\s*[\"']http://www\.w3\.org/2000/svg[\"']", root[0]))
 
 
 # What nearly every picture starts with. For the rest there is `file`, which takes longer to start than to answer.

@@ -3057,6 +3057,15 @@ class WhatCame(unittest.TestCase):
             with self.subTest(reason):
                 self.assertEqual(save.save_handed("data:audio/amr;base64," + base64.b64encode(data).decode())["reason"], reason)
 
+    def test_a_drawing_that_calls_svg_something_else(self):
+        """Inkscape and XML tools write <s:svg> and <ns0:svg>, and browsers draw them."""
+        inside = b'<%s:svg xmlns:%s="http://www.w3.org/2000/svg" width="9" height="9"/>'
+        for data, answer in ((inside % (b"s", b"s"), True), (inside % (b"ns0", b"ns0"), True), (b"<?xml version='1.0'?>\n" + inside % (b"a.b-c", b"a.b-c"), True),
+                             (inside.replace(b'"', b"'").replace(b" xmlns", b"\n  xmlns") % (b"s", b"s"), True),
+                             (inside % (b"s", b"t"), False), (b'<s:svg xmlns:s="http://example.com/svg"/>', False), (b"<s:svg/>", False),
+                             (b'<a:b xmlns:a="http://www.w3.org/2000/svg"/>', False), (b"<html><s:svg></s:svg>", False)):
+            self.assertEqual(save.is_svg(data), answer, data)
+
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
         with tempfile.TemporaryDirectory() as tmp:
