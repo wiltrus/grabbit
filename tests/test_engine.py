@@ -2969,7 +2969,11 @@ class SaidAboutFiles(unittest.TestCase):
 
     def test_the_page_without_what_is_personal(self):
         for page, named in (("https://ola:hei@example.com/a?id=4&utm_source=x&fbclid=1&access_token=2#top", "https://example.com/a?id=4"),
-                            ("https://example.com/a?sig=1&token=2", "https://example.com/a"), ("file:///Users/ola/a.html", ""), (None, "")):
+                            ("https://example.com/a?sig=1&token=2", "https://example.com/a"), ("file:///Users/ola/a.html", ""), (None, ""),
+                            ("https://example.com/a;jsessionid=1F?PHPSESSID=1&id=4&x-api-key=2&rlkey=3&X-Amz-Security-Token=4", "https://example.com/a?id=4"),
+                            ("https://example.com/a?id=4;user[passwd]=1&next=%2Fb%3Faccess-token%3D2", "https://example.com/a?id=4"),
+                            ("https://example.com/a;b?v=dQw4w9WgXcQ&passage=1&zipcode=2&viewkey=3",) * 2,
+                            ("https://example.com/a?sid=1;q=b;c&d=&&e;ref=2", "https://example.com/a?q=b;c&d=&&e")):
             self.assertEqual(save.page_to_name(page), named)
 
     def written(self, name, data):

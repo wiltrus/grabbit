@@ -2766,8 +2766,10 @@ def convert_there(place, files, config):
     return [new.get(p, p) for p in files], list(new.values()), still
 
 
-# What a link says that nobody else needs: where you came from, and keys that let you in.
-TRACKING = re.compile(r"(?:utm_\w+|fbclid|gclid|igsh\w*|mc_[ce]id|ref|ref_src|at_\w+|xtor|\w*token\w*|\w*session\w*|sid|auth\w*|key|api_?key|code|password|pwd|email|state)", re.I)
+# What a link says that nobody else needs: who you are, where you came from, and keys that let you in.
+TRACKING = re.compile(r"utm_\w+|\w*clk?id|igsh\w*|si|mc_[ce]id|mkt_tok|_hs\w+|_g[al]|ref|ref_src|at_\w+|xtor|sid|auth\w*|invit\w*|code|pwd|otp|ticket|email|state"
+                      r"|\w*(?:token|session|sessid|secret|credential|signature|jwt|nonce|share)\w*|\w*pass(?:w\w*|code|key)?"
+                      r"|(?:x_)?(?:api|access|private|resource|rl)?_?key", re.I)
 
 
 def page_to_name(page):
@@ -2775,8 +2777,12 @@ def page_to_name(page):
     if not re.fullmatch(r"https?://\S+", page or ""):
         return ""
     u = urlsplit(page)
-    keep = [part for part in u.query.split("&") if part and not TRACKING.fullmatch(name := unquote(part.partition("=")[0])) and name.lower() not in SIGNATURES]
-    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}" + ("?" + "&".join(keep) if keep else "")
+    personal = lambda name: name.lower() in SIGNATURES or TRACKING.fullmatch(re.sub(r"\W+", "_", name))
+    # Also when it is in a link inside this one.
+    keep = "".join(part for part in re.findall("[^&;]*[&;]?", u.query) if not any(
+        personal(inner.partition("=")[0]) for inner in re.split("[?&;]", unquote(unquote(part))))).rstrip("&;")
+    path = re.sub(r"(?i);\w{0,9}sessionid=[^/;]*", "", u.path)
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{path}" + ("?" + keep if keep else "")
 
 
 def from_downloader(meta):
