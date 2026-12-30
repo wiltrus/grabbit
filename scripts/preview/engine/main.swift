@@ -311,6 +311,19 @@ try FileManager.default.removeItem(at: apps)
 // Settings that couldn't be saved aren't what save.py reads, so someone has to hear about it.
 let shut = FileManager.default.temporaryDirectory.appendingPathComponent("grabbit-shut-" + UUID().uuidString)
 try FileManager.default.createDirectory(at: shut, withIntermediateDirectories: false)
+// What Settings writes about sorting is what save.py reads. An empty or odd one is as if nobody had chosen.
+let sorting = shut.appendingPathComponent("sorting.json")
+try Data(#"{"sort": true, "sortFolders": {"videos": "~/Films", "sounds": "", "pictures": 7, "rockets": "/x"}}"#.utf8).write(to: sorting)
+let sorted = Config(file: sorting)
+check(sorted.sort && sorted.sortFolders["videos"]?.path == NSHomeDirectory() + "/Films" && sorted.sortFolders["sounds"] == nil
+      && sorted.sortFolders["pictures"] == nil, "a folder for each kind is read")
+sorted.sortFolders["graphics"] = URL(fileURLWithPath: "/tmp/Logos", isDirectory: true)
+sorted.save()
+let written = try JSONSerialization.jsonObject(with: Data(contentsOf: sorting)) as! [String: Any]
+check(written["sort"] as? Bool == true && (written["sortFolders"] as? [String: String])?["graphics"] == "/tmp/Logos", "and written")
+try Data(#"{"sort": "yes", "sortFolders": ["/x"]}"#.utf8).write(to: sorting)
+check(!Config(file: sorting).sort && Config(file: sorting).sortFolders.isEmpty, "nonsense there sorts nothing")
+try FileManager.default.removeItem(at: sorting)
 var complaints = 0
 let kept = Config(file: shut.appendingPathComponent("config.json"))
 kept.onFailure = { complaints += 1 }

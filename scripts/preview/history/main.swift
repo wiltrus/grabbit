@@ -316,6 +316,38 @@ settings.refresh()
 check(!shows(quiet, in: settings.window!.contentView), "but not when the sack is off")
 Config.shared.sack = true
 settings.refresh()
+// Sorted into folders, with one on a drive that has been taken out.
+do {
+    let config = Config.shared, picker = { (view: NSView?) -> NSPopUpButton? in
+        func find(_ view: NSView?) -> NSPopUpButton? {
+            (view as? NSPopUpButton).flatMap { $0.pullsDown ? $0 : nil } ?? view?.subviews.lazy.compactMap { find($0) }.first
+        }
+        return find(view)
+    }(settings.window!.contentView)!
+    let low = settings.window!.contentView!.frame.height
+    check(!config.sort && picker.isHidden && config.folder(for: "videos") == config.saveFolder, "nothing is sorted before someone asks")
+    config.sort = true
+    settings.refresh()
+    check(!picker.isHidden && picker.menu!.items.dropFirst().map(\.title) == ["Pictures", "Videos", "Sounds", "Graphics"], "then there are four folders")
+    check(config.folder(for: "graphics").path == config.saveFolder.path + "/Graphics", "in the save folder")
+    snap(settings.window!, "settings-sorted")
+    let films = samples.appendingPathComponent("Films", isDirectory: true)
+    try! FileManager.default.createDirectory(at: films, withIntermediateDirectories: true)
+    config.sortFolders = ["videos": films, "sounds": URL(fileURLWithPath: "/Volumes/Not here/Sounds", isDirectory: true)]
+    settings.refresh()
+    check(picker.menu!.items.dropFirst().map(\.title) == ["Pictures", "Videos → Films", "Sounds → Sounds", "Graphics"], "a folder of one's own has its name there")
+    let states = picker.menu!.items.dropFirst().map { $0.submenu!.items.filter { $0.state == .on }.map(\.title) }
+    check(states == [["In the Save To Folder"], ["Films"], ["Sounds"], ["In the Save To Folder"]], "and the mark")
+    check(config.folder(for: "videos").path == films.path && config.folder(for: "sounds").path == config.saveFolder.path + "/Sounds", "one that isn't there isn't used")
+    check(shows("Can’t find Sounds. Sounds go to ", in: settings.window!.contentView), "and Settings says so")
+    snap(settings.window!, "settings-sorted-gone")
+    let back = picker.menu!.items[3].submenu!.items[0]
+    NSApp.sendAction(back.action!, to: back.target, from: back)
+    check(config.sortFolders.keys.sorted() == ["videos"] && !shows("Can’t find", in: settings.window!.contentView), "it can go back to the save folder")
+    (config.sort, config.sortFolders) = (false, [:])
+    settings.refresh()
+    check(settings.window!.contentView!.frame.height == low, "and nothing is left of it when it's off")
+}
 settings.room = 2000  // This Mac's own screen can be too small for all of it.
 settings.refresh()
 let whole = settings.window!.contentView!.frame.height

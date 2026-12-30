@@ -903,7 +903,7 @@ class PartialPosts(unittest.TestCase):
                                      (pause, "ratelimit", "The site is limiting requests. Try again in a few minutes."),
                                      ("exec sleep 30", "timeout", save.SILENT)):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
-                    mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda: "Refs"), \
+                    mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda *_: "Refs"), \
                     mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "g")], [])), \
                     mock.patch.object(save, "with_extras", lambda cmd, sub: cmd), \
                     mock.patch.multiple(save, START_SECONDS=1, IDLE_SECONDS=1):
@@ -1211,6 +1211,147 @@ class FolderName(unittest.TestCase):
                                  (["/work/salmon/Images", "/work/Video"], "Images"), (None, "Images")):
                 with mock.patch.object(save, "load_config", lambda: {"recentFolders": recent}):
                     self.assertEqual(save.folder_name(), name)
+
+
+class SortedIntoFolders(unittest.TestCase):
+    """Settings can sort what is saved into Pictures, Videos, Sounds and Graphics, or into folders someone chose."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.top = Path(temp.name)
+        self.root = self.top / "Grabs"
+        self.root.mkdir()
+        self.config = {**AS_IT_CAME(), "sort": True}
+        for name, value in (("ROOT", self.root), ("SUPPORT", self.top / "support"), ("load_config", lambda: self.config),
+                            ("day", lambda: "2026-12-30"), ("with_extras", lambda cmd, sub: cmd)):
+            patch = mock.patch.object(save, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def grab(self, *names, count=0, code=0, key="abc"):
+        # A film has to begin like one, or it's taken for a page that came instead.
+        film = r"\0\0\0\030ftypmp42\0\0\0\0mp42isom"
+        script = "mkdir -p g; " + "".join(f"printf '{film if name.endswith('4') else ''}{name}' > g/{name}; " for name in names)
+        script += "".join(f"""printf '{{"count": {count}, "num": {int(name[0])}}}' > g/{name}.json; """ for name in names if count)
+        with mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script + f"exit {code}"], "g")], [])):
+            return save.download(save.parse(f"https://instagram.com/p/{key}/"))
+
+    def tree(self, folder=None):
+        return sorted(str(p.relative_to(folder or self.root)) for p in (folder or self.root).rglob("*") if p.is_file())
+
+    def named(self, folder, number, kind, key="abc"):
+        return f"{folder}2026-12-30_IG_{key}_{number:02}.{kind}"
+
+    def test_the_kinds(self):
+        for name, kind in (("a.jpg", "pictures"), ("a.PNG", "pictures"), ("a.gif", "pictures"), ("a.heic", "pictures"), ("a.svg", "graphics"),
+                           ("a.mp4", "videos"), ("a.mov", "videos"), ("a.webm", "videos"), ("a.mkv", "videos"), ("a.m4a", "sounds"), ("a.mp3", "sounds")):
+            self.assertEqual(save.kind_of(name), kind, name)
+        # The app has the same kinds and folders.
+        self.assertEqual(dict(re.findall(r'\(name: "(\w+)", folder: "(\w+)"\)', (ROOT / "Sources/Config.swift").read_text())), save.KINDS)
+        # Everything Grabbit saves has a kind that says what it is.
+        self.assertEqual({k for k in save.MEDIA if save.kind_of("a" + k) == "videos"}, save.MEDIA - save.GENERIC_IMAGE)
+
+    def test_nothing_is_sorted_before_someone_asks(self):
+        for said in (None, False, "yes", 1):
+            self.config["sort"] = said
+            self.config["sortFolders"] = {"pictures": str(self.top)}
+            self.assertEqual(save.place_for("pictures"), self.root)
+        self.assertEqual(self.grab("1.jpg", "2.mp4")["message"], "Saved 2 from Instagram to Grabs")
+        self.assertEqual(self.tree(), [self.named("", 1, "jpg"), self.named("", 2, "mp4")])
+
+    def test_each_kind_has_its_folder(self):
+        out = self.grab("1.jpg", "2.mp4", "3.jpg")
+        self.assertEqual(self.tree(), [self.named("Pictures/", 1, "jpg"), self.named("Pictures/", 3, "jpg"), self.named("Videos/", 2, "mp4")])
+        # In the order of the post, wherever they are.
+        self.assertEqual([Path(f).name[-6:] for f in out["files"]], ["01.jpg", "02.mp4", "03.jpg"])
+        self.assertEqual(out["message"], "Saved 3 from Instagram to Grabs")
+        again = self.grab("1.jpg", "2.mp4", "3.jpg")
+        self.assertEqual((again["message"], again["files"]), ("Already in Grabs", out["files"]))
+        self.assertEqual(self.grab("1.mp4", key="film")["message"], "Saved 1 from Instagram to Grabs/Videos")
+        self.assertEqual(self.grab("1.mp4", key="film")["message"], "Already in Grabs/Videos")
+        self.assertFalse((self.root / "Sounds").exists())  # Only when there is something to put in it.
+
+    def test_what_was_saved_before_is_found_after_a_change(self):
+        for before, after in ((False, True), (True, False)):
+            key = f"was{before}"
+            self.config["sort"] = before
+            first = self.grab("1.jpg", "2.mp4", key=key)
+            self.config["sort"] = after
+            again = self.grab("1.jpg", "2.mp4", key=key)
+            self.assertEqual((again["message"][:10], again["files"]), ("Already in", first["files"]))
+
+    def test_the_rest_of_a_post_that_only_partly_came(self):
+        first = self.grab("1.jpg", "2.mp4", count=3, code=4)
+        self.assertEqual((first["reason"], first["message"]), ("partial", "Saved 2 of 3 from Instagram to Grabs. Grab it again to try the rest."))
+        whole = self.grab("1.jpg", "2.mp4", "3.mp4", count=3)
+        self.assertEqual((whole["ok"], whole["reason"], len(whole["files"])), (True, None, 3))
+        self.assertEqual(self.tree(), [self.named("Pictures/", 1, "jpg"), self.named("Videos/", 2, "mp4"), self.named("Videos/", 3, "mp4")])
+
+    def test_a_folder_of_ones_own(self):
+        own = self.top / "Films"
+        own.mkdir()
+        self.config["sortFolders"] = {"videos": str(own), "pictures": "", "sounds": None, "rockets": "/x"}
+        self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Films")
+        self.assertEqual(self.tree(own), [self.named("", 1, "mp4")])
+        self.assertEqual(self.grab("1.jpg", "2.mp4", key="both")["message"], "Saved 2 from Instagram to Grabs/Pictures and Films")
+        self.assertEqual(self.grab("1.mp4")["message"], "Already in Films")
+        # A folder that isn't there, like on a drive that was taken out, or one that nobody can write in. Never made again.
+        for gone in (self.top / "Gone", self.top / "Locked"):
+            if gone.name == "Locked":
+                gone.mkdir(mode=0o500)
+            self.config["sortFolders"] = {"videos": str(gone)}
+            self.assertEqual(self.grab("1.mp4", key=gone.name)["message"], "Saved 1 from Instagram to Grabs/Videos")
+        self.assertFalse((self.top / "Gone").exists())
+        self.config["sortFolders"] = ["nonsense"]
+        self.assertEqual(save.place_for("videos"), self.root / "Videos")
+
+    def test_a_file_in_the_way(self):
+        (self.root / "Videos").write_text("mine")
+        self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Grabs")
+        self.assertEqual((self.root / "Videos").read_text(), "mine")
+
+    def test_a_folder_on_another_drive(self):
+        disk = self.top / "disk"
+        disk.mkdir()
+        run = lambda *command: subprocess.run(["/usr/bin/hdiutil", *command], capture_output=True)
+        run("create", "-size", "20m", "-fs", "MS-DOS", "-volname", "Grabbit check", str(self.top / "disk.dmg"))
+        if run("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(disk), str(self.top / "disk.dmg")).returncode:
+            self.skipTest("could not make a drive")
+        self.addCleanup(run, "detach", "-force", str(disk))
+        self.config["sortFolders"] = {"videos": str(disk)}
+        out = self.grab("1.jpg", "2.mp4", count=3, code=4)
+        self.assertEqual([Path(f).parent for f in out["files"]], [self.root / "Pictures", disk])
+        film = Path(out["files"][1])
+        self.assertTrue(film.read_bytes().endswith(b"isom2.mp4"))
+        self.assertTrue(save.note(film, "-p"))  # What Grabbit has to know about it came along.
+        self.assertIn("instagram.com", subprocess.run(["/usr/bin/xattr", "-p", "com.apple.metadata:kMDItemWhereFroms", str(film)],
+                                                      capture_output=True, text=True, errors="replace").stdout)
+        self.assertEqual([p.name for p in disk.iterdir() if p.name.startswith(".grabbit")], [])
+        # One that has no room left: the film was fetched, so it's kept where there is.
+        real = save.shutil.copyfile
+        def full(source, target, **more):
+            if str(target).startswith(str(disk)):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(source, target, **more)
+        with mock.patch.object(save.shutil, "copyfile", full):
+            self.assertEqual(self.grab("1.mp4", key="big")["message"], "Saved 1 from Instagram to Grabs/Videos")
+        self.assertEqual([p.name for p in disk.iterdir() if p.name.startswith(".grabbit")], [])
+
+    def test_a_copied_picture(self):
+        out = save.save_image(b"\x89PNG data")
+        self.assertEqual((out["message"], Path(out["files"][0]).parent), ("Saved image to Grabs/Pictures", self.root / "Pictures"))
+        self.config["sort"] = False
+        self.assertEqual(save.save_image(b"\x89PNG data")["message"], "Already in Grabs/Pictures")
+
+    def test_what_a_crash_left(self):
+        own = self.top / "Films"
+        self.config["sortFolders"] = {"videos": str(own)}
+        for folder in (self.root, self.root / "Pictures", own):
+            (left := folder / ".grabbit-abcd1234").mkdir(parents=True)
+            os.utime(left, (0, 0))
+        save.sweep()
+        self.assertEqual([p for p in self.top.rglob(".grabbit-*")], [])
 
 
 class PageAgain(unittest.TestCase):
@@ -2335,7 +2476,7 @@ class ManyVideos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                 mock.patch.object(save, "content_type", lambda *a: "text/html"), \
                 mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), \
-                mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda: "Refs"), \
+                mock.patch.object(save, "load_config", AS_IT_CAME), mock.patch.object(save, "folder_name", lambda *_: "Refs"), \
                 mock.patch.object(save, "needs_conversion", lambda p: False), mock.patch.object(save, "run_download", run):
             out = save.download(save.generic_post("https://news.example/story"))
         self.assertTrue(out["ok"])
@@ -2366,7 +2507,7 @@ class WhatCame(unittest.TestCase):
             return 0 if "yt-dlp" in cmd and not said else 22, deadline, said if "yt-dlp" in cmd else ""
 
         with mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", config), \
-                mock.patch.object(save, "folder_name", lambda: "Refs"), mock.patch.object(save, "content_type", lambda *a: "text/html"), \
+                mock.patch.object(save, "folder_name", lambda *_: "Refs"), mock.patch.object(save, "content_type", lambda *a: "text/html"), \
                 mock.patch.object(save, "ytdlp_command", lambda: ["yt-dlp"]), mock.patch.object(save, "is_local", lambda host: False), \
                 mock.patch.object(save, "run_download", run), mock.patch.multiple(save, EXTRA=save.EXTRA, **more):
             return save.download(save.generic_post(link))
@@ -3497,6 +3638,22 @@ class WholePage(unittest.TestCase):
         self.assertFalse(set(one["files"]) & set(two["files"]))
         # The same page again finds its own.
         self.assertEqual(self.grab(*second, page="https://www.example.com/other")["message"][:10], "Already in")
+
+    def test_sorted_with_the_other_pictures(self):
+        """The pictures of a page stay together, in a folder among the pictures."""
+        links = [f"https://a.example.com/{n}.png" for n in range(3)]
+        self.files = {link: self.picture(link.encode()) for link in links}
+        early = self.grab(*links[:1], page="https://www.example.com/early", title="Early")
+        name = lambda title: f"{save.day()}_example.com_{title}"
+        with mock.patch.object(save, "load_config", lambda: {"sort": True}):
+            out = self.grab(*links)
+            self.assertEqual(out["message"], f"Saved 3 pictures from example.com to Grabs/Pictures/{name('Birds')}")
+            self.assertEqual({Path(f).parent for f in out["files"]}, {self.root / "Pictures" / name("Birds")})
+            self.assertEqual(self.grab(*links)["message"], f"Already in Grabs/Pictures/{name('Birds')}.")
+            # From before it was sorted.
+            again = self.grab(*links[:1], page="https://www.example.com/early", title="Early")
+            self.assertEqual((again["message"], again["files"]), (f"Already in Grabs/{name('Early')}.", early["files"]))
+        self.assertEqual(self.grab(*links)["message"], f"Already in Grabs/Pictures/{name('Birds')}.")
 
     def test_the_advice_is_for_a_page_and_not_for_a_post(self):
         links = [f"https://a.example.com/{n}.png" for n in range(3)]

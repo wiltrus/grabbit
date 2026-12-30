@@ -508,7 +508,7 @@ class Actions: NSObject {
             return
         }
         show("Found \(page.links.count == 1 ? "1 picture" : "\(page.links.count) pictures")", .note("?"))
-        shelf.show(page, from: page.source, folder: Config.shared.saveFolder.lastPathComponent) { [self] picked in
+        shelf.show(page, from: page.source, folder: Config.shared.folder(for: "pictures").lastPathComponent) { [self] picked in
             browser?.activate()  // Back to the page.
             guard let picked, !picked.isEmpty, let input = try? JSONSerialization.data(withJSONObject: [
                 "page": page.address, "title": page.title, "links": picked]) else { return show("Nothing saved.", .note("×")) }

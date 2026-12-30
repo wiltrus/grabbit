@@ -17,6 +17,8 @@ struct News {
              text: "What you grab hangs under the rabbit for a few seconds.\nDrag it straight into what you’re working on.", film: "sack", still: 3.5),
         News(version: "1.0.0", title: "Pick from the shelf",
              text: "Choose “Save All Pictures on Page” in the menu,\nand take only the ones you want.", film: "shelf", still: 2.75),
+        News(version: "1.0.0", title: "A place for everything",
+             text: "Turn on “Sort into folders” in Settings. Pictures,\nvideos, sounds and graphics get a folder each.", film: "folders", still: 1.74),
         News(version: "0.10.0", title: "All in one trip",
              text: "The pictures of a post come at the same time now,\nand most videos are ready a good deal sooner.", film: "trip", still: 1.38),
         News(version: "0.10.0", title: "Only the sound",

@@ -139,6 +139,29 @@ enum Menus {
         open.target = target
     }
 
+    /// The kinds Grabbit sorts into, each with where it goes: the folder in the save folder, or one of their own.
+    /// Each item carries the kind as representedObject. For a pull-down button, whose first item is its title.
+    static func fillSort(_ menu: NSMenu, config: Config, target: AnyObject, keep: Selector, choose: Selector) {
+        while menu.items.count > 1 { menu.removeItem(at: 1) }
+        for kind in Config.kinds {
+            let own = config.sortFolders[kind.name], more = NSMenu()
+            let item = menu.addItem(withTitle: kind.folder + (own.map { " → " + $0.lastPathComponent } ?? ""), action: nil, keyEquivalent: "")
+            func add(_ title: String, _ action: Selector?, on: Bool = false) -> NSMenuItem {
+                let item = more.addItem(withTitle: title, action: action, keyEquivalent: "")
+                (item.target, item.representedObject, item.state) = (target, kind.name, on ? .on : .off)
+                return item
+            }
+            _ = add("In the Save To Folder", keep, on: own == nil)
+            if let own {
+                add(own.lastPathComponent, nil, on: true).toolTip = (own.path as NSString).abbreviatingWithTildeInPath
+            }
+            more.addItem(.separator())
+            _ = add("Choose Folder\u{2026}", choose)
+            more.autoenablesItems = false
+            item.submenu = more
+        }
+    }
+
     /// The last grabs. Each item carries its Grab's files as representedObject.
     static func fillRecent(_ menu: NSMenu, grabs: [Grab], target: AnyObject, reveal: Selector,
                            showAll: Selector) {

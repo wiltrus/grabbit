@@ -89,6 +89,7 @@ With the sack out, a notification comes only when a grab took more than 20 secon
 - Drag a thumbnail into Finder, Premiere or Photoshop. Right-click to show the file in Finder, open the post or copy a credit line (*Photo: @fjordfilm / Instagram*, or *Photo: Kari Nordmann / NTB* when the page says).
 - Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files, and in the M4A from **Save Sound Only**.
 - **Save To** in the menu switches between folders, for example one per project.
+- **Sort into folders** in **Settings…** puts pictures, videos, sounds and graphics in a folder each: **Pictures**, **Videos**, **Sounds** and **Graphics**, which is for SVG files. You find them in the folder you save to, so with one folder per project, each project gets its own four. A post with both pictures and videos ends up in two of them, with the same name and numbers. All pictures from one page stay together, in their own folder inside **Pictures**.
 - In History: arrows move, Return opens, Space shows Quick Look, Delete removes from the history (never the file, ⌘Z undoes it), ⌘F searches.
 
 ## Browsers
@@ -109,6 +110,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 - **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
+- **Sort into folders:** see [Find your files](#find-your-files). Off by default, and only for what you grab from then on. Grabbit never moves a file you have. **Folders** gives a kind a folder of your own instead, like one for all your videos, whatever **Save To** says. If that folder isn't there, because the drive was taken out, the files go in the folder you save to.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
 - **Save WebP as JPEG or PNG:** a lot of sites send WebP or AVIF, which many programs can't open. PNG for lossless pictures and those you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.

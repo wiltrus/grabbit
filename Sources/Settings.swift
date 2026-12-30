@@ -35,6 +35,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let momentName = NSTextField.label("", .systemFont(ofSize: 13)), soundName = NSTextField.label("", .systemFont(ofSize: 13))
     private let momentSwitch = NSSwitch(), soundSwitch = NSSwitch()
     private let folderLabel = SettingsWindow.note()
+    private let sortSwitch = NSSwitch(), sortButton = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let sortNote = SettingsWindow.note()
     private let qualityPopup = NSPopUpButton()
     private let qualityNote = SettingsWindow.note()
     private let namingPopup = NSPopUpButton()
@@ -122,6 +124,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseFolder))
         folderLabel.lineBreakMode = .byTruncatingMiddle
 
+        sortSwitch.target = self
+        sortSwitch.action = #selector(sortChanged)
+        sortButton.addItem(withTitle: "Folders")
+
         namingPopup.addItems(withTitles: namings.map(\.title))
         namingPopup.target = self
         namingPopup.action = #selector(namingChanged)
@@ -154,7 +160,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         postsSwitch.target = self
         postsSwitch.action = #selector(postsChanged)
-        for control in [momentSwitch, soundSwitch, sackSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
+        for control in [momentSwitch, soundSwitch, sortSwitch, sackSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -171,6 +177,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 row(momentName, nil, [momentSwitch]),
                 row(soundName, nil, [soundSwitch]),
                 row("Save to", folderLabel, [choose]),
+                row("Sort into folders", sortNote, [sortButton, sortSwitch]),
             ]),
             group([
                 row("File names", namingExample, [namingPopup]),
@@ -204,6 +211,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyButton.setAccessibilityLabel("Open notification settings")
         momentSwitch.setAccessibilityLabel("Shortcut for the picture a video shows")
         soundSwitch.setAccessibilityLabel("Shortcut for the sound of a video")
+        sortSwitch.setAccessibilityLabel("Sort into folders")
+        sortButton.setAccessibilityLabel("Folders for each kind")
         sackSwitch.setAccessibilityLabel("Show the loot in a sack")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
@@ -321,6 +330,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         resetButton.isHidden = config.shortcut == .standard
         folderLabel.stringValue = (config.saveFolder.path as NSString).abbreviatingWithTildeInPath
+        showSorting()
         qualityPopup.selectItem(at: config.quality == "best" ? 1 : 0)
         namingPopup.selectItem(at: namings.firstIndex { $0.value == config.naming } ?? 0)
         showNamingExample()
@@ -455,6 +465,46 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             Config.shared.save()
             self?.refresh()
             self?.onChange()
+        }
+    }
+
+    private func showSorting() {
+        let config = Config.shared
+        sortSwitch.state = config.sort ? .on : .off
+        sortButton.isHidden = !config.sort
+        Menus.fillSort(sortButton.menu!, config: config, target: self, keep: #selector(sortInSaveFolder), choose: #selector(chooseSortFolder))
+        // On a drive that was taken out, most likely.
+        let gone = config.sort ? Config.kinds.filter { config.sortFolders[$0.name].map(config.isThere) == false } : []
+        sortNote.stringValue = gone.first.map { "Can’t find \(config.sortFolders[$0.name]!.lastPathComponent). \($0.folder) go to \(config.saveFolder.lastPathComponent) until it’s back." }
+            ?? "Pictures, videos, sounds and graphics (SVG). From the next grab on."
+    }
+
+    @objc private func sortChanged() {
+        Config.shared.sort = sortSwitch.state == .on
+        Config.shared.save()
+        showSorting()
+        fit()
+    }
+
+    @objc private func sortInSaveFolder(_ item: NSMenuItem) {
+        guard let kind = item.representedObject as? String else { return }
+        Config.shared.sortFolders[kind] = nil
+        Config.shared.save()
+        showSorting()
+        fit()
+    }
+
+    @objc private func chooseSortFolder(_ item: NSMenuItem) {
+        guard let window, let kind = Config.kinds.first(where: { $0.name == item.representedObject as? String }) else { return }
+        let panel = NSOpenPanel.forSaveFolder()
+        panel.message = "Where should Grabbit save \(kind.folder.lowercased())?"
+        panel.directoryURL = Config.shared.sortFolders[kind.name] ?? Config.shared.saveFolder
+        panel.beginSheetModal(for: window) { [weak self] result in
+            guard result == .OK, let url = panel.url else { return }
+            Config.shared.sortFolders[kind.name] = url
+            Config.shared.save()
+            self?.showSorting()
+            self?.fit()
         }
     }
 
