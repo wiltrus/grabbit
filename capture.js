@@ -1383,6 +1383,17 @@ const pick = asked => {
                 && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
         }
 
+        // The only logo in a small box, when it doesn't react to the pointer. What lies in a button there is that one's sign.
+        function silentIn(element) {
+            const { width, height } = element.getBoundingClientRect()
+            if (!width || Math.max(width, height) > 400) return ""
+            const [logo, more] = [...element.querySelectorAll("img, svg")].filter(e => {
+                const link = e.closest("a, button, [role=button]")
+                return !e.parentElement.closest("svg") && !tooSmall(e, 32) && isShowing(e) && !isCutOff(e) && (link === element || !element.contains(link))
+            })
+            return logo && !more && isSilent(logo) ? take(logo, logo.tagName === "IMG" ? bestImage(logo) : drawing(logo)) : ""
+        }
+
         // A picture search shows small copies of pictures on other sites, and knows where each of them is: Google in
         // the link it puts under the pointer, Bing next to the picture, DuckDuckGo in the address when one is open.
         const SEARCH = /(?:^|\.)(google|bing|duckduckgo)\.[a-z.]{2,6}$/i.exec(location.hostname)?.[1].toLowerCase()
@@ -1522,7 +1533,7 @@ const pick = asked => {
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.

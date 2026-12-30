@@ -388,6 +388,17 @@ test("Any site: a background below a layer that is much taller than what shows o
     assert.equal(page.at("line"), "https://example.com/lead.jpg" + FROM)
 })
 
+test("Any site: a logo that doesn't react to the pointer, on a card with only that", () => {
+    const page = placed(`<div id=card><img id=dark style="display: none" src="/dark.svg"><img id=logo style="pointer-events: none" src="/logo.svg"><p id=name>Name</p><button id=copy><svg id=icon style="pointer-events: none"><path d="M0 0h9"></path></svg></button></div>
+        <div id=choose>Norsk<img id=chevron style="pointer-events: none" src="/chevron.svg"></div>
+        <div id=two><img id=a style="pointer-events: none" src="/a.svg"><img id=b style="pointer-events: none" src="/b.svg"></div>
+        <div id=wide><img id=far style="pointer-events: none" src="/far.svg"></div>`,
+        { card: [0, 0, 192, 203], logo: [80, 20, 27, 40], name: [50, 80, 90, 20], copy: [60, 150, 48, 48], icon: [62, 152, 44, 44],
+            choose: [0, 300, 200, 40], chevron: [170, 308, 24, 24], two: [0, 400, 192, 203], a: [10, 420, 40, 40], b: [100, 420, 40, 40], wide: [0, 700, 1200, 300], far: [20, 720, 60, 60] })
+    assert.equal(page.at("card"), "https://example.com/logo.svg" + FROM)
+    for (const id of ["name", "choose", "two", "wide"]) assert.equal(page.at(id), "", id)
+})
+
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
     const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
         <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,
