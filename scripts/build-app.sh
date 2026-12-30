@@ -49,7 +49,10 @@ echo "▸ Resources"
 RES=$APP/Contents/Resources
 cp save.py guard.py capture.js LICENSE THIRD_PARTY_NOTICES.md "$RES/"
 cp -R sites "$RES/sites"
-cp -R assets/news "$RES/news"  # The films about what is new, made by scripts/news.sh.
+# The films about what is new, made by scripts/news.sh. Only the newest three are ever shown, see News.since.
+films=(${(f)"$(sed -n 's/.*film: "\([^"]*\)".*/\1/p' Sources/News.swift)"})
+mkdir "$RES/news"
+for film in $films[1,3]; do cp "assets/news/$film.mp4" "$RES/news/"; done
 /usr/bin/python3 -I scripts/build-extension.py "$RES/extension" >/dev/null
 /usr/bin/python3 -I scripts/build-extension.py --firefox --xpi "$RES/extension-firefox.xpi" \
     "$RES/extension-firefox" >/dev/null
