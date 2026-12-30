@@ -1722,8 +1722,8 @@ def copy_notes(path, target):
     ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(target), None, ctypes.c_uint32(4))  # COPYFILE_XATTR
 
 
-# A file in a folder someone chose for its kind, when the rest of its post is in the save folder, has this one: which
-# save folder that was, not by name, and the fingerprint it had when it came. Another project has a save folder of its own.
+# The files of a post that went in more than one folder have this one: which save folder that was, not by name, and the
+# fingerprint it had when it came. Another project has a save folder of its own, but one for films can be the same.
 REST = "no.wiltrus.grabbit.rest"
 
 
@@ -4754,11 +4754,10 @@ def download(post):
                                 at, folder, number = p, close_by(p), number - 1  # The drive has been taken out.
                         saved.append(dest)
                     every = {**notes, **dict(zip(saved, map(prints.get, files)))}
-                    shared = [p for p in every if os.path.realpath(p.parent) in own]
-                    if len(shared) < len(every):
-                        for p in shared:
-                            if every[p] and every[p] != WHOLE:
-                                note(p, "-w", f"{this_folder()} {every[p]}", name=REST)
+                    if len({p.parent for p in every}) > 1:
+                        for p, came in every.items():
+                            if came and came != WHOLE:
+                                note(p, "-w", f"{this_folder()} {came}", name=REST)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
                     if not partial and not picked and any(notes.values()):
                         for p in [*existing, *saved]:

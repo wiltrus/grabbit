@@ -1520,13 +1520,15 @@ class SortedIntoFolders(Drives, unittest.TestCase):
     def test_a_post_in_two_projects_when_the_films_go_in_the_first_one(self):
         """The folder for them can be in a save folder, or be one. The pictures never came to the second project."""
         names = "1.jpg", "2.mp4", "3.jpg"
-        for own in self.root / "Films", self.root:
+        for own in self.root / "Films", self.root, self.root / "Videos":
             with self.subTest(own.name):
                 own.mkdir(exist_ok=True)
                 other = self.top / f"Other {own.name}"
                 other.mkdir()
-                self.config["sortFolders"] = {"videos": str(own)}
+                # The last one was there already when someone chose it.
+                self.config["sortFolders"] = {"videos": str(own)} if own.name != "Videos" else {}
                 self.grab(*names, key=own.name)
+                self.config["sortFolders"] = {"videos": str(own)}
                 with mock.patch.object(save, "ROOT", other):
                     out = self.grab(*names, key=own.name)
                     self.assertEqual((out["message"], len(out["files"])), (f"Saved 3 from Instagram to {other.name}/Pictures and {own.name}", 3))
