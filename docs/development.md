@@ -8,7 +8,7 @@ cd grabbit
 ./install.sh
 ```
 
-This builds Grabbit with Python, yt-dlp, gallery-dl and ffmpeg inside and puts it in `~/Applications`. It needs Xcode's command-line tools (`xcode-select --install`). Run it again to update. Your settings are kept.
+This builds Grabbit with Python, yt-dlp, gallery-dl and ffmpeg inside and puts it in `~/Applications`. It needs Xcode's command-line tools (`xcode-select --install`). The first time it also builds ffmpeg, which takes a few minutes. Run it again to update. Your settings are kept.
 
 ## Tests and builds
 
