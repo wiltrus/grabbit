@@ -2396,14 +2396,17 @@ const pick = asked => {
         }
         const more = () => known.all.size < MOST && Boolean(lane())
 
+        // A page can make itself into another one. Many also write how far down someone is in their own address, but then it's
+        // the same place in the history. That has room for 50, so counting them isn't enough.
+        const now = () => [globalThis.navigation?.currentEntry?.key ?? history.length, location.pathname + location.search]
+        const first = now(), moved = () => now().every((part, n) => part !== first[n])
+
         // Down the page, a little less than what shows at a time, and no faster than the pictures come. Then back to where it was.
         let going = null
         const browse = async () => {
             if (going) return
-            const trip = going = {}, way = lane(), began = Date.now(), pages = history.length, page = location.pathname + location.search
+            const trip = going = {}, way = lane(), began = Date.now()
             const place = way?.scrollTop, mark = way && document.elementFromPoint(innerWidth / 2, innerHeight / 3), top = mark?.getBoundingClientRect().top
-            // Many pages write how far down someone is in their own address. One that is new in the history is another page.
-            const moved = () => history.length !== pages && location.pathname + location.search !== page
             const goes = () => !trip.over && !trip.taken && !document.hidden && !moved() && known.all.size < MOST && Date.now() - began < LONGEST
             const move = (top, behavior = "instant") => way.scrollTo({ top, behavior })
             // Someone who goes down the page themselves is there because they want to be.
@@ -2416,7 +2419,7 @@ const pick = asked => {
                 return box.width > 60 && box.bottom > 0 && box.top < innerHeight
             })
             let still = 0
-            if (way && known.reached > place) move(known.reached)
+            if (way && goes() && known.reached > place) move(known.reached)
             while (way && goes() && still < STILL) {
                 const from = way.scrollTop, height = way.scrollHeight
                 move(from + way.clientHeight * 0.8, matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth")
@@ -2430,7 +2433,7 @@ const pick = asked => {
                 if (still) await wait(400)
             }
             for (const name of hands) removeEventListener(name, taken, heard)
-            known.reached = way?.scrollTop
+            if (!moved()) known.reached = way?.scrollTop
             const back = async () => {
                 move(place)
                 await wait(50)
@@ -2442,7 +2445,7 @@ const pick = asked => {
                 if (document.hidden) document.addEventListener("visibilitychange", () => setTimeout(() => { if (!going && !moved()) back() }, 50), { once: true })
             }
             going = null
-            const end = { end: true, more: still < STILL && more(), ...(document.hidden && { hidden: true }) }
+            const end = { end: true, more: !moved() && still < STILL && more(), ...(moved() ? { left: true } : document.hidden && { hidden: true }) }
             tell(end)
             return end
         }

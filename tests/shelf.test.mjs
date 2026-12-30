@@ -144,6 +144,19 @@ test("down the page: another tab, another page and a closed window each end it",
         await sleep(40)
         assert.deepEqual([page.top(), (await page.all(first)).length, at === 0], [at, count, back], what)
     }
+    // The history of a tab holds 50, and then its length says nothing.
+    const full = endless(10000), { window } = full, entry = { key: "a" }
+    window.navigation = { currentEntry: entry }
+    Object.defineProperty(window.history, "length", { value: 50 })
+    await full.ask()
+    const trip = full.shelf().browse()
+    await sleep(60)
+    window.history.pushState(null, "", "/elsewhere")
+    entry.key = "b"
+    assert.deepEqual(plain(await Promise.race([trip, sleep(500)])), { end: true, more: false, left: true })
+    // And it isn't gone down that one instead.
+    const at = full.top()
+    assert.deepEqual([plain(await full.shelf().browse()), full.top()], [{ end: true, more: false, left: true }, at])
     // Many pages write how far down it is in the address. That isn't another page.
     const page = endless(30, { bottom: () => page.window.history.replaceState(null, "", "/?at=" + page.top()) }), first = await page.ask()
     await page.shelf().browse()
