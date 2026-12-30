@@ -1550,6 +1550,12 @@ class SortedIntoFolders(Drives, unittest.TestCase):
                 self.assertEqual(self.grab(*names, key=own.name)["message"], "Already in Grabs")
                 self.assertEqual(self.tree(own).count(self.named("", 2, "mp4", own.name)), 1)
 
+    def test_two_folders_with_the_same_name(self):
+        self.config["sortFolders"] = {"pictures": str(self.top / "a/Loot"), "videos": str(self.top / "b/Loot")}
+        (self.top / "a/Loot").mkdir(parents=True), (self.top / "b/Loot").mkdir(parents=True)
+        self.assertEqual(self.grab("1.jpg", "2.mp4")["message"], "Saved 2 from Instagram to Loot")
+        self.assertEqual(self.grab("1.jpg", "2.mp4", "3.svg", key="more")["message"], "Saved 3 from Instagram to Loot and Grabs/Graphics")
+
     def test_two_projects_take_turns_with_the_same_post(self):
         """They can have a folder for films or pictures in common, and it was saved there twice."""
         turns = []

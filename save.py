@@ -111,7 +111,7 @@ def folder_name(files=()):
     if len(at) > 1 and all(ROOT in (p, *p.parents) for p in at):
         at = []
     if at and at != [ROOT]:
-        names = [folder_name() if p == ROOT else f"{folder_name()}/{p.name}" if p.parent == ROOT else p.name for p in at]
+        names = list(dict.fromkeys(folder_name() if p == ROOT else f"{folder_name()}/{p.name}" if p.parent == ROOT else p.name for p in at))
         return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
     recent = load_config().get("recentFolders")
     others = {Path(str(f)).parts for f in recent} - {ROOT.parts} if isinstance(recent, list) else ()
