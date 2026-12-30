@@ -1738,6 +1738,16 @@ test("Any site: the slides that a carousel has cut off aren't under the link of 
     assert.equal(card(0, 250), "")
 })
 
+test("Any site: a card that is half out of a list that scrolls gives its own picture, and not what is below the list", () => {
+    const list = [0, 0, 500, 200], next = [0, 210, 400, 300], above = [0, -310, 400, 300]
+    for (const top of [160, -160]) {
+        const page = layered(`<div id=list style="overflow-x: auto"><div id=card style="position: relative"><img id=photo src="/photo.jpg"><div id=layer style="position: absolute"></div></div></div><img id=next src="/next.jpg"><img id=above src="/above.jpg">`,
+            { list, card: [0, top, 500, 200], photo: [0, top, 450, 200], layer: [0, top, 500, 200], next, above }), all = page.document.elementsFromPoint
+        page.document.elementsFromPoint = (x, y) => all(x, y).filter(e => (y >= 0 && y < 200) || !e.closest("#list"))  // As browsers do.
+        assert.equal(page.at("layer"), "https://example.com/photo.jpg")
+    }
+})
+
 test("Any site: words and what has no box cut no picture off, whatever the style sheet says", () => {
     for (const [display, link] of [["inline", ""], ["contents", ""], ["block", "/story"]]) {
         const page = layered(`<div><a id=wrap href="/story" style="overflow-x: hidden; display: ${display}"><img id=photo src="/photo.jpg" style="pointer-events: none"></a><span id=layer></span></div>`,

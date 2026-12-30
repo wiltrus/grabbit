@@ -145,7 +145,7 @@ const pick = asked => {
         // the browser knows where on it the pointer is.
         function partAt() {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
-            const all = document.elementsFromPoint ? stack(...spotIn(box)) : []
+            const all = document.elementsFromPoint ? stack(...spotIn(box, element)) : []
             const under = beneath(element, all, all.filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)))
             const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
             if (found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e))) return null
@@ -1118,8 +1118,8 @@ const pick = asked => {
         }
 
         // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
-        function seen(e) {
-            const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
+        function seen(e, r = e.getBoundingClientRect()) {
+            const view = document.defaultView, box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
             let { position } = view.getComputedStyle(e)
             for (let a = parentOf(e); a && a !== document.body && a !== document.documentElement && position !== "fixed"; a = parentOf(a)) {
                 const style = view.getComputedStyle(a)
@@ -1154,10 +1154,13 @@ const pick = asked => {
             return [shown(x, box.left, box.left + box.width, innerWidth), shown(y, box.top, box.top + box.height, innerHeight)]
         }
         // Where the pointer is in a box, or the middle of it when only the browser knows. One that is larger than the window
-        // can have several pictures, and then the middle of what shows is rather another one.
-        function spotIn(box) {
+        // can have several pictures, and then the middle of what shows is rather another one. In a list that scrolls, the middle
+        // can be cut off, and something else on the page lies there. So then it's the middle of what is left of it.
+        function spotIn(box, element) {
             const { x, y } = task?.at || {}, { innerWidth, innerHeight } = document.defaultView
             if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return [x, y]
+            const { left, top, right, bottom } = seen(element, box), [across, down] = middle(box)
+            if (left < right && top < bottom && (across < left || across > right || down < top || down > bottom)) return middleShown({ left, top, width: right - left, height: bottom - top })
             return box.width <= innerWidth && box.height <= innerHeight ? middleShown(box) : middle(box)
         }
 
@@ -1167,7 +1170,7 @@ const pick = asked => {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            const spot = spotIn(box), all = stack(...spot)
+            const spot = spotIn(box, element), all = stack(...spot)
             // Where the rabbit was let go, a smaller one counts as well, when it can be seen through all that lies on it.
             const exact = task?.at && spot[0] === task.at.x && spot[1] === task.at.y
             const clear = e => all.slice(0, all.indexOf(e)).every(on => on.contains(e) || /^(?:IMG|VIDEO)$/.test(on.tagName)
@@ -1275,7 +1278,7 @@ const pick = asked => {
             if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
             const all = covers(element), box = isStretched(element, all) ? all : element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
-            const below = stack(...spotIn(box)), [x, y] = spotIn(box)
+            const below = stack(...spotIn(box, element)), [x, y] = spotIn(box, element)
             const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
                 const r = e.getBoundingClientRect()
                 return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && isSilent(e)
@@ -1485,7 +1488,7 @@ const pick = asked => {
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
             const alike = e => e.tagName === "IMG" && size(e) * 2 > size(element) && size(element) * 2 > size(e) && !barOver(e, element)
-            const real = layers.length && stack(...spotIn(element.getBoundingClientRect())).find(alike)
+            const real = layers.length && stack(...spotIn(element.getBoundingClientRect(), element)).find(alike)
             const last = found || (real && take(real, bestImage(real))) || (unseen ? fromVideo(unseen, pageAllowed, true) : "")
             if (last || !layers.length) return last
             shownBy.set(CANVAS, layers)
@@ -1536,7 +1539,7 @@ const pick = asked => {
         // Whether an element can be part of the player there: on the video, or on a bar with buttons just above or below it.
         // On a small page, the box around them both can be the whole article. A drawing is something of its own.
         function isNear(video, element, around) {
-            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own) : middle(own)
+            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own, element) : middle(own)
             if (!r.width || !r.height) {  // One that waits. Then the box tells how far away it can be.
                 const box = around.getBoundingClientRect(), view = document.defaultView
                 return box.width * box.height * 2 <= view?.innerWidth * view?.innerHeight
