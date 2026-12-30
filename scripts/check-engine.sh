@@ -40,7 +40,7 @@ for file in Pull Heist Lookout PageScript MenuBarRabbit; do
         -e 's/private (let heist|var clock)/\1/' Sources/$file.swift > "$PULL/$file.swift"
 done
 print 'extension Heist { var carries: Bool { loot?.picture != nil } }' >> "$PULL/Heist.swift"
-swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
+swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|Sack|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
     scripts/preview/pull/main.swift -o build/obj/pull-check
 RIGHT=0
 CFFIXED_USER_HOME=$SIGNED_HOME build/obj/pull-check || RIGHT=$?

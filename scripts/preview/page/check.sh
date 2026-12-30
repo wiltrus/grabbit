@@ -7,7 +7,7 @@ setopt extendedglob
 cd "${0:A:h}/../../.."
 mkdir -p build/obj/page
 target="$(uname -m)-apple-macos13"
-swiftc -target $target Host/main.swift Sources/SignedCenter.swift -o build/obj/host-check &
+swiftc -target $target Host/main.swift Sources/SignedCenter.swift -o build/obj/page/host &
 swiftc -suppress-warnings -target $target Sources/^main.swift(.) scripts/preview/page/main.swift -o build/obj/page-check
 wait $!
 python3 -I scripts/build-extension.py build/obj/page/chrome > /dev/null
@@ -22,7 +22,7 @@ rm -rf "$home"
 rm -f build/obj/page/*.txt(N)
 typeset -A runs
 start() {  # <name> <extension> <half> [what else]
-    node scripts/preview/page/browser.mjs "$PWD/build/obj/page-check" "$PWD/build/obj/host-check" "$PWD/build/obj/page/$2" "${@:3}" > "build/obj/page/$1 $3.txt" 2>&1 &
+    node scripts/preview/page/browser.mjs "$PWD/build/obj/page-check" "$PWD/build/obj/page/host" "$PWD/build/obj/page/$2" "${@:3}" > "build/obj/page/$1 $3.txt" 2>&1 &
     runs+=("$1 $3" $!)
 }
 number=0
