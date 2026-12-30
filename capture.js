@@ -1187,6 +1187,15 @@ const pick = asked => {
             return element.getBoundingClientRect()
         }
 
+        // Whether that ::after is over all of the box, and not an underline or an arrow drawn the same way.
+        function isStretched(link, box) {
+            const own = link.getBoundingClientRect()
+            return box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
+                const style = document.defaultView.getComputedStyle(link, pseudo)
+                return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
+            })
+        }
+
         // The box a link covers when it does that with an empty element in it, and not an ::after. Then the pointer is on that one.
         function stretchedIn(link, element) {
             const own = link.getBoundingClientRect(), box = element.getBoundingClientRect()
@@ -1233,13 +1242,8 @@ const pick = asked => {
             const view = document.defaultView
             const link = element.closest?.("a[href]")
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
-            const empty = stretchedIn(link, element), box = empty || covers(link), own = link.getBoundingClientRect()
-            // Not an underline or an arrow drawn the same way.
-            const stretched = empty || box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
-                const style = view.getComputedStyle(link, pseudo)
-                return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
-            })
-            if (!stretched && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
+            const empty = stretchedIn(link, element), box = empty || covers(link)
+            if (!(empty || isStretched(link, box)) && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
             for (const parent of around(link, 12).slice(1)) {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
@@ -1259,7 +1263,7 @@ const pick = asked => {
         function backdrop(element, most = Infinity) {
             const view = document.defaultView
             if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
-            const box = element.getBoundingClientRect()
+            const all = covers(element), box = isStretched(element, all) ? all : element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
             const below = stack(...spotIn(box)), [x, y] = spotIn(box)
             const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
