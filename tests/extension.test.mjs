@@ -109,6 +109,20 @@ test("someone who comes back to the browser doesn't wait for the next try", () =
     assert.deepEqual(chrome.sent.map((one) => one.type), ["hello"])
 })
 
+test("an extension that the browser lost in a crash is woken up again, but not when Grabbit is gone", () => {
+    const chrome = fakeBrowser(), alarms = new Map(), wakes = [], gone = [], { connectNative } = chrome.api.runtime
+    chrome.api.alarms = { create: (name, about) => alarms.set(name, about.periodInMinutes), clear: (name) => alarms.delete(name), onAlarm: { addListener: (f) => wakes.push(f) } }
+    chrome.api.runtime.connectNative = () => ({ ...connectNative(), onDisconnect: { addListener: (f) => gone.push(f) } })
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout() {}, setTimeout() {}, GRABBIT_CODE: "1", importScripts() {} })
+    assert.deepEqual([...alarms.values()], [1])
+    // Still there, so nothing happens.
+    wakes[0]()
+    assert.equal(chrome.sent.length, 1)
+    gone[0]()
+    assert.equal(alarms.size, 0)
+    assert.ok(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8")).permissions.includes("alarms"))
+})
+
 test("old code under a new manifest reloads itself, once", async () => {
     const run = async (manifest, marks, app) => {
         const chrome = fakeBrowser()
