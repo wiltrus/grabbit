@@ -326,6 +326,16 @@ test("Any site: a card where the picture is a background, through the link over 
     assert.equal(page.at("more"), "")
 })
 
+test("Any site: a card with its title on a background that is the smaller half of it, through the link over all of it", () => {
+    const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"><div><div><div><h2 id=title><a id=link href="/story/3">Title</a></h2></div></div></div></div><p>Words</p></div>`,
+        { card: [0, 0, 400, 500], photo: [0, 0, 400, 200], title: [20, 150, 360, 30], link: [20, 150, 200, 30] })
+    const view = page.dom.window, { document } = view, plain = view.getComputedStyle.bind(view)
+    document.elementsFromPoint = (x, y) => [...document.querySelectorAll("div")].reverse().filter(e => { const r = e.getBoundingClientRect(); return r.left <= x && x < r.left + r.width && r.top <= y && y < r.top + r.height })
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""', width: "400px", height: "500px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+})
+
 test("Any site: a link stretched over its card with an empty element, and not an ::after", () => {
     // A story with its picture beside the words, as on ABC in Australia and with Tailwind.
     const page = placed(`<div id=card style="position: relative"><img id=photo src="/photo.jpg"><h3><a id=link href="/story/1"><span id=layer style="position: absolute"></span>Title</a></h3></div>
@@ -581,6 +591,9 @@ test("Any site: the page's own video, before anyone has pressed play", () => {
         const html = about({ ...video, thumbnailUrl: still }) + `<img id=x src="${still}?w=900">` + film, x = [0, 0, 900, 500]
         assert.equal(placed(html, { x, film: [0, 1200, 900, 500] }).at("x"), picture, film)
         for (const box of [[10, 10, 880, 480], [0, 1200, 0, 0]]) assert.equal(placed(html, { x, film: box }).at("x"), found, film)
+        // Nor does one that waits in a box over the page until someone presses play, or that has gone down in the corner.
+        const over = about({ ...video, thumbnailUrl: still }) + `<img id=x src="${still}?w=900"><div style="position: fixed"><div>${film}</div></div>`
+        assert.equal(placed(over, { x, film: [900, 500, 400, 225] }).at("x"), found, film)
     }
     // A video that plays is the one that was pointed at, whatever the page says.
     assert.equal(run(PAGE, one + `<div class=player><video id=x src="/playing.mp4"></video></div>`, "#x"), "https://example.com/playing.mp4" + FROM)

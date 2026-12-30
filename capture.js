@@ -885,11 +885,13 @@ const pick = asked => {
             const small = still && size(taken || element).width
             if (!own || !(shows(own) || !(small && small < 200) && around(element, 8).some(player))) return ""
             // The photo of an article can be named as the still of a video in the text. That video has its own player, somewhere else.
+            // One over the page, that waits there out of sight or has gone down in the corner, is the one behind this still.
             const post = leadsTo(own.embedUrl, SITES), plain = link => withPage(link).split(/[?#]/)[0], here = size(taken || element)
             const elsewhere = [...document.querySelectorAll("iframe, video, video source")].some(e => {
                 const src = addressOf(e) || e.getAttribute("data-src"), r = size(e.closest("video") || e), [x, y] = middle(r)
                 return (post ? leadsTo(src, SITES) === post : plain(src) && [own.embedUrl, own.contentUrl].map(plain).includes(plain(src)))
                     && r.width > 100 && r.height > 60 && (Math.abs(x - middle(here)[0]) > here.width / 2 || Math.abs(y - middle(here)[1]) > here.height / 2)
+                    && !around(e, 12).some(a => document.defaultView.getComputedStyle(a).position === "fixed")
             })
             if (elsewhere) return ""
             const picture = still ? "&grabbit-image=" + encodeURIComponent(still.split("#")[0]) : ""
@@ -1287,9 +1289,13 @@ const pick = asked => {
         // A background picture under a layer that isn't in it, or on a box further out: a large picture with
         // its title in several boxes on top. Never the wallpaper of the whole page, or a pattern.
         function backdrop(element, most = Infinity) {
+            if (!document.defaultView?.getComputedStyle || !element.getBoundingClientRect) return ""
+            const all = covers(element)
+            // The picture can be the smaller half of a card, with the link's own words on it.
+            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(element.getBoundingClientRect(), element, most)
+        }
+        function backdropIn(box, element, most) {
             const view = document.defaultView
-            if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
-            const all = covers(element), box = isStretched(element, all) ? all : element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
             const below = stack(...spotIn(box, element)), [x, y] = spotIn(box, element)
             const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
