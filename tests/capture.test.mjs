@@ -1459,8 +1459,9 @@ test("Any site: a list whose address doesn't say so, and a player that gets one 
     assert.equal(at(get("play/8", "application/dash+xml")), cdn + "play/8")
     const film = get("film.mp4?s=1"), none = PAGE + FROM
     assert.equal(at(film, film, film), cdn + "film.mp4?s=1" + FROM)
-    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film. And a picture that moves in a list is no player's.
-    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
+    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film, also when the address of one
+    // doesn't say so, or the browser has stopped counting: then it's an earlier film. And a picture that moves in a list is no player's.
+    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [film, film, get("play/9", "video/mp4")], [film, film, ...Array.from({ length: 250 }, (_, i) => get(i + ".js"))], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
     // A list goes first, and a locked one is only that.
     assert.equal(at(film, film, get("a.m3u8")), cdn + "a.m3u8")
     const locked = playing(html, { x: { ...BOX, key: {} } }, [film, film])

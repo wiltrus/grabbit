@@ -1020,9 +1020,10 @@ const pick = asked => {
         // again. With a second one there, that can be the sound, or another film.
         function inRanges() {
             try {
-                const times = new Map()
-                for (const e of document.defaultView.performance.getEntriesByType("resource")) {
-                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
+                const times = new Map(), loaded = document.defaultView.performance.getEntriesByType("resource")
+                if (loaded.length >= 250) return ""  // The browser has stopped counting, so this can be an earlier film.
+                for (const e of loaded) {
+                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && (/^(?:video|audio)\//i.test(e.contentType) || isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i)) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
                 }
                 const [[link, count]] = times
                 return times.size === 1 && count > 1 && isFile(link, FILM_FILE) ? withPage(link) : ""
