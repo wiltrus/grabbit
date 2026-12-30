@@ -494,7 +494,7 @@ def generic(url, content_type=None):
         "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown,
-        "shows": shows,
+        "shows": shows and link != page,  # capture.js gives the page itself for a picture in pieces. The page names all of it.
         "referer": page,
         "about": said_in(url.partition(FROM_PAGE)[2]),
         "streams": streams,
@@ -576,7 +576,7 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 
 # Picture hosts that make sizes from the original with the query (?w=400&q=60), and send the original
 # without it. Only hosts that were tried: others need the query, or send a smaller picture without it.
-SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
+SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
                   "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
                   "dynamic-media-cdn.tripadvisor.com"}
@@ -617,17 +617,16 @@ SIZED_BY_PATH = [
     (r"assets\.mubicdn\.net", r"^(/images/film/\d+/image)-w\d+\w*(\.\w+)$", r"\1-original\2"),
     (r"assets\.fontsinuse\.com", r"^(/static/use-media-items/\d+/\d+)/(?!full)[\w-]+/(\w+)/(?:@\dx/)?", r"\1/full-1000x1000/\2/"),
     (r"assets\.fontsinuse\.com", r"^(/use-media/\d+)/(?!full)[\w-]+/(\w+)/[^/]+/(?=\w+/)", r"\1/full-1000x1000/\2/@2x/"),  # Older ones.
-    (r"photos\.smugmug\.com", r"/([0-9A-Z]\w?)/([^/]+)-\1(\.\w+)$",  # The photographer decides which of them there are.
-     *(rf"/{size}/\2-{size}\3" for size in ("O", "5K", "4K", "X5", "X4", "X3", "X2", "XL", "L"))),
+    (r"photos\.smugmug\.com", r"/([0-9A-Z]\w?)/([^/]+)-\1(\.\w+)$", r"/O/\2-O\3"),  # Sends on to the largest the photographer allows.
     (r"freight\.cargo\.site", r"^/(?:[whq]/\d+/)+(?=i/)", "/t/original/"),
     (r"media\.creativeboom\.com", r"^(/[0-9a-f-]{36})/conversions/(\w+)-\w+\.\w+$", r"\1/\2.jpg", r"\1/\2.png", r"\1/conversions/\2-large.webp"),
-    (r"media\.springernature\.com", r"^/(?!full/)\w+/(?=springer-static/)", "/full/"),  # Also Nature and BMC.
+    (r"media\.springernature\.com", r"^/(?!original/)\w+/(?=(?:springer-static|nature-cms|magazine-assets)/)", "/original/", "/full/"),  # Also Nature and BMC.
     (r"static\.nike\.com", r"^/a/images/.+/([0-9a-f-]{36}/[^/]+)$", r"/a/images/\1"),
     (r"assets\.adidas\.com", r"^/images/[^/]*_[^/]*/([0-9a-f]+_\d+/[^/]+)$", r"/images/\1"),
     (r"[\w-]+\.(?:aliexpress-media|alicdn)\.com", r"^(/.+?\.(?:jpe?g|png|webp))_.+$", r"\1"),
     (r"cdn\.midjourney\.com", r"^(/[0-9a-f-]{36}/\d+_\d+)(?:_\d+_\w+)?\.webp$", r"\1.png", r"\1.jpeg"),
     (r"image\.civitai\.com", r"^(/[^/]+/[0-9a-f-]{36})/[^/]*=[^/]*/", r"\1/original=true/"),
-    (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/"),  # ArchDaily.
+    (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/", r"\1large_jpg/"),  # ArchDaily.
     (r"d13mryl9xv19vu\.cloudfront\.net", r"_sm(?=(?:_motion)?\.\w+$)", "_md"),  # Frameset.
     (r"dm\.savee-cdn\.com", r"^/asset-image/w\d+/([0-9a-f]+)\.\w+$", r"/asset-image/original/\1.jpg", r"/asset-image/original/\1.avif"),
     (r"dm\.savee-cdn\.com", r"^/asset-video/w\d+/", "/asset-video/original/"),
@@ -661,7 +660,7 @@ SIZED_BY_PATH = [
      r"//www.pexels.com/download/video/\1/?h=1080&w=1920", r"//www.pexels.com/download/video/\1/?h=1920&w=1080"),
     (r"i\.imgur\.com", r"^(/\w+)_lq\.mp4$", r"\1.mp4"),
     (r"video\.wixstatic\.com", r"^(/video/[^/]+)/\d+p/", r"\1/1080p/", r"\1/720p/"),
-    (r"\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"=[\w-]+(?:=[\w,-]+)?$", "=s0"),
+    (r"(?:play-)?\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"(?:=[\w-]+(?:=[\w,-]+)?)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
     (r"uploads\d*\.wikiart\.org", r"^(/.+\.\w+)!\w+\.\w+$", r"\1"),
@@ -672,6 +671,9 @@ SIZED_BY_PATH = [
     (r"images\.matprat\.no", r"__w=\d+/([^/]+)\.\w+$", r"__w=1920/\1.jpg"),  # Makes them when asked. A larger one takes 10 s.
     (r"images\.criterion\.com", r"_\w+(\.\w+)$", r"_original\1"),
     (r"cdn\.getyourguide\.com", r"^/image/[^/]+/", "/"),
+    (r"a0\.muscache\.com", r"^/im/(?=pictures/)", "/"),  # Airbnb.
+    (r"sm\.(?:ign|mashable|pcmag)\.com", r"^/t(/.+)\.\d+(\.\w+)$", r"\1\2"),  # Outside the US.
+    (r"www\.svtstatic\.se", r"^/image/\w+/\w+/(\d+/\d+)$", r"/image/original/default/\1"),  # Swedish television.
     (r"static01\.nyt\.com", r"^(/images/.+)-\w+(\.\w+)$", r"\1-superJumbo\2"),
 ]
 
@@ -682,7 +684,7 @@ RESIZING = frozenset("""w h width height wid hei sw sh sm sfrm imwidth imheight 
     format fm fmt output dpr mode rmode ranchor rxy cc x y heightx heighty heightw heighth bg bgcolor background trim pad
     sharp sharpen strip optimize compression anchor upscale enlarge scale downsize gravity cbr progressive scl preset
     tight usefocuspointforresize borderwidth mw mh iar tr twic resizeid profile s x-oss-process x-image-process
-    x-tos-process x-bce-process""".split())
+    x-tos-process x-bce-process t[]""".split())
 # A signed link only works as it is.
 SIGNATURES = frozenset("s sig sign signature token hash hmac hm ik-s policy expires x-amz-signature x-goog-signature".split())
 PICTURE_NAME = re.compile(r"\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:$|[?#])", re.I)
@@ -699,6 +701,7 @@ SMALLER_COPIES = [
     (r"/_[^/]*_(?:crop|fit|stretch|letterbox)_[^/]*/", "/"),  # Craft.
     (r"(/content/images)/size/w\d+(?:h\d+)?(?:/format/\w+)?/", r"\1/"),  # Ghost.
     (r"-p-\d{3,4}(\.\w+)$", r"\1"),  # Webflow.
+    (r"__\d{3,4}(\.\w+)$", r"\1"),  # Bored Panda.
     (r"^(/.+?\.(?:jpe?g|png|gif|webp|avif|tiff?))/.+$", r"\1"),  # Storyblok, Adobe, Optimizely.
     (r"-scaled(\.\w+)$", r"\1"),  # WordPress, of a picture wider than 2560.
     (r"/image/cache/(.+)-\d+x\d+(\.\w+)$", r"/image/\1\2"),  # OpenCart.
@@ -3087,7 +3090,7 @@ def alike(large, small, wide, high):
     shades and small COARSE × COARSE. The part has the shape of small when it is wide × high of large, or that
     times something. The same picture is also about as light and has about the same contrast, unlike the grey sign
     some shops send for one they don't have. Of 4000 pairs of different pictures from 200 sites, 7 were taken for
-    the same, and all of 311 that were the same."""
+    the same, and all of 311 that were the same. Of 700 parts cut out anywhere in 70 pictures, 694 were found."""
     sums = [0.0] * (FINE + 1) ** 2  # Of everything above and to the left, for quick averages.
     for y in range(FINE):
         line = 0.0
@@ -3096,32 +3099,51 @@ def alike(large, small, wide, high):
             sums[(y + 1) * (FINE + 1) + x + 1] = sums[y * (FINE + 1) + x + 1] + line
     mean = sum(small) / len(small)
     spread = sum((v - mean) ** 2 for v in small)
-    for scale in (1, .92, .84, .76, .68, .6, .52, .44, .36, .3):
+
+    def compare(scale, lower, further, closer=False):
+        """Whether the part of this size, and this far down and across, is the same. And how much alike they are."""
         width, height = FINE * wide * scale, FINE * high * scale
-        if min(width, height) < COARSE * .8:
+        top, left = (FINE - height) * lower, (FINE - width) * further
+        rows = [min(FINE - 1, round(top + height * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(top + height))]
+        columns = [min(FINE - 1, round(left + width * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(left + width))]
+        part = []
+        for i in range(COARSE):
+            up, down = rows[i], max(rows[i + 1], rows[i] + 1)
+            for j in range(COARSE):
+                a, b = columns[j], max(columns[j + 1], columns[j] + 1)
+                total = (sums[down * (FINE + 1) + b] - sums[down * (FINE + 1) + a]
+                         - sums[up * (FINE + 1) + b] + sums[up * (FINE + 1) + a])
+                part.append(total / (down - up) / (b - a))
+        own = sum(part) / len(part)
+        varies = sum((v - own) ** 2 for v in part)
+        apart = sum(abs(a - b) for a, b in zip(part, small)) / len(small)
+        if min(spread, varies) < len(small) * 4:  # One flat colour.
+            return max(spread, varies) < len(small) * 16 and apart < 6, 0
+        same = sum((a - own) * (b - mean) for a, b in zip(part, small)) / (spread * varies) ** .5
+        if closer:  # By how much it varies itself, or two dark pictures are always near.
+            near = same >= .88 and apart <= min(18, (spread / len(small)) ** .5 / 2)
+        else:
+            near = (same >= .88 or (same >= .5 and apart <= 10)) and apart <= 35
+        return near and .35 <= varies / spread <= 2.9, same
+
+    best, places = (0, 1, .5, .5), [i / 8 for i in range(9)]
+    for scale in (1, .92, .84, .76, .68, .6, .52, .44, .36, .3):
+        if FINE * min(wide, high) * scale < COARSE * .8:
             break
-        for top in ([(FINE - height) * i / 8 for i in range(9)] if FINE - height > 1 else [(FINE - height) / 2]):
-            rows = [min(FINE - 1, round(top + height * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(top + height))]
-            for left in ([(FINE - width) * i / 8 for i in range(9)] if FINE - width > 1 else [(FINE - width) / 2]):
-                columns = [min(FINE - 1, round(left + width * i / COARSE)) for i in range(COARSE)] + [min(FINE, round(left + width))]
-                part = []
-                for i in range(COARSE):
-                    up, down = rows[i], max(rows[i + 1], rows[i] + 1)
-                    for j in range(COARSE):
-                        a, b = columns[j], max(columns[j + 1], columns[j] + 1)
-                        total = (sums[down * (FINE + 1) + b] - sums[down * (FINE + 1) + a]
-                                 - sums[up * (FINE + 1) + b] + sums[up * (FINE + 1) + a])
-                        part.append(total / (down - up) / (b - a))
-                own = sum(part) / len(part)
-                varies = sum((v - own) ** 2 for v in part)
-                apart = sum(abs(a - b) for a, b in zip(part, small)) / len(small)
-                if min(spread, varies) < len(small) * 4:  # One flat colour.
-                    if max(spread, varies) < len(small) * 16 and apart < 6:
-                        return True
-                    continue
-                same = sum((a - own) * (b - mean) for a, b in zip(part, small)) / (spread * varies) ** .5
-                if (same >= .88 or (same >= .5 and apart <= 10)) and apart <= 35 and .35 <= varies / spread <= 2.9:
-                    return True
+        for lower, further in itertools.product(*(places if FINE * (1 - side * scale) > 1 else [.5] for side in (high, wide))):
+            found, same = compare(scale, lower, further)
+            if found:
+                return True
+            best = max(best, (same, scale, lower, further))
+    # The part can lie between those, so it looks closer around the best one. Then the same picture is nearly as light too.
+    for step in (.5, .25) if best[0] > .6 else ():
+        _, *middle = best
+        for way in itertools.product((0, -1, 1), repeat=3):
+            place = [min(1, max(0, at + side * step * size)) for at, side, size in zip(middle, way, (.08, 1 / 8, 1 / 8))]
+            found, same = compare(*place, closer=True)
+            if found:
+                return True
+            best = max(best, (same, *place))
     return False
 
 

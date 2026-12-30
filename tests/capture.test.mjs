@@ -571,6 +571,17 @@ test("Any site: the page's own video, before anyone has pressed play", () => {
     assert.equal(tall.at("x"), picture)
     const face = placed(one + `<div class="video-info" id=box><img id=x src="${still}?w=900"></div>`, { box: [0, 0, 900, 120], x: [0, 0, 90, 90] })
     assert.equal(face.at("x"), picture)
+    // The photo of an article, which some also name as the still of a video in the text. That has a player of its own, further
+    // down. One in the same place, or that has no size until someone presses play, is what is behind the still.
+    for (const [video, film, found] of [
+        [{ embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" }, `<iframe id=film src="https://www.youtube.com/embed/dQw4w9WgXcQ?feature=oembed">`, "https://www.youtube.com/watch?v=dQw4w9WgXcQ" + FROM],
+        [{ embedUrl: "https://play.example/embed/12" }, `<iframe id=film data-src="//play.example/embed/12?autoplay=0">`, PAGE + FROM + "&grabbit-length=0.00" + shown],
+        [{ contentUrl: "/films/one.mp4" }, `<video id=film><source src="/films/one.mp4">`, "https://example.com/films/one.mp4" + FROM + shown],
+    ]) {
+        const html = about({ ...video, thumbnailUrl: still }) + `<img id=x src="${still}?w=900">` + film, x = [0, 0, 900, 500]
+        assert.equal(placed(html, { x, film: [0, 1200, 900, 500] }).at("x"), picture, film)
+        for (const box of [[10, 10, 880, 480], [0, 1200, 0, 0]]) assert.equal(placed(html, { x, film: box }).at("x"), found, film)
+    }
     // A video that plays is the one that was pointed at, whatever the page says.
     assert.equal(run(PAGE, one + `<div class=player><video id=x src="/playing.mp4"></video></div>`, "#x"), "https://example.com/playing.mp4" + FROM)
 })
@@ -628,6 +639,10 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "")
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "data:," })[0], "")
     assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
+    // Google's museums show a picture in square pieces. save.py finds all of it by the page, which also names it.
+    const work = "https://artsandculture.google.com/asset/a/EQEK8tVXdwAFpw"
+    assert.equal(run(work, "<img id=x src='blob:https://artsandculture.google.com/1-2'>", "#x"), work + "#grabbit-from=" + encodeURIComponent(work) + "&grabbit-picture")
+    assert.deepEqual(wholePage(work, "<img src='blob:https://artsandculture.google.com/1-2' width=300 height=300>").links, [])
     // A link to the file itself wins, and the preview has nothing to add.
     assert.equal(look(`<a href="/whole.jpg">${blob}</a>`)[0], "https://chat.example/whole.jpg" + from)
 })

@@ -1063,7 +1063,10 @@ class PicturePages(unittest.TestCase):
             return 0, deadline, ""
 
         for link, right in (("https://work.example.com/files/photo.jpg", False), ("https://work.example.com/files/film.mp4", False),
-                            ("https://work.example.com/files/logo.jpg", True), ("https://work.example.com/pictures/7", True)):
+                            ("https://work.example.com/files/logo.jpg", True), ("https://work.example.com/pictures/7", True),
+                            # What was pointed at is a picture on another page, and then one in pieces, for which capture.js gives the page itself.
+                            ("https://work.example.com/7#grabbit-from=https%3A%2F%2Fwork.example.com%2F&grabbit-picture", False),
+                            ("https://work.example.com/7#grabbit-from=https%3A%2F%2Fwork.example.com%2F7&grabbit-picture", True)):
             asked.clear()
             with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
                     mock.patch.object(save, "run_download", run), \
@@ -3399,7 +3402,11 @@ class LargestVersion(unittest.TestCase):
         whole = drawing(960, 640)
         self.assertEqual(self.largest(whole, drawing(200, 200, part=(1 / 6, 0, 5 / 6, 1))), 0)
         self.assertEqual(self.largest(whole, drawing(240, 160, part=(.25, .25, .75, .75))), 0)
-        self.assertEqual(self.largest(whole, drawing(200, 200, seed=3)), 1)
+        # Anywhere, also between the places that are looked at first.
+        for width, height, *part in ((240, 128, .452, .341, .952, .741), (154, 128, .56, .162, .88, .562)):
+            self.assertEqual(self.largest(whole, drawing(width, height, part=part)), 0, part)
+        for seed in (3, 4, 5, 6):
+            self.assertEqual(self.largest(whole, drawing(200, 200, seed=seed)), 1, seed)
         self.assertEqual(self.largest(drawing(640, 960, turned=True), drawing(240, 160)), 0)
 
     def test_a_grey_sign_is_not_the_picture(self):

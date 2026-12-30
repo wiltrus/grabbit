@@ -643,6 +643,8 @@ const pick = asked => {
         }
 
         function ownImage(img) {
+            // Google's museums show a picture as square pieces. save.py finds all of it by the page.
+            if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
@@ -877,12 +879,20 @@ const pick = asked => {
             const player = e => !(size(e).height > most) && /player|playback|play-?button|video/i.test([e.tagName, e.id, e.getAttribute("class"), e.getAttribute("aria-label")].join(" "))
             const small = still && size(taken || element).width
             if (!own || !(shows(own) || !(small && small < 200) && around(element, 8).some(player))) return ""
+            // The photo of an article can be named as the still of a video in the text. That video has its own player, somewhere else.
+            const post = leadsTo(own.embedUrl, SITES), plain = link => withPage(link).split(/[?#]/)[0], here = size(taken || element)
+            const elsewhere = [...document.querySelectorAll("iframe, video, video source")].some(e => {
+                const src = addressOf(e) || e.getAttribute("data-src"), r = size(e.closest("video") || e), [x, y] = middle(r)
+                return (post ? leadsTo(src, SITES) === post : plain(src) && [own.embedUrl, own.contentUrl].map(plain).includes(plain(src)))
+                    && r.width > 100 && r.height > 60 && (Math.abs(x - middle(here)[0]) > here.width / 2 || Math.abs(y - middle(here)[1]) > here.height / 2)
+            })
+            if (elsewhere) return ""
             const picture = still ? "&grabbit-image=" + encodeURIComponent(still.split("#")[0]) : ""
             const file = withPage(own.contentUrl)
             if (file && isFile(file, FILM_FILE)) return file + picture
             const time = /^P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(own.duration) || []
             const seconds = (+time[1] || 0) * 3600 + (+time[2] || 0) * 60 + (+time[3] || 0)
-            return leadsTo(own.embedUrl, SITES) ? leadsTo(own.embedUrl, SITES) + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
+            return post ? post + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
         }
 
         // YouTube's own still of a video, on another site.
@@ -1633,7 +1643,7 @@ const pick = asked => {
             const fileOf = link => isFile(link, PICTURE_FILE) && bareName(link).length > 7 ? link.split("?")[0] : link
             let { length = 0 } = shelf
             const add = (link, picture, element, tile = element, size) => {
-                if (!link.startsWith("https:") || all.size >= MOST_PICTURES) return
+                if (!link.startsWith("https:") || isPage(link) || all.size >= MOST_PICTURES) return
                 const bare = link.split("#")[0], own = (picture?.startsWith("https:") ? picture : link).split("#")[0]
                 if (shown.has(own) || shown.has(bare)) return
                 // It was given before the page had put in the large one. A list can also use an element again for the next picture.
