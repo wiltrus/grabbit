@@ -234,6 +234,23 @@ test("small copies: of one that isn't loaded yet, the smallest that is large eno
     assert.deepEqual(plain(links).map(link => link.split("#")[0].split("/").pop()), ["a-500.jpg", "b.jpg?w=2048", "c_900x.jpg", "d-1600.jpg", "e.jpg", "f-900.jpg", "g.jpg"])
 })
 
+test("small copies: the site's own large files open beside the page, two at a time, and not through its service worker", async () => {
+    for (const worker of [null, {}]) {
+        const { window, ask, shelf } = open(upTo(6).map(name => `<img src="/${name}" width=300 height=200>`).join(""))
+        let now = 0, most = 0, opened = 0
+        for (const img of window.document.images) loaded(img, 8000, 6000)
+        window.performance.getEntriesByName = () => [{ encodedBodySize: 2e7 }]
+        window.AbortSignal.timeout = () => null
+        window.fetch = async (src, { cache }) => ({ ok: cache === "only-if-cached", blob: async () => ({ text: async () => "" }) })
+        window.createImageBitmap = async () => { opened++; most = Math.max(most, ++now); await sleep(5); now--; return null }
+        Object.defineProperty(window.navigator, "serviceWorker", { value: { controller: worker } })
+        const { links } = await ask()
+        shelf().small(links)
+        await sleep(100)
+        assert.deepEqual([opened, most], worker ? [0, 0] : [6, 2])
+    }
+})
+
 test("the browser may not fetch from the local network for a page", () => {
     const may = vm.runInNewContext(core + "\ngrabbitMayFetch", { URL })
     for (const link of ["https://cdn.example.com/a.jpg", "https://xn--bcher-kva.example/a.jpg", "https://a.co/x"]) assert.equal(may(link), true, link)
