@@ -6,18 +6,18 @@
     "methods": ["gallery", "video"],
     "compatibleArgs": ["-S", "vcodec:h264,res:1080,acodec:m4a"]
   },
-  "short": [{ "host": "facebook\\.com", "url": "/share/.+" }, { "host": "fb\\.watch", "url": "/.+" }],
-  "many": [{ "host": "facebook\\.com", "url": "/(?:profile\\.php|(?!(?:watch|photo|story|permalink|videos?|reel|share|sharer|login|plugins|dialog)\\b)[\\w.-]+/?)?|/[\\w.-]+/(?:photos|videos|reels|posts)/?|/groups/[\\w.-]+/?" }],
+  "short": [{ "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com", "url": "/share/.+" }, { "host": "fb\\.watch", "url": "/.+" }],
+  "many": [{ "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com", "url": "/(?:profile\\.php|(?!(?:watch|photo|story|permalink|videos?|reel|share|sharer|login|plugins|dialog)\\b)[\\w.-]+/?)?|/[\\w.-]+/(?:photos|videos|reels|posts)/?|/groups/[\\w.-]+/?" }],
   "rules": [
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/reel/(\\d+)/?",
       "id": "$1",
       "canonical": "https://www.facebook.com/reel/$1",
       "method": "video"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/watch/?\\?(?:.*&)?v=(\\d+)(?:&.*)?",
       "query": true,
       "id": "$1",
@@ -25,14 +25,14 @@
       "method": "video"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/[\\w.-]+/videos/(?:[\\w.%-]+/)?(\\d+)/?",
       "id": "$1",
       "canonical": "https://www.facebook.com/watch/?v=$1",
       "method": "video"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/photo(?:\\.php|/)?\\?(?:.*&)?fbid=(\\d+)(?:&.*)?",
       "query": true,
       "id": "$1",
@@ -40,27 +40,27 @@
       "method": "gallery"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/[\\w.-]+/photos/(?:[\\w.-]+/)?(\\d+)/?",
       "id": "$1",
       "canonical": "https://www.facebook.com/photo/?fbid=$1",
       "method": "gallery"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/([\\w.-]+)/posts/(?:[\\w.%-]+/)?(pfbid\\w+|\\d+)/?",
       "id": "$2",
       "canonical": "https://www.facebook.com/$1/posts/$2"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/(?:permalink|story)\\.php\\?(?=(?:.*&)?story_fbid=(pfbid\\w+|\\d+)(?:&|$))(?=(?:.*&)?id=(\\d+)(?:&|$)).*",
       "query": true,
       "id": "$1",
       "canonical": "https://www.facebook.com/$2/posts/$1"
     },
     {
-      "host": "facebook\\.com",
+      "host": "(?:(?:web|[a-z]{2}-[a-z]{2})\\.)?facebook\\.com|fb\\.com",
       "url": "/groups/([\\w.-]+)/(?:posts|permalink)/(\\d+)/?",
       "id": "$2",
       "canonical": "https://www.facebook.com/groups/$1/posts/$2"
