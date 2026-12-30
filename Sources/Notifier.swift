@@ -71,7 +71,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// True when the user, or macOS, has turned Grabbit's notifications off in System Settings.
+    /// True when macOS holds back Grabbit's notifications: someone has said no, or not answered its question yet. It tells both the same way.
     func blocked(_ done: @escaping (Bool) -> Void) {
         center.getNotificationSettings { settings in
             let blocked = settings.authorizationStatus == .denied

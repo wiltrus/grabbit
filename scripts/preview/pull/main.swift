@@ -33,7 +33,8 @@ enum Fake {
     }
     static func app(_ pid: pid_t) -> String? { windows[Int(pid) - 90000].app }
     @discardableResult static func monitor(matching: NSEvent.EventTypeMask, handler: (NSEvent) -> Void) -> Any? { nil }
-    static func nothing() {}
+    static var draws = 0
+    static func nothing() { draws += 1 }
 }
 
 guard SignedCenter.keyFile.path.contains("signed-home") else { print("FAIL needs a home folder of its own"); exit(1) }
@@ -43,6 +44,8 @@ let chrome = "com.google.Chrome", item = FakeItem()
 let icon = MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20)))
 let pull = Pull(item: item, menu: NSMenu(), icon: icon,
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
+// Nothing else that an update waits for is going on.
+let actions = (jobs: [Int](), capturing: false, asking: false), updatingTools = 0, sack = (isInUse: false, isOut: false)
 var links = 0, lost = 0, asked = 0, id = "", awake = true, outcomes: [String] = [], isOpen = true
 pull.answered = { _, outcome in
     outcomes.append("\(outcome)")
@@ -92,10 +95,31 @@ func letGo(taken: Bool) {
     Fake.drag = nil
 }
 
+// The first thing someone new sees. The pointer can stay on the rabbit for as long as they like.
+let grip = item.button!.subviews.first { "\(type(of: $0))".contains("Grip") }!
+let moved = NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+grip.mouseEntered(with: moved)
+wait(0.3)
+Fake.draws = 0
+wait(0.5)
+check(pull.clock != nil && Fake.draws < 6, "«Pull me down» isn't drawn again and again while it stands still: \(Fake.draws)")
+grip.mouseExited(with: moved)
+wait(0.4) { pull.clock == nil }
+check(pull.clock == nil, "and goes as soon as the pointer leaves")
+// Those who haven't said yes to notifications get every message this way, for as long as Grabbit is open.
+for n in 0..<100 {
+    pull.heist.tip("Message \(n)", icon: CGPoint(x: 1215, y: 15), bar: 30)
+    pull.heist.step(0.02)
+    pull.heist.draw()
+}
+check((1...30).contains(pull.heist.stages[0].drawn.count), "what has been said isn't kept: \(pull.heist.stages[0].drawn.count)")
+pull.heist.tip(nil)
+
 // The link comes at once, and the picture of it a little later: the browser has to make one first.
 Fake.windows = [(0, chrome, CGRect(x: 100, y: 100, width: 600, height: 600))]
 pullDown(to: 400, 450)
 check(asked == 1, "the browser is asked what the rabbit is over")
+check(busy(), "an update someone asked for waits while the rabbit is out")
 sight(400, 450, dropped: true)
 wait(0.02)
 letGo(taken: true)
@@ -107,7 +131,7 @@ loot()
 wait(0.15)
 check(pull.heist.carries, "and the rabbit runs off with the picture, also when that comes after the link")
 wait(5) { pull.clock == nil }
-check(pull.clock == nil && pull.heist.act == .home && !pull.isAway, "nothing runs when it's home")
+check(pull.clock == nil && pull.heist.act == .home && !pull.isAway && !busy(), "nothing runs when it's home")
 
 // An app can have a window over everything that can't be seen. The page under it is asked all the same.
 Fake.windows.insert((3, "com.example.draws", CGRect(x: 0, y: 0, width: 1500, height: 1000)), at: 0)

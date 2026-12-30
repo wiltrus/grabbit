@@ -888,7 +888,7 @@ DispatchQueue.main.async {
         }
     }
     // A grab is a download only when the browser has answered, and it isn't over while someone drags it from the sack.
-    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 || sack.isInUse }
+    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 || sack.isInUse || pull.isAway }
     Updater.shared.start()
     Count.shared.start()
 }
@@ -923,7 +923,9 @@ let sack = Sack(under: { pull.frame.isEmpty ? nil : pull.frame }, waits: { pull.
 pull.pressed = { sack.hide() }
 sack.saying = { pull.said }
 // The question sounds like more than it is, and is about nothing else.
-BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
+BrowserBridge.question = {
+    show($1 ? "Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page." : "Looking in \($0)…", .busy(nil))
+}
 // The last page of the welcome says it itself until something is grabbed.
 Notifier.shared.instead = { if !Onboarding.shared.says($0) { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }

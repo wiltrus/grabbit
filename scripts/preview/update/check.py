@@ -37,7 +37,7 @@ class Case:
         self.at = self.place.name.replace("\u200d", "\\040^M")
         self.id = "no.wiltrus.grabbit.check." + name.replace(" ", "-")
         self.forget()  # From a check that was stopped.
-        support = self.place / "home/Library/Application Support/Grabbit"
+        support = self.place / (plan or {}).get("home", "home") / "Library/Application Support/Grabbit"
         support.mkdir(parents=True)
         (support / "config.json").write_text(json.dumps({"setupDone": True, "folder": str(self.place / "home/grabs"), "notifications": False, **(config or {})}))
         for file in files:
@@ -404,6 +404,8 @@ CASES = [
     (dict(name="quits soon", new={"quits": 2}), quits_early),
     (dict(name="comes back"), stays),
     (dict(name="turned off", config={"autoUpdate": False}), told),
+    # Where macOS would ask if Grabbit may use the folder.
+    (dict(name="in downloads", folder="in-downloads/Downloads", plan={"home": ".."}), told),
     (dict(name="out today", age=2), young),
 ]
 failed, results, more = 0, {}, {}
