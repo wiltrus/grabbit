@@ -82,8 +82,16 @@ static void crashed(int signal) {
 }
 static void raised(NSException *error) { note([NSString stringWithFormat:@"CRASH %@ %@", error.name, error.reason]); }
 
+/// A busy Mac can be late with what look() does, and "alive" is the end.
+static BOOL looking;
+static void alive(void) {
+    if (looking) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 5), dispatch_get_main_queue(), ^{ alive(); });
+    else note(@"alive");
+}
+
 /// What someone would open first. Only with a Grabbit that is up.
 static void look(void) {
+    looking = YES;
     id actions = NSApp.delegate;
     for (NSString *name in @[@"showHistory", @"openSettings", @"showNews"]) {
         SEL action = NSSelectorFromString(name);
@@ -104,6 +112,7 @@ static void look(void) {
         note(@"a message is gone");
         NSWindow *message = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 9, 9) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
         [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification object:message];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ looking = NO; });
     });
 }
 
@@ -148,5 +157,5 @@ __attribute__((constructor)) static void begin(void) {
     double seconds = atof(getenv("GRABBIT_START_SECONDS") ?: "10");
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds / 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (getenv("GRABBIT_START_LOOK")) look(); });
     // From the main queue, so one that hangs doesn't say it.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ note(@"alive"); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ alive(); });
 }
