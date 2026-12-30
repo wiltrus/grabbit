@@ -139,14 +139,16 @@ final class Config {
     /// used. As in save.py.
     func folder(for kind: String) -> URL {
         guard sort, let name = Config.kinds.first(where: { $0.name == kind })?.folder else { return saveFolder }
-        if let own = sortFolders[kind], Disk.ask(own, { [self] in isThere(own) && FileManager.default.isWritableFile(atPath: own.path) }) ?? true { return own }
+        if let own = sortFolders[kind], state(of: own) == .fine { return own }
         return saveFolder.appendingPathComponent(name, isDirectory: true)
     }
-    func isThere(_ folder: URL) -> Bool {
+    enum State { case fine, gone, locked }
+    func state(of folder: URL) -> State {
         Disk.ask(folder) {
             var isFolder: ObjCBool = false
-            return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue
-        } ?? true
+            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { return .gone }
+            return FileManager.default.isWritableFile(atPath: folder.path) ? .fine : .locked
+        } ?? .fine
     }
 
     init(file: URL) {

@@ -342,6 +342,14 @@ do {
     check(config.folder(for: "videos").path == films.path && config.folder(for: "sounds").path == config.saveFolder.path + "/Sounds", "one that isn't there isn't used")
     check(shows("Can’t find Sounds. Sounds go to ", in: settings.window!.contentView), "and Settings says so")
     snap(settings.window!, "settings-sorted-gone")
+    try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: films.path)
+    config.sortFolders["sounds"] = nil
+    settings.refresh()
+    let locked = shows("Can’t save in Films. Videos go to ", in: settings.window!.contentView) && config.folder(for: "videos").path == config.saveFolder.path + "/Videos"
+    try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: films.path)
+    check(locked, "one that can't be written in isn't used either, and Settings says so")
+    config.sortFolders["sounds"] = URL(fileURLWithPath: "/Volumes/Not here/Sounds", isDirectory: true)
+    settings.refresh()
     let back = picker.menu!.items[3].submenu!.items[0]
     NSApp.sendAction(back.action!, to: back.target, from: back)
     check(config.sortFolders.keys.sorted() == ["videos"] && !shows("Can’t find", in: settings.window!.contentView), "it can go back to the save folder")
