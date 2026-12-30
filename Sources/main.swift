@@ -994,12 +994,16 @@ if Onboarding.isNeeded {
 }
 
 // Keep the download tools fresh. Sites change often, and so do the downloaders.
+var nextLook = Date.distantPast
 func updateIfStale() {
+    // Once a day by the clock on the wall, as in the Updater. Further ahead means that the clock was wrong when it was set.
+    guard Date() >= nextLook || nextLook.timeIntervalSinceNow > 90000 else { return }
+    nextLook = Date().addingTimeInterval(86400)
     let stamp = Config.supportFolder.appendingPathComponent("last-update")
     let last = (try? FileManager.default.attributesOfItem(atPath: stamp.path))?[.modificationDate] as? Date
     if Runtime.isStale(last) { updateTools { _ in } }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 30) { updateIfStale() }
-Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { _ in updateIfStale() }
+Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { _ in updateIfStale() }
 
 app.run()
