@@ -309,7 +309,7 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
-let quiet = "If it’s in the sack: only when it took a while."
+let quiet = "If it’s in the sack: mostly when it took a while."
 check(shows(quiet, in: settings.window!.contentView), "Settings says that the sack takes the place of most notifications")
 Config.shared.sack = false
 settings.refresh()
