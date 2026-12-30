@@ -646,7 +646,8 @@ class Generic(unittest.TestCase):
                  "https://tv.nrk.no": ("", "/", "/serie/exit", "/serie/exit/sesong/2", "/serie/dagsrevyen/sesong/202612/", "/kategori/humor")}
         posts = ("https://www.instagram.com/nasa/?hl=en", "https://www.instagram.com/explore/tags/art/", "https://x.com/home", "https://x.com/NASA/media",
                  "https://www.tiktok.com/@nasa", "https://www.tiktok.com/", "https://vimeo.com/nasa", "https://vimeo.com/channels/staffpicks",
-                 "https://www.behance.net/adobe", "https://www.pinterest.com/nasa/space/", "https://no.pinterest.com/search/pins/?q=x",
+                 "https://www.behance.net/adobe", "https://www.pinterest.com/nasa/space/", "https://www.pinterest.com/nasa/space/moon/", "https://no.pinterest.com/search/pins/?q=x",
+                 "https://www.bbc.co.uk/sounds", "https://www.bbc.co.uk/sounds/brand/p02nq0gn",
                  "https://www.facebook.com/NASA", "https://www.facebook.com/profile.php?id=1", "https://www.reddit.com/r/EarthPorn/top/",
                  "https://old.reddit.com/user/nasa", "https://bsky.app/profile/nytimes.com", "https://www.threads.com/@nasa",
                  "https://dribbble.com/shots/popular", "https://www.artstation.com/someone", "https://www.linkedin.com/company/nasa/posts/?feedView=all")

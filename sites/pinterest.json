@@ -3,7 +3,7 @@
   "key": "Pinterest",
   "several": true,
   "short": [{ "host": "pin\\.it", "url": "/.+" }],
-  "many": [{ "host": "(?:[a-z]{2}\\.)?pinterest\\.[a-z.]{2,6}", "url": "/(?:[\\w-]+/?)?|/(?!pin/)[\\w-]+/[\\w%-]+/?|/(?:search|ideas|today)/.*" }],
+  "many": [{ "host": "(?:[a-z]{2}\\.)?pinterest\\.[a-z.]{2,6}", "url": "/(?:[\\w-]+/?)?|/(?!pin/)[\\w-]+/[\\w%-]+(?:/[\\w%-]+)?/?|/(?:search|ideas|today)/.*" }],
   "rules": [
     {
       "host": "(?:[a-z]{2}\\.)?pinterest\\.[a-z.]{2,6}",

@@ -21,10 +21,11 @@
     }
   ],
   "capture": {
-    "cards": ["article[data-testid='tweet']"],
+    "cards": ["article[data-testid='tweet']", "article"],
     "links": [
       { "sel": "a[href*='/status/'] time", "up": "a" },
-      { "sel": "a[href*='/status/'][href*='/video/'], a[href*='/status/'][href*='/photo/']" }
+      { "sel": "a[href*='/status/'][href*='/video/'], a[href*='/status/'][href*='/photo/']" },
+      "a[href*='/status/']"
     ]
   }
 }

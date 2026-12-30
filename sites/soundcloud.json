@@ -1,17 +1,25 @@
 {
   "name": "SoundCloud",
   "key": "SoundCloud",
-  "download": { "methods": ["video"], "sound": true },
+  "download": { "methods": ["video"], "sound": true,
+    "videoArgs": ["--playlist-items", "1", "--print-to-file", "video:%(playlist_index)s %(playlist_count)s", "place.txt"] },
+  "short": [{ "host": "on\\.soundcloud\\.com", "url": "/\\w+/?" }],
   "rules": [
     {
       "host": "soundcloud\\.com",
       "url": "/(?!(?:company|getstarted|topic|discover|search|stream|upload|you|pages|charts|people|tags|stations|messages|settings|notifications|jobs|imprint|legal|terms-of-use|community-guidelines|feed|library|player|oembed|web-auth)/)([\\w-]+)/(?!(?:sets|tracks|popular-tracks|albums|reposts|likes|followers|following|comments|toptracks|spotlight)/?$)([\\w-]+)((?:/s-\\w+)?)(?:/recommended)?/?",
       "id": "$1_$2",
       "canonical": "https://soundcloud.com/$1/$2$3"
+    },
+    {
+      "host": "soundcloud\\.com",
+      "url": "/(?!(?:discover|you|charts|stations|search)/)([\\w-]+)/sets/([\\w-]+)((?:/s-\\w+)?)/?",
+      "id": "$1_sets_$2",
+      "canonical": "https://soundcloud.com/$1/sets/$2$3"
     }
   ],
   "capture": {
-    "cards": [".trackItem", ".soundBadgeList__item", ".playControls__soundBadge", ".searchList__item", ".soundList__item", ".playableTile"],
+    "cards": [".trackItem", ".soundTitle", ".soundBadgeList__item", ".playControls__soundBadge", ".searchList__item", ".soundList__item", ".playableTile"],
     "links": ["a.trackItem__trackTitle", "a.playbackSoundBadge__titleLink", "a.soundTitle__title", "a.playableTile__artworkLink"],
     "singleLinkInCard": true
   }
