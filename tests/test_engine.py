@@ -1297,7 +1297,6 @@ class Streams(unittest.TestCase):
                     mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: real([sys.executable, "-Ic", "import sys\n" + says], **kwargs)):
                 self.assertEqual(save.read_page("https://a.example/"), kept)
 
-
 class OddPlaylists(unittest.TestCase):
     @contextlib.contextmanager
     def at_once(self, name):

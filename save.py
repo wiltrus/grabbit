@@ -3816,36 +3816,58 @@ def named_in_page(text, url):
 LATEST = "&grabbit-latest"  # A page about a podcast gives its newest episode, and the message says so.
 
 
+def said_in_list(part, name):
+    """What stands between <name> and </name> in a list of episodes. Looks at each letter once: a list can be 64 MB of
+    <title> without an end."""
+    found, at = [], 0
+    for m in re.finditer(rf"<{name}(?:\s[^<>]*)?>", part):
+        if m.start() >= at:
+            if (at := part.find(f"</{name}>", m.end())) < 0:
+                break
+            found.append(html.unescape(part[m.end():at].replace("<![CDATA[", "").replace("]]>", "")).strip())
+    return found
+
+
+NOT_THE_PAGE = re.compile(r"(?:utm_\w+|fbclid|gclid|mc_\w+|igshid|si)=")  # What newsletters and others add to a link.
+
+
 def episode_named_by(text, url):
     """The sound of a podcast's episode, for its page, or for the page about the whole podcast: then the newest one. The
     page names the list that podcast apps read. "" when the list is about something else, like the news of the site."""
-    where = lambda link: (HOST_PREFIX.sub("", (urlsplit(link).hostname or "").lower()), urlsplit(link).path.rstrip("/"))
-    said = lambda part, name: [html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", x, flags=re.S)).strip()
-                               for x in re.findall(rf"<{name}(?:\s[^<>]*)?>(.*?)</{name}>", part, re.S)]
+    def where(link):  # Some sites only tell their pages apart by what comes after the question mark.
+        u = urlsplit(link)
+        return HOST_PREFIX.sub("", (u.hostname or "").lower()), u.path.rstrip("/"), {x for x in u.query.split("&") if x and not NOT_THE_PAGE.match(x)}
+
+    here = where(url)
     lists = [full_link(html.unescape(m[2]), url) for tag in re.findall(r"<link\b[^<>]*>", text) if "application/rss+xml" in tag
              for m in [re.search(r"""\bhref=(["'])(.*?)\1""", tag)] if m]
     lists = [x for x in dict.fromkeys(re.sub("^http:", "https:", x) for x in lists) if x.startswith("https://") and not is_local(urlsplit(x).hostname)][:4]
     with contextlib.suppress(ValueError), concurrent.futures.ThreadPoolExecutor(4) as pool:
         for feed in pool.map(read_page, lists):
             about, *episodes = re.split(r"<item\b", feed)
-            episodes = [x for x in episodes if re.search(r"<enclosure\b", x)]
+            # The news of a site can have a picture there.
+            episodes = [(x, file[0]) for x in episodes for file in [re.search(r"<enclosure\b[^<>]*", x)] if file and re.search(r"""\btype=["'](?:audio|video)/""", file[0])]
             if not episodes or "itunes" not in about:
                 continue
-            this = [x for x in episodes if where(url) in map(where, said(x, "link"))]
-            if not this and where(url) not in map(where, said(about, "link")) and (where(url)[1] or len(lists) > 1):
+            links = [[where(link) for link in said_in_list(x, "link")] for x, _ in episodes]
+            this = [x for x, there in zip(episodes, links) if here in there]
+            if not this and here[1]:  # The page can have been asked for in a way of its own: ?autoplay=1
+                this = [x for x, there in zip(episodes, links) if any(here[:2] == link[:2] and link[2] < here[2] for link in there)]
+                this = this if len(this) == 1 else []  # Or else nobody knows which one it asks for.
+            if not this and here not in map(where, said_in_list(about, "link")) and (here[1] or here[2] or len(lists) > 1):
                 continue
 
             def when(episode):
                 with contextlib.suppress(ValueError, TypeError, IndexError, OverflowError):
-                    return email.utils.parsedate_to_datetime(said(episode, "pubDate")[0]).timestamp()
+                    return email.utils.parsedate_to_datetime(said_in_list(episode[0], "pubDate")[0]).timestamp()
                 return 0
 
-            episode = (this or [max(episodes, key=when)])[0]
-            file = re.search(r"""<enclosure\b[^<>]*?\burl=(["'])(.*?)\1""", episode)
+            episode, file = this[0] if len(this) == 1 else max(this or episodes, key=when)  # All can lead to the page about the podcast.
+            file = re.search(r"""\burl=(["'])(.*?)\1""", file)
             file = re.sub("^http:", "https:", html.unescape(file[2])) if file else ""
             if file.startswith("https://") and not is_local(urlsplit(file).hostname):
                 return (file.split("#")[0] + FROM_PAGE + quote(url.split("#")[0], safe="") + EXTRA + "name="
-                        + quote(next(iter(said(episode, "title")), ""), safe="") + ("" if this else LATEST))
+                        + quote(next(iter(said_in_list(episode, "title")), ""), safe="") + ("" if len(this) == 1 else LATEST))
     return ""
 
 
