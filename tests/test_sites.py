@@ -1516,7 +1516,7 @@ class PageReaders(unittest.TestCase):
             target = Path(cmd[cmd.index("-o") + 1])
             asked.append(cmd[-1])
             if "a-1080" in cmd[-1]:
-                return mock.Mock(returncode=22)  # The largest one fails, the next size is used.
+                return mock.Mock(returncode=22, stderr="")  # The largest one fails, the next size is used.
             target.write_bytes(png)
             return mock.Mock(returncode=0)
 

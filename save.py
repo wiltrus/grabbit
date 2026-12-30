@@ -3757,11 +3757,11 @@ def page_main(args):
         for link in items[number - 1]:
             if link.startswith("https://"):
                 cmd = file_command(link, url, target)
-                code = subprocess.run(cmd[:2] + ["-D", str(answer)] + cmd[2:]).returncode
-                if code == 0:
+                run = subprocess.run(cmd[:2] + ["-D", str(answer)] + cmd[2:], stderr=subprocess.PIPE, text=True, errors="replace")
+                if run.returncode == 0:
                     return True
-                if code == CANT_WRITE:
-                    print("\n" + NOT_WRITTEN, file=sys.stderr)
+                said = run.stderr or ""
+                print(said + ("\n" + NOT_WRITTEN if run.returncode == CANT_WRITE and not wrote_all(said, folder) else ""), file=sys.stderr)
             target.unlink(missing_ok=True)
         return False
 
