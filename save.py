@@ -28,6 +28,7 @@ import math
 import os
 import plistlib
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -2111,6 +2112,16 @@ def arrived(answer, file):
         return None
 
 
+def wait_a_little(proc, seconds):
+    """Waits this long, or until the program ends. Popen.wait() with a timeout only looks now and then, twenty times a
+    second at most, so it wakes the processor all the time and sees the end too late. macOS can tell."""
+    with contextlib.closing(select.kqueue()) as events:
+        ended = events.control([select.kevent(proc.pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)], 1, seconds)
+    if ended:  # Also when it was gone already. It can take a moment more before it can be asked how it went.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=1)
+
+
 def run_download(cmd, tmp, deadline):
     """Runs one downloader. Returns (exit code, new deadline, error output).
     The deadline moves forward whenever a file grows, so slow but steady downloads finish, and while yt-dlp works
@@ -2182,10 +2193,7 @@ def run_download(cmd, tmp, deadline):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(cmd, IDLE_SECONDS, stderr=output().encode())
-            try:
-                proc.wait(timeout=min(0.25, remaining))
-            except subprocess.TimeoutExpired:
-                pass
+            wait_a_little(proc, min(0.25, remaining))
 
 
 # What QuickTime and Premiere can't open.
