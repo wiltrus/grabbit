@@ -493,6 +493,48 @@ const pick = asked => {
             return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
         }
 
+        // What moves, turns and sizes a part of a drawing, as one matrix. In a style sheet it goes around a point of its
+        // own, and a file can't say which.
+        function movedBy(e, style) {
+            const { transform, translate, rotate, scale } = style, set = value => value && value !== "none"
+            if (![transform, translate, rotate, scale].some(set) || /Gradient$|^pattern$/.test(e.localName) || [...e.children].some(c => c.localName === "animateTransform")) return ""
+            const numbers = text => (text.match(/-?[\d.]+(?:e[-+]?\d+)?/gi) || []).map(Number)
+            const times = ([a, b, c, d, e, f], [g, h, i, j, k, l]) => [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f]
+            const given = numbers(set(transform) ? transform.replace(/^matrix(?:3d)?/, "") : "")
+            const own = given.length === 16 ? [0, 1, 4, 5, 12, 13].map(i => given[i]) : given.length === 6 ? given : [1, 0, 0, 1, 0, 0]
+            let box = null
+            try { box = /^(?:fill|content|stroke|border)-box$/.test(style.transformBox) && e.getBBox() } catch (error) { /* It isn't shown. */ }
+            const view = e.ownerSVGElement?.viewBox?.baseVal
+            box ||= { x: 0, y: 0, width: view?.width || e.ownerSVGElement?.clientWidth || 0, height: view?.height || e.ownerSVGElement?.clientHeight || 0 }
+            const place = text => (text || "").split(" ").map((part, i) => (parseFloat(part) || 0) * (/%$/.test(part) ? (i ? box.height : box.width) / 100 : 1))
+            const [left = 0, top = 0] = place(style.transformOrigin), x = box.x + left, y = box.y + top
+            const [right = 0, down = 0] = set(translate) ? place(translate) : [], turn = (/^(-?[\d.]+)deg$/.exec(rotate)?.[1] || 0) * Math.PI / 180
+            const [wide = 1, high = wide] = set(scale) ? numbers(scale) : []
+            const all = [[1, 0, 0, 1, x + right, y + down], [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), 0, 0], [wide, 0, 0, high, 0, 0], own, [1, 0, 0, 1, -x, -y]].reduce(times)
+            // The same as the drawing itself says, or nothing at all.
+            let said = [1, 0, 0, 1, 0, 0]
+            const list = e.transform?.baseVal
+            for (let i = 0; i < (list?.numberOfItems || 0); i++) { const { a, b, c, d, e, f } = list.getItem(i).matrix; said = times(said, [a, b, c, d, e, f]) }
+            // One that is sized to nothing lies under another that is just like it, as in a row of stars.
+            if (e.hasAttribute("transform") && (!list || Math.abs(all[0] * all[3] - all[1] * all[2]) < 1e-6) || all.some(n => !Number.isFinite(n)) || all.every((n, i) => Math.abs(n - said[i]) < 0.002 * Math.max(1, Math.abs(n)))) return ""
+            return "matrix(" + all.map(n => +n.toFixed(5)).join(" ") + ")"
+        }
+
+        // The shape itself can also be in the style sheet.
+        const BOX = ["x", "y", "width", "height"], SHAPE = { circle: ["cx", "cy", "r"], ellipse: ["cx", "cy", "rx", "ry"], rect: [...BOX, "rx", "ry"], image: BOX, foreignObject: BOX }
+        function shape(e, to, style) {
+            if (e.localName === "path") {
+                const [, d] = !e.getAttribute("d") && /^path\("(.*)"\)$/.exec(style.getPropertyValue("d")) || []
+                return d && to.setAttribute("d", d)
+            }
+            const names = SHAPE[e.localName]
+            if (!names || [...e.children].some(c => c.localName === "animate")) return
+            for (const name of names) {
+                const value = style.getPropertyValue(name), said = e[name]?.baseVal?.value
+                if (/px$/.test(value) ? Math.abs(parseFloat(value) - (said ?? (parseFloat(e.getAttribute(name)) || 0))) > 0.01 : /%$/.test(value) && value !== e.getAttribute(name)) to.setAttribute(name, value.replace("px", ""))
+            }
+        }
+
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
         // sheet says about it is written into it, and what it borrows from elsewhere in the page (<use>,
         // gradients) comes along. "" when it borrows from another file, which can't be read from here.
@@ -536,8 +578,8 @@ const pick = asked => {
                         const value = style.getPropertyValue(name)
                         if (name === "display" ? value === "none" : value !== OWN[name]) set(name, value)
                     }
-                    const moved = style.getPropertyValue("transform")
-                    if (moved && moved !== "none" && !to.hasAttribute("transform") && /^matrix\(/.test(moved)) set("transform", moved)
+                    set("transform", movedBy(e, style))
+                    shape(e, to, style)
                 }
                 to.removeAttribute("style")
                 to.removeAttribute("class")

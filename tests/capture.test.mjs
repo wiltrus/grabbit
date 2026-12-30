@@ -938,6 +938,53 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
     assert.doesNotMatch(svg, /var\(/)
 })
 
+// The same, in a browser that knows more of CSS than jsdom does: data-css has what the style sheet gives an element, and
+// files what the page may read.
+function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about") {
+    const dom = new JSDOM(html, { url }), { window } = dom, { document } = window, own = window.getComputedStyle.bind(window), asked = []
+    window.XMLHttpRequest = class {
+        open(_, link) { this.link = link; asked.push(link) }
+        send() { if (!(this.link in files)) throw new Error("Not for the page"); this.status = 200; this.responseText = files[this.link] }
+    }
+    window.getComputedStyle = (e, part) => {
+        const css = Object.fromEntries((e.getAttribute?.("data-css" + (part || "").replace("::", "-")) || "").split(/;(?=[\w-]+:|$)/).filter(Boolean).map(one => [one.slice(0, one.indexOf(":")).trim(), one.slice(one.indexOf(":") + 1).trim()]))
+        const camel = name => name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), known = Object.fromEntries(Object.entries(css).map(([k, v]) => [camel(k), v])), real = own(e)
+        return new Proxy(real, { get: (_, name) => name === "getPropertyValue" ? n => css[n] ?? real.getPropertyValue(n) : name in known ? known[name] : typeof real[name] === "function" ? real[name].bind(real) : real[name] })
+    }
+    for (const e of document.querySelectorAll("[data-box]")) {
+        const [left, top, width, height] = e.getAttribute("data-box").split(" ").map(Number)
+        e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
+        e.getBBox = () => ({ x: left, y: top, width, height })
+    }
+    const link = resolve(sites, window.location, document, document.querySelector(selector))
+    return { link, asked, document, svg: link.startsWith("data:image/svg+xml;charset=utf-8,") ? decodeURIComponent(link.split("#")[0].split(",")[1]) : "" }
+}
+
+test("Any site: a part of a drawing that the style sheet turns or moves stays where it is", () => {
+    const at = css => /<rect[^>]*?(?: transform="([^"]*)")?[^>]*>/.exec(styledIn(`<svg id=x width="80" height="80" viewBox="0 0 80 80"><rect data-box="10 20 40 20" data-css="${css}" x="10" y="20" width="40" height="20"/></svg>`).svg.replace(/<rect([^>]*?)( transform="[^"]*")([^>]*)>/, "<rect$2$1$3>"))[1]
+    const turned = "transform:matrix(0, 1, -1, 0, 0, 0)"
+    // Around its own middle, around a point in the drawing, and around the corner of it.
+    assert.equal(at(turned + ";transform-box:fill-box;transform-origin:20px 10px"), "matrix(0 1 -1 0 60 0)")
+    assert.equal(at(turned + ";transform-box:view-box;transform-origin:50% 50%"), "matrix(0 1 -1 0 80 0)")
+    assert.equal(at(turned + ";transform-origin:0px 0px"), "matrix(0 1 -1 0 0 0)")
+    assert.equal(at("translate:5px 6px;rotate:none;scale:2;transform-origin:0px 0px"), "matrix(2 0 0 2 5 6)")
+    assert.equal(at("transform:none"), undefined)
+    // Sized to nothing, over one that is just like it. An empty file is no use.
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><rect transform="scale(2)" data-css="transform:matrix(0, 0, 0, 0, 0, 0)" width="4"/></svg>`)
+    assert.match(svg, /<rect transform="scale\(2\)"/)
+    assert.equal(at("transform:matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 0, 1);transform-origin:0px 0px"), "matrix(1 0 0 1 7 8)")
+})
+
+test("Any site: a part of a drawing that has its shape from the style sheet", () => {
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><circle data-css="cx:12px;cy:40px;r:9.5px"/><rect width="5" height="5" data-css="x:0px;width:5px;height:60%;rx:auto"/>
+        <path data-css='d:path("M 0 0 H 9")'/><path d="M1 1h1" data-css='d:path("M 1 1 H 2")'/></svg>`)
+    assert.match(svg, /<circle[^>]+cx="12" cy="40" r="9.5"/)
+    assert.match(svg, /<rect[^>]+width="5" height="60%"/)
+    assert.doesNotMatch(svg, /rx=| x="0"/)
+    assert.match(svg, /<path[^>]+d="M 0 0 H 9"/)
+    assert.match(svg, /<path[^>]*? d="M1 1h1"/)
+})
+
 test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)
