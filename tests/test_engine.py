@@ -46,6 +46,13 @@ def the_page(text, after="", code=0):
 
 
 class Source(unittest.TestCase):
+    @unittest.skipUnless(Path("/Library/Developer/CommandLineTools/usr/bin/python3").exists(), "Apple's Python isn't here")
+    def test_the_python_from_apple_can_read_it(self):
+        """A build without the tools runs save.py with that one, which is older than the one inside Grabbit."""
+        run = subprocess.run(["/usr/bin/python3", "-I", "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())", str(ROOT / "save.py")],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr[-300:])
+
     def test_no_name_is_used_twice(self):
         """Python keeps the last of two functions with the same name, and says nothing. Two branches had one each."""
         tree = ast.parse((ROOT / "save.py").read_text())

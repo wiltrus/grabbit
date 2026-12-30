@@ -1675,14 +1675,16 @@ def on_their_drives(files):
     with contextlib.ExitStack() as after:
         there, rooms = {}, {}
         for i, p in enumerate(files):
-            folder = folders[kind := kind_of(p)]
+            kind = kind_of(p)
+            folder = folders[kind]
             there[p] = p, folder
             if folder.stat().st_dev == p.stat().st_dev:
                 continue
             try:
                 if folder not in rooms:
-                    rooms[folder] = after.enter_context(tempfile.TemporaryDirectory(dir=folder, prefix=".grabbit-"))
-                copy = Path(shutil.copyfile(p, Path(rooms[folder], f"{i}{p.suffix}")))
+                    rooms[folder] = tempfile.TemporaryDirectory(dir=folder, prefix=".grabbit-")
+                    after.callback(rooms[folder].cleanup)
+                copy = Path(shutil.copyfile(p, Path(rooms[folder].name, f"{i}{p.suffix}")))
                 copy_notes(p, copy)
                 there[p] = copy, folder
             except OSError:
