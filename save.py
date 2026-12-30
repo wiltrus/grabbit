@@ -44,7 +44,7 @@ import unicodedata
 import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 escape = functools.partial(html.escape, quote=False)  # The one in xml.sax brings all of urllib.request with it.
@@ -1098,11 +1098,12 @@ def is_tga(path):
     return (head[2], colours) in {(1, 1), (2, 0), (3, 0), (9, 1), (10, 0), (11, 0)} and bits in (8, 15, 16, 24, 32) and 0 < wide * high and size - 18 >= least
 
 
-# Names in the start of a WMA or WMV of what is in it.
+# Names in the start of a WMA or WMV of what is in it, and in that of an Ogg.
 ASF_FILM, ASF_SOUND = bytes.fromhex("c0ef19bc4d5bcf11a8fd00805f5c442b"), bytes.fromhex("409e69f84d5bcf11a8fd00805f5c442b")
+OGG_FILM, OGG_SOUND = re.compile(rb"\x80theora|OVP80|\x01video\0"), re.compile(rb"\x01vorbis|OpusHead|\x7fFLAC|Speex   ")
 
 
-LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "video/x-ms-asf", "application/postscript", "image/x-eps"}
+LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "video/x-ms-asf", "application/octet-stream", "application/postscript", "image/x-eps"}
 
 
 def look_closer(path, kind):
@@ -1115,6 +1116,8 @@ def look_closer(path, kind):
         return "application/octet-stream"
     if kind == "video/x-ms-asf" and ASF_SOUND in start and ASF_FILM not in start:
         return "audio/x-ms-wma"
+    if start.startswith(b"OggS"):
+        return "video/ogg" if OGG_FILM.search(start) else "audio/ogg" if OGG_SOUND.search(start) else kind
     if start[:6] == b"8BPS\0\2":  # For what is too large for a PSD.
         return "image/x-psb"
     if start.startswith(b"\xc5\xd0\xd3\xc6") or re.match(rb"%!PS-Adobe-[\d.]+ EPSF", start):  # The first can have a preview in it.
@@ -1131,8 +1134,8 @@ def mime_type(path):
         if start.startswith(begins):
             return kind
     kind = subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
-    if kind in GUESSED:
-        return in_boxes(path) or kind
+    if kind in GUESSED and ((found := in_boxes(path)) or kind != "application/octet-stream"):
+        return found or kind
     # `file` misses drawings that start with a comment, a blank line or a byte order mark.
     if kind.startswith("text/") or kind in ("application/xml", "application/octet-stream"):
         with open(path, "rb") as f:
@@ -5659,7 +5662,7 @@ def save_handed(link):
     head, _, body = link.partition(",")
     body, _, after = body.partition("#")
     try:
-        data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote(body).encode()
+        data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote_to_bytes(body)
         asked = unquote(after.partition(HANDED)[2])
         post = generic(asked) if asked else None
     except ValueError:

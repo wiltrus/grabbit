@@ -3066,6 +3066,26 @@ class WhatCame(unittest.TestCase):
                              (b'<a:b xmlns:a="http://www.w3.org/2000/svg"/>', False), (b"<html><s:svg></s:svg>", False)):
             self.assertEqual(save.is_svg(data), answer, data)
 
+    def test_an_ogg_with_vp8(self):
+        """`file` only knows the older picture, and calls this one nothing at all."""
+        page = lambda data: b"OggS\0\2" + bytes(20) + b"\1" + bytes([len(data)]) + data + bytes(99)
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, kind in ((page(b"OVP80\1\1\0" + bytes(18)), "video/ogg"), (page(b"\x80theora" + bytes(30)), "video/ogg"), (page(b"OpusHead" + bytes(11)), "audio/ogg"),
+                               (page(b"\1vorbis" + bytes(23)), "audio/ogg"), (page(b"nothing known")[:60], None)):
+                path = Path(tmp, "a")
+                path.write_bytes(data)
+                self.assertEqual(save.EXTENSIONS.get(save.mime_type(path)), save.EXTENSIONS.get(kind), data[:40])
+
+    def test_a_sound_written_in_the_page_without_base64(self):
+        """Each byte is a sign of its own then, and not a letter in UTF-8."""
+        import wave
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(save, ROOT=Path(tmp), load_config=AS_IT_CAME):
+            sound = io.BytesIO()
+            with wave.open(sound, "wb") as f:
+                f.setnchannels(1), f.setsampwidth(2), f.setframerate(8000), f.writeframes(bytes(range(256)) * 9)
+            answer = save.save_handed("data:audio/wav," + urllib.parse.quote(sound.getvalue()))
+            self.assertEqual((answer["ok"], [Path(f).read_bytes() for f in answer["files"]]), (True, [sound.getvalue()]), answer)
+
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
         with tempfile.TemporaryDirectory() as tmp:
