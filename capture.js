@@ -1248,6 +1248,14 @@ const pick = asked => {
             return null
         }
 
+        // The only picture in a box, with nothing else there, under a layer over all of it that is much wider.
+        function alone(element) {
+            const box = element.getBoundingClientRect(), parent = around(element, 12).find(e => e.querySelector("img, video, iframe, canvas"))
+            const [e, more] = parent?.querySelectorAll("img, video, iframe, canvas") || [], r = e?.getBoundingClientRect()
+            return r && !more && !element.contains(e) && !parent.textContent.trim() && Math.min(r.width, r.height) >= 100 && isShowing(e) && !isCutOff(e) && !barOver(e, element)
+                && r.left > box.left - 1 && r.top > box.top - 1 && r.right < box.right + 1 && r.bottom < box.bottom + 1 ? e : null
+        }
+
         // The picture of a card with a link stretched over all of it, text and price included: the only
         // large one in there. Several about as large are for the pointer to choose between, and it can't
         // through the link.
@@ -1479,11 +1487,11 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
+            const card = ofCard(element), only = card ? null : alone(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.

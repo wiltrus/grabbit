@@ -1748,6 +1748,14 @@ test("Any site: a card that is half out of a list that scrolls gives its own pic
     }
 })
 
+test("Any site: the only picture in a row, under a clear layer that is much wider", () => {
+    const at = (more, wide = 250, id = "layer") => layered(`<div id=row><img id=photo src="/photo.jpg"><div id=layer></div>${more}</div>`,
+        { row: [0, 0, 1100, 280], photo: [0, 0, wide, wide], layer: [0, 0, 1100, 280], ...(/other/.test(more) && { other: [600, 0, 250, 250] }) }).at(id)
+    assert.equal(at(""), "https://example.com/photo.jpg")
+    // Which one, or whether it was a picture at all, only the browser knows.
+    assert.deepEqual([at("<img id=other src='/other.jpg'>"), at("<p>Words</p>"), at("", 60), at("", 250, "row")], ["", "", "", ""])
+})
+
 test("Any site: words and what has no box cut no picture off, whatever the style sheet says", () => {
     for (const [display, link] of [["inline", ""], ["contents", ""], ["block", "/story"]]) {
         const page = layered(`<div><a id=wrap href="/story" style="overflow-x: hidden; display: ${display}"><img id=photo src="/photo.jpg" style="pointer-events: none"></a><span id=layer></span></div>`,
