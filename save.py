@@ -5653,6 +5653,9 @@ def download_alone(post):
         return download(post)
 
 
+LASTS = r"&grabbit-length=(?!0\.00)"  # What was pointed at is a film or a sound, in a player.
+
+
 def save_post(url):
     try:
         url = long_link(url)
@@ -5697,6 +5700,8 @@ def save_post(url):
             other = None
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
             other = None if first else named_post(page)
+            if other and other.get("latest") and (post.get("shown") or re.search(LASTS, url)):
+                other = None  # A film was pointed at, on a page that has a podcast too. That isn't it.
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
                 and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network", "ratelimit")):
             # An address the site left behind and no longer serves. Its player has another one.
@@ -5711,7 +5716,7 @@ def save_post(url):
         if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
         if (out["reason"] in ("unsupported", "nomedia") and not out["ok"] and not post.get("streams")
-                and re.search(r"&grabbit-length=(?!0\.00)", url.partition(FROM_PAGE)[2])):
+                and re.search(LASTS, url.partition(FROM_PAGE)[2])):
             out["message"] = PUT_TOGETHER
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:

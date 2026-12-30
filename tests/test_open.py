@@ -140,6 +140,16 @@ class Podcasts(unittest.TestCase):
             out = subprocess.run([sys.executable, "-Bc", run, str(ROOT), self.PAGE], input=feed, capture_output=True, text=True, timeout=10)
             self.assertTrue(out.stdout.startswith("https://cdn.example.com/a.mp3#"), out)
 
+    def test_a_film_on_a_page_that_has_a_podcast_too(self):
+        page, still = "https://news.example.com/", "https://cdn.example.com/still.jpg"
+        latest = "https://cdn.example.com/new.mp3#grabbit-from=" + quote(page, safe="") + "&grabbit-name=a" + save.LATEST
+        with mock.patch.multiple(save, is_local=lambda host: False, video_named_by=lambda url: latest), mock.patch.object(save, "download", side_effect=lambda post: (
+                save.result(False, "x", reason="unsupported") if post["methods"] == ["video"] else save.result(True, "Saved 1", [post["media"]]))):
+            got = lambda more: save.save_post(page + "#grabbit-from=" + quote(page, safe="") + more)["files"]
+            self.assertEqual(got("&grabbit-length=30.00&grabbit-image=" + quote(still, safe="")), [still])
+            self.assertEqual(got("&grabbit-length=30.00"), [])
+            self.assertEqual(got(""), ["https://cdn.example.com/new.mp3"])
+
     def test_apple_podcasts(self):
         show, link = "https://podcasts.apple.com/no/podcast/the-daily/id1200361736", "https://podcasts.apple.com/no/podcast/x/id1200361736?i={}&uo=4"
         found = json.dumps({"results": [{"kind": "podcast", "releaseDate": "2027"}, *(
