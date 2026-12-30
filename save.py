@@ -5114,6 +5114,11 @@ def save_link(url):
     return out
 
 
+# capture.js gives how long it is when it plays something it can't find the file of. Without a list of its pieces either,
+# saying that there is no video would be wrong: someone is looking at it.
+PUT_TOGETHER = "The page puts this together itself while it plays, so there is no file to save."
+
+
 def named_post(page):
     """The post for the one video a page names, or False. LOCKED when the site says that it is."""
     link = video_named_by(page)
@@ -5205,11 +5210,14 @@ def save_post(url):
                 out, named = second, other
         if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
+        if (out["reason"] in ("unsupported", "nomedia") and not out["ok"] and not post.get("streams")
+                and re.search(r"&grabbit-length=(?!0\.00)", url.partition(FROM_PAGE)[2])):
+            out["message"] = PUT_TOGETHER
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:
             link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
-            nothing = out["reason"] in ("unsupported", "nomedia")
+            nothing = out["reason"] in ("unsupported", "nomedia") and out["message"] != PUT_TOGETHER
             only = IN_FRAME in url and nothing  # It may have been no more than a picture all along.
             if still["ok"] and still["files"] and not still["message"].startswith("Already in"):
                 still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if nothing

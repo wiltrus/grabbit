@@ -2224,9 +2224,14 @@ class PageAgain(unittest.TestCase):
 
         saved = {page: "Saved the video.", still: "Saved the picture."}
         self.assertEqual(grab(page, saved), ([page], True, "Saved the video.", None, None))
-        self.assertEqual(grab(page, {}), ([page, still], False, "No video here.", "unsupported", None))
+        # It plays, so there is a video, also when nobody can find its file.
+        self.assertEqual(grab(page, {}), ([page, still], False, save.PUT_TOGETHER, "unsupported", None))
         self.assertEqual(grab(page, {still: "Saved the picture."}),
-                         ([page, still], True, "Saved the picture. Found no video there, so you got the picture.", "still", None))
+                         ([page, still], True, save.PUT_TOGETHER + " Saved its picture instead.", "still", None))
+        with mock.patch.object(save, "download_alone", lambda post: save.result(False, "No video here.", reason="unsupported")), \
+                mock.patch.object(save, "named_post", return_value=None), mock.patch.object(save, "is_local", return_value=False):
+            for length, message in ((4.08, save.PUT_TOGETHER), (0, "No video here.")):
+                self.assertEqual(save.save_post(f"{page}#grabbit-from=https%3A%2F%2Fexample.com%2Ffilm&grabbit-length={length:.2f}&grabbit-more")["message"], message)
         for reason in ("drm", "live", "login", "timeout"):
             self.assertEqual(grab(page, {still: "Saved the picture."}, reason),
                              ([page, still], True, "No video here. Saved its picture instead.", "still", None))
