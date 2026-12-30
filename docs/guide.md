@@ -2,7 +2,7 @@
 
 Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
 
-[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [The sack](#the-sack) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
 
 ## Get it
 
@@ -69,7 +69,7 @@ This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it dow
 <img src="images/menubar-light.png" width="548" alt="The menu-bar rabbit: idle, starting, downloading, saved, failed and other states">
 </picture></p>
 
-A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits.
+A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits. Your Mac stays awake until it's done, as long as its lid is open.
 
 ## The sack
 
