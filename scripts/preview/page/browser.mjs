@@ -98,6 +98,7 @@ function makePages() {
         addEventListener("scroll", () => { show(); if (scrollY + innerHeight > document.documentElement.scrollHeight - 100) setTimeout(add, 700); ${more} })
         add()</script>` 
     pages["/endless"] = { html: endless(40, `history.replaceState(null, "", "/endless?at=" + Math.round(scrollY))`) }
+    pages["/bar"] = { html: endless(100000, `if (!window.bar) { window.bar = document.createElement("div"); bar.style.height = "48px"; document.body.prepend(bar) }`) }
     pages["/forever"] = { html: endless(100000) }
     const list = (from, to) => Array.from({ length: to - from }, (_, i) => img("cdn", `/900by600/n${from + i}.png`, "loading=lazy")).join("")
     pages["/inside"] = { html: `<title>Inside</title><style>html,body{height:100%;overflow:hidden}main{height:100%;overflow-y:auto}nav{position:fixed;right:0;width:100px;height:100%;overflow:auto}</style>${grid}<nav><p style="height:90000px"></nav><main id=main>${list(0, 20)}</main>
@@ -511,6 +512,10 @@ try {
 
     const first = await list(); down = await ask("scroll")
     check(first.canScroll && same(numbers(down.all), upTo(24)) && await browser.run(tab, "document.getElementById('main').scrollTop") === 0, "a page where only a part of it moves", [first.canScroll, numbers(down.all || [])])
+    await ask("close")
+    await browser.go(tab, at("shop", "/bar"))
+    await list(); await ask("scroll 2")
+    check(await browser.run(tab, "scrollY") === 0, "from the top it goes back to the top, also when the page has put something there", await browser.run(tab, "scrollY"))
     await ask("close")
     await browser.go(tab, at("shop", "/forever"))
     await looks(); await sleep(1200); await ask("close"); await sleep(900)

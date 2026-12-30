@@ -2444,7 +2444,8 @@ const pick = asked => {
             const back = async () => {
                 move(place)
                 await wait(50)
-                if (mark?.isConnected) move(way.scrollTop + mark.getBoundingClientRect().top - top)
+                // Again, since the last step can be on its way still. Whoever was at the top wants to see what came there.
+                move(place && mark?.isConnected ? way.scrollTop + mark.getBoundingClientRect().top - top : place)
             }
             if (way && !trip.taken && !moved()) {
                 await back()
