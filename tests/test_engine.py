@@ -3916,6 +3916,14 @@ class WholePage(unittest.TestCase):
         self.assertEqual(came, ["0"])
         self.assertLess(time.monotonic() - began, 5)
 
+    def test_the_folder_does_not_look_like_a_program(self):
+        """Finder takes one that ends in .app for a program that is broken, as the address of many sites does."""
+        link = "https://a.example.com/1.png"
+        self.files = {link: self.picture(b"1")}
+        for page, title, name in (("https://birds.vercel.app/", "", "birds.vercel_app"), ("https://birds.vercel.app/a", "\u9ce5", "birds.vercel_app_2"),
+                                  ("https://www.example.com/", "Birds.photoslibrary", "example.com_Birds_photoslibrary")):
+            self.assertEqual(Path(self.grab(link, page=page, title=title)["files"][0]).parent.name, f"{save.day()}_{name}")
+
     def test_no_empty_folder_is_left(self):
         self.files = {"https://a.example.com/dot.png": self.picture(b"1", width=8)}
         for links in (["https://a.example.com/gone.png"], ["https://a.example.com/dot.png"]):

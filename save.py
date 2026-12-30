@@ -5152,7 +5152,8 @@ def too_small(paths):
 def page_folder(page, title, host):
     """The folder for a page's pictures, and whether it's new. The same page again the same day gets the same one, and
     another page with the same name gets its own. It is made at once, since that page can be on its way too."""
-    name = "_".join(filter(None, (day(), account_tag(host), account_tag(title))))
+    # Finder takes a folder that ends in .app for a broken program, and the site or the title can.
+    name = re.sub(r"\.([^\W_]+)$", r"_\1", "_".join(filter(None, (day(), account_tag(host), account_tag(title)))))
     named = lambda place: (place / (name if number == 1 else f"{name}_{number}") for number in range(1, 1000))
 
     def its_own(folder):
