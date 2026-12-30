@@ -78,9 +78,10 @@ What you grab hangs in a sack under the rabbit for six seconds. It stays as long
 - **Drag it out** and into another program, like Premiere, Photoshop, Finder or a chat. You drag a copy, so the file stays in your folder.
 - **Several grabs** fill the same sack. Point at it, and it opens and shows them all. Drag one picture to take that one, or the sack or its label to take everything.
 - Click for Quick Look, double-click to open, and right-click for more, like **Copy** and **Show in Finder**.
-- It goes away by itself, and when you press the rabbit. The files are in your folder and in the history either way.
+- Pull the rabbit down for more, and the sack is there again when it's back, with what it had.
+- It goes away by itself, and when you open the rabbit's menu. The files are in your folder and in the history either way.
 
-With the sack out, a notification comes only when a grab took more than 20 seconds, or when there is something you should know. Turn the sack off in **Settings…**, and every grab gives a notification again.
+With the sack out, a notification comes only when a grab took more than 20 seconds, when there is something you should know, or when you use VoiceOver. Turn the sack off in **Settings…**, and every grab gives a notification again.
 
 ## Find your files
 
