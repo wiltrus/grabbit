@@ -119,7 +119,7 @@ const env = { ...process.env, HOME: home, CFFIXED_USER_HOME: home }, started = [
 process.on("exit", () => { for (const one of started) one.kill("SIGKILL") })  // Also when this stops halfway.
 const manifest = more => JSON.stringify({ name: "no.wiltrus.grabbit", description: "Grabbit", path: hostProgram, type: "stdio", ...more })
 
-async function chrome() {
+async function chrome(tries = 2) {
     mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true })
     writeFileSync(join(profile, "NativeMessagingHosts/no.wiltrus.grabbit.json"), manifest({ allowed_origins: ["chrome-extension://dmhcohnnkblkdpkflpahappaelgnlgpi/"] }))
     const app = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--user-data-dir=" + profile, "--no-first-run", "--use-mock-keychain", "--mute-audio", "--window-size=1200,900",
@@ -132,7 +132,9 @@ async function chrome() {
         for (let end; (end = left.indexOf(0)) >= 0; left = left.subarray(end + 1)) { const told = JSON.parse(left.subarray(0, end)); waiting.get(told.id)?.(told); waiting.delete(told.id) }
     })
     const send = (method, params = {}, sessionId) => new Promise(done => { waiting.set(++count, done); app.stdio[3].write(JSON.stringify({ id: count, method, params, sessionId }) + "\0") })
-    const loaded = await send("Extensions.loadUnpacked", { path: extension })
+    const loaded = await Promise.race([send("Extensions.loadUnpacked", { path: extension }), sleep(20000)])
+    // Now and then Chrome never gets as far as writing a file. It takes two seconds when it does.
+    if (!loaded) { app.kill("SIGKILL"); if (tries > 1) return chrome(tries - 1); throw new Error("Chrome didn't start") }
     if (loaded.error) throw new Error(loaded.error.message)
     const tabs = new Map()
     let front = null
