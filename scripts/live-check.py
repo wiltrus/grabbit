@@ -66,7 +66,7 @@ def engine(folder):
         shutil.copy(ROOT / name, folder)
     (folder / "sites").symlink_to(ROOT / "sites")
     app = next((a for a in (Path.home() / "Applications", Path("/Applications")) if (a / INSIDE / "vendor").is_dir()), None)
-    for name in ("vendor", "bin") if app else ():
+    for name in ("vendor", "bin", "python") if app else ():
         (folder / name).symlink_to(app / INSIDE / name)
     return folder / "save.py"
 

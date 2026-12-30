@@ -95,6 +95,21 @@ for tool in "yt-dlp", "gallery-dl":
     looks.update({x.split("==")[0]: package(*x.split("==")) for x in TOOLS[tool]["extras"]})
 
 
+def taken_in(text, name, old, new, change):
+    """tools.json with this one in it."""
+    if not isinstance(change, dict):  # A package from PyPI, which lists the checksum.
+        packages = {f"{tool}=={TOOLS[tool]['version']}": TOOLS[tool]["sha256"] for tool in ("yt-dlp", "gallery-dl")}
+        before = {**packages, **TOOLS["yt-dlp"]["extras"], **TOOLS["gallery-dl"]["extras"]}[f"{name}=={old}"]
+        if not change:
+            raise ValueError("it has no version in pure Python")
+        text = text.replace(before, change).replace(f'"{name}=={old}"', f'"{name}=={new}"')
+    else:
+        for url, other in change.items():
+            before = re.search(rf'"{re.escape(url)}",\s*"sha256": "(\w+)"', text)[1]
+            text = text.replace(before, hashlib.sha256(get(other)).hexdigest()).replace(url, other)
+    return re.sub(rf'("{name.lower()}": {{\s*"version": )"[^"]*"', rf'\g<1>"{new}"', text)
+
+
 def main():
     text, newer, silent = FILE.read_text(), False, False
     with ThreadPoolExecutor(8) as pool:
@@ -102,28 +117,15 @@ def main():
     for name, answer in answers.items():
         try:
             old, new, change = answer.result()
+            if new == old:
+                continue
+            newer = True
+            print(f"{name} {new[:12]} (Grabbit has {old[:12]})")
+            if "--update" in sys.argv:
+                text = taken_in(text, name, old, new, change)
         except Exception as error:  # A site that is away, or says it in another way than before.
-            print(f"{name}: couldn't look for a newer one ({error})", file=sys.stderr)
+            print(f"{name}: couldn't {'take it in' if answer.exception() is None else 'look for a newer one'} ({error})", file=sys.stderr)
             silent = True
-            continue
-        if new == old:
-            continue
-        newer = True
-        print(f"{name} {new[:12]} (Grabbit has {old[:12]})")
-        if "--update" not in sys.argv:
-            continue
-        if not isinstance(change, dict):  # A package from PyPI, which lists the checksum.
-            entry = TOOLS.get(name)
-            before = entry["sha256"] if entry else next(e[f"{name}=={old}"] for e in (TOOLS["yt-dlp"]["extras"], TOOLS["gallery-dl"]["extras"]) if f"{name}=={old}" in e)
-            text = text.replace(before, change).replace(f'"{name}=={old}"', f'"{name}=={new}"')
-            text = re.sub(rf'("{name}": {{\s*"version": )"[^"]*"', rf'\1"{new}"', text)
-            continue
-        for url, other in change.items():
-            before = re.search(rf'"{re.escape(url)}",\s*"sha256": "(\w+)"', text)[1]
-            text = text.replace(before, hashlib.sha256(get(other)).hexdigest()).replace(url, other)
-        key = {"ffmpeg": "ffmpeg", "Python": "python", "QuickJS-ng": "quickjs-ng"}.get(name)
-        if key:
-            text = re.sub(rf'("{key}": {{\s*"version": )"[^"]*"', rf'\1"{new}"', text)
     if "--update" in sys.argv:
         json.loads(text)
         FILE.write_text(text)

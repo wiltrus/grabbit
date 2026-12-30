@@ -2419,9 +2419,10 @@ const pick = asked => {
             const own = /^https?:/.test(src) && new URL(src).origin === location.origin, firefox = typeof cloneInto === "function"
             // The file opens beside the page. Painted from the page, a large photo holds everything there up while it opens.
             // Two at a time: open, one can take 200 MB. A site's own service worker would have answered with whatever it likes.
-            if (loaded && own && !firefox && !navigator.serviceWorker?.controller && performance.getEntriesByName(src)[0]?.encodedBodySize > 1e6) {
+            if (loaded && own && !firefox && performance.getEntriesByName(src)[0]?.encodedBodySize > 1e6) {
                 const lane = large++ % 2
                 const copy = await (lanes[lane] = lanes[lane].then(async () => {
+                    if (navigator.serviceWorker?.controller) return ""  // Throws on a page that may not have one.
                     const answer = await fetch(src, { cache: "only-if-cached", mode: "same-origin", signal: AbortSignal.timeout(8000) })
                     return answer.ok && await fromFile(await answer.blob())
                 }).catch(() => ""))  // Then from the page.
