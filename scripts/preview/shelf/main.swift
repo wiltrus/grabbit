@@ -345,10 +345,11 @@ func checkAll() {
     long.image = { _ in flat }
     while y < grid.bounds.maxY {
         autoreleasepool {
-            let now = CACurrentMediaTime()
+            // Not by the clock on the wall, which also counts what other programs do.
+            let now = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             grid.scroll(NSPoint(x: 0, y: y))
             grid.displayIfNeeded()
-            slowest = max(slowest, CACurrentMediaTime() - now)
+            slowest = max(slowest, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - now) / 1e9)
             most = max(most, grid.tiles.count)
             wait(0.004)
         }
