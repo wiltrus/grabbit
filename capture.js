@@ -204,7 +204,9 @@ const pick = asked => {
         const FILM_FILE = /\.(?:mp4|mov|webm|m4v|ogv|avi|wmv|flv|3gp|mpe?g)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
         // Hardly any browser plays these, but Grabbit can save them.
-        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i
+        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i, LINKED_SOUND = /\.(?:caf|midi?)$/i
+        // What a picture or a drawing was made in. A page often shows a small copy of it. And a document, which has a picture of its own.
+        const LINKED_PICTURE = /\.(?:psd|psb|jp2|tga|exr|dng|eps|ai)$/i, PAPER = /\.pdf$/i
         const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         // A frame can be without an address of its own (srcdoc, blob:, about:blank). Then it is that of the page that made it.
@@ -268,9 +270,9 @@ const pick = asked => {
         // What a link leads to, as far as it says so itself: "picture", "video", "sound" or "post".
         function kindOf(link) {
             if (!/^https:/.test(link)) return { "data:image": "picture", "data:video": "video", "data:audio": "sound" }[link.split("/")[0]] || ""
-            if (isFile(link, SOUND_FILE)) return "sound"
+            if (isFile(link, SOUND_FILE, LINKED_SOUND)) return "sound"
             if (isFile(link, FILM_FILE)) return "video"
-            if (isFile(link, PICTURE_FILE) || link.includes("&grabbit-picture")) return "picture"
+            if (isFile(link, PICTURE_FILE, LINKED_PICTURE) || link.includes("&grabbit-picture")) return "picture"
             const { hostname, pathname } = new URL(link), host = hostname.replace(PREFIX, "")
             const from = SITES.find(site => normalize(site, link)) || SITES.find(site => site.rules.some(rule => full(rule.host, host)))
             if (!from) return ""
@@ -281,8 +283,11 @@ const pick = asked => {
 
         function mediaLink(href) {
             const found = withPage(href)
-            if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
-            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE) ? found : ""
+            if (found && isFile(found, SOUND_FILE, LINKED_SOUND) && pointed?.closest("img, picture, video")) return ""
+            // On the front page of a document it's that picture, as large as one. On a sign, and on the words, it's the document.
+            const front = found && isFile(found, PAPER) && pointed?.closest("img, picture, video")
+            if (front && !tooSmall(front, 100)) return ""
+            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
@@ -1767,7 +1772,7 @@ const pick = asked => {
             if (sound) return sound
             // Only instead of a picture, a locked video, or nothing.
             const locked = found.endsWith(LOCKED) ? LOCKED : ""
-            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE)) && ownVideo(element, locked ? "" : found)
+            const own = pageAllowed && !/&grabbit-(?:length|frame|file)|^(?!https:)./.test(found) && !(found && isFile(found, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER)) && ownVideo(element, locked ? "" : found)
             if (own) return own + locked
             const still = pageAllowed && STILL.exec(found)
             return still ? "https://www.youtube.com/watch?v=" + still[1] + from : found
@@ -1804,6 +1809,8 @@ const pick = asked => {
             const video = element.closest("video")
             const playing = video && isShowing(video) ? fromVideo(video, pageAllowed) : ""
             if (playing) return playing
+            const paper = element.tagName === "IFRAME" && withPage(element.getAttribute("src"))
+            if (paper && isFile(paper, PAPER)) return paper
             if (element.tagName === "IFRAME" && element.getAttribute("src") !== "") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
@@ -2085,7 +2092,7 @@ const pick = asked => {
                     if (e.tagName === "IMG") {
                         if (onlyCopy(e) || nothing(e) || e.closest(ASK_BOXES)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
-                        const full = anchor && media(anchor) === "image" ? anchor : ""
+                        const full = anchor && isFile(anchor, PICTURE_FILE) ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
                         // Before it is put in, a lazy one can be a dot.
                         if (tooSmall(e, full ? 40 : LEAST) && !(later(e) && tooSmall(e, 3))) continue
@@ -2128,6 +2135,13 @@ const pick = asked => {
         if (document.defaultView !== document.defaultView?.parent && asksIn(location.href)) return task?.live ? "" : page + from + "&grabbit-consent"
         const post = site && known(site)
         let found = post || anywhere(pointed, !site)
+        // A document that is open on its own. The browser shows it with a reader of its own, and the page has nothing to point at.
+        if (!found && !site && document.contentType === "application/pdf" && (found = withPage(page))) pointed ||= document.documentElement
+        // And in a page it takes the pointer with it, so Chrome says that nothing there has it.
+        if (!found && !site && !pointed && !task?.at && !task?.live) {
+            const papers = [...document.querySelectorAll("iframe, embed, object")].map(e => [e, withPage(e.getAttribute("src") || e.getAttribute("data"))]).filter(([e, link]) => link && isFile(link, PAPER) && !tooSmall(e, 150) && isShowing(e))
+            if (papers.length === 1) [[pointed, found]] = papers
+        }
         // A link to a post, in a mail or a chat. The post's site has no use for the page it is on.
         if (!found && !site) found = leadsTo(pointed?.closest?.("a[href]")?.href, SITES, true)
         // A box that asks about cookies is in the way. A mark on the page's address says so, and Grabbit tells why.
@@ -2984,7 +2998,7 @@ const pick = asked => {
         // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
         // when there is no video there. A frame with nothing but a picture file in it is no player.
         const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-        const picture = !link.includes("&grabbit-shot") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+        const picture = !link.includes("&grabbit-shot") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg|psd|psb|jp2|tga|exr|dng|eps|ai|pdf)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
         const still = outside && !own && (picture ? link.split("#")[0] !== page && maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
         const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
         return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",

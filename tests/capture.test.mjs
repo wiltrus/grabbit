@@ -1204,7 +1204,24 @@ test("Any site: links to files that hardly any browser plays, and a sound in the
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)
     for (const tag of ["object data", "embed src"]) assert.equal(run(page, `<${tag}="/f/scan.bmp" id=x>`, "#x"), "https://example.com/f/scan.bmp" + from)
-    for (const name of ["song.mid", "sound.caf", "text.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    for (const name of ["song.mid", "song.midi", "sound.caf", "text.pdf", "layers.psd", "layers.PSB", "logo.ai", "logo.eps", "scan.jp2", "a.tga", "a.exr", "a.dng?b=1"]) {
+        const file = "https://example.com/f/" + name + from
+        assert.equal(run(page, `<a href="/f/${name}"><b id=x>Here</b></a><video src="/film.mp4"></video>`, "#x"), file)
+        assert.equal(run(page, `<object data="/f/${name}" id=x>`, "#x"), file)
+    }
+    for (const name of ["page.html", "logo.ai/", "a.pdf.html", "?a=b.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    // The small copy goes along with what it was made from. A sound's cover and the front page of a document are pictures. A sign isn't.
+    const shown = (name, size = 300) => run(page, `<a href="/f/${name}"><img id=x src="/small.jpg" width=${size} height=${size}></a>`, "#x")
+    assert.equal(shown("layers.psd"), "https://example.com/f/layers.psd" + from + "&grabbit-image=" + encodeURIComponent("https://example.com/small.jpg"))
+    for (const name of ["sound.caf", "song.mid", "text.pdf"]) assert.equal(shown(name), "https://example.com/small.jpg" + from)
+    assert.match(shown("text.pdf", 48), /^https:\/\/example\.com\/f\/text\.pdf#/)
+    assert.equal(run(page, `<iframe id=x src="/f/text.pdf#page=2"></iframe>`, "#x"), "https://example.com/f/text.pdf" + from)
+    // Chrome's own reader takes the pointer with it. With two of them there is no telling.
+    const nowhere = html => run(page, html, null), reader = `<embed src="/f/text.pdf" width=600 height=400>`
+    assert.deepEqual([reader, reader + reader, "", `<iframe src="/f/page.html"></iframe>`, reader.replace("600", "9").replace("400", "9")].map(nowhere), ["https://example.com/f/text.pdf" + from, "", "", "", ""])
+    // The pictures on the page are still that, and not what they lead to.
+    const all = html => { const { window } = new JSDOM(html, { url: page }); return resolve(sites, window.location, window.document, null, true).links.map(link => link.split("#")[0]) }
+    assert.deepEqual(all(["layers.psd", "text.pdf", "film.mkv", "song.mid"].map((name, n) => `<a href="/f/${name}"><img src="/${n}.jpg" width=300 height=300></a>`).join("")), [0, 1, 2, 3].map(n => `https://example.com/${n}.jpg`))
     assert.match(run(page, `<audio id=x controls src="data:audio/wav;base64,UklGRg=="></audio>`, "#x"), /^data:audio\/wav;base64,UklGRg==#/)
 })
 
