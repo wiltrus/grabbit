@@ -191,6 +191,11 @@ final class NewsWindow: NSObject, NSWindowDelegate {
         render(forward: false)
     }
 
+    /// It can lie behind other windows for days.
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        film?.play(window?.occlusionState.contains(.visible) == true)
+    }
+
     func windowWillClose(_ notification: Notification) {
         film?.stop()
         // Once AppKit is done closing it.
@@ -233,6 +238,7 @@ private final class FilmView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    func play(_ on: Bool) { if on { player?.play() } else { player?.pause() } }
     func stop() {
         player?.pause()
         loop?.disableLooping()
