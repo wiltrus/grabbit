@@ -2207,7 +2207,17 @@ def codec_from_ffmpeg(text):
 
 
 def probe(path):
-    """What `ffmpeg -i` says about a file. The app doesn't carry ffprobe: it's as big as ffmpeg."""
+    """What `ffmpeg -i` says about a file. The app doesn't carry ffprobe: it's as big as ffmpeg. Asked once for each
+    file as it is now: several want to know, one after the other, and each time takes as long as starting ffmpeg."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return probe_once.__wrapped__(path, None)  # ffmpeg says what is wrong with it.
+    return probe_once(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns))
+
+
+@functools.lru_cache(100)
+def probe_once(path, _):
     return subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path)],
                           capture_output=True, text=True, errors="replace").stderr
 
