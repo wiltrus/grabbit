@@ -19,7 +19,7 @@ struct Grab: Codable, Hashable {
     static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
 
     var urls: [URL] { files.map { URL(fileURLWithPath: $0, isDirectory: false) } }
-    var existing: [URL] { urls.filter { FileManager.default.fileExists(atPath: $0.path) } }
+    var existing: [URL] { urls.filter(Disk.has) }
     var isVideo: Bool { first(in: Grab.videoExtensions) }
     var isSound: Bool { first(in: Grab.soundExtensions) }
     private func first(in kinds: Set<String>) -> Bool {
@@ -120,13 +120,15 @@ final class History {
         let paths = Set(files)
         let samePost = { (old: Grab) in
             let others = old.files.filter { !paths.contains($0) }
-            return others.isEmpty || paths.isSubset(of: old.files) || others.count < old.files.count && others.allSatisfy(History.isGone)
+            return others.isEmpty || paths.isSubset(of: old.files) || others.count < old.files.count && others.allSatisfy { path in
+                Disk.ask(URL(fileURLWithPath: path, isDirectory: false)) { History.isGone(path) } ?? false
+            }
         }
         if let old = grabs.first(where: samePost) {
             grabs.removeAll(where: samePost)
             grab.id = old.id
             // One picture of a post that is all here already. The others are still part of it.
-            let others = Set(old.files.filter { !paths.contains($0) && FileManager.default.fileExists(atPath: $0) })
+            let others = Set(old.files.filter { !paths.contains($0) && Disk.has(URL(fileURLWithPath: $0, isDirectory: false)) })
             if !others.isEmpty { grab.files = old.files.filter { paths.contains($0) || others.contains($0) } }
             grab.page = page ?? old.page
             grab.site = site ?? old.site
@@ -181,15 +183,13 @@ final class History {
 
     /// True for a file on an external drive or network share that isn't mounted now.
     static func onMissingDrive(_ url: URL) -> Bool {
-        let parts = url.standardizedFileURL.pathComponents
+        let parts = url.standardized.pathComponents
         guard parts.count > 2, parts[1] == "Volumes" else { return false }
-        return !FileManager.default.fileExists(atPath: "/Volumes/" + parts[2])
+        return !Disk.has(URL(fileURLWithPath: "/Volumes/" + parts[2], isDirectory: true))
     }
 
     func recent(_ count: Int) -> [Grab] {
-        Array(grabs.lazy.filter { grab in
-            grab.files.contains { access($0, F_OK) == 0 }
-        }.prefix(count))
+        Array(grabs.lazy.filter { $0.urls.contains(where: Disk.has) }.prefix(count))
     }
 
     private func changed() {
@@ -229,7 +229,7 @@ final class Thumbnails {
         let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [cache] representation, _ in
             DispatchQueue.main.async {
-                let image = representation?.nsImage ?? NSWorkspace.shared.icon(forFile: url.path)
+                let image = representation?.nsImage ?? Disk.icon(url)
                 if let pixels = representation?.cgImage {
                     cache.setObject(image, forKey: key, cost: pixels.bytesPerRow * pixels.height)
                 }
@@ -244,8 +244,10 @@ final class Thumbnails {
 
     /// The file as it is now. Someone can crop a picture or trim a film, and save it in the same place.
     static func version(_ url: URL) -> String {
-        var about = stat()
-        guard stat(url.path, &about) == 0 else { return url.path }
-        return "\(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec):\(url.path)"
+        Disk.ask(url) {
+            var about = stat()
+            guard stat(url.path, &about) == 0 else { return url.path }
+            return "\(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec):\(url.path)"
+        } ?? url.path
     }
 }

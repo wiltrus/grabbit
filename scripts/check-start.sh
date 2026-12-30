@@ -10,6 +10,6 @@ cd "${0:A:h}/.."
 W=$(mktemp -d); W=${W:A}
 trap 'pkill -KILL -f "^$W/cases/" || true; chmod -R u+rwX "$W/cases" 2>/dev/null || true; rm -rf "$W"' EXIT INT TERM
 clang -fobjc-arc -dynamiclib -O -mmacosx-version-min=13 -framework AppKit -framework Carbon -framework ServiceManagement \
-    -framework UserNotifications scripts/preview/start/quiet.m -o "$W/quiet.dylib"
+    -framework UserNotifications scripts/preview/start/quiet.m scripts/preview/disk/dead.m -o "$W/quiet.dylib"
 scripts/certificate.sh "$W/ours" >/dev/null
 /usr/bin/python3 -I scripts/preview/start/check.py "$W" "$PWD/build/Grabbit.app" "$@"

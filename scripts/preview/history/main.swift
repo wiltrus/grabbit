@@ -1132,6 +1132,66 @@ tick?.performClick(nil)
 check(asked.included == missed, "and is there when someone says yes")
 check(Help.Question().included == nil && Help.Question().alert.accessoryView == nil, "nobody is asked about nothing")
 
+// A network drive that is still in Finder, but doesn't answer. Whoever asks it something waits, see scripts/preview/disk/dead.m.
+do {
+    let environment = ProcessInfo.processInfo.environment, place = environment["DEAD_DRIVE"]!, usual = Disk.drives
+    let project = URL(fileURLWithPath: place + "/Project", isDirectory: true), films = URL(fileURLWithPath: place + "/Films", isDirectory: true)
+    let film = films.appendingPathComponent("film.mp4", isDirectory: false), pictures = (1...30).map { project.appendingPathComponent("\($0).png", isDirectory: false) }
+    check(Disk.drive(of: home.path) == nil && Disk.drive(of: "/") == nil && usual().isDisjoint(with: ["/", "/System/Volumes/Data"]), "the Mac's own drive is asked at once")
+    Disk.drives = { [place] }
+    // Beside it, one over there and back, and one that never ends.
+    let near = samples.appendingPathComponent("links", isDirectory: true)
+    try? FileManager.default.removeItem(at: near)
+    try! FileManager.default.createDirectory(at: near, withIntermediateDirectories: true)
+    for (name, to) in [("away", place), ("up", "../links/away/Films"), ("home", near.path), ("round", "round")] {
+        try! FileManager.default.createSymbolicLink(atPath: near.path + "/" + name, withDestinationPath: to)
+    }
+    check(["/away/a.png", "/up/b.mp4", "/home/away", "/./home/../links/up"].allSatisfy { Disk.drive(of: near.path + $0) == place }
+          && ["", "/home/x.png", "/round/x.png", "/none/away"].allSatisfy { Disk.drive(of: near.path + $0) == nil }, "a drive is found through links too")
+
+    let config = Config.shared, before = (config.folder, config.recentFolders, config.sort, config.sortFolders)
+    let grabs = [Grab(id: "film", date: Date(), files: [film.path], page: nil, site: "Site", account: nil)]
+        + pictures.map { Grab(id: $0.path, date: Date(), files: [$0.path], page: nil, site: "Site", account: nil) }
+    let away = History(file: samples.appendingPathComponent("away.json"), grabs: grabs), window = HistoryWindow(history: away)
+    let saveTo = NSMenu(), recent = NSMenu(), none = Selector(("none"))
+    let start = Date()
+    config.folder = project
+    config.folder = films
+    (config.sort, config.sortFolders) = (true, ["videos": films, "sounds": project])
+    Menus.fillSaveTo(saveTo, folders: config.recentFolders, current: config.saveFolder, target: app, pick: none, choose: none, open: none)
+    Menus.fillRecent(recent, grabs: away.recent(5), target: app, reveal: none, showAll: none)
+    settings.refresh()
+    window.build()
+    window.reload()
+    window.window?.contentView?.layoutSubtreeIfNeeded()
+    window.selectFirst()
+    let menu = window.contextMenu(), dragged = window.files(at: [[0, 0]])
+    away.record(files: [pictures[0].path, pictures[1].path], page: nil, site: "Site", account: nil)
+    let folder = config.folder(for: "videos"), took = Date().timeIntervalSince(start)
+    let asked = (try? String(contentsOfFile: environment["DEAD_LOG"]!, encoding: .utf8)) ?? ""
+    check(asked.isEmpty, "a drive that doesn't answer never holds up Grabbit \(asked.split(separator: "\n").prefix(5))")
+    check(took < 2, "or for no more than a moment: \(took) s")
+    check(saveTo.items.prefix(2).map(\.title) == ["Films", "Project"] && recent.items.count == 7 && menu != nil && folder == films
+          && !shows("Can’t find", in: settings.window!.contentView), "what is on it still shows")
+    check(dragged.isEmpty && Disk.ready([film, pictures[0]]).isEmpty, "but nobody is given a file they would wait for")
+    check(away.grabs.count == 31 - 1, "and what was grabbed from it is still in the history")
+    var found: [URL]?
+    let waited = Date()
+    Disk.find([film, pictures[0]]) { found = $0 }
+    check(found == nil, "one that has to wake up first")
+    while found == nil, Date().timeIntervalSince(waited) < 5 { wait(0.05) }
+    check(found == [film], "gives what someone opened when it's up")
+    wait(1.5)
+    // Slow, but there: the time for asking is used up, and still nothing is left out.
+    Disk.drives = { [near.path] }
+    let many = (0..<400).map { near.appendingPathComponent("\($0).png", isDirectory: false) }
+    for file in many { FileManager.default.createFile(atPath: file.path, contents: nil) }
+    _ = Disk.ask(many[0]) { usleep(200_000) }
+    check(Disk.ready(many) == many, "a slow drive gives all the files that are dragged")
+    Disk.drives = usual
+    (config.folder, config.recentFolders, config.sort, config.sortFolders) = before
+}
+
 func describe(_ menu: NSMenu) -> String {
     menu.items.map { item in
         if item.isSeparatorItem { return "  ----" }

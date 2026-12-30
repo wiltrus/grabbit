@@ -19,4 +19,10 @@ if command -v ffmpeg >/dev/null; then
 fi
 PREVIEW_HOME=$PWD/build/obj/preview-home
 rm -rf "$PREVIEW_HOME"; mkdir -p "$PREVIEW_HOME"
-CFFIXED_USER_HOME=$PREVIEW_HOME build/obj/preview "$PWD/$OUT" "$PWD/$SAMPLES/files" $VIDEO
+# A drive that doesn't answer. See scripts/preview/disk/dead.m.
+clang -fobjc-arc -dynamiclib -O -mmacosx-version-min=13 -framework Foundation scripts/preview/disk/dead.m -o build/obj/dead.dylib
+DEAD=$PWD/build/obj/preview-dead
+rm -rf "$DEAD" "$DEAD.txt"; mkdir -p "$DEAD/Project" "$DEAD/Films"
+cp assets/appicon-1024.png "$DEAD/Project/one.png"; print x > "$DEAD/Films/film.mp4"
+DYLD_INSERT_LIBRARIES=$PWD/build/obj/dead.dylib DEAD_DRIVE=$DEAD DEAD_LOG=$DEAD.txt DEAD_SECONDS=1 \
+    CFFIXED_USER_HOME=$PREVIEW_HOME build/obj/preview "$PWD/$OUT" "$PWD/$SAMPLES/files" $VIDEO

@@ -208,8 +208,9 @@ class Actions: NSObject {
     @objc func openFolder() {
         let folder = Config.shared.saveFolder
         // The suggested folder isn't there before the first grab.
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if !NSWorkspace.shared.open(folder) { NSSound.beep() }
+        Disk.when([folder], { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }) {
+            if $0 == nil || !NSWorkspace.shared.open(folder) { NSSound.beep() }
+        }
     }
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func quit() { app.terminate(nil) }
@@ -544,8 +545,9 @@ class Actions: NSObject {
     }
 
     @objc func revealGrab(_ sender: NSMenuItem) {
-        let files = (sender.representedObject as? [URL] ?? []).filter { FileManager.default.fileExists(atPath: $0.path) }
-        if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        Disk.find(sender.representedObject as? [URL] ?? []) { files in
+            if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        }
     }
 
     @objc func pickFolder(_ sender: NSMenuItem) {
@@ -704,7 +706,7 @@ class Actions: NSObject {
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
         // The answer about a page also has what was saved from it earlier, for the history. In the sack is what came now.
-        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0) }
+        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0, isDirectory: false) }
         // The sack says that it went well, when there's nothing more to tell.
         let plain = ok && Config.shared.sack && sack.add(loot) && reason == nil
         show([joke, message].compactMap { $0 }.joined(separator: " "),

@@ -232,7 +232,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
     }
 
     /// The files of the selected grabs that are still there.
-    var selectedFiles: [URL] { selected.flatMap(\.existing) }
+    var selectedFiles: [URL] { Disk.ready(selected.flatMap(\.urls)) }
 
     // MARK: Dragging
 
@@ -250,7 +250,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
     }
 
     func files(at indexPaths: Set<IndexPath>) -> [URL] {
-        indexPaths.map(\.item).sorted().filter { $0 < shown.count }.flatMap { shown[$0].existing }
+        Disk.ready(indexPaths.map(\.item).sorted().filter { $0 < shown.count }.flatMap { shown[$0].urls })
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
@@ -294,14 +294,16 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
     }
 
     @objc func openFiles() {
-        let files = selectedFiles
-        guard !files.isEmpty else { NSSound.beep(); return }
-        files.prefix(20).forEach { NSWorkspace.shared.open($0) }
+        Disk.find(selected.flatMap(\.urls)) { files in
+            guard !files.isEmpty else { NSSound.beep(); return }
+            files.prefix(20).forEach { NSWorkspace.shared.open($0) }
+        }
     }
 
     @objc func showInFinder() {
-        let files = selectedFiles
-        if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        Disk.find(selected.flatMap(\.urls)) { files in
+            if files.isEmpty { NSSound.beep() } else { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        }
     }
 
     @objc func openPages() {
