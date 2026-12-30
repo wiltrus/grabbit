@@ -475,7 +475,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         sortButton.isHidden = !config.sort
         Menus.fillSort(sortButton.menu!, config: config, target: self, keep: #selector(sortInSaveFolder), choose: #selector(chooseSortFolder))
         // On a drive that was taken out, most likely, or one that can only be read.
-        let wrong = config.sort ? Config.kinds.lazy.compactMap { kind -> String? in
+        // Not lazy: that asks twice, and a slow drive doesn't have to answer the same, or in time.
+        let wrong = config.sort ? Config.kinds.compactMap { kind -> String? in
             guard let own = config.sortFolders[kind.name] else { return nil }
             let state = config.state(of: own), instead = "\(own.lastPathComponent). \(kind.folder) go to \(config.saveFolder.lastPathComponent) until "
             return state == .gone ? "Can’t find \(instead)it’s back." : state == .locked ? "Can’t save in \(instead)that’s allowed." : nil

@@ -1205,6 +1205,10 @@ do {
     answers(20)
     let listed = History(file: samples.appendingPathComponent("away.json"), grabs: gone).recent(5).count
     check(listed == 5, "Recent never has more than the last five: \(listed)")
+    config.sortFolders = ["videos": URL(fileURLWithPath: place + "/Gone", isDirectory: true)]
+    answers(1)
+    settings.refresh()
+    check(shows("Can’t find Gone. Videos go to ", in: settings.window!.contentView), "and Settings asks about a folder once")
     Disk.drives = usual
     (config.folder, config.recentFolders, config.sort, config.sortFolders) = before
 }
