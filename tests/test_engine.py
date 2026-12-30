@@ -620,6 +620,14 @@ class Results(unittest.TestCase):
                 save.compatible_copy("a.webm", "b.mp4")
                 self.assertEqual("-hwaccel" in run.call_args[0][0], chip)
 
+    def test_when_the_chip_cannot_read_a_film_it_still_writes_it(self):
+        """It gives up when the picture changes size without a key frame. Without it, writing takes five times as long."""
+        for size, ways in (("1920x1080", [(True, True), (False, True), (False, False)]), ("640x360", [(False, False)])):
+            with self.subTest(size), mock.patch.object(save, "probe", return_value=f"Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv), {size}, 25 fps"), \
+                    mock.patch.object(save.subprocess, "run", side_effect=[mock.Mock(returncode=x) for x in [1] * (len(ways) - 1) + [0]]) as run:
+                save.compatible_copy("a.webm", "b.mp4")
+                self.assertEqual([("-hwaccel" in x[0][0], "h264_videotoolbox" in x[0][0]) for x in run.call_args_list], ways)
+
     def crowded(self, came, convert, free, config=None, about=""):
         """A post with this one file, on a drive with so much room. Returns the answer, and whether it was downloaded."""
         post, asked = save.generic("https://example.com/a.webm#grabbit-from=https%3A%2F%2Fexample.com%2Fpage" + about), []
