@@ -3892,7 +3892,7 @@ def read_page(url, extra=()):
 
 def ask_for_page(url, extra, plainly=False):
     try:
-        run = subprocess.Popen(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M",
+        run = subprocess.Popen(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M", "-w", "%{onerror}%{http_code}",
                                 *(["--http2", *(x for x in WEB_ONLY if x != "--http1.1")] if plainly else agent(url) + WEB_ONLY + PAGE_HEADERS),
                                 *extra, url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
@@ -3900,7 +3900,9 @@ def ask_for_page(url, extra, plainly=False):
     with run:
         try:
             text = run.stdout.read(MOST_TEXT).decode(errors="replace")
-            return text, not text and run.wait(timeout=5) == 22
+            if len(text) == 3 and run.wait(timeout=5):  # No page, but what the server said instead.
+                return "", text == "403"
+            return text, False
         except subprocess.TimeoutExpired:
             return "", False
         finally:  # It has said it all, or it would go on, or the save was cancelled.

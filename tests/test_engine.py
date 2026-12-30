@@ -1297,6 +1297,16 @@ class Streams(unittest.TestCase):
                     mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: real([sys.executable, "-Ic", "import sys\n" + says], **kwargs)):
                 self.assertEqual(save.read_page("https://a.example/"), kept)
 
+    def test_only_a_no_is_asked_about_again(self):
+        """Not a page that is gone, and not a server with too much to do."""
+        real = subprocess.Popen
+        for code, status, times in (("403", 22, 2), ("404", 22, 1), ("429", 22, 1), ("000", 28, 1), ("403", 0, 1)):
+            asked = []
+            says = f"import sys\nsys.stdout.write('{code}')\nsys.exit({status})"
+            with self.subTest(code, status=status), mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: asked.append(cmd) or real([sys.executable, "-Ic", says], **kwargs)):
+                self.assertEqual((save.read_page("https://a.example/"), len(asked)), ("" if status else code, times))
+
+
 class OddPlaylists(unittest.TestCase):
     @contextlib.contextmanager
     def at_once(self, name):
