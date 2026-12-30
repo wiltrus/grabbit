@@ -291,6 +291,8 @@ const pick = asked => {
             // On the front page of a document it's that picture, as large as one. On a sign, and on the words, it's the document.
             const front = found && isFile(found, PAPER) && pointed?.closest("img, picture, video")
             if (front && !tooSmall(front, 100)) return ""
+            // Far more companies than drawings end in .ai, and a link to one of those often has its logo in it.
+            if (found && isFile(found, /\.ai$/i) && pointed?.closest("a[href]")?.querySelector("img, picture, video, svg, [style*=background]")) return ""
             return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE, LINKED_SOUND, LINKED_PICTURE, PAPER) ? found : ""
         }
 
@@ -3168,6 +3170,11 @@ async function grabbitFonts(link, get) {
     // A chart can have a thousand words, and nearly all of them look the same.
     const chosen = new Set(), looks = new Map()
     for (const [families, weight, slant, said] of words) {
+        const look = JSON.stringify([families, weight, slant])
+        looks.set(look, (looks.get(look) || "") + said)
+    }
+    for (const [look, said] of looks) {
+        const [families, weight, slant] = JSON.parse(look)
         let letters = [...new Set(said + said.toUpperCase() + said.toLowerCase())].map(letter => letter.codePointAt())
         for (const family of families) {
             const own = faces.filter(face => face[0] === family && letters.some(letter => has(face[3], letter))), least = Math.min(...own.map(face => far(face, +weight, /italic|oblique/.test(slant))))

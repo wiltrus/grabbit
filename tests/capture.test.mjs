@@ -1236,6 +1236,8 @@ test("Any site: links to files that hardly any browser plays, and a sound in the
         assert.equal(run(page, `<a href="/f/${name}"><b id=x>Here</b></a><video src="/film.mp4"></video>`, "#x"), file)
         assert.equal(run(page, `<object data="/f/${name}" id=x>`, "#x"), file)
     }
+    // A company can be named like a drawing, and then the link has its logo in it.
+    assert.equal(run(page, `<a href="/companies/character.ai"><img id=x src="/logo.jpg" width=200 height=200></a>`, "#x"), "https://example.com/logo.jpg" + from)
     for (const name of ["page.html", "logo.ai/", "a.pdf.html", "?a=b.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
     // The small copy goes along with what it was made from. A sound's cover and the front page of a document are pictures. A sign isn't.
     const shown = (name, size = 300) => run(page, `<a href="/f/${name}"><img id=x src="/small.jpg" width=${size} height=${size}></a>`, "#x")

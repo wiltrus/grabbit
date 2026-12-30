@@ -246,6 +246,9 @@ test("a player in a frame, and a player that has to be asked", async () => {
         chrome.api.tabs = { query: async () => [{ id: 2, url }] }
         for (const answer of [refused, () => ""]) assert.equal((await grab(answer))[0] ?? "", link, url)
     }
+    // A page that is only named like one, and nothing under the pointer.
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://wiki.example.com/File:A.pdf" }] }
+    assert.equal((await grab((frames, world, outside) => frames ? [] : outside === undefined ? "text/html" : ""))[0] ?? "", "")
     chrome.api.tabs = { query: async () => [{ id: 2, url: "https://news.example.com/1#top" }] }
     // Nothing at all: what the pointer was on goes along for the log.
     await grab((frames, world, outside) => frames ? [] : outside === undefined ? "10x10 div" : "")

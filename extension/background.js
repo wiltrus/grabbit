@@ -148,7 +148,9 @@ async function findLink(tabId, page, pulled = false, alone = false) {
     }
     // The browser shows a document in a reader of its own, where nobody else may look. Its address is all there is to know.
     const document = /^https:\/\/[^?#]+\.pdf(?:[?#]|$)/i.test(page) && !pulled ? page.split("#")[0] + "#grabbit-from=" + encodeURIComponent(page.split("#")[0]) : ""
-    let link = await askPage("ISOLATED").catch((e) => { if (document) return ""; throw e }) || document, on = 0, ask = () => askPage("MAIN")
+    let link = await askPage("ISOLATED").catch((e) => { if (document) return ""; throw e }), on = 0, ask = () => askPage("MAIN")
+    // A page can have a name like one: /wiki/File:Report.pdf
+    if (!link && document && !/html/.test(await run(() => globalThis.document.contentType, []).catch(() => ""))) link = document
     if (typeof link !== "string") link = ""
     // It was let go on the page itself, and there is nothing there. A frame that the rabbit passed can think it's still in it.
     if (!link && pulled && await run(() => globalThis.grabbitGot?.here, [])) return ""
