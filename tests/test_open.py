@@ -132,5 +132,15 @@ class Podcasts(unittest.TestCase):
             self.assertNotIn("newest", save.save_post("https://podcasts.apple.com/us/podcast/a-show/id12?i=345")["message"])
 
 
+class Sound(unittest.TestCase):
+    def test_the_cover_of_an_album_at_the_internet_archive(self):
+        page, cover = "https://archive.org/details/gd77", "https://archive.org/services/img/gd77"
+        link = cover + "#grabbit-from=" + quote(page, safe="") + "&grabbit-picture"
+        with mock.patch.object(save, "ONLY_SOUND", True), mock.patch.object(save, "is_local", return_value=False), \
+                mock.patch.object(save, "download", side_effect=lambda post: save.result(True, post["media"])):
+            self.assertEqual(save.download_alone(save.generic(link))["message"], page)
+            self.assertEqual(save.download_alone(save.generic(link.replace("details", "about")))["reason"], "nosound")
+
+
 if __name__ == "__main__":
     unittest.main()

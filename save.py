@@ -5288,7 +5288,13 @@ def for_browser(post, url):
     return list(dict.fromkeys(links))
 
 
+# Where the picture is the cover of what the page plays.
+COVERS = re.compile(r"https://(?:www\.)?archive\.org/details/[^/?#]+")
+
+
 def download_alone(post):
+    if ONLY_SOUND and post.get("kind") == "image" and COVERS.match(post.get("referer") or "") and post["media"] != post["referer"]:
+        return download_alone(generic(post["referer"]))
     if ONLY_SOUND and post.get("kind") == "image":
         return result(False, NO_SOUND, reason="nosound", page=post["source"], site=post["site"]["name"])
     if ONLY_SOUND and post.get("kind") != "audio":  # That is a sound already, and saved as one.
