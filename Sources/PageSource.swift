@@ -79,7 +79,8 @@ final class PageSource: ShelfSource {
         darkroom.async { [weak self] in
             let json = try? JSONSerialization.jsonObject(with: data)
             for told in json as? [[String: Any]] ?? [json as? [String: Any] ?? [:]] {
-                let copies = (told["small"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], PageSource.picture($0[1])) }
+                // Nobody needs them once the window is closed.
+                let copies = (told["small"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], self == nil ? nil : PageSource.picture($0[1])) }
                 DispatchQueue.main.async { self?.hear(told, copies) }
             }
         }
@@ -90,7 +91,8 @@ final class PageSource: ShelfSource {
         quiet = 0
         for (entry, picture) in copies { waiting.removeValue(forKey: entry)?.forEach { $0(entry, picture) } }
         if let links = told["links"] as? [String] {
-            let new = ShelfPicture.list(links, told["sizes"] as? [[Int]] ?? []).filter { known.insert($0.entry).inserted }
+            let room = max(0, ShelfWindow.most - known.count)
+            let new = ShelfPicture.list(links, told["sizes"] as? [[Int]] ?? []).filter { !known.contains($0.entry) }.prefix(room).filter { known.insert($0.entry).inserted }
             if !new.isEmpty { found?(new) }
         }
         if told["gone"] != nil { gone() } else if told["end"] != nil {
@@ -118,16 +120,21 @@ final class PageSource: ShelfSource {
     /// The browser has made it small already. In Aside, one that the page may not read comes as it is.
     static func picture(_ link: String) -> CGImage? {
         guard let comma = link.firstIndex(of: ","), let data = Data(base64Encoded: String(link[link.index(after: comma)...])),
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              // A small file can be made to take forever to open, and the others wait for it.
+              let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let width = about[kCGImagePropertyPixelWidth] as? Double,
+              let height = about[kCGImagePropertyPixelHeight] as? Double, width * height < 150e6 else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 320,
                                                                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 }
 
 extension ShelfPicture {
-    /// sizes: width and height for each, 0 for one that isn't known.
+    /// sizes: width and height for each, 0 for one that isn't known. Only what a page can have: links to the web, and no more
+    /// than capture.js gives.
     static func list(_ entries: [String], _ sizes: [[Int]]) -> [ShelfPicture] {
-        entries.enumerated().map { n, entry in
+        entries.prefix(ShelfWindow.most).enumerated().compactMap { n, entry in
+            guard entry.hasPrefix("https://") else { return nil }
             guard n < sizes.count, sizes[n].count == 2, sizes[n].allSatisfy({ 1..<1_000_000 ~= $0 }) else { return ShelfPicture(entry: entry) }
             return ShelfPicture(entry: entry, width: sizes[n][0], height: sizes[n][1])
         }

@@ -81,7 +81,41 @@ func checkItself() {
     page.close(); page.close()
     tells(#"{"links":["https://a/6"],"sizes":[[0,0]],"small":[["https://a/1","\#(dot)"]],"end":true}"#)
     check(got.count == 2 && ends == 1 && said == ["browse", "small", "leave"], "nothing comes after the window is closed")
+
+    // In Aside, a page can say what it likes.
+    let liar = PageSource(new.pictures, more: true) { _, _ in }
+    var given: [ShelfPicture] = [], copy: CGImage?
+    let lies = { (told: Any) in liar.hear(try! JSONSerialization.data(withJSONObject: told)); wait(0.1) }
+    liar.scroll(found: { given += $0 }, done: { why.append($0) })
+    lies(["links": ["javascript:alert(1)", "file:///etc/passwd", "http://a/1", "data:image/png;base64,AA", "", "https://a/7"], "sizes": [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [900, 600]]])
+    check(given.map(\.entry) == ["https://a/7"] && given.first?.width == 900, "only links to the web, and the right size with each: \(given)")
+    for sizes in [[[-1, 5]], [[1e30, 2]], [["a", "b"]], "no", [[1, 2, 3]], NSNull()] as [Any] { lies(["links": ["https://a/\(given.count + 8)"], "sizes": sizes]) }
+    check(given.count == 7 && given.dropFirst().allSatisfy { $0.size == nil }, "a size that can't be is none: \(given.map(\.width))")
+    for told in [[1, 2], ["links": "x"], ["links": [1]], ["small": ["x"]], ["small": [["https://a/1", 5]]], ["small": [["https://a/1"]]], ["more": "yes"], "x"] as [Any] where JSONSerialization.isValidJSONObject(told) { lies(told) }
+    lies(["links": (0..<10_000).map { "https://b/\($0)" }])
+    check(given.count + new.pictures.count == ShelfWindow.most, "no more than \(ShelfWindow.most) of them: \(given.count)")
+    let many = BrowserBridge.Page(address: "", title: "", links: (0..<10_000).map { "https://b/\($0)" })
+    check(many.pictures.count == ShelfWindow.most, "nor to begin with: \(many.pictures.count)")
+    // A small file that takes seconds to open, and the others wait for it.
+    let large = bomb(32_000), before = memory()
+    began = Date()
+    liar.small(["https://a/1", "https://a/2"]) { if $0.hasSuffix("1") { copy = $1 } else { got.append("next" + ($1 == nil ? "-" : "+")) } }
+    lies(["small": [["https://a/1", large], ["https://a/2", dot]]])
+    let end = Date().addingTimeInterval(20)
+    var most = memory()
+    while got.last != "next+", Date() < end { wait(0.02); most = max(most, memory()) }
+    check(copy == nil && most - before < 300 && ms() < 1000, "a picture that is made to take forever isn't opened: \(ms()) ms, \(most - before) MB")
     exit(right ? 0 : 1)
+}
+/// A black PNG, as small as it gets.
+func bomb(_ side: Int) -> String {
+    let file = NSMutableData(), dots = CGDataProvider(data: Data(count: side / 8 * side) as CFData)!
+    let black = CGImage(width: side, height: side, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: side / 8, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [], provider: dots,
+                        decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    let to = CGImageDestinationCreateWithData(file, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(to, black, nil)
+    CGImageDestinationFinalize(to)
+    return "data:image/png;base64," + (file as Data).base64EncodedString()
 }
 
 // MARK: The window
