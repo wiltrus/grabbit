@@ -598,6 +598,9 @@ const pick = asked => {
             let root = element.closest("svg")
             while (root?.parentElement?.closest("svg")) root = root.parentElement.closest("svg")
             if (!root || !view || tooSmall(root, DRAWING)) return ""
+            // Opened on its own it is the file already, and what is written here would have the size of the window.
+            const file = root === root.ownerDocument.documentElement && withPage(root.ownerDocument.URL)
+            if (file) return file
             const files = []
             try { return drawn(root, view, files) } finally { for (const file of files) file?.done() }
         }

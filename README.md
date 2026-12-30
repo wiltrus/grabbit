@@ -74,7 +74,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 
 | Browser | Setup |
 |---|---|
-| Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | Once, in the welcome or under **Settings…** → **Set Up…** |
+| Chrome, Brave, Edge, Vivaldi, Opera, Dia, Comet | Once, in the welcome or under **Settings…** → **Set Up…** |
 | Firefox | The same, again after each Firefox restart |
 | Aside | None |
 | Safari | None. Open the picture or video on its own first, then press ⌃⌥S |
