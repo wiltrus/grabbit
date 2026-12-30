@@ -1611,6 +1611,16 @@ def note(path, *args, name=PARTIAL):
     return run.stdout.strip() if run.returncode == 0 else None
 
 
+# And what there wasn't room to convert: what write_in() was to add to the converted one.
+CROWDED = "no.wiltrus.grabbit.crowded"
+
+
+def copy_notes(path, target):
+    """Gives a file all of another one's notes: Grabbit's, where it's from, and the tags someone gave it in Finder."""
+    import ctypes
+    ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(target), None, ctypes.c_uint32(4))  # COPYFILE_XATTR
+
+
 # And a film in pieces this one: which list of pieces it came from.
 STREAM = "no.wiltrus.grabbit.stream"
 
@@ -1865,6 +1875,8 @@ def no_room(path):
     """Whether the drive has less room left than what is here already takes, a file or all in a folder. Putting a film
     together and converting it take as much again, and all that yt-dlp says about it is that it failed."""
     size = sum(size for _, size in download_sizes(path)) if path.is_dir() else path.stat().st_size
+    if path.suffix.lower() in WEB_PICTURES:  # As a PNG, it can take nearly as much as it does unpacked.
+        size = max(size, 4 * math.prod(picture_sizes([path]).get(path, [0])))
     room = shutil.disk_usage(path)
     # Some drives keep the last of it to themselves. On a full exFAT drive, macOS says that there are 16 TB left.
     return not size + (5 << 20) <= room.free <= room.total
@@ -2554,6 +2566,75 @@ def everyday_pictures(paths):
                 if made.is_file() and made.stat().st_size:
                     copies[path] = made.rename(target if not os.path.lexists(target) else path.with_name(path.name + folder.suffix))
     return copies
+
+
+def as_wanted(files, folder, config):
+    """Converts what many programs can't open, into a folder. Returns {file: the new one}, and those that couldn't be:
+    {file: whether that was for want of room}."""
+    pictures = config.get("commonPictures") is not False
+    ready, left = everyday_pictures(files) if pictures else {}, {}
+    for i, p in enumerate(files, 1):
+        if p.suffix.lower() in WEB_PICTURES:
+            if pictures and p not in ready and not moves(p) and no_room(p):  # Others that can't be read are kept without a word.
+                left[p] = True
+        elif config.get("quality", "compatible") == "compatible" and ((sound := other_sound(p)) or needs_conversion(p)):
+            converted = Path(folder) / f"converted-{i}{sound or '.mp4'}"
+            tell(STAGE, "convert")
+            try:
+                with only_one("convert.lock"):
+                    (compatible_sound if sound else compatible_copy)(p, converted)
+                ready[p] = converted
+            except (subprocess.CalledProcessError, OSError):
+                left[p] = no_room(p)
+                converted.unlink(missing_ok=True)  # The next one may need the room.
+    return ready, left
+
+
+def wait_for_room(path, said, config):
+    """Notes that a file wasn't converted for want of room. The next grab of it tries again."""
+    note(path, "-w", json.dumps(said if config.get("details") is not False else {}), name=CROWDED)
+
+
+def convert_waiting(files, config):
+    """Converts those of these saved files that there wasn't room to convert at the time. The new one takes the place of
+    the old one. Returns the files, the new ones among them, and those there still isn't room to convert."""
+    pictures, films = config.get("commonPictures") is not False, config.get("quality", "compatible") == "compatible"
+    asked = [p for p in files if (pictures if p.suffix.lower() in WEB_PICTURES else films and p.suffix.lower() not in GENERIC_IMAGE)]
+    waiting = {p: said for p in asked if (said := note(p, "-p", name=CROWDED))}
+    if not waiting:
+        return files, [], []
+    new = {}
+    try:
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
+            # The copy of a picture comes next to it, so that is made from one in here.
+            here = {p: Path(shutil.copyfile(p, Path(tmp, f"{i}{p.suffix}"))) if p.suffix.lower() in WEB_PICTURES else p
+                    for i, p in enumerate(waiting)}
+            ready, left = as_wanted(list(here.values()), tmp, config)
+            if config.get("details") is not False:
+                write_in({ready[at]: json.loads(waiting[p]) for p, at in here.items() if at in ready})
+            for p, at in here.items():
+                if at not in ready:
+                    if not left.get(at):  # Room isn't what it needs.
+                        note(p, "-d", name=CROWDED)
+                    continue
+                copy_notes(p, ready[at])
+                note(ready[at], "-d", name=CROWDED)
+                if at != p and not note(p, "-p", name=ORIGINAL):  # A picture on a page is known by this.
+                    note(ready[at], "-w", fingerprint(p), name=ORIGINAL)
+                target = p.with_suffix(ready[at].suffix)
+                with defer_stop():
+                    if target == p:
+                        os.replace(ready[at], p)
+                    elif publish(ready[at], target):
+                        p.unlink()
+                    else:  # Someone else's file has that name.
+                        note(p, "-d", name=CROWDED)
+                        continue
+                    new[p] = target
+            still = [p for p, at in here.items() if left.get(at)]
+    except OSError as e:  # Not even room to try, or a file that is locked.
+        still = [p for p in waiting if p not in new] if e.errno in (errno.ENOSPC, errno.EDQUOT) else []
+    return [new.get(p, p) for p in files], list(new.values()), still
 
 
 # What a link says that nobody else needs: where you came from, and keys that let you in.
@@ -4239,9 +4320,18 @@ def download(post):
     elif existing and post.get("streams") and (another := another_stream(post, existing)):
         key += "_" + another
         existing = already_saved(ROOT, key, titled=bool(post.get("only_sound")))
+    config = load_config()
+    existing, converted, still = convert_waiting(existing, config)
     notes = {p: note(p, "-p") for p in existing}
     alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
-    already = lambda files: result(True, f"Already in {folder_name()}", files, **about)
+
+    def already(files):
+        if set(files) & set(converted):
+            return result(True, f"Converted it in {folder_name()}, now that there's room.", files, **about)
+        if set(files) & set(still):
+            return result(True, f"Already in {folder_name()}. There still isn't room on the disk to convert it.", files, reason="original", **about)
+        return result(True, f"Already in {folder_name()}", files, **about)
+
     one, whole = post.get("one"), bool(existing) and not any(notes.values())
     if one:
         called = lambda names: [p for p, own in alone.items() if set(names) & set((own or "").split())]
@@ -4252,7 +4342,6 @@ def download(post):
         one = post["one"] = {**one, "sound": bool(post.get("only_sound")), "here": sorted(numbered)}
     elif whole:
         return already(existing)
-    config = load_config()
     errors = []
     sweep()
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
@@ -4495,33 +4584,17 @@ def download(post):
                 partial = gaps or not picked and failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
-                ready, original, crowded, known = [], False, False, known_about(post, tmp, sub, files, account)
-                naming, titles, details = config.get("naming", "date"), [], {}
-                everyday = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)} if only_sound
-                            else everyday_pictures(files) if config.get("commonPictures") is not False else {})
-                for i, p in enumerate(files, 1):
-                    said = known[p]
-                    p = everyday.get(p, p)
-                    sound = other_sound(p) if config.get("quality", "compatible") == "compatible" else None
-                    converted = Path(tmp) / f"converted-{i}{sound or '.mp4'}"
-                    if config.get("quality", "compatible") == "compatible" and (sound or needs_conversion(p)):
-                        tell(STAGE, "convert")
-                        try:
-                            with only_one("convert.lock"):
-                                (compatible_sound if sound else compatible_copy)(p, converted)
-                            p = converted
-                        except (subprocess.CalledProcessError, OSError):
-                            original = True  # It did arrive, and other players may open it.
-                            crowded = crowded or no_room(p)
-                            converted.unlink(missing_ok=True)  # The next one may need the room.
-                    ready.append(p)
-                    details[p] = said
-                    titles.append(title_tag(said, post, account if naming == "date" else None) if only_sound else None)
+                known, naming = known_about(post, tmp, sub, files, account), config.get("naming", "date")
+                made, left = ({p: just_sound(p, tmp, i) for i, p in enumerate(files, 1)}, {}) if only_sound else as_wanted(files, tmp, config)
+                ready = [made.get(p, p) for p in files]
+                titles = [title_tag(known[p], post, account if naming == "date" else None) if only_sound else None for p in files]
                 if config.get("details") is not False:
-                    write_in(details)
+                    write_in({made.get(p, p): known[p] for p in files})
                 # The rest of the post can come later. Not when this is all there is, or was here and has been thrown away.
                 apart = picked and picked["of"] != 1 and not whole
                 for p, downloaded in zip(ready, map(prints.get, files)):
+                    if left.get(p):
+                        wait_for_room(p, known[p], config)
                     if partial or apart:
                         note(p, "-w", downloaded)
                     if apart or picked and by_name:
@@ -4566,14 +4639,14 @@ def download(post):
                              else advice if why in ("full", "ratelimit") else "Grab it again to try the rest.")
                     return result(True, f"Saved {count} from {name} to {folder_name()}.{missed} {retry}",
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
-                kept = (". There wasn't room on the disk to convert it, so you got the original." if crowded
-                        else ". A file couldn't be converted, so you got the original." if original else "")
+                kept = (". There wasn't room on the disk to convert it, so you got the original. Free up some space, and grab it again."
+                        if any(left.values()) else ". A file couldn't be converted, so you got the original." if left else "")
                 first = place_on_page(tmp) if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
                 count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
                 return result(True, f"Saved {count} from {name} to {folder_name()}{kept or first and '.'}{first}",
-                              existing + saved, reason="first" if first else "original" if original else None,
+                              existing + saved, reason="first" if first else "original" if left else None,
                               account=account, credit=credit, **about)
     if cookie_problem:
         errors.insert(0, cookie_problem)
@@ -4985,6 +5058,8 @@ def save_page(data):
             if made:  # Goes away again if nothing gets into it.
                 after.callback(lambda: os.path.lexists(dest) and not any(dest.iterdir()) and dest.rmdir())
         existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE)
+        config = load_config()
+        existing, converted, still = convert_waiting(existing, config)
         have, new = {fingerprint(p) for p in existing}, []
         if existing:
             have.update(re.findall(r"\b[0-9a-f]{64}$", subprocess.run(["/usr/bin/xattr", "-p", ORIGINAL, *map(str, existing)], capture_output=True,
@@ -5005,12 +5080,11 @@ def save_page(data):
                 message = "Could not download the pictures. Try one at a time."
             return result(False, message, reason=reason, **about)
         numbers = [int(m[0]) for p in existing if (m := re.match(r"\d+", p.name))]
-        config = load_config()
-        everyday = everyday_pictures([p for _, p, _ in new]) if config.get("commonPictures") is not False else {}
-        new = [(links, everyday.get(p, p), print_) for links, p, print_ in new]
+        made, left = as_wanted([p for _, p, _ in new], tmp, config)
+        new = [(links, made.get(p, p), print_) for links, p, print_ in new]
+        known = {p: {**described_by(said_in(next((told[x] for x in links if x in told), ""))), "page": page_to_name(page)} for links, p, _ in new}
         if config.get("details") is not False:
-            write_in({p: {**described_by(said_in(next((told[x] for x in links if x in told), ""))), "page": page_to_name(page)}
-                      for links, p, _ in new})
+            write_in(known)
         saved = []
         with defer_stop(committing=True):
             for number, (links, path, print_) in enumerate(new, max(numbers, default=0) + 1):
@@ -5020,17 +5094,25 @@ def save_page(data):
                 target = dest / ("_".join(filter(None, (f"{number:03}", own))) + path.suffix)
                 if fingerprint(path) != print_:
                     note(path, "-w", print_, name=ORIGINAL)
+                if left.get(path):
+                    wait_for_room(path, known[path], config)
                 publish(path, target, page)
                 saved.append(target)
     where = f"{folder_name()}/{dest.name}"
     lost = f" {missed} didn't come through." if missed else ""
+    crowded = still or any(left.values())
     if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
         lost += " " + why[1]
-    if not saved:
-        return result(True, f"Already in {where}.{lost}", existing, reason="partial" if missed else "already", **about)
-    text = f"Saved {len(saved)}{' more' if existing else ''} picture{'' if len(saved) == 1 else 's'} from {host} to {where}"
-    return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason="partial" if missed else None, **about),
-            "new": [str(p) for p in saved]}  # For the sack.
+    elif crowded:
+        lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
+    reason = "partial" if missed else "original" if crowded else None
+    if not saved and not converted:
+        return result(True, f"Already in {where}.{lost}", existing, reason=reason or "already", **about)
+    several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"
+    text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where}" if saved
+            else f"Converted {several(converted)} in {where}, now that there's room")
+    return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about),
+            "new": [str(p) for p in converted + saved]}  # For the sack.
 
 
 def save_handed(link):

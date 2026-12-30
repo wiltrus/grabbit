@@ -566,6 +566,80 @@ class Results(unittest.TestCase):
             with room(10 ** 8), self.assertRaises(subprocess.CalledProcessError):
                 save.just_sound(film, tmp, 1)
 
+    def crowded(self, came, convert, free, config=None, about=""):
+        """A post with this one file, on a drive with so much room. Returns the answer, and whether it was downloaded."""
+        post, asked = save.generic("https://example.com/a.webm#grabbit-from=https%3A%2F%2Fexample.com%2Fpage" + about), []
+        room = save.shutil.disk_usage("/")
+
+        def commands(*args):
+            asked.append(1)
+            return [(["/bin/sh", "-c", 'mkdir v; cp "$0" v/1' + came.suffix, str(came)], "v")], []
+
+        with mock.patch.multiple(save, ROOT=self.folder, load_config=lambda: config or {}, build_commands=commands, with_extras=lambda cmd, sub: cmd,
+                                 compatible_copy=convert, video_codec=lambda p: "vp9", probe=lambda p: "", tell=mock.DEFAULT), \
+                mock.patch.object(save.shutil, "disk_usage", return_value=room._replace(free=free)):
+            return save.download(post), bool(asked)
+
+    def test_what_there_was_no_room_to_convert_is_converted_the_next_time(self):
+        """It said that it was here already, and stayed a film Premiere can't open."""
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film = Path(self.enterContext(tempfile.TemporaryDirectory()), "film.webm")
+        film.write_bytes(b"\x1a\x45\xdf\xa3 film")
+        fails = mock.Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg"))
+        works = mock.Mock(side_effect=lambda path, target: Path(target).write_bytes(b"\0\0\0\x18ftypmp42" + path.read_bytes()))
+        names = lambda: sorted(p.suffix for p in self.folder.iterdir())
+        about = "&grabbit-credit=Kari%20Nordmann"
+        answer, asked = self.crowded(film, fails, 1000, about=about)
+        self.assertEqual((answer["reason"], asked, names()), ("original", True, [".webm"]))
+        self.assertTrue(answer["message"].endswith("There wasn't room on the disk to convert it, so you got the original. Free up some space, and grab it again."))
+        old = Path(answer["files"][0])
+        subprocess.run(["/usr/bin/xattr", "-w", "com.apple.metadata:_kMDItemUserTags", "red", str(old)], check=True)
+        # Still no room. It isn't asked for from the site again.
+        answer, asked = self.crowded(film, fails, 1000, about=about)
+        self.assertEqual((answer["ok"], answer["reason"], asked, names()), (True, "original", False, [".webm"]))
+        self.assertIn("There still isn't room on the disk to convert it.", answer["message"])
+        # Someone who wants everything as it came, gets that.
+        answer, asked = self.crowded(film, works, 10 ** 9, {"quality": "original"}, about=about)
+        self.assertEqual((answer["message"][:10], answer["reason"], asked, names(), works.called), ("Already in", None, False, [".webm"], False))
+        # Now there is.
+        with mock.patch.object(save, "write_in") as write_in:
+            answer, asked = self.crowded(film, works, 10 ** 9, about=about)
+        self.assertEqual((answer["ok"], answer["reason"], asked, names()), (True, None, False, [".mp4"]))
+        self.assertIn("Converted it in ", answer["message"])
+        new = Path(answer["files"][0])
+        self.assertEqual((new, new.read_bytes()[-4:]), (old.with_suffix(".mp4"), b"film"))
+        self.assertEqual([said["credit"] for said in write_in.call_args[0][0].values()], ["Kari Nordmann"])
+        # It is the same thing in Finder: where it's from, and what someone marked it with.
+        self.assertEqual(save.note(new, "-p", name="com.apple.metadata:_kMDItemUserTags"), "red")
+        self.assertIsNotNone(save.note(new, "-p", name="com.apple.metadata:kMDItemWhereFroms"))
+        # And that was that.
+        answer, asked = self.crowded(film, works, 10 ** 9, about=about)
+        self.assertEqual((answer["message"][:10], answer["files"], asked, works.call_count), ("Already in", [str(new)], False, 1))
+
+    def test_what_can_not_be_converted_is_only_tried_once_more(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film = Path(self.enterContext(tempfile.TemporaryDirectory()), "film.webm")
+        film.write_bytes(b"\x1a\x45\xdf\xa3 film")
+        fails = mock.Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg"))
+        self.crowded(film, fails, 1000)
+        for tries in 2, 2:
+            answer, asked = self.crowded(film, fails, 10 ** 9)
+            self.assertEqual((answer["message"][:10], answer["reason"], asked, fails.call_count), ("Already in", None, False, tries))
+        self.assertEqual([p.suffix for p in self.folder.iterdir()], [".webm"])
+
+    def test_the_converted_one_never_takes_the_place_of_another_file(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film = Path(self.enterContext(tempfile.TemporaryDirectory()), "film.webm")
+        film.write_bytes(b"\x1a\x45\xdf\xa3 film")
+        old = Path(self.crowded(film, mock.Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg")), 1000)[0]["files"][0])
+        # Put there by someone else, with a name Grabbit doesn't take for its own.
+        other, real = old.with_suffix(".mp4"), save.already_saved
+        other.write_text("mine")
+        with mock.patch.object(save, "already_saved", lambda *args, **more: [p for p in real(*args, **more) if p != other]):
+            answer, _ = self.crowded(film, lambda path, target: Path(target).write_bytes(b"film"), 10 ** 9)
+        self.assertEqual((answer["message"][:10], other.read_text(), old.read_bytes()[-4:]), ("Already in", "mine", b"film"))
+        self.assertEqual(len(list(self.folder.iterdir())), 2)
+
     def test_more_after_the_end_of_a_packed_file_is_not_a_full_drive(self):
         """curl ends with 23 for that too. Then the browser gets to try, which doesn't mind."""
         packed = gzip.compress(b"<svg xmlns='http://www.w3.org/2000/svg'/>") + b"\r\n"
@@ -3438,6 +3512,37 @@ class WholePage(unittest.TestCase):
                 answer = self.grab(*links)
                 self.assertEqual(answer["reason"], reason)
                 self.assertTrue(answer["message"].endswith(said), answer["message"])
+
+    def test_pictures_there_was_no_room_to_convert(self):
+        """Nobody was told, and the next time they were here already."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "a.png").write_bytes(drawing(320, 240))
+        subprocess.run(["/usr/bin/sips", "-s", "format", "avif", str(folder / "a.png"), "--out", str(folder / "a.avif")], capture_output=True)
+        if not (folder / "a.avif").exists():
+            self.skipTest("this Mac can't make AVIF")
+        a, b, c = (f"https://example.com/{x}.avif" for x in "abc")
+        self.files = {a: (folder / "a.avif").read_bytes(), b: self.picture(b"b")}
+        names = lambda out: [Path(f).name for f in out["files"]]
+        room = save.shutil.disk_usage("/")
+        tight = mock.patch.object(save.shutil, "disk_usage", return_value=room._replace(free=5 << 20))
+        with tight, mock.patch.object(save, "everyday_pictures", return_value={}):
+            out = self.grab(a, b)
+            self.assertEqual((names(out), out["reason"]), (["001_a.avif", "002_b.png"], "original"))
+            self.assertIn("There wasn't room on the disk to convert everything. Free up some space, and save the page again.", out["message"])
+            out = self.grab(a, b)
+            self.assertEqual((names(out), out["reason"]), (["001_a.avif", "002_b.png"], "original"))
+            self.assertRegex(out["message"], "^Already in .* There wasn't room on the disk to convert everything.")
+        old = (Path(out["files"][0]), save.fingerprint(folder / "a.avif"))
+        out = self.grab(a, b)
+        self.assertEqual((names(out), out["reason"], [Path(f).name for f in out["new"]]), (["001_a.jpg", "002_b.png"], None, ["001_a.jpg"]))
+        self.assertIn("Converted 1 picture in ", out["message"])
+        self.assertEqual((old[0].exists(), save.mime_type(Path(out["files"][0]))), (False, "image/jpeg"))
+        self.assertEqual(save.note(Path(out["files"][0]), "-p", name=save.ORIGINAL), old[1])
+        # It is known by what it was, also when there is more on the page.
+        self.assertEqual(self.grab(a, b)["reason"], "already")
+        self.files[c] = self.picture(b"c")
+        out = self.grab(a, b, c)
+        self.assertEqual((names(out), [Path(f).name for f in out["new"]]), (["001_a.jpg", "002_b.png", "003_c.png"], ["003_c.png"]))
 
     def test_a_camera_among_them_does_not_hold_up_the_rest(self):
         """It sends one picture after the other for as long as someone looks. After three hours, nothing was saved."""
