@@ -66,7 +66,7 @@ test("the Firefox build's scripts parse", () => {
 // A fake browser, just enough for background.js to start and say hello to grabbit-host.
 function fakeBrowser() {
     const listener = () => ({ addListener() {} })
-    const sent = [], reloads = [], hear = [], told = new Set()
+    const sent = [], reloads = [], hear = [], focus = [], told = new Set()
     const api = {
         runtime: {
             connectNative: () => ({
@@ -80,8 +80,9 @@ function fakeBrowser() {
         permissions: { contains: async () => true, onAdded: listener(), onRemoved: listener() },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
         tabs: { onActivated: listener(), onUpdated: listener() },
+        windows: { onFocusChanged: { addListener: (f) => focus.push(f) } },
     }
-    return { api, sent, reloads, hear, told }
+    return { api, sent, reloads, hear, told, focus }
 }
 
 test("the extension reads itself again when the app asks", () => {
@@ -91,6 +92,17 @@ test("the extension reads itself again when the app asks", () => {
     assert.equal(chrome.reloads.length, 0)
     chrome.hear[0]({ type: "reload" })
     assert.equal(chrome.reloads.length, 1)
+})
+
+test("someone who comes back to the browser doesn't wait for the next try", () => {
+    const chrome = fakeBrowser(), { connectNative } = chrome.api.runtime
+    chrome.api.runtime.connectNative = () => { throw new Error("Specified native messaging host not found.") }
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout, setTimeout() {}, GRABBIT_CODE: "1", importScripts() {} })
+    assert.equal(chrome.sent.length, 0)
+    chrome.api.runtime.connectNative = connectNative
+    chrome.focus[0](1)
+    chrome.focus[0](-1)
+    assert.deepEqual(chrome.sent.map((one) => one.type), ["hello"])
 })
 
 test("old code under a new manifest reloads itself, once", async () => {

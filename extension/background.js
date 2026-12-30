@@ -553,6 +553,9 @@ async function heardShelf({ id, fetch: wanted, ...told }, tab) {
 }
 
 ext.runtime.onStartup.addListener(connect)
+// Someone who comes back from opening Grabbit doesn't have to wait for the next try. The browser may also have stopped
+// this, and then only something that happens wakes it up.
+ext.windows?.onFocusChanged?.addListener(connect)
 ext.runtime.onInstalled.addListener(() => { connect(); showAccess() })
 ext.permissions.onAdded?.addListener(showAccess)
 ext.permissions.onRemoved?.addListener(showAccess)
