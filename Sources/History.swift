@@ -113,12 +113,15 @@ final class History {
 
     /// Adds a grab at the top. The same files again move their entry to the top instead. So do more
     /// files that include them, when the rest of a post came through later, and fewer, when some of
-    /// them were deleted in Finder.
+    /// them were deleted in Finder, also if those came again with other names.
     func record(files: [String], page: String?, site: String?, account: String?, by: String? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
         var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
         let paths = Set(files)
-        let samePost = { (old: Grab) in paths.isSuperset(of: old.files) || paths.isSubset(of: old.files) }
+        let samePost = { (old: Grab) in
+            let others = old.files.filter { !paths.contains($0) }
+            return others.isEmpty || paths.isSubset(of: old.files) || others.count < old.files.count && others.allSatisfy(History.isGone)
+        }
         if let old = grabs.first(where: samePost) {
             grabs.removeAll(where: samePost)
             grab.id = old.id
@@ -150,17 +153,12 @@ final class History {
         changed()
     }
 
-    /// Drops grabs whose files are all gone, moved or deleted in Finder. When the folder isn't there either, it may only
-    /// have another name now, or be on a drive that isn't connected. Those grabs stay.
+    /// Drops grabs whose files are all gone.
     func prune(completion: @escaping () -> Void = {}) {
         // A scan of 500 grabs can involve thousands of files on a network drive.
         let snapshot = grabs
         DispatchQueue.global(qos: .utility).async {
-            let missing = Set(snapshot.filter { grab in
-                grab.urls.allSatisfy { url in
-                    access(url.path, F_OK) != 0 && errno == ENOENT && History.folderIsThere(url)
-                }
-            })
+            let missing = Set(snapshot.filter { $0.files.allSatisfy(History.isGone) })
             DispatchQueue.main.async {
                 // A grab saved again during the scan keeps its ID but has a new date.
                 let before = self.grabs.count
@@ -171,9 +169,11 @@ final class History {
         }
     }
 
-    /// Whether the folder a file was saved in is still there. The pictures of a whole page have one of their own in it,
-    /// and that can be deleted as one.
-    private static func folderIsThere(_ file: URL) -> Bool {
+    /// Moved or deleted in Finder. When the folder isn't there either, it may only have another name now, or be on a drive
+    /// that isn't connected. But the pictures of a whole page have a folder of their own, and that can be deleted as one.
+    private static func isGone(_ path: String) -> Bool {
+        guard access(path, F_OK) != 0, errno == ENOENT else { return false }
+        let file = URL(fileURLWithPath: path, isDirectory: false)
         var folder = file.deletingLastPathComponent()
         if file.lastPathComponent.range(of: #"^\d+_"#, options: .regularExpression) != nil { folder.deleteLastPathComponent() }
         return access(folder.path, F_OK) == 0

@@ -242,6 +242,16 @@ func checkStorage() throws {
     posts.record(files: [all[1].path], page: nil, site: nil, account: nil)
     check(posts.grabs[0].files == all.prefix(2).map(\.path) && posts.grabs.count == 3, "one picture of a post that is here leaves the others in its entry")
 
+    // Some pictures of a page were thrown away, and came back with other names when it was saved again. But a post in two
+    // projects, with a folder for films in common, is listed for each of them.
+    let page = (1...5).map { root.appendingPathComponent("00\($0)_a.jpg").path }, listed = { posts.grabs.map(\.files).filter { $0.contains(page[0]) } }
+    for file in page where file != page[1] { try Data().write(to: URL(fileURLWithPath: file)) }
+    posts.record(files: Array(page[0...2]), page: nil, site: nil, account: nil)
+    posts.record(files: [page[0], page[2], page[3]], page: nil, site: nil, account: nil)
+    check(listed() == [[page[0], page[2], page[3]]], "a page that is saved again is listed once")
+    posts.record(files: [page[0], page[4]], page: nil, site: nil, account: nil)
+    check(listed().count == 2, "a post in two projects is listed twice")
+
     // save.py reads these names from config.json.
     let shared = root.appendingPathComponent("shared.json")
     let written = Config(file: shared)
