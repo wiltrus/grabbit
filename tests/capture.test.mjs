@@ -1406,7 +1406,7 @@ function playing(html, videos, loaded = [], script = "") {
         if (seconds !== undefined) Object.defineProperties(e, { duration: { value: seconds }, currentTime: { value: time }, mediaKeys: { value: key } })
         if (box) place(id, box)
     }
-    dom.window.performance.getEntriesByType = () => loaded.map(name => ({ name }))
+    dom.window.performance.getEntriesByType = () => loaded.map(e => e.name ? e : { name: e })
     if (script) dom.window.eval(script)
     const at = id => resolve(sites, location, document, document.getElementById(id))
     const streams = link => [...link.matchAll(/&grabbit-stream=([^&]*)/g)].map(m => decodeURIComponent(m[1]))
@@ -1423,6 +1423,21 @@ test("Any site: a video in pieces brings along the lists the page loaded, and it
     // The newest first. A piece names its list, and a counter that mentions a list isn't one.
     assert.deepEqual(page.streams(link), ["https://cdn.example.com/a.mpd?t=1", "https://cdn.example.com/film.m3u8", "https://cdn.example.com/other.m3u8?a=1&b=2"])
     assert.ok(!link.includes("&grabbit-more"))
+})
+
+test("Any site: a list whose address doesn't say so, and a player that gets one whole file in parts", () => {
+    const html = `<video id=x src="blob:https://example.com/1"></video>`, cdn = "https://cdn.example.com/", get = (name, contentType = "", initiatorType = "fetch") => ({ name: cdn + name, contentType, initiatorType })
+    const at = (...loaded) => { const page = playing(html, { x: BOX }, loaded), link = page.at("x"); return page.streams(link).join() || link.split("&")[0] }
+    assert.equal(at(get("play/8?t=1", "application/vnd.apple.mpegurl"), get("play/9", "video/mp4")), cdn + "play/8?t=1")
+    assert.equal(at(get("play/8", "application/dash+xml")), cdn + "play/8")
+    const film = get("film.mp4?s=1"), none = PAGE + FROM
+    assert.equal(at(film, film, film), cdn + "film.mp4?s=1" + FROM)
+    // Once can be the first of many parts. Two are perhaps a picture and a sound, or another film. And a picture that moves in a list is no player's.
+    for (const loaded of [[film], [film, film, get("sound.m4a")], [film, film, get("b.mp4"), get("b.mp4")], [get("1.m4s"), get("1.m4s")], [get("film.mp4", "", "video"), get("film.mp4", "", "video")]]) assert.equal(at(...loaded), none)
+    // A list goes first, and a locked one is only that.
+    assert.equal(at(film, film, get("a.m3u8")), cdn + "a.m3u8")
+    const locked = playing(html, { x: { ...BOX, key: {} } }, [film, film])
+    assert.match(locked.at("x"), /&grabbit-locked/)
 })
 
 test("Any site: the address of a list ends where the quote does, also in an attribute", () => {

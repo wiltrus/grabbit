@@ -993,7 +993,20 @@ const pick = asked => {
             const found = streams(video)
             // A whole file, as chats have them, and not a stream.
             const whole = !task?.live && !video.mediaKeys && /^blob:/.test(src || "") && !found.includes("&grabbit-stream=") && handOver(src)
-            return whole || address + found
+            return whole || (/^blob:/.test(src || "") && !/&grabbit-(?:stream=|locked)/.test(found) && inRanges()) || address + found
+        }
+
+        // A player without a list can get one whole file a part at a time. Then the browser has asked for the same address again and
+        // again. With a second one there, that can be the sound, or another film.
+        function inRanges() {
+            try {
+                const times = new Map()
+                for (const e of document.defaultView.performance.getEntriesByType("resource")) {
+                    if (/^(?:fetch|xmlhttprequest)$/.test(e.initiatorType) && isFile(e.name, FILM_FILE, SOUND_FILE, /\.(?:m4s|ts|cmf[va])$/i) && !AD_PATH.test(e.name)) times.set(e.name, (times.get(e.name) || 0) + 1)
+                }
+                const [[link, count]] = times
+                return times.size === 1 && count > 1 && isFile(link, FILM_FILE) ? withPage(link) : ""
+            } catch (e) { return "" }
         }
 
         // The other files a video can be played from: another format, or another size for another screen. The browser
@@ -1018,14 +1031,14 @@ const pick = asked => {
             if (video?.mediaKeys) return from + LOCKED
             if (task?.live) return from  // Reading the whole page takes time. That is for when it's let go.
             const lists = new Set()
-            const add = href => {
+            const add = (href, sure) => {
                 try {
                     const u = new URL(href, address)
                     u.hash = ""
                     // Some servers put the pieces under the list: /film.m3u8/piece-1.ts
                     const inside = /^(.*?\.(?:m3u8|mpd))\/./i.exec(u.pathname)
                     if (inside) { u.pathname = inside[1]; u.search = "" }
-                    if (u.protocol === "https:" && (/\.(?:m3u8|mpd)$/i.test(u.pathname) || /[?&(]format=(?:m3u8|mpd)/i.test(u.pathname + u.search))
+                    if (u.protocol === "https:" && (sure || /\.(?:m3u8|mpd)$/i.test(u.pathname) || /[?&(]format=(?:m3u8|mpd)/i.test(u.pathname + u.search))
                         && u.href.length < 3000 && !AD_PATH.test(u.href)) lists.add(u.href)
                 } catch (e) {}
             }
@@ -1040,7 +1053,8 @@ const pick = asked => {
                 // The newest first: the video being watched was most likely the last to start.
                 const loaded = [...view.performance.getEntriesByType("resource")]
                 full = loaded.length >= 250
-                for (const e of loaded.reverse()) add(e.name)
+                // The address doesn't always say that it's a list, but the server does.
+                for (const e of loaded.reverse()) add(e.name, /mpegurl|dash\+xml/i.test(e.contentType || ""))
             } catch (e) {}
             // Pages with a lot in them fill up the browser's memory of what was loaded.
             const text = document.documentElement.innerHTML.replace(/\\u002f/gi, "/").replace(/\\\//g, "/")
