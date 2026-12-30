@@ -1646,8 +1646,10 @@ def here_already(key, titled=False):
 # ---------------------------------------------------------------- posts that only partly came through
 
 # The files of such a post carry this note: the fingerprint of the download each was made from.
-# A later grab then fetches the post again, and keeps what isn't here yet.
+# A later grab then fetches the post again, and keeps what isn't here yet. When the rest has come, they have this instead:
+# one of them can be locked, or on a drive that is out, and still say that something is missing.
 PARTIAL = "no.wiltrus.grabbit.partial"
+WHOLE = "-"
 
 
 def fingerprint(path):
@@ -4444,7 +4446,7 @@ def download(post):
         for p in (p for p in existing if p not in inside):
             where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
             if came and (inside or where != this_folder()):
-                notes[p], alone[p] = notes[p] or came, alone[p] or "-"
+                notes[p], alone[p] = came, alone[p] or "-"
 
     def already(files):
         if set(files) & set(converted):
@@ -4453,7 +4455,7 @@ def download(post):
             return result(True, f"Already in {folder_name(files)}. There still isn't room on the disk to convert it.", files, reason="original", **about)
         return result(True, f"Already in {folder_name(files)}", files, **about)
 
-    one, whole = post.get("one"), bool(existing) and not any(notes.values())
+    one, whole = post.get("one"), bool(existing) and (WHOLE in notes.values() or not any(notes.values()))
     if one:
         called = lambda names: [p for p, own in alone.items() if set(names) & set((own or "").split())]
         if there := called(names_in([one["shown"]]) if one["shown"] else ()):
@@ -4741,14 +4743,13 @@ def download(post):
                     every = {**notes, **dict(zip(saved, map(prints.get, files)))}
                     if any(ROOT in p.parents for p in every):
                         for p, came in every.items():
-                            if came and ROOT not in p.parents:
+                            if came and came != WHOLE and ROOT not in p.parents:
                                 note(p, "-w", f"{this_folder()} {came}", name=REST)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
-                    if not partial and not picked:
-                        for p, noted in notes.items():
-                            if noted:
-                                note(p, "-d")
-                            if alone[p]:
+                    if not partial and not picked and any(notes.values()):
+                        for p in [*existing, *saved]:
+                            note(p, "-w", WHOLE)
+                            if alone.get(p):
                                 note(p, "-d", name=ALONE)
                 if picked:
                     existing, total = [], 1

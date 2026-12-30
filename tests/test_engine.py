@@ -14,6 +14,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1311,6 +1312,31 @@ class SortedIntoFolders(unittest.TestCase):
         # In another project, where only the film is here already.
         with mock.patch.object(save, "ROOT", other):
             self.assertEqual({Path(f).read_bytes()[-5:] for f in self.grab(*names, count=4)["files"]}, {name.encode() for name in names})
+
+    def test_a_file_that_was_locked_or_away_when_the_rest_came(self):
+        """It still says that the rest is missing. All but that one were saved again, each time."""
+        names = "1.jpg", "2.jpg", "3.jpg"
+        first = Path(self.grab(*names[:2], count=3, code=4)["files"][0])
+        os.chflags(first, stat.UF_IMMUTABLE)
+        self.addCleanup(os.chflags, first, 0)
+        whole = self.grab(*names, count=3)
+        self.assertEqual((whole["message"], len(whole["files"])), ("Saved 3 from Instagram to Grabs/Pictures", 3))
+        again = self.grab(*names, count=3)
+        self.assertEqual((again["message"], again["files"]), ("Already in Grabs/Pictures", whole["files"]))
+        # On a drive that was taken out, and is back.
+        own = self.top / "Films"
+        own.mkdir()
+        self.config["sortFolders"] = {"videos": str(own)}
+        names = "1.jpg", "2.mp4", "3.jpg"
+        self.grab(*names[:2], count=3, code=4, key="away")
+        own.rename(self.top / "Out")
+        self.assertEqual(len(self.grab(*names, count=3, key="away")["files"]), 3)
+        (self.top / "Out").rename(own)
+        self.assertEqual(self.grab(*names, count=3, key="away")["message"], "Already in Grabs/Pictures, Films and Grabs/Videos")
+        # Someone has changed one of them in a program that doesn't keep the note. The rest is still missing.
+        for file in self.grab("1.jpg", "2.jpg", count=3, code=4, key="edited")["files"][:1]:
+            save.note(file, "-d")
+        self.assertIn(b"3.jpg", [Path(f).read_bytes() for f in self.grab("1.jpg", "2.jpg", "3.jpg", count=3, key="edited")["files"]])
 
     def test_a_folder_of_ones_own(self):
         own = self.top / "Films"
