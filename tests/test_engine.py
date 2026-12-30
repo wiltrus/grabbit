@@ -636,6 +636,22 @@ class Results(unittest.TestCase):
             self.assertEqual((answer["message"][:10], answer["reason"], asked, fails.call_count), ("Already in", None, False, tries))
         self.assertEqual([p.suffix for p in self.folder.iterdir()], [".webm"])
 
+    def test_a_film_locked_in_finder_waits_until_it_is_unlocked(self):
+        """It was converted each time it was grabbed, and never got its place. Then both of them were there."""
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film = Path(self.enterContext(tempfile.TemporaryDirectory()), "film.webm")
+        film.write_bytes(b"\x1a\x45\xdf\xa3 film")
+        old = Path(self.crowded(film, mock.Mock(side_effect=subprocess.CalledProcessError(1, "ffmpeg")), 1000)[0]["files"][0])
+        works = mock.Mock(side_effect=lambda path, target: Path(target).write_bytes(b"\0\0\0\x18ftypmp42"))
+        self.addCleanup(lambda: old.exists() and os.chflags(old, 0))
+        os.chflags(old, stat.UF_IMMUTABLE)
+        for _ in range(2):
+            answer, asked = self.crowded(film, works, 10 ** 9)
+            self.assertEqual((answer["message"][:10], answer["files"], asked, works.called), ("Already in", [str(old)], False, False))
+        os.chflags(old, 0)
+        self.assertIn("Converted it in ", self.crowded(film, works, 10 ** 9)[0]["message"])
+        self.assertEqual([p.suffix for p in self.folder.iterdir()], [".mp4"])
+
     def test_the_converted_one_never_takes_the_place_of_another_file(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         film = Path(self.enterContext(tempfile.TemporaryDirectory()), "film.webm")

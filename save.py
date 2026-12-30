@@ -2719,7 +2719,7 @@ def convert_waiting(files, config):
 def convert_there(place, files, config):
     pictures, films = config.get("commonPictures") is not False, config.get("quality", "compatible") == "compatible"
     asked = [p for p in files if (pictures if p.suffix.lower() in WEB_PICTURES else films and p.suffix.lower() not in GENERIC_IMAGE)]
-    waiting = {p: said for p in asked if (said := note(p, "-p", name=CROWDED))}
+    waiting = {p: said for p in asked if os.access(p, os.W_OK) and (said := note(p, "-p", name=CROWDED))}  # Not one that is locked.
     if not waiting:
         return files, [], []
     new = {}
