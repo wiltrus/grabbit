@@ -2140,7 +2140,8 @@ const pick = asked => {
         // from: what the page in a frame here has found. turns counts how often something was scrolled, so a picture
         // of the page from before that isn't used.
         function say(free, from) {
-            const own = from?.thing && (!thing || thing.frame) ? from.thing : thing
+            const one = from?.thing && (!thing || thing.frame) ? from.thing : thing
+            const own = one?.box.slice(2).some(n => n <= 0) ? null : one  // It has been scrolled out of the window.
             const what = { grabbit: id, at: [at.x, at.y], ...where, turns: turns + (from?.turns || 0), dropped, free,
                 thing: own && { key: own.key, kind: own.kind, box: own.box.map(n => Math.round(n * 10) / 10), round: own.round, behind: own.behind } }
             const state = JSON.stringify([what.thing, what.turns, dropped, free]), now = performance.now()

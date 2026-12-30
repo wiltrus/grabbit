@@ -142,6 +142,13 @@ test("the same thing keeps its name, also when the page is scrolled", async () =
     try {
         window.dispatchEvent(new window.Event("scroll"))
         assert.deepEqual([last().thing.key, last().thing.box, last().turns], [key, [20, 0, 400, 220], 1])
+        // Out of the window and back again.
+        BOXES.one = [20, -400, 400, 300]
+        window.dispatchEvent(new window.Event("scroll"))
+        assert.equal(last().thing, null)
+        BOXES.one = [20, -80, 400, 300]
+        window.dispatchEvent(new window.Event("scroll"))
+        assert.deepEqual([last().thing.key, last().thing.box], [key, [20, 0, 400, 220]])
     } finally { BOXES.one = boxes }
     drag("dragover", 600, 100)
     assert.notEqual(last().thing.key, key)
