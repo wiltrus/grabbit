@@ -2889,6 +2889,7 @@ function grabbitMayFetch(link) {
 // they are put in here. read gives one as data:, or nothing.
 async function grabbitWhole(link, read) {
     if (typeof link !== "string" || !/^data:image\/svg\+xml;charset=utf-8,.*%3Cimage/s.test(link)) return link
+    let room = 60e6 - link.length  // grabbit-host takes 64 MB.
     const [file, ...about] = link.split("#"), parts = file.split(/(%3Cimage%20.*?%3E)/s), had = new Map()
     await Promise.all(parts.map(async (part, n) => {
         const [, src] = n % 2 && /href%3D%22(https%3A%2F%2F.+?)%22/.exec(part) || []
@@ -2897,7 +2898,7 @@ async function grabbitWhole(link, read) {
         if (!had.has(src)) had.set(src, grabbitMayFetch(address) ? read(address).catch(() => "") : "")
         const picture = await had.get(src)
         // The site says what kind it is, and could say more than that.
-        if (/^data:image\/[\w.+-]+;base64,/.test(picture || "")) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+        if (/^data:image\/[\w.+-]+;base64,/.test(picture || "") && (room -= picture.length * 1.1) > 0) parts[n] = part.replace(src, () => encodeURIComponent(picture))
     }))
     return [parts.join(""), ...about].join("#")
 }

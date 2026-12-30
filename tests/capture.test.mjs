@@ -1071,6 +1071,10 @@ test("Any site: a picture in a drawing goes along, also one that only the browse
     assert.equal((await grabbitWhole(link, read)).split("#")[1], link.split("#")[1])
     const kind = decodeURIComponent(await grabbitWhole(link, async () => `data:image/x"/><script>go()</script><image x=";base64,QUJD`))
     assert.doesNotMatch(kind, /script/)
+    // All of them can be more than Grabbit gets to hear at once.
+    const large = "data:image/png;base64," + "A".repeat(13e6), many = Array.from({ length: 8 }, (_, i) => `<image href="https://cdn.example.net/${i}.png"/>`).join("")
+    const full = await grabbitWhole("data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg>${many}</svg>`) + "#a", async () => large)
+    assert.ok(full.length > 40e6 && full.length < 64e6 && full.includes(encodeURIComponent("https://cdn.example.net/7.png")), String(full.length))
     for (const other of ["", "https://example.com/a.svg", "data:image/png;base64,QUJD"]) assert.equal(await grabbitWhole(other, read), other)
 })
 
