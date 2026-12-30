@@ -68,6 +68,18 @@ test("YouTube: a video card in a list", () => {
         "https://www.youtube.com/watch?v=aaaaaaaaaaa")
 })
 
+test("SoundCloud and Apple Podcasts: the sound under the pointer, on its cover and its play button too", () => {
+    const track = (name, x) => `<li class=trackItem><a class=sc-button-play href=""><svg id=${x}></svg></a><a class=trackItem__trackTitle href='/forss/${name}'>t</a></li>`
+    const album = `<li class=soundList__item><a class="sc-button-play" id=all></a><a class=soundTitle__title href='/forss/sets/ecclesia'>Ecclesia</a><ul>${track("one", "a")}${track("two", "b")}</ul></li>`
+    assert.equal(run("https://soundcloud.com/forss", album, "#b"), "https://soundcloud.com/forss/two")
+    assert.equal(run("https://soundcloud.com/forss", album, "#all"), "")  // An album is not its first track.
+    assert.equal(run("https://soundcloud.com/forss/flickermood", "<a class=sc-button-play id=x></a>", "#x"), "https://soundcloud.com/forss/flickermood")
+    const show = "https://podcasts.apple.com/us/podcast/a-show/id12"
+    const list = "<li><div class=episode><a href='/us/podcast/an-episode/id12?i=345'><button id=x></button></a></div></li><img id=y>"
+    assert.equal(run(show, list, "#x"), "https://podcasts.apple.com/us/podcast/id12?i=345")
+    assert.equal(run(show, list, "#y"), "")
+})
+
 test("Pinterest and Behance: a link or a card", () => {
     const pin = "<div data-test-id='pin'><div id=x></div><a href='/pin/12345/'>p</a></div>"
     assert.equal(run("https://www.pinterest.com/", pin, "#x"), "https://www.pinterest.com/pin/12345/")

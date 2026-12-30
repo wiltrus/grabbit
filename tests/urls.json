@@ -137,5 +137,18 @@
   {"url": "https://tv.nrk.no/serie/exit/sesong/1", "key": null},
   {"url": "https://tv.nrk.no/direkte/nrk1", "key": null},
   {"url": "https://www.nrk.no/video/humor/fra/siesta", "key": null},
-  {"url": "https://www.nrk.no/norge/en-sak-1.17000000", "key": null}
+  {"url": "https://www.nrk.no/norge/en-sak-1.17000000", "key": null},
+  {"url": "https://soundcloud.com/forss/flickermood", "key": "SoundCloud_forss_flickermood", "canonical": "https://soundcloud.com/forss/flickermood"},
+  {"url": "https://m.soundcloud.com/fish-tales/rain-1?in=x/sets/y&utm_source=clipboard", "key": "SoundCloud_fish-tales_rain-1", "canonical": "https://soundcloud.com/fish-tales/rain-1"},
+  {"url": "https://soundcloud.com/forss/flickermood/s-AbC123", "key": "SoundCloud_forss_flickermood", "canonical": "https://soundcloud.com/forss/flickermood/s-AbC123"},
+  {"url": "https://soundcloud.com/forss", "key": null},
+  {"url": "https://soundcloud.com/forss/sets/ecclesia", "key": null},
+  {"url": "https://soundcloud.com/forss/tracks", "key": null},
+  {"url": "https://soundcloud.com/forss/likes/", "key": null},
+  {"url": "https://soundcloud.com/search/sounds?q=rain", "key": null},
+  {"url": "https://soundcloud.com/you/library", "key": null},
+  {"url": "https://soundcloud.com/discover", "key": null},
+  {"url": "https://podcasts.apple.com/us/podcast/capturing-artemis-return/id1262594123?i=1000803137948&uo=4", "key": "ApplePodcasts_1000803137948", "canonical": "https://podcasts.apple.com/us/podcast/id1262594123?i=1000803137948"},
+  {"url": "https://podcasts.apple.com/podcast/id1262594123?i=1000803137948", "key": "ApplePodcasts_1000803137948", "canonical": "https://podcasts.apple.com/podcast/id1262594123?i=1000803137948"},
+  {"url": "https://podcasts.apple.com/us/podcast/houston-we-have-a-podcast/id1262594123", "key": null}
 ]
