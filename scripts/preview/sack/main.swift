@@ -468,6 +468,12 @@ wait(5) { !Fake.shown }
 check(!sack.isOut && sack.view.cards.isEmpty && sack.view.accessibilityChildren()?.isEmpty != false, "when it's gone, the small pictures are too")
 sack.add([ten[0]])
 check(sack.view.cards[ten[0]]!.animationKeys() == nil && sack.view.cloth.animationKeys() == nil, "and the next one doesn't start in the shape of the last")
+sack.putAway()
+sack.quickLook([ten[0]])
+check(!Fake.shown && !sack.looking, "someone who asks for a picture after it's gone doesn't get an empty sack that never leaves")
+Fake.quickLook!.isVisible = false
+sack.lookedEnough()
+
 // VoiceOver.
 fresh()
 sack.add(Array(ten.prefix(3)))

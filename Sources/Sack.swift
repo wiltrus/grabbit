@@ -285,7 +285,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
 
     /// Quick Look asks the window in use who shows what. The sack is that only now, when someone has asked to see something.
     fileprivate func quickLook(_ files: [URL]) {
-        guard let quickLook = QLPreviewPanel.shared(), !files.isEmpty else { return }
+        guard isOut, !files.isEmpty, let quickLook = QLPreviewPanel.shared() else { return }
         previewed = files
         if !panel.canLead { before = NSWorkspace.shared.frontmostApplication }
         panel.canLead = true
