@@ -16,6 +16,7 @@ for new in $(sed -n 's/.*News(version: "\([0-9.]*\)".*/\1/p' Sources/News.swift)
     [[ $new == $version ]] && news=1
 done
 echo "▸ Grabbit $version $([[ -n ${news:-} ]] && echo "shows what is new after the update" || echo "has nothing in Sources/News.swift, so the update only gets a notification")"
+scripts/newer-tools.py || echo "▸ Take them in with scripts/newer-tools.py --update, unless you know why not"
 # A Grabbit that updates itself takes only what is signed with the same certificate as before.
 if [[ -z ${GRABBIT_CERTIFICATE:-} ]]; then
     echo "Set GRABBIT_CERTIFICATE to the folder from scripts/certificate.sh. Without it, nobody can update to this."; exit 1

@@ -27,6 +27,7 @@ scripts/check-sack.sh                        # the sack under the rabbit: what g
 scripts/preview/page/check.sh                # pictures from a page to the app, in Chrome without a window, and as Aside does it
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)
+scripts/newer-tools.py                    # which of the bundled tools have a newer version; --update takes them in
 scripts/news.sh                              # the films in the window after an update (needs ffmpeg)
 ```
 
@@ -48,7 +49,7 @@ scripts/news.sh                              # the films in the window after an 
 
 After an update, a small window shows what is new, once: a short film, a title and one sentence for each new thing, at most three. Add it to the top of the list in `Sources/News.swift`, with the version it comes in, and draw the film in `scripts/news/<name>/main.swift`, with what is in `scripts/news/Film.swift`. The README and the text of a release show some of them as GIFs from `docs/images`, 720 pixels wide with 20 pictures a second. An update with nothing on the list only gets a notification, so leave fixes out. `scripts/release.sh` stops if the list has something for a later version, or if `extension/manifest.json` has another version than `VERSION`.
 
-`scripts/release.sh` builds one DMG per processor type into `build/`. It needs the certificate below, and stops without it. The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.
+`scripts/release.sh` builds one DMG per processor type into `build/`. It needs the certificate below, and stops without it. The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`. A security fix in one of them reaches people only with a new Grabbit, so it lists those that have a newer version first. `scripts/newer-tools.py --update` writes them into the file.
 
 Grabbit is signed with a certificate of its own, from `scripts/certificate.sh`. Point `GRABBIT_CERTIFICATE` at its folder, which is never in this repo. It isn't one from Apple, so the first opening is the same as without it. But macOS remembers what Grabbit may do from one version to the next, and a Grabbit that updates itself takes nothing signed with another one. `scripts/certificate.txt` has its fingerprint. A build from source without it works, but never updates itself. **Before moving to an Apple Developer ID**, one version has to come out that is signed with the old certificate and accepts both (`UpdateFiles.identity`).
 
