@@ -151,6 +151,9 @@ enum BrowserBridge {
     private static var signing: Set<String> = [], old: Set<String> = []
     /// Set to this version once no such helper is left. After that nothing unsigned counts.
     private static let allSign = "helpersSignSince"
+    /// Those with an old extension that have been told so after that, and how long they had first.
+    private static var late: Set<String> = []
+    static var grace = 10.0
 
     /// Whether an answer counts. Any program can post one, with a link of its own.
     static func accepts(_ name: String, _ info: [AnyHashable: Any], _ seal: SignedCenter.Seal) -> Bool {
@@ -158,6 +161,12 @@ enum BrowserBridge {
         switch seal {
         case .right:
             if let browser { signing.insert(browser); old.remove(browser) }
+            // It was too busy to answer when Grabbit started. Not before the grab it may be answering for is over, and once: one
+            // that can't read the new extension would else start again and again.
+            if name == "no.wiltrus.grabbit.pong", info["extension"] as? String != UpdateFiles.current, let browser,
+               UserDefaults.standard.string(forKey: allSign) == UpdateFiles.current, late.insert(browser).inserted {
+                DispatchQueue.main.asyncAfter(deadline: .now() + grace) { tellToReload() }
+            }
             return true
         case .wrong: return false
         case .missing:
