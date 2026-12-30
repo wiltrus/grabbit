@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 <p align="center"><img src="docs/images/pull.gif" width="640" alt="The rabbit is pulled down from the menu bar and let go on a picture. It runs off with it, and leaves a note that says IOU 1 picture"></p>
 
-**What you grab hangs in a sack under the rabbit** for a few seconds. Drag it straight into what you're working on. The file stays in your folder.
+**Took a few in a row? Press ⌃⌥C** to copy them all, and paste them where you're working.
 
-<p align="center"><img src="docs/images/sack.gif" width="640" alt="Three pictures land in a black sack under the rabbit in the menu bar. One of them is dragged out and into a document"></p>
+<p align="center"><img src="docs/images/copy.gif" width="640" alt="Four pictures on a web page are grabbed one after the other, and the rabbit in the menu bar gets a check mark for each. ⌃⌥C copies them all, and ⌘V puts all four in a chat at once"></p>
 
 ## What it takes
 

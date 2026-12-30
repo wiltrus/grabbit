@@ -2,7 +2,7 @@
 
 Everything Grabbit does, in detail. The short version is on the [front page](../README.md).
 
-[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [The sack](#the-sack) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
+[Get it](#get-it) · [Drag instead of keys](#rather-drag-than-press-keys) · [What it saves](#what-it-saves) · [Sounds](#sounds) · [The picture a video shows](#the-picture-a-video-shows) · [Only the sound](#only-the-sound-of-a-video) · [All pictures on a page](#all-pictures-on-a-page) · [The rabbit](#the-rabbit-tells-you-what-happens) · [Copy all of it](#copy-all-you-just-grabbed) · [Your files](#find-your-files) · [Browsers](#browsers) · [Settings](#settings) · [Limits](#limits) · [Something wrong?](#when-something-doesnt-work) · [Uninstall](#uninstall)
 
 ## Get it
 
@@ -71,17 +71,13 @@ This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it dow
 
 A badge on the rabbit fills up while a video downloads, and turns into a check mark when it's saved. **Cancel Download** in the menu stops it, and everything that waits. Your Mac stays awake until it's done, as long as its lid is open.
 
-## The sack
+## Copy all you just grabbed
 
-What you grab hangs in a sack under the rabbit for six seconds. It stays as long as you point at it, and the first one until you click **Done** in the welcome.
+Grabbed five pictures in a row? Press **⌃⌥C**, and all of them are copied. Paste with **⌘V** where you want them, like in a chat, a mail or a folder in Finder.
 
-- **Drag it out** and into another program, like Premiere, Photoshop, Finder or a chat. You drag a copy, so the file stays in your folder.
-- **Several grabs** fill the same sack. Point at it, and it opens and shows them all. Drag one picture to take that one, or the sack or its label to take everything.
-- Click for Quick Look, double-click to open, and right-click for more, like **Copy** and **Show in Finder**.
-- Pull the rabbit down for more, and the sack is there again when it's back, with what it had.
-- It goes away by itself, and when you open the rabbit's menu. The files are in your folder and in the history either way.
-
-With the sack out, a notification comes only when a grab took more than 20 seconds, when there is something you should know, or when you use VoiceOver. Turn the sack off in **Settings…**, and every grab gives a notification again.
+- You get everything since the last time ten minutes went by without a grab, in the order it came.
+- Nothing shows but a check mark on the rabbit. An exclamation mark means that not all of it was there, because something was moved, deleted or still on its way. The top of the rabbit's menu says what.
+- The files stay in your folder, and you can paste as many times as you like. It works the next day too, until you grab something new.
 
 ## Find your files
 
@@ -108,7 +104,7 @@ What the browser extension finds goes to Grabbit and stays on your Mac, though a
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and [the one that copies](#copy-all-you-just-grabbed) has C instead of S. They follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off the one it is. The keys are free for other apps right away. The menu still has **Save Video Frame** and **Save Sound**.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Sort into folders:** see [Find your files](#find-your-files). Off by default, and only for what you grab from then on. Grabbit never moves a file you have. **Folders** gives a kind a folder of your own instead, like one for all your videos, whatever **Save To** says. If that folder isn't there, because the drive was taken out, the files go in the folder you save to.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
@@ -117,8 +113,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default. Finder shows where the file came from either way, as for other downloads.
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
-- **Show the loot in a sack:** see [The sack](#the-sack). On by default.
-- **Notify me when a grab finishes or fails:** on by default. A grab that lands in [the sack](#the-sack) gives one only if it took a while, or there is something you should know. With it off, the rabbit still shows how it went.
+- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
 - **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
 - **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. Rabbit → **Help** → **Check for Updates…** does it right away.

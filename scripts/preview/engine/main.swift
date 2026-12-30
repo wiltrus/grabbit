@@ -259,6 +259,53 @@ func checkStorage() throws {
     posts.record(files: [page[0], page[4]], page: nil, site: nil, account: nil)
     check(listed().count == 2, "a post in two projects is listed twice")
 
+    // What came since the last pause, for the shortcut that copies it all.
+    do {
+        let file = root.appendingPathComponent("haul.json"), start = Date(timeIntervalSince1970: 1_800_000_000)
+        var haul = History(file: file)
+        func grab(_ names: String..., new: [String]? = nil, asked: Double? = nil, at minute: Double) {
+            haul.record(files: names.map { "/y/" + $0 }, new: new?.map { "/y/" + $0 }, page: nil, site: nil, account: nil,
+                        asked: asked.map { start.addingTimeInterval($0 * 60) }, date: start.addingTimeInterval(minute * 60))
+        }
+        var names: String { haul.haul.map(\.lastPathComponent).joined(separator: " ") }
+        check(names.isEmpty && haul.isAfterPause(start), "nothing grabbed, nothing to copy")
+        grab("old", at: 0)
+        for (n, name) in ["1", "2", "3", "4", "5"].enumerated() { grab(name, at: 11 + Double(n) * 0.6) }
+        check(names == "1 2 3 4 5", "five after a pause are copied, and not the one before it: \(names)")
+        grab("6", at: 23)
+        grab("7", at: 32.5)
+        check(names == "1 2 3 4 5 6 7", "it goes on for as long as the pauses are short: \(names)")
+        grab("1", at: 41)
+        check(names == "2 3 4 5 6 7 1", "one that is grabbed again comes once: \(names)")
+        haul = History(file: file)
+        check(names == "2 3 4 5 6 7 1", "it's the same after a restart: \(names)")
+        grab("8", at: 42)
+        check(names == "2 3 4 5 6 7 1 8", "and goes on after it: \(names)")
+        haul.remove(ids: [haul.grabs[1].id])
+        check(names == "2 3 4 5 6 7 8", "what is taken out of the history isn't copied: \(names)")
+        grab("film", asked: 45, at: 70)
+        check(names == "2 3 4 5 6 7 8 film", "a long download belongs to when it was asked for: \(names)")
+        grab("9", at: 75)
+        check(names.hasSuffix("film 9"), "and the pause is counted from when it was done: \(names)")
+        grab("a", "b", at: 100)
+        grab("c", at: 120)
+        grab("a", at: 121)
+        check(names == "c a", "of a post from before, only the picture that was taken now: \(names)")
+        grab("b", at: 122)
+        check(names == "c a b", "and then the next one of it: \(names)")
+        grab("p1", "p2", "p3", at: 140)
+        grab("p1", "p2", "p3", "p4", new: ["p4"], at: 160)
+        check(names == "p4", "of a page from before, what is new: \(names)")
+        grab("p1", "p2", "p3", "p4", new: [], at: 180)
+        check(names == "p1 p2 p3 p4", "or all of it when nothing is: \(names)")
+        grab("p1", "p2", "p3", "p4", "p5", new: ["p5"], at: 181)
+        check(names == "p1 p2 p3 p4 p5", "and what comes a moment later is added: \(names)")
+        // History from before there was such a thing.
+        try Data(#"[{"id":"1","date":"2026-12-29T10:01:00Z","files":["/y/x"]},{"id":"2","date":"2026-12-29T10:00:00Z","files":["/y/w"]}]"#.utf8).write(to: file)
+        haul = History(file: file)
+        check(names == "x", "with a history from an older Grabbit, it's the last grab: \(names)")
+    }
+
     // save.py reads these names from config.json.
     let shared = root.appendingPathComponent("shared.json")
     let written = Config(file: shared)
@@ -268,8 +315,8 @@ func checkStorage() throws {
     written.cookiesFrom = "firefox"
     check(written.counted, "a Mac is counted unless someone turns it off")
     written.counted = false
-    check(written.momentShortcut && written.soundShortcut && config.momentShortcut && config.soundShortcut, "the shortcuts for videos are on, also with settings from before they could be turned off")
-    written.soundShortcut = false
+    check(written.momentShortcut && written.soundShortcut && written.copyShortcut && config.momentShortcut && config.soundShortcut, "the shortcuts for videos are on, also with settings from before they could be turned off")
+    (written.soundShortcut, written.copyShortcut) = (false, false)
     check(written.details && written.commonPictures, "what the page says is written in the file, and WebP becomes JPEG, unless someone turns it off")
     (written.details, written.commonPictures) = (false, false)
     written.save()
@@ -280,7 +327,7 @@ func checkStorage() throws {
           "settings are saved under the names save.py reads")
     let read = Config(file: shared)
     check(read.naming == "account-date" && read.quality == "best" && read.cookiesFrom == "firefox" && !read.counted
-          && !read.details && !read.commonPictures && read.momentShortcut && !read.soundShortcut,
+          && !read.details && !read.commonPictures && read.momentShortcut && !read.soundShortcut && !read.copyShortcut,
           "settings come back after a restart")
 }
 try checkStorage()
@@ -298,6 +345,10 @@ let held = [Shortcut.standard, keys(cmdKey, shiftKey), keys(cmdKey, optionKey), 
 let sounds = held.map { $0.forSound?.display ?? "none" }
 check(sounds == ["⌃⌥⌘S", "⌃⌥⇧⌘S", "⌃⌥⇧⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "none", "none"], "the shortcut for a video's sound: \(sounds)")
 check(held.allSatisfy { $0.forSound == nil || $0.forSound != $0.withOneMore && $0.forSound != $0 }, "every shortcut does one thing")
+
+// And the one that copies. ⌘C stays what it is, and ⌃ is always there.
+let copies = (held + [Shortcut(keyCode: 8, modifiers: UInt32(controlKey | optionKey), label: "C")]).map { $0.forCopy?.display ?? "none" }
+check(copies == ["⌃⌥C", "⌃⇧⌘C", "⌃⌥⌘C", "⌃⌘C", "⌃⌥C", "⌃⌥C", "⌃⌘C", "⌃⌥⇧C", "⌃⌥⇧⌘C", "⌃⌥⇧⌘C"], "the shortcut that copies: \(copies)")
 
 // S is what people are told to press, wherever it is on their keyboard.
 let places = ["US", "Norwegian", "French", "German", "Dvorak", "Colemak", "Turkish"].map { name -> Int in

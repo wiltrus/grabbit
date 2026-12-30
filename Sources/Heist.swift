@@ -124,13 +124,10 @@ final class Heist {
     func tip(_ text: String?, icon: CGPoint? = nil, bar: CGFloat? = nil) {
         hint.on = text != nil
         guard let text else { return }
-        (hint.text, tipped, still) = (text, Stage.low(text), false)
+        (hint.text, still) = (text, false)
         if act == .home { (self.icon, self.bar) = (icon ?? self.icon, bar ?? self.bar) }
         done = false
     }
-
-    /// How far below the menu bar they go.
-    private(set) var tipped: CGFloat = 0
 
     private func go(_ next: Act) { (act, time, start) = (next, 0, r) }
 
@@ -550,9 +547,6 @@ final class Stage {
         NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()!
     }
-
-    /// How far below the menu bar the words under the icon go. See showHint.
-    fileprivate static func low(_ text: String) -> CGFloat { 3 + bubble(text, quiet: false, arrow: true).0.height }
 
     private static func bubble(_ text: String, quiet: Bool, arrow: Bool = false) -> (NSSize, () -> Void) {
         let middle = NSMutableParagraphStyle()

@@ -45,7 +45,7 @@ let icon = MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width
 let pull = Pull(item: item, menu: NSMenu(), icon: icon,
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
 // Nothing else that an update waits for is going on.
-let actions = (jobs: [Int](), capturing: false, asking: false), updatingTools = 0, sack = (isInUse: false, isOut: false)
+let actions = (jobs: [Int](), capturing: false, asking: false), updatingTools = 0
 var links = 0, lost = 0, asked = 0, id = "", awake = true, outcomes: [String] = [], isOpen = true
 pull.answered = { _, outcome in
     outcomes.append("\(outcome)")
@@ -126,7 +126,7 @@ wait(0.02)
 letGo(taken: true)
 wait(1) { links == 1 }
 check(links == 1 && pull.heist.act == .stealing, "let go on a picture, it's taken")
-check(pull.isAway, "and the sack waits until the rabbit is home with it")
+check(pull.isAway, "and the rabbit is on its way home with it")
 wait(0.15)
 loot()
 wait(0.15)

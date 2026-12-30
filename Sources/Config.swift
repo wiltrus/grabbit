@@ -42,6 +42,14 @@ struct Shortcut: Equatable {
             .first { $0 != withOneMore && $0 != self }
     }
 
+    /// The one that copies the last run: the same keys with C, ⌃⌥C. ⌃ is always one of them, since ⌘C and ⌥⌘C are other
+    /// apps'. With more keys when someone has chosen C for the first one.
+    var forCopy: Shortcut? {
+        let c = Shortcut(keyCode: UInt32(Shortcut.key(for: "C") ?? kVK_ANSI_C), modifiers: modifiers | UInt32(controlKey), label: "C")
+        return (max(2, c.modifiers.nonzeroBitCount)...4).lazy.compactMap { c.held($0, [optionKey, cmdKey, shiftKey]) }
+            .first { ![self, withOneMore, forSound].contains($0) }
+    }
+
     /// With this many modifier keys, the first of these that it doesn't have yet. nil when it has too many already.
     private func held(_ number: Int, _ order: [Int]) -> Shortcut? {
         var all = modifiers
@@ -110,8 +118,8 @@ final class Config {
     /// (2026-12-21_@natgeo_Instagram_C0ffee_01.jpg) or "account-date" (@natgeo_2026-12-21_…).
     var naming = "date"
     var shortcut = Shortcut.standard
-    /// The ones for a video's picture and its sound, which follow it. Off when another app needs the keys.
-    var momentShortcut = true, soundShortcut = true
+    /// The ones for a video's picture, its sound and copying the last run, which follow it. Off when another app needs the keys.
+    var momentShortcut = true, soundShortcut = true, copyShortcut = true
     /// "compatible": H.264 up to 1080p, opens everywhere. "best": whatever the site offers.
     var quality = "compatible"
     /// WebP and AVIF pictures become JPEG or PNG, which every program opens.
@@ -121,8 +129,6 @@ final class Config {
     /// Save every picture and video of a post. Off: only the one that was pointed at.
     var wholePosts = true
     var notifications = true
-    /// Show what was grabbed in a sack under the rabbit, to drag into another program. See Sack.swift.
-    var sack = true
     /// Be one of the Macs in the number of those that use Grabbit. See Count.swift.
     var counted = true
     /// Put a new Grabbit in place by itself while nobody uses the Mac. See Updater.swift.
@@ -165,12 +171,12 @@ final class Config {
         }
         momentShortcut = json["momentShortcut"] as? Bool ?? momentShortcut
         soundShortcut = json["soundShortcut"] as? Bool ?? soundShortcut
+        copyShortcut = json["copyShortcut"] as? Bool ?? copyShortcut
         quality = json["quality"] as? String ?? quality
         commonPictures = json["commonPictures"] as? Bool ?? commonPictures
         details = json["details"] as? Bool ?? details
         wholePosts = json["wholePosts"] as? Bool ?? wholePosts
         notifications = json["notifications"] as? Bool ?? notifications
-        sack = json["sack"] as? Bool ?? sack
         counted = json["counted"] as? Bool ?? counted
         autoUpdate = json["autoUpdate"] as? Bool ?? autoUpdate
         cookiesFrom = json["cookiesFrom"] as? String ?? ""
@@ -222,12 +228,12 @@ final class Config {
         json["shortcut"] = ["keyCode": Int(shortcut.keyCode), "modifiers": Int(shortcut.modifiers), "label": shortcut.label]
         json["momentShortcut"] = momentShortcut
         json["soundShortcut"] = soundShortcut
+        json["copyShortcut"] = copyShortcut
         json["quality"] = quality
         json["commonPictures"] = commonPictures
         json["details"] = details
         json["wholePosts"] = wholePosts
         json["notifications"] = notifications
-        json["sack"] = sack
         json["counted"] = counted
         json["autoUpdate"] = autoUpdate
         json["cookiesFrom"] = cookiesFrom

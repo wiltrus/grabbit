@@ -23,7 +23,6 @@ scripts/check-engine.sh                      # the app's side of progress and Ca
 scripts/check-update.sh                      # updates small stand-ins for Grabbit, from a stand-in for GitHub
 scripts/check-start.sh                       # starts the built app with old, damaged and missing files, without showing it
 scripts/check-shelf.sh                       # the window for all the pictures on a page, with a made-up page
-scripts/check-sack.sh                        # the sack under the rabbit: what goes in, out and away, with a made-up mouse
 scripts/preview/page/check.sh                # pictures from a page to the app, in Chrome without a window, and as Aside does it
 scripts/render-previews.sh                   # every window and the menu-bar icon offscreen, and a check of the keys
 scripts/readme-images.sh                     # the README's demo and pictures (needs ffmpeg)

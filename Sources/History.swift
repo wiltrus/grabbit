@@ -14,6 +14,9 @@ struct Grab: Codable, Hashable {
     var account: String?
     /// Whose picture it is, when the page says: "Kari Nordmann / NTB".
     var by: String?
+    /// When the haul it belongs to began, and which of the files came in that one, if not all of them.
+    var haul: Date?
+    var came: [String]?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
     static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
@@ -82,6 +85,8 @@ final class History {
     static let shared = History(file: Config.supportFolder.appendingPathComponent("history.json"))
     static let didChange = Notification.Name("GrabbitHistoryDidChange")
     static let limit = 500
+    /// So long without a grab, and the next one begins a new haul.
+    static let pause: TimeInterval = 10 * 60
 
     let file: URL
     private(set) var grabs: [Grab] = []
@@ -114,9 +119,14 @@ final class History {
     /// Adds a grab at the top. The same files again move their entry to the top instead. So do more
     /// files that include them, when the rest of a post came through later, and fewer, when some of
     /// them were deleted in Finder, also if those came again with other names.
-    func record(files: [String], page: String?, site: String?, account: String?, by: String? = nil, date: Date = Date()) {
+    /// new: those that weren't there before, when the files are more than that. asked: when someone asked for it.
+    func record(files: [String], new: [String]? = nil, page: String?, site: String?, account: String?, by: String? = nil,
+                asked: Date? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
         var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
+        grab.haul = isAfterPause(asked ?? date) ? date : grabs[0].haul ?? grabs[0].date
+        // A page that was saved before is here in full because someone asked for it again.
+        var came = Set(new.flatMap { $0.isEmpty ? nil : $0 } ?? files)
         let paths = Set(files)
         let samePost = { (old: Grab) in
             let others = old.files.filter { !paths.contains($0) }
@@ -127,6 +137,7 @@ final class History {
         if let old = grabs.first(where: samePost) {
             grabs.removeAll(where: samePost)
             grab.id = old.id
+            if old.haul == grab.haul { came.formUnion(old.came ?? old.files) }
             // One picture of a post that is all here already. The others are still part of it.
             let others = Set(old.files.filter { !paths.contains($0) && Disk.has(URL(fileURLWithPath: $0, isDirectory: false)) })
             if !others.isEmpty { grab.files = old.files.filter { paths.contains($0) || others.contains($0) } }
@@ -135,9 +146,21 @@ final class History {
             grab.account = account ?? old.account
             grab.by = by ?? old.by
         }
+        if !came.isSuperset(of: grab.files) { grab.came = grab.files.filter(came.contains) }
         grabs.insert(grab, at: 0)
         if grabs.count > History.limit { grabs.removeLast(grabs.count - History.limit) }
         changed()
+    }
+
+    /// Whether what is asked for now begins a new haul. A download that took long counts from when it was done.
+    func isAfterPause(_ asked: Date) -> Bool { grabs.first.map { asked.timeIntervalSince($0.date) > History.pause } ?? true }
+
+    /// The files of all grabs since the last pause, in the order they came.
+    var haul: [URL] {
+        guard let last = grabs.first else { return [] }
+        var seen: Set<String> = []
+        return grabs.filter { $0.id == last.id || $0.haul != nil && $0.haul == last.haul }.reversed().flatMap { $0.came ?? $0.files }
+            .filter { seen.insert($0).inserted }.map { URL(fileURLWithPath: $0, isDirectory: false) }
     }
 
     func remove(ids: Set<String>) {

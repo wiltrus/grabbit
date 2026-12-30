@@ -15,8 +15,6 @@ final class Pull: NSObject, NSDraggingSource {
     var answered: (_ browser: String, BrowserBridge.Outcome) -> Void = { _, _ in }
     /// It was let go where there is no page.
     var lost: (_ app: String) -> Void = { _ in }
-    /// The icon is pressed: the rabbit comes out, or the menu opens.
-    var pressed: () -> Void = {}
 
     /// loose: out of the menu bar, but not a drag yet. letGo: until the page has said what is there.
     private enum Phase { case idle, pressed, loose, dragging, letGo }
@@ -57,7 +55,7 @@ final class Pull: NSObject, NSDraggingSource {
 
     /// The icon's place on the screen. With several screens it's in each of their menu bars, and macOS only tells about the
     /// one in use. Mostly a press in another one takes that into use, a moment later.
-    var frame: NSRect {
+    private var frame: NSRect {
         guard let button = item.button, let window = button.window else { return .zero }
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
@@ -114,7 +112,6 @@ final class Pull: NSObject, NSDraggingSource {
         guard event.timestamp > menuClosedAt, held || now - lastAt > 0.5 else { return }
         if NSEvent.modifierFlags.contains(.control) { return openMenu(NSEvent.mouseLocation) }
         phase = .pressed
-        pressed()
         (start, pressedAt, feeding) = (NSEvent.mouseLocation, now, Pull.keptByMacOS)
         lookout = Lookout(aside: aside, script: script)
         item.button?.highlight(true)
@@ -132,7 +129,6 @@ final class Pull: NSObject, NSDraggingSource {
     /// point is where the icon was pressed.
     fileprivate func openMenu(_ point: NSPoint? = nil) {
         lastAt = CACurrentMediaTime()
-        pressed()
         item.button?.highlight(false)
         icon.peek(false)
         hint(nil)
@@ -664,9 +660,6 @@ final class Pull: NSObject, NSDraggingSource {
 
     /// A few words by the icon, about how it went. Long enough to read them.
     func say(_ text: String) { hint(text, for: max(2.4, Double(text.count) / 14)) }
-
-    /// How far below the menu bar they go, as long as they are there. "Pull me down" comes and goes with the pointer, and doesn't count.
-    var said: CGFloat { hintUntil > 0 && hintUntil < .infinity ? heist.tipped : 0 }
 
     /// Before Grabbit quits.
     func stop() {

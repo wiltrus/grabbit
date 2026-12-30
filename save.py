@@ -5485,7 +5485,7 @@ def save_page(data, drive=None):
     text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where(saved)}" if saved
             else f"Converted {several(converted)} in {where(converted)}, now that there's room")
     return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about),
-            "new": [str(p) for p in converted + saved]}  # For the sack.
+            "new": [str(p) for p in converted + saved]}  # For the one that copies the last grabs.
 
 
 def save_handed(link):

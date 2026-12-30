@@ -319,13 +319,6 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
-let quiet = "If it’s in the sack: mostly when it took a while."
-check(shows(quiet, in: settings.window!.contentView), "Settings says that the sack takes the place of most notifications")
-Config.shared.sack = false
-settings.refresh()
-check(!shows(quiet, in: settings.window!.contentView), "but not when the sack is off")
-Config.shared.sack = true
-settings.refresh()
 // Sorted into folders, with one on a drive that has been taken out.
 do {
     let config = Config.shared, picker = { (view: NSView?) -> NSPopUpButton? in
@@ -407,7 +400,7 @@ counted?.performClick(nil)
 check(atFirst == .on && !Config.shared.counted, "a Mac is counted until someone turns it off")
 counted?.performClick(nil)
 check(Config.shared.counted, "and can be turned on again")
-for (label, setting) in [("Update Grabbit automatically", \Config.autoUpdate), ("Show the loot in a sack", \Config.sack), ("Save every picture in a post", \Config.wholePosts), ("Save WebP as JPEG or PNG", \Config.commonPictures), ("Save caption and credit in the file", \Config.details)] {
+for (label, setting) in [("Update Grabbit automatically", \Config.autoUpdate), ("Save every picture in a post", \Config.wholePosts), ("Save WebP as JPEG or PNG", \Config.commonPictures), ("Save caption and credit in the file", \Config.details)] {
     let control = toggle(label, in: settings.window!.contentView)
     let atFirst = control?.state
     control?.performClick(nil)
@@ -416,15 +409,50 @@ for (label, setting) in [("Update Grabbit automatically", \Config.autoUpdate), (
     check(Config.shared[keyPath: setting], "and can be turned on again")
 }
 
-// The two shortcuts for videos can be left to other apps, one at a time. Tried on keys nobody uses.
+// All of the last haul for ⌘V, on a clipboard of its own.
+do {
+    let clip = NSPasteboard.withUniqueName(), home = samples.appendingPathComponent("haul"), now = Date()
+    defer { clip.releaseGlobally() }
+    try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let files = ["one.jpg", "æ ø.png", "three.mp4"].map { home.appendingPathComponent($0) }
+    files.forEach { try? Data("x".utf8).write(to: $0) }
+    let haul = History(file: home.appendingPathComponent("haul.json"), grabs: [])
+    var said = "", mark = MenuBarRabbit.Mark.none
+    func copy(_ waiting: [Date] = []) -> [String] {
+        (said, mark) = ("", .none)
+        Haul.copy(haul, waiting: waiting, to: clip) { (said, mark) = ($0, $1) }
+        return (clip.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []).map(\.lastPathComponent)
+    }
+    clip.setString("mine", forType: .string)
+    check(copy().isEmpty && mark == .failed && clip.string(forType: .string) == "mine", "with nothing grabbed, what was copied stays")
+    for file in files { haul.record(files: [file.path], page: nil, site: nil, account: nil, date: now) }
+    check(copy() == ["one.jpg", "æ ø.png", "three.mp4"] && mark == .note("✓") && said == "Copied 3 files. Paste with ⌘V.", "everything is copied, the first one first: \(said)")
+    check(copy([now.addingTimeInterval(5)]).count == 3 && mark == .note("!") && said == "Copied 3 files. 1 more on the way.", "it says when one is still on its way: \(said)")
+    clip.clearContents()
+    check(copy([now.addingTimeInterval(1200)]).isEmpty && mark == .failed, "the first of a new haul is waited for, and the old one isn't copied instead")
+    try? FileManager.default.removeItem(at: files[0])
+    check(copy() == ["æ ø.png", "three.mp4"] && mark == .note("!") && said == "Copied 2 of 3 files. 1 has been moved or deleted.", "and when one is gone: \(said)")
+    try? FileManager.default.removeItem(at: home)
+    clip.clearContents()
+    clip.setString("mine", forType: .string)
+    check(copy().isEmpty && mark == .failed && clip.string(forType: .string) == "mine", "with all of them gone, what was copied stays")
+}
+
+// The other shortcuts can be left to other apps, one at a time. Tried on keys nobody uses.
 do {
     let config = Config.shared, usual = config.shortcut
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F20), modifiers: UInt32(controlKey | optionKey), label: "F20")
     settings.onChange = { Hotkey.registerOthers() }
     settings.refresh()
     settings.onChange()
-    let more = config.shortcut.withOneMore!, sound = config.shortcut.forSound!
-    check(Hotkey.moment.held == more && Hotkey.sound.held == sound, "both are on until someone turns them off")
+    let more = config.shortcut.withOneMore!, sound = config.shortcut.forSound!, copy = config.shortcut.forCopy!
+    check(Hotkey.moment.held == more && Hotkey.sound.held == sound && Hotkey.copy.held == copy, "all are on until someone turns them off")
+    let last = toggle("Shortcut that copies what you just grabbed", in: settings.window!.contentView)
+    last?.performClick(nil)
+    check(!config.copyShortcut && config.soundShortcut && Hotkey.copy.held == nil && Hotkey.sound.held == sound, "the one that copies can be turned off alone")
+    check(News.all[0].text.hasPrefix("Turn on the shortcut"), "and then the news says so")
+    last?.performClick(nil)
+    check(config.copyShortcut && Hotkey.copy.held == copy && shows("⌃⌥C copies all you just grabbed", in: settings.window!.contentView), "and on again")
     check(News.all.contains { $0.text.contains("press \(sound.display).") }, "the news names the keys this Mac has for the sound")
     check(Hotkey.grab.register(more) == OSStatus(eventHotKeyExistsErr), "and then the keys are taken")
     let first = toggle("Shortcut for the picture a video shows", in: settings.window!.contentView)
@@ -445,7 +473,7 @@ do {
           && shows("⌃⌥⌘F19 saves only the sound of a video", in: settings.window!.contentView), "Settings names their keys")
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F20), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), label: "F20")
     settings.refresh()
-    check(first?.isEnabled == false && shows("No keys left for the picture a video shows", in: settings.window!.contentView), "and says when there are none left")
+    check(first?.isEnabled == false && shows("No keys left for the one that saves the picture a video shows", in: settings.window!.contentView), "and says when there are none left")
     Hotkey.releaseOthers()
     config.shortcut = usual
     settings.refresh()
@@ -703,27 +731,6 @@ check(welcome.steps[welcome.index] == .grab, "with the browser connected, Contin
 check(shows("Go to a page with a picture or video, point at it and press", in: welcome.window!.contentView) && !shows("control Safari", in: welcome.window!.contentView),
       "which starts with a page that has one")
 snap(welcome.window!, "welcome-4-grab")
-// What is grabbed hangs in a sack under the rabbit, in front of everything. It's 112 points wide with a rim, 8 more on each side,
-// and 141 high, and stays inside the screen. The rabbit is somewhere among the icons at the right of the menu bar.
-do {
-    let usual = area
-    var covered: [String] = []
-    for (width, height) in [(1024, 640), (1152, 720), (1280, 800), (1440, 900), (1512, 982), (1920, 1080), (2560, 1440)] {
-        for dock in [NSRect(x: 0, y: 75, width: width, height: height - 75 - 30), NSRect(x: 75, y: 0, width: width - 75, height: height - 30)] {
-            area = dock
-            welcome.goBack()
-            welcome.goNext()
-            for icon in stride(from: area.maxX - 16, to: area.maxX - 400, by: -16) {
-                let sack = NSRect(x: min(area.maxX - 108, icon) - 64, y: area.maxY - 141, width: 128, height: 141)
-                if sack.intersects(welcome.window!.frame) || welcome.window!.frame.maxY > area.maxY { covered.append("\(width)×\(height)"); break }
-            }
-        }
-    }
-    check(covered.isEmpty, "the first sack doesn't hang in front of the window \(covered)")
-    area = usual
-    welcome.goBack()
-    welcome.goNext()
-}
 welcome.status(Quips.say("nothing", "Point right at the picture or video."), .failed)
 snap(welcome.window!, "welcome-4-missed")
 first.record(files: [grabs[2].files[0]], page: grabs[2].page, site: grabs[2].site, account: grabs[2].account)
@@ -735,8 +742,7 @@ func fits() -> Bool {
     welcome.window!.contentView!.layoutSubtreeIfNeeded()
     return inside(welcome.window!.contentView!).compactMap { $0 as? NSStackView }.allSatisfy { $0.convert($0.bounds, to: nil).minY >= button("Done", in: welcome.window!.contentView)!.frame.maxY }
 }
-check(shows("It’s in the \(samples.lastPathComponent) folder, and you can drag it from the sack under the rabbit into another program.", in: welcome.window!.contentView), "it says that the first grab can be dragged out of the sack")
-check(fits(), "and there's room for that")
+check(shows("It’s in the \(samples.lastPathComponent) folder.\nClick", in: welcome.window!.contentView) && fits(), "it says where the first grab is")
 first.record(files: [grabs[0].files[0]], page: grabs[0].page, site: grabs[0].site, account: grabs[0].account)
 welcome.goBack()
 press(53, "\u{1b}", in: welcome.window!)
@@ -773,7 +779,6 @@ first.record(files: [grabs[1].files[0]], page: grabs[1].page, site: grabs[1].sit
 wait(0.6)
 check(shows("Not bad for a first try!", in: welcome.window!.contentView) && shows("Saved 3 of 4", in: welcome.window!.contentView), "no cheering when some of the first grab is missing")
 snap(welcome.window!, "welcome-5-some")
-check(shows("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest.\nYou can drag it from the sack", in: welcome.window!.contentView) && fits(), "what came of it is in the sack too")
 // What the window doesn't say, is in a bubble under the rabbit for those who haven't said yes to notifications yet.
 check(welcome.says("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest."), "that isn't said by the rabbit as well")
 welcome.status("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest.", .note("!"))
@@ -789,14 +794,6 @@ first.record(files: [grabs[2].files[0]], page: grabs[2].page, site: grabs[2].sit
 wait(0.6)
 check(fits(), "also with the longest text there is")
 snap(welcome.window!, "welcome-5-long")
-Config.shared.sack = false
-welcome.window?.close()
-wait(0.2)
-welcome.prepare(history: first)
-for _ in 0..<2 { welcome.goNext() }
-first.record(files: [grabs[3].files[0]], page: grabs[3].page, site: grabs[3].site, account: grabs[3].account)
-check(!welcome.needsSack && shows("It’s in the \(samples.lastPathComponent) folder.\nClick", in: welcome.window!.contentView), "someone who has turned the sack off isn't told about it")
-Config.shared.sack = true
 welcome.window?.close()
 wait(0.2)
 // Quitting Grabbit and restarting the Mac close the window too. Nobody has said they're done then.
@@ -948,7 +945,7 @@ do {
         let config = Config.shared, usual = config.shortcut
         let told = { News.all.first { $0.film == "sound" }!.text }
         config.shortcut = Shortcut(keyCode: UInt32(kVK_ANSI_G), modifiers: UInt32(controlKey | optionKey), label: "G")
-        check(told().contains("press ⌃⌥⌘G."), "the news has the keys someone chose")
+        check(told().contains("press ⌃⌥⌘G.") && News.all[0].text.contains("Press ⌃⌥C to copy"), "the news has the keys someone chose")
         config.soundShortcut = false
         check(told().contains("Save Sound") && !told().contains("⌘"), "and the menu when they are turned off")
         (config.shortcut, config.soundShortcut) = (usual, true)

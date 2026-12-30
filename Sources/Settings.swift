@@ -33,7 +33,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private lazy var resetButton = NSButton(title: "Reset", target: self, action: #selector(resetShortcut))
     private let shortcutNote = SettingsWindow.note()
     private let momentName = NSTextField.label("", .systemFont(ofSize: 13)), soundName = NSTextField.label("", .systemFont(ofSize: 13))
-    private let momentSwitch = NSSwitch(), soundSwitch = NSSwitch()
+    private let copyName = NSTextField.label("", .systemFont(ofSize: 13))
+    private let momentSwitch = NSSwitch(), soundSwitch = NSSwitch(), copySwitch = NSSwitch()
     private let folderLabel = SettingsWindow.note()
     private let sortSwitch = NSSwitch(), sortButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private let sortNote = SettingsWindow.note()
@@ -50,7 +51,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let notifySwitch = NSSwitch()
     private let notifyNote = SettingsWindow.note()
     private lazy var notifyButton = NSButton(title: "Open…", target: self, action: #selector(openNotificationSettings))
-    private let sackSwitch = NSSwitch()
     private let loginSwitch = NSSwitch()
     private let countSwitch = NSSwitch()
     private let autoUpdateSwitch = NSSwitch()
@@ -142,8 +142,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         notifySwitch.target = self
         notifySwitch.action = #selector(notifyChanged)
-        sackSwitch.target = self
-        sackSwitch.action = #selector(sackChanged)
         loginSwitch.target = self
         loginSwitch.action = #selector(loginChanged)
         countSwitch.target = self
@@ -154,13 +152,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         detailsSwitch.action = #selector(detailsChanged)
         picturesSwitch.target = self
         picturesSwitch.action = #selector(picturesChanged)
-        for control in [momentSwitch, soundSwitch] {
+        for control in [momentSwitch, soundSwitch, copySwitch] {
             control.target = self
             control.action = #selector(othersChanged)
         }
         postsSwitch.target = self
         postsSwitch.action = #selector(postsChanged)
-        for control in [momentSwitch, soundSwitch, sortSwitch, sackSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
+        for control in [momentSwitch, soundSwitch, copySwitch, sortSwitch, notifySwitch, loginSwitch, countSwitch, autoUpdateSwitch, detailsSwitch, picturesSwitch, postsSwitch] { control.controlSize = .small }
 
         updateButton.target = self
         updateButton.action = #selector(updateTools)
@@ -176,6 +174,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 row("Shortcut", shortcutNote, [resetButton, shortcutButton]),
                 row(momentName, nil, [momentSwitch]),
                 row(soundName, nil, [soundSwitch]),
+                row(copyName, SettingsWindow.note("Everything since ten minutes without a grab. Paste it with ⌘V.", width: 330), [copySwitch]),
                 row("Save to", folderLabel, [choose]),
                 row("Sort into folders", sortNote, [sortButton, sortSwitch]),
             ]),
@@ -192,7 +191,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     "For posts that ask you to sign in. Uses that browser’s cookies. Your Mac may ask for Keychain access.", width: 330), [cookiesPopup]),
             ]),
             group([
-                row("Show the loot in a sack", SettingsWindow.note("Under the rabbit for a few seconds. Drag it into another program.", width: 330), [sackSwitch]),
                 row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
                 row("Start Grabbit when I log in", nil, [loginSwitch]),
                 row("Count this Mac", SettingsWindow.note(
@@ -211,9 +209,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notifyButton.setAccessibilityLabel("Open notification settings")
         momentSwitch.setAccessibilityLabel("Shortcut for the picture a video shows")
         soundSwitch.setAccessibilityLabel("Shortcut for the sound of a video")
+        copySwitch.setAccessibilityLabel("Shortcut that copies what you just grabbed")
         sortSwitch.setAccessibilityLabel("Sort into folders")
         sortButton.setAccessibilityLabel("Folders for each kind")
-        sackSwitch.setAccessibilityLabel("Show the loot in a sack")
         notifySwitch.setAccessibilityLabel("Notify me when a grab finishes or fails")
         loginSwitch.setAccessibilityLabel("Start Grabbit when I log in")
         countSwitch.setAccessibilityLabel("Count this Mac")
@@ -318,13 +316,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let config = Config.shared
         stopRecording()
         shortcutButton.title = config.shortcut.display
-        shortcutNote.stringValue = "Click the keys to change them. The two below follow. Turn one off if another app needs it."
-        // They have a key more, and there is none left when all four are in use.
-        for (name, control, keys, what, on) in [
-            (momentName, momentSwitch, config.shortcut.withOneMore, "the picture a video shows", config.momentShortcut),
-            (soundName, soundSwitch, config.shortcut.forSound, "only the sound of a video", config.soundShortcut),
+        shortcutNote.stringValue = "Click the keys to change them. The three below follow. Turn one off if another app needs it."
+        // The first two have a key more, and there is none left when all four are in use.
+        for (name, control, keys, does, on) in [
+            (momentName, momentSwitch, config.shortcut.withOneMore, "saves the picture a video shows", config.momentShortcut),
+            (soundName, soundSwitch, config.shortcut.forSound, "saves only the sound of a video", config.soundShortcut),
+            (copyName, copySwitch, config.shortcut.forCopy, "copies all you just grabbed", config.copyShortcut),
         ] {
-            name.stringValue = keys.map { "\($0.display) saves \(what)" } ?? "No keys left for \(what)"
+            name.stringValue = keys.map { "\($0.display) \(does)" } ?? "No keys left for the one that \(does)"
             control.state = on && keys != nil ? .on : .off
             control.isEnabled = keys != nil
         }
@@ -342,7 +341,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         showBrowsers()
         showNotifyNote()
         loginSwitch.state = LoginItem.isOn ? .on : .off
-        sackSwitch.state = config.sack ? .on : .off
         countSwitch.state = config.counted ? .on : .off
         autoUpdateSwitch.state = config.autoUpdate ? .on : .off
         detailsSwitch.state = config.details ? .on : .off
@@ -374,8 +372,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notificationsBlocked { [weak self] blocked in
             guard let self else { return }
             let on = Config.shared.notifications, show = blocked && on
-            self.notifyNote.stringValue = show ? "Not allowed for Grabbit in System Settings."
-                : on && Config.shared.sack ? "If it’s in the sack: mostly when it took a while." : ""
+            self.notifyNote.stringValue = show ? "Not allowed for Grabbit in System Settings." : ""
             self.notifyNote.isHidden = self.notifyNote.stringValue.isEmpty
             self.notifyButton.isHidden = !show
             self.fit()
@@ -433,7 +430,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Lets go of the keys right away, or takes them back.
     @objc private func othersChanged(_ control: NSSwitch) {
         if control === momentSwitch { Config.shared.momentShortcut = control.state == .on }
-        else { Config.shared.soundShortcut = control.state == .on }
+        else if control === soundSwitch { Config.shared.soundShortcut = control.state == .on }
+        else { Config.shared.copyShortcut = control.state == .on }
         Config.shared.save()
         onChange()
     }
@@ -577,12 +575,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     @objc private func notifyChanged() {
         Config.shared.notifications = notifySwitch.state == .on
-        Config.shared.save()
-        showNotifyNote()
-    }
-
-    @objc private func sackChanged() {
-        Config.shared.sack = sackSwitch.state == .on
         Config.shared.save()
         showNotifyNote()
     }

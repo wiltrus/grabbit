@@ -44,7 +44,7 @@ done
 print 'extension Heist { var carries: Bool { loot?.picture != nil } }' >> "$PULL/Heist.swift"
 # What an update waits for, cut out of main.swift.
 sed -n 's/^    Updater\.shared\.busy = /let busy: () -> Bool = /p' Sources/main.swift > "$PULL/Busy.swift"
-swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|Sack|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
+swiftc -target "$(uname -m)-apple-macos13" Sources/^(main|BrowserBridge|Pull|Heist|Lookout|PageScript|MenuBarRabbit).swift(.) "$PULL"/*.swift \
     scripts/preview/pull/main.swift -o build/obj/pull-check
 RIGHT=0
 CFFIXED_USER_HOME=$SIGNED_HOME build/obj/pull-check || RIGHT=$?

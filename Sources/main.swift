@@ -87,14 +87,14 @@ func showProgress() {
 }
 
 /// Shows a message in the menu and a mark on the icon.
-/// keep: it stays in the menu until it has been read, as failures do. seen: nobody needs a bubble under the rabbit for it.
+/// keep: it stays in the menu until it has been read, as failures do. seen: nobody needs a bubble under the rabbit for it, but VoiceOver says it.
 func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false, seen: Bool = false) {
     let id = topLine.say()
     status = message
     refreshStatus()
     item.button?.toolTip = message
     item.button?.setAccessibilityValue(message)
-    if [.saved, .failed, .note("!")].contains(mark) {
+    if seen || [.saved, .failed, .note("!")].contains(mark) {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         if !seen { Notifier.shared.unheard(message) }
@@ -626,6 +626,15 @@ class Actions: NSObject {
         }
     }
 
+    /// Everything that was grabbed since the last pause, for ⌘V.
+    func copyHaul() {
+        // While the browser is asked, there is one more on its way.
+        Haul.copy(waiting: jobs.map(\.since) + (capturing ? [Date()] : [])) { message, mark in
+            show(message, mark, seen: mark == .note("✓"))
+            if mark != .note("✓") { NSSound.beep() }
+        }
+    }
+
     /// Downloads running or waiting, for Cancel.
     var jobs: [EngineJob] { queue.jobs }
     let queue = EngineQueue()
@@ -707,23 +716,17 @@ class Actions: NSObject {
         let files = answer["files"] as? [String] ?? []
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
-        // The answer about a page also has what was saved from it earlier, for the history. In the sack is what came now.
-        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0, isDirectory: false) }
-        // The sack says that it went well, when there's nothing more to tell.
-        let plain = ok && Config.shared.sack && sack.add(loot) && reason == nil
         show([joke, message].compactMap { $0 }.joined(separator: " "),
-             !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved, seen: plain)
+             !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved)
         if ok {
             History.shared.record(files: files,
+                                  new: answer["new"] as? [String],
                                   page: page,
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
                                   account: answer["account"] as? String,
-                                  by: answer["credit"] as? String)
-            // A notification is also for what took so long that nobody is watching, and for someone who hears the screen instead
-            // of seeing it.
-            if !plain || NSWorkspace.shared.isVoiceOverEnabled || Date().timeIntervalSince(job.since) > 20 {
-                Notifier.shared.saved(message, files: files, title: joke)
-            }
+                                  by: answer["credit"] as? String,
+                                  asked: job.since)
+            Notifier.shared.saved(message, files: files, title: joke)
         } else {
             Misses.note("download", reason ?? "failed", page: page, message: message)
             queue.failures.append(message)
@@ -812,20 +815,12 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
         }
     }
 
-    /// The rabbit's own menu is open.
-    private(set) var isOpen = false
-
     func menuWillOpen(_ opened: NSMenu) {
-        guard opened === statusLine.menu else { return }
-        topLine.opened()
-        isOpen = true
-        sack.putAway()
+        if opened === statusLine.menu { topLine.opened() }
     }
 
     func menuDidClose(_ closed: NSMenu) {
-        guard closed === statusLine.menu else { return }
-        isOpen = false
-        if topLine.closed() { clearStatus() }
+        if closed === statusLine.menu, topLine.closed() { clearStatus() }
     }
 }
 let submenus = SubmenuFiller()
@@ -908,8 +903,8 @@ DispatchQueue.main.async {
             refreshStatus()
         }
     }
-    // A grab is a download only when the browser has answered, and it isn't over while someone drags it from the sack.
-    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 || sack.isInUse || pull.isAway }
+    // A grab is a download only when the browser has answered, and it isn't over before the rabbit is home.
+    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 || pull.isAway }
     Updater.shared.start()
     Count.shared.start()
 }
@@ -939,10 +934,6 @@ pull.answered = { browser, outcome in
     actions.received(outcome, from: browser, pulled: true)
 }
 pull.lost = actions.droppedOutside
-// What was just taken, under the rabbit it was handed to.
-let sack = Sack(under: { pull.frame.isEmpty ? nil : pull.frame }, waits: { pull.isAway || submenus.isOpen })
-pull.pressed = { sack.hide() }
-sack.saying = { pull.said }
 // The question sounds like more than it is, and is about nothing else.
 BrowserBridge.question = {
     show($1 ? "Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page." : "Looking in \($0)…", .busy(nil))
@@ -952,6 +943,7 @@ Notifier.shared.instead = { if !Onboarding.shared.says($0) { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(.moment) } }
 Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }
+Hotkey.copy.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forCopy) { actions.copyHaul() } }
 // With its last window closed, Grabbit would still be the app in use, and the shortcut would find no browser before someone
 // clicks it. So the one that was in use before is again. Not the lock screen or a question from macOS, which are in use too.
 var before = NSWorkspace.shared.frontmostApplication

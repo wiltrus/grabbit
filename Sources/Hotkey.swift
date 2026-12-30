@@ -8,6 +8,8 @@ final class Hotkey {
     static let moment = Hotkey(2)
     /// And with another one: only the sound of a video.
     static let sound = Hotkey(3)
+    /// Copies what was grabbed in the last run.
+    static let copy = Hotkey(4)
 
     private let id: UInt32
     private var ref: EventHotKeyRef?
@@ -18,15 +20,15 @@ final class Hotkey {
 
     private init(_ id: UInt32) { self.id = id }
 
-    /// The shortcuts for a video's picture and its sound are the other one with a key more, and follow it. One that is
-    /// turned off in Settings isn't taken at all.
+    /// The other shortcuts follow the first one. One that is turned off in Settings isn't taken at all.
     static func registerOthers(_ config: Config = .shared) {
         // Both let go first. The new one for the picture can be what the sound had.
         releaseOthers()
         if config.momentShortcut, let keys = config.shortcut.withOneMore { moment.register(keys) }
         if config.soundShortcut, let keys = config.shortcut.forSound { sound.register(keys) }
+        if config.copyShortcut, let keys = config.shortcut.forCopy { copy.register(keys) }
     }
-    static func releaseOthers() { [moment, sound].forEach { $0.release() } }
+    static func releaseOthers() { [moment, sound, copy].forEach { $0.release() } }
 
     /// Lets go of the shortcut, for other apps.
     func release() {
@@ -48,7 +50,7 @@ final class Hotkey {
                 var pressed = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                   MemoryLayout<EventHotKeyID>.size, nil, &pressed)
-                ([Hotkey.moment, Hotkey.sound].first { $0.id == pressed.id } ?? Hotkey.grab).onPress()
+                ([Hotkey.moment, Hotkey.sound, Hotkey.copy].first { $0.id == pressed.id } ?? Hotkey.grab).onPress()
                 return noErr
             }, 1, &event, nil, nil)
             if status != noErr { return status }
