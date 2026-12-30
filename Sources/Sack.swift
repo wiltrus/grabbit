@@ -811,15 +811,16 @@ final class SackView: NSView {
     }
 
     /// Each file on its own, as file URLs: what Finder, Premiere and Photoshop take. Those that aren't seen come from
-    /// behind the others.
+    /// behind the others. With a lot of them, only the ones on top have a picture. Nobody sees the rest, and each takes time.
     func drag(_ files: [URL]) -> [NSDraggingItem] {
         let blank = SackView.paper(nil, CGSize(width: 84, height: 63), edge: 2.2, symbol: nil, text: nil)
+        let seen = Set(files.count > 20 ? Array(pile.prefix(20)) : files)
         return files.map { file in
             let item = NSDraggingItem(pasteboardWriter: file as NSURL), card = cards[file]
             let image = card.map { SackView.paper($0.picture, SackView.fit($0.picture), edge: 2.2, symbol: SackView.symbol(file), text: $0.length) } ?? blank
             let from = box(of: file) ?? CGRect(x: neck, y: SackView.middle, width: 0, height: 0)
             item.setDraggingFrame(NSRect(x: from.midX - image.size.width / 2, y: from.midY - image.size.height / 2, width: image.size.width, height: image.size.height),
-                                  contents: image)
+                                  contents: seen.contains(file) ? image : nil)
             return item
         }
     }

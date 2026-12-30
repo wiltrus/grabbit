@@ -305,6 +305,15 @@ check(carried() == [hundred[99]], "and taken")
 letGo(taken: false)
 pull(.all)
 check(carried() == hundred, "or all hundred at once")
+/// Makes the pictures that hang under the pointer, as macOS does when a drag begins. How many there are, and how long it took.
+func draw(_ items: [NSDraggingItem]) -> (pictures: Int, ms: Double) {
+    let began = CACurrentMediaTime()
+    let pictures = items.compactMap { $0.imageComponents?.first?.contents as? NSImage }
+    for picture in pictures { _ = picture.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: AffineTransform(scale: 2) as NSAffineTransform]) }
+    return (pictures.count, (CACurrentMediaTime() - began) * 1000)
+}
+let load = draw(Fake.drag)
+check(load.pictures == 20 && Fake.drag.count == 100, String(format: "with the pictures of those on top only: %d in %.1f ms", load.pictures, load.ms))
 letGo(taken: true)
 check(!sack.isOut, "and then it's empty")
 
