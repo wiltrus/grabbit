@@ -39,6 +39,13 @@ enum Fake {
     static var drag: [NSDraggingItem] = [], opened: [URL] = [], revealed: [URL] = []
     /// The window in use, and how often the app that was in front before got its place back.
     static var key: NSWindow?, back = 0
+    static var beeps = 0, since = Date(), spoken = false, notifier = Notes()
+    /// What went to Notification Center.
+    struct Notes {
+        var told: [String] = []
+        mutating func saved(_ message: String, files: [String], title: String?) { told.append(message) }
+        mutating func failed(_ message: String, link: String?, title: String?) { told.append(message) }
+    }
     static let quickLook: Panel! = Panel(), clipboard = NSPasteboard(name: .init("GrabbitSackCheck\(getpid())"))
     final class Panel {
         var isVisible = false
@@ -142,6 +149,27 @@ func letGo(taken: Bool) {
     Fake.buttons = 0
     sack.draggingSession(Session(), endedAt: Fake.mouse, operation: taken ? .copy : [])
     Fake.drag = []
+}
+
+/// The end of a grab, as in main.swift.
+final class Desk {
+    let queue = EngineQueue()
+    func updateCancelItem() {}
+    func showMissed() {}
+}
+/// What the menu and the icon say. seen: there's no need for a bubble under the rabbit, for those without notifications.
+var shown: (message: String, mark: MenuBarRabbit.Mark, seen: Bool)?
+func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false, seen: Bool = false) { shown = (message, mark, seen) }
+/// save.py is done after this long. What that says: a sack with so many files, a notification, a bubble.
+func done(_ answer: [String: Any]?, _ mode: String = "url", after seconds: Double = 2, cancelled: Bool = false) -> (sack: Int, told: Bool, bubble: Bool) {
+    (Fake.notifier.told, shown, Fake.since) = ([], nil, Date() - seconds)
+    let job = EngineJob()
+    if cancelled { job.cancel() }
+    Desk().finish(job, answer, mode: mode, link: "https://example.com/post")
+    return (sack.isOut ? sack.pile.count : 0, !Fake.notifier.told.isEmpty, shown?.seen == false)
+}
+func answer(_ files: [URL], _ message: String = "Saved 1 from Instagram to Grabbit", ok: Bool = true, reason: String? = nil) -> [String: Any] {
+    ["ok": ok, "message": message, "files": files.map(\.path), "reason": reason ?? NSNull(), "page": "https://example.com/post"]
 }
 
 // MARK: Checks
@@ -492,6 +520,38 @@ Fake.quickLook!.isVisible = false
 pass(0.1)
 check(Fake.back == 1, "but when Quick Look is closed, it's back to the app that was in front")
 
+// What is said, and by whom.
+fresh()
+func same(_ a: (Int, Bool, Bool), _ b: (Int, Bool, Bool)) -> Bool { a == b }
+check(same(done(answer([ten[0]])), (1, false, false)), "a plain grab is only in the sack: no notification, and no bubble in front of it")
+check(shown?.mark == .saved, "and the rabbit has its check mark")
+for (reason, message) in [("partial", "Saved 3 of 5"), ("first", "This is the first of several"), ("still", "Saved its picture instead"), ("original", "So you got the original"), (nil, "Already in Grabbit")] as [(String?, String)] {
+    fresh()
+    check(same(done(answer([ten[0]], message, reason: reason)), (1, true, true)), "\(reason ?? "already"): in the sack, and told as well")
+}
+fresh()
+check(same(done(answer([ten[0]]), after: 21), (1, true, false)), "after more than 20 seconds there's a notification too")
+fresh()
+Fake.spoken = true
+check(done(answer([ten[0]])).told, "and for someone who hears the screen")
+Fake.spoken = false
+fresh()
+check(same(done(answer([ten[0]]), "png"), (1, false, false)), "a picture from the clipboard goes the same way")
+fresh()
+check(same(done(answer([], "No luck", ok: false, reason: "login")), (0, true, true)), "one that failed is told, without a sack")
+check(same(done(nil), (0, true, true)), "and so is one that crashed")
+check(same(done(nil, cancelled: true), (0, false, true)) && shown?.mark == .note("×"), "one that was cancelled only in the menu")
+check(same(done(answer([saved.appendingPathComponent("gone.jpg")])), (0, true, true)), "one that is gone already is told")
+sack.add([ten[0]])
+check(done(answer([saved.appendingPathComponent("gone.jpg")])).told, "also while the sack is out with another one")
+fresh()
+Config.shared.sack = false
+check(same(done(answer([ten[0]])), (0, true, true)), "without the sack it's told, as before")
+Config.shared.sack = true
+sack.add([ten[0]])
+Config.shared.sack = false
+check(done(answer([ten[1]])).told, "also when it was turned off while it's out")
+Config.shared.sack = true
 // VoiceOver.
 fresh()
 sack.add(Array(ten.prefix(3)))

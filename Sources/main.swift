@@ -87,8 +87,8 @@ func showProgress() {
 }
 
 /// Shows a message in the menu and a mark on the icon.
-/// keep: it stays in the menu until it has been read, as failures do.
-func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
+/// keep: it stays in the menu until it has been read, as failures do. seen: nobody needs a bubble under the rabbit for it.
+func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false, seen: Bool = false) {
     let id = topLine.say()
     status = message
     refreshStatus()
@@ -97,7 +97,7 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false) {
     if [.saved, .failed, .note("!")].contains(mark) {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
-        Notifier.shared.unheard(message)
+        if !seen { Notifier.shared.unheard(message) }
         // Two in a row should both move.
         rabbit.show(.none)
     }
@@ -699,19 +699,20 @@ class Actions: NSObject {
         let files = answer["files"] as? [String] ?? []
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
+        let loot = files.map { URL(fileURLWithPath: $0) }
+        // The sack says that it went well, when there's nothing more to tell.
+        let plain = ok && Config.shared.sack && sack.add(loot) && reason == nil
         show([joke, message].compactMap { $0 }.joined(separator: " "),
-             !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved)
+             !ok ? .failed : ["partial", "first", "still", "original"].contains(reason) ? .note("!") : .saved, seen: plain)
         if ok {
             History.shared.record(files: files,
                                   page: page,
                                   site: answer["site"] as? String ?? (mode == "png" ? "Copied image" : nil),
                                   account: answer["account"] as? String,
                                   by: answer["credit"] as? String)
-            let loot = files.map { URL(fileURLWithPath: $0) }
-            if Config.shared.sack, !loot.isEmpty { sack.add(loot) }
-            // The sack says it. A notification is for what took so long that nobody is watching, for what isn't plain, and for
-            // someone who hears the screen instead of seeing it.
-            if loot.isEmpty || !sack.isOut || NSWorkspace.shared.isVoiceOverEnabled || joke != nil || reason != nil || Date().timeIntervalSince(job.since) > 20 {
+            // A notification is also for what took so long that nobody is watching, and for someone who hears the screen instead
+            // of seeing it.
+            if !plain || NSWorkspace.shared.isVoiceOverEnabled || Date().timeIntervalSince(job.since) > 20 {
                 Notifier.shared.saved(message, files: files, title: joke)
             }
         } else {

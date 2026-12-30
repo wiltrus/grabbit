@@ -39,10 +39,11 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
 
     // MARK: In and out
 
-    /// Something was grabbed, one file or all of a post, a page or a video.
-    func add(_ files: [URL]) {
+    /// Something was grabbed, one file or all of a post, a page or a video. False when there's nothing to show, or nowhere.
+    @discardableResult
+    func add(_ files: [URL]) -> Bool {
         let files = files.filter(Sack.exists)
-        guard !files.isEmpty, spot() != nil else { return }
+        guard !files.isEmpty, spot() != nil else { return false }
         // The same file again is only moved to the top.
         grabs = grabs.map { $0.filter { !files.contains($0) } }.filter { !$0.isEmpty } + [files]
         let now = CACurrentMediaTime(), came = !isOut
@@ -55,11 +56,12 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         refresh(added: true)
         if came { view.come() }
         panel.orderFrontRegardless()
-        guard clock == nil else { return }
+        guard clock == nil else { return true }
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
         // Also while a menu is open or something is dragged.
         RunLoop.main.add(timer, forMode: .common)
         clock = timer
+        return true
     }
 
     /// Away at once: the rabbit is being pulled down, or its menu opens.
