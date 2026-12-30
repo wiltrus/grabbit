@@ -373,6 +373,7 @@ class Actions: NSObject {
         guard !capturing else { return stillLooking(part) }
         let name = BrowserBridge.browser(bundleID)?.name ?? "the browser"
         if part == .moment, BrowserBridge.browser(bundleID)?.family == .safari {
+            Misses.note(part.rawValue, "not in Safari", app: name)
             show(Quips.say("noAnswer", "Safari only tells Grabbit which page is open. Open the video in Chrome, Firefox or another "
                 + "browser with Grabbit’s extension."), .failed)
             NSSound.beep()
