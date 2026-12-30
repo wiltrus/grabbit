@@ -174,10 +174,21 @@ def compile_bytecode(resources, python_exe):
     """The app never writes into itself, so without bytecode every run compiles Python again.
     Unchecked, because copying the app changes the dates that ordinary bytecode is checked against.
     yt-dlp's extractors are left out to save space: it loads only the one a link needs."""
-    for tree in resources.glob("python/*/lib"), [resources / "vendor"]:
+    def compile(*args):
         subprocess.run([str(python_exe), "-IB", "-m", "compileall", "-qq", "-f", "-j0",
-                        "--invalidation-mode", "unchecked-hash", "-s", str(resources),
-                        "-x", "yt_dlp/extractor/(?!lazy_extractors|common|__init__)", *map(str, tree)], check=True)
+                        "--invalidation-mode", "unchecked-hash", "-s", str(resources), *map(str, args)], check=True)
+
+    compile("-x", "yt_dlp/extractor/(?!lazy_extractors|common|__init__)", resources / "vendor")
+    # Python's own library is there as bytecode alone (-b puts it where the source was), which is 10 MB less. The one
+    # that is running may be among them, so the sources go last.
+    libraries = list(resources.glob("python/*/lib/python3.12"))
+    compile("-b", *libraries)
+    for source in [x for library in libraries for x in library.rglob("*.py")]:
+        if source.with_suffix(".pyc").is_file():
+            source.unlink()
+    for library in libraries:  # What running pip left.
+        for folder in list(library.rglob("__pycache__")):
+            shutil.rmtree(folder)
 
 
 def main():
