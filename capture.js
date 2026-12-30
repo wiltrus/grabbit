@@ -547,7 +547,7 @@ const pick = asked => {
         // own, and a file can't say which.
         function movedBy(e, style) {
             const { transform, translate, rotate, scale } = style, set = value => value && value !== "none"
-            if (![transform, translate, rotate, scale].some(set) || /Gradient$|^pattern$/.test(e.localName) || [...e.children].some(c => c.localName === "animateTransform")) return ""
+            if (![transform, translate, rotate, scale].some(set) || /Gradient$|^pattern$/.test(e.localName) || [...e.children].some(c => c.localName === "animateTransform" && c.getAttribute("additive") === "sum")) return ""
             const numbers = text => (text.match(/-?[\d.]+(?:e[-+]?\d+)?/gi) || []).map(Number)
             const times = ([a, b, c, d, e, f], [g, h, i, j, k, l]) => [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f]
             const given = numbers(set(transform) ? transform.replace(/^matrix(?:3d)?/, "") : "")

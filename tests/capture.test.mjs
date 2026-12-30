@@ -981,6 +981,10 @@ test("Any site: a part of a drawing that the style sheet turns or moves stays wh
     assert.equal(at(turned + ";transform-origin:0px 0px"), "matrix(0 1 -1 0 0 0)")
     assert.equal(at("translate:5px 6px;rotate:none;scale:2;transform-origin:0px 0px"), "matrix(2 0 0 2 5 6)")
     assert.equal(at("transform:none"), undefined)
+    // One that moves as the pointer comes, like a logo, is where it was then.
+    const moves = more => styledIn(`<svg id=x width="80" height="80"><rect data-css="transform:matrix(1, 0, 0, 1, 3, -3);transform-origin:0px 0px" width="4"><animateTransform attributeName="transform" ${more}/></rect></svg>`).svg
+    assert.match(moves(""), /<rect[^>]+transform="matrix\(1 0 0 1 3 -3\)"/)
+    assert.doesNotMatch(moves('additive="sum"'), /<rect[^>]+transform=/)
     // Sized to nothing, over one that is just like it. An empty file is no use.
     const { svg } = styledIn(`<svg id=x width="80" height="80"><rect transform="scale(2)" data-css="transform:matrix(0, 0, 0, 0, 0, 0)" width="4"/></svg>`)
     assert.match(svg, /<rect transform="scale\(2\)"/)
