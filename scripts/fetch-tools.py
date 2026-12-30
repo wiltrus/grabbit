@@ -11,6 +11,7 @@ Downloads are cached in build/cache and checked against the SHA-256 in tools.jso
   vendor/             yt-dlp, gallery-dl and their dependencies, pure Python, works on both arches
 """
 import hashlib
+import http.client
 import inspect
 import json
 import os
@@ -37,16 +38,32 @@ def fetch(url, sha256):
     path = CACHE / name
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
         print("Downloading", url, flush=True)
-        part = path.with_suffix(path.suffix + ".part")
+        part = Path(f"{path}.{os.getpid()}.part")  # Another build can be fetching the same one.
         request = urllib.request.Request(url, headers={"User-Agent": "grabbit-build"})
-        with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
-            shutil.copyfileobj(response, out)
-        part.rename(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != sha256:
-        path.unlink()
-        sys.exit(f"Checksum mismatch for {url}\n  expected {sha256}\n  got      {digest}")
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as out:
+                shutil.copyfileobj(response, out)
+            digest = hashlib.sha256(part.read_bytes()).hexdigest()
+            if digest != sha256:
+                sys.exit(f"Checksum mismatch for {url}\n  expected {sha256}\n  got      {digest}\n"
+                         "Run this again. If it says the same, what is there has changed.")
+            part.rename(path)
+        except (OSError, http.client.HTTPException) as error:
+            sys.exit(f"Couldn't download {url}\n  {error}\nIs this Mac online? If the file has moved, find the same one "
+                     f"elsewhere, and change url in scripts/tools.json. Its checksum has to stay.")
+        finally:
+            if part.exists():
+                part.unlink()
     return path
+
+
+def pip(python_exe, target, wanted, *more):
+    """Installs these packages, given as {name==version: SHA-256}, and nothing else."""
+    run = subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                          "--only-binary=:all:", "--require-hashes", "--target", str(target), *more, "-r", "/dev/stdin"],
+                         input="".join(f"{package} --hash=sha256:{digest}\n" for package, digest in wanted.items()), text=True)
+    if run.returncode:
+        sys.exit("Couldn't install " + ", ".join(wanted) + "\npip says why above. Is this Mac online?")
 
 
 def unpack(archive, tmp):
@@ -125,9 +142,7 @@ def build_ffmpeg(arch, python_exe):
         for part in [entry, *(x for name, x in entry["parts"].items() if name != "nasm" or intel)]:
             unpack(fetch(part["url"], part["sha256"]), src)
         folder = {path.name.split("-")[0]: path for path in src.iterdir()}
-        subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps",
-                        "--only-binary=:all:", "--require-hashes", "--target", str(tmp / "py"), "-r", "/dev/stdin"],
-                       input="".join(f"{x} --hash=sha256:{y}\n" for x, y in entry["build"].items()), text=True, check=True)
+        pip(python_exe, tmp / "py", entry["build"], "--no-deps")
         # ffmpeg asks this where the libraries are. They are all in one place.
         (tmp / "bin/pkg-config").write_text(f"""#!/bin/sh
 case "$*" in *--libs*) for x in "$@"; do case $x in *x264*) echo -lx264;; *dav1d*) echo -ldav1d;; *openssl*) echo -lssl -lcrypto;;
@@ -178,8 +193,9 @@ endian = 'little'
                     sys.exit(f"ffmpeg would be without the {kind} {name}")
         run("ffmpeg", [*make, "ffmpeg"])
         CACHE.mkdir(parents=True, exist_ok=True)
-        shutil.copy(folder["ffmpeg"] / "ffmpeg", str(made) + ".part")
-        Path(str(made) + ".part").rename(made)
+        part = Path(f"{made}.{os.getpid()}.part")
+        shutil.copy(folder["ffmpeg"] / "ffmpeg", part)
+        part.rename(made)
     return made
 
 
@@ -239,10 +255,7 @@ def packages(resources, python_exe):
     for name in ("gallery-dl", "yt-dlp"):
         wanted.update({name + "==" + TOOLS[name]["version"]: TOOLS[name]["sha256"], **TOOLS[name]["extras"]})
     # Pure-Python wheels only, so one copy works on both processor types.
-    subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-                    "--no-compile", "--target", str(vendor), "--only-binary=:all:", "--platform", "any",
-                    "--implementation", "py", "--python-version", "3.12", "--require-hashes", "-r", "/dev/stdin"],
-                   input="".join(f"{package} --hash=sha256:{digest}\n" for package, digest in wanted.items()), text=True, check=True)
+    pip(python_exe, vendor, wanted, "--no-compile", "--platform", "any", "--implementation", "py", "--python-version", "3.12")
     for junk in ("bin", "share"):  # Scripts, man pages and shell completions.
         shutil.rmtree(vendor / junk, ignore_errors=True)
 
