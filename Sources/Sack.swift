@@ -171,6 +171,8 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
 
     private func tick() {
         if panel.canLead, !looking { lookedEnough() }
+        // Turned off in Settings.
+        guard Config.shared.sack else { return isOut ? leave() : stop() }
         guard isOut else {
             if mustWait() { return }
             grabs = grabs.map { $0.filter(Sack.exists) }.filter { !$0.isEmpty }

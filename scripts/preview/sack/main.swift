@@ -627,6 +627,25 @@ sack.add([ten[0]])
 Config.shared.sack = false
 check(done(answer([ten[1]])).told, "also when it was turned off while it's out")
 Config.shared.sack = true
+fresh()
+sack.add([ten[0]])
+pass(0.5)
+Config.shared.sack = false
+pass(0.05)
+check(!sack.isOut && !sack.isInUse, "and it goes up as soon as it's turned off")
+wait(5) { !Fake.shown }
+check(!Fake.shown, "all the way")
+Config.shared.sack = true
+sack.add([ten[0]])
+sack.hide()
+away = true
+pass(0.5)
+Config.shared.sack = false
+pass(0.05)
+Config.shared.sack = true
+away = false
+pass(0.5)
+check(!Fake.shown && !sack.isInUse, "one that waits for the rabbit doesn't come then")
 // A page that was saved from earlier today. The history has all of it.
 fresh()
 _ = done(answer(Array(ten.prefix(6)), "Saved 6 pictures"), "page")
