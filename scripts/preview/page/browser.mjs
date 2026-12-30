@@ -284,17 +284,18 @@ async function withWindow(tab, list) {
     check(await browser.run(tab, "scrollY") === 0 && await browser.run(tab, "typeof grabbitShelf") === "undefined", "and the page is as it was")
 
     for (const [what, act, back, goesOn] of [
+        ["another tab is opened", async () => { const other = await browser.open(at("shop", "/short")); return async () => { await browser.shut(other); await browser.show(tab); await sleep(500) } }, 0, true],
         ["someone scrolls the page", () => browser.wheel(tab, -300), 1, true],
         ["the page is loaded again", () => browser.go(tab, at("shop", "/forever")), 0, false],
         ["another page is opened there", () => browser.go(tab, at("shop", "/other")), 0, false],
     ]) {
         if (!browser.wheel && what === "someone scrolls the page") continue
         await looks()
-        await act()
-        const since = Date.now()
+        const after = await act(), since = Date.now()
         now = await until(now => !now.looking, 25000)
         const took = Date.now() - since
         check(!now.looking && /^Found \d+ more$/.test(now.told) && kept(now) && (now.look === "Look for More") === goesOn && took < 4000, what + ": it ends, and nothing that was picked is lost", shows(now) + ` after ${took} ms`)
+        if (typeof after === "function") await after()
         const place = await browser.run(tab, "scrollY")
         check((place > 0) === Boolean(back), what + ": the page is where it should be", place)
         await ask("shut")

@@ -2431,10 +2431,15 @@ const pick = asked => {
             }
             for (const name of hands) removeEventListener(name, taken, heard)
             known.reached = way?.scrollTop
-            if (way && !trip.taken && !moved()) {
+            const back = async () => {
                 move(place)
                 await wait(50)
                 if (mark?.isConnected) move(way.scrollTop + mark.getBoundingClientRect().top - top)
+            }
+            if (way && !trip.taken && !moved()) {
+                await back()
+                // Chrome keeps the step it was on when the page was hidden, and takes it when the page shows again.
+                if (document.hidden) document.addEventListener("visibilitychange", () => setTimeout(() => { if (!going && !moved()) back() }, 50), { once: true })
             }
             going = null
             const end = { end: true, more: still < STILL && more(), ...(document.hidden && { hidden: true }) }
