@@ -667,6 +667,7 @@ SIZED_BY_PATH = [
     (r"(?:play-)?\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"(?:=[\w-]+(?:=[\w,-]+)?)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
+    (r"collectionapi\.metmuseum\.org", r"^(/api/collection/v1/iiif/\d+/\d+)/[\w-]+$", r"\1/source"),
     (r"uploads\d*\.wikiart\.org", r"^(/.+\.\w+)!\w+\.\w+$", r"\1"),
     (r"media\.tate\.org\.uk", r"^(/art/images/work/.+)_\d+(\.jpg)$", r"\1_10\2"),
     (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),

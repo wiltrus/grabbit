@@ -1134,6 +1134,8 @@ class MoreSites(unittest.TestCase):
             "https://cdn.freesound.org/previews/167/167563_634166-lq.ogg": "https://cdn.freesound.org/previews/167/167563_634166-hq.mp3",
             "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg":
                 "https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
+            "https://collectionapi.metmuseum.org/api/collection/v1/iiif/436535/2383011/main-image":
+                "https://collectionapi.metmuseum.org/api/collection/v1/iiif/436535/2383011/source",
             "https://uploads7.wikiart.org/images/edvard-munch/self-portrait-i-1896.jpg!Portrait.jpg":
                 "https://uploads7.wikiart.org/images/edvard-munch/self-portrait-i-1896.jpg",
             "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg": "https://media.tate.org.uk/art/images/work/N/N01/N01981_10.jpg",
