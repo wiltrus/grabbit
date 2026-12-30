@@ -65,7 +65,7 @@ test("the size of a picture: only of the very file that the browser has", async 
 })
 
 test("the size of a picture: not of a smaller copy, since save.py finds the large one", async () => {
-    const copies = ["https://live.staticflickr.com/65535/55733558629_4db4428d41_w.jpg", "https://images.finncdn.no/dynamic/default/item/1/ab-cd", "https://lh3.googleusercontent.com/Wes_062=w315",
+    const copies = ["https://live.staticflickr.com/65535/55733558629_4db4428d41_w.jpg", "https://images.finncdn.no/dynamic/default/item/1/ab-cd", "https://lh3.googleusercontent.com/Wes_062=w315", "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg",
         "/wp-content/uploads/2026/12/shoe-300x200.jpg", "/474x/ab/lamp.jpg", "/image/upload/w_400,c_fill/chair.jpg",
         "/table.jpg?w=400&q=75", "/thumb/bowl.jpg", "/files/small/cup.jpg", "/a.jpg?resize=300%2C200"]
     const whole = ["/icons/s3/badge.png", "/2026/12/h2-logo.png", "/IMG_2041.jpg", "/spoon.jpg?v=3"]

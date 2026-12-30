@@ -2299,7 +2299,7 @@ const pick = asked => {
         })
         // An address that says it's a smaller copy. save.py often finds the large one behind it (see larger() there), so how
         // large the copy is says nothing about what will be saved.
-        const COPY = /\.(?:staticflickr|googleusercontent)\.com\/|\/dynamic\/|[?&,_\/](?:w|h|s|c|q|width|height|wid|size|resize|fit|quality|imwidth)[-_=:]?\d{2,4}(?=\W|_|$)|[?&](?:resize|crop|fit)=|[-_\/=]\d{2,4}x(?:\d{2,4})?(?=\W|_)|thumb|[-_\/](?:x?small|medium)[-_.\/]/i
+        const COPY = /\/\/[^/]*\b(?:staticflickr|googleusercontent|ggpht|media-amazon|gr-assets|ebayimg|scdn|sndcdn|twimg|ytimg|artstation|dribbble|pixabay|futurecdn|bbci|guim|nyt|tate|metmuseum|clevelandart|wikiart|bstatic|sanity|midjourney)\.|\/dynamic\/|[?&,_\/](?:w|h|s|c|q|width|height|wid|size|resize|fit|quality|imwidth)[-_=:]?\d{2,4}(?=\W|_|$)|[?&](?:resize|crop|fit)=|[-_\/=]\d{2,4}x(?:\d{2,4})?(?=\W|_)|thumb|[-_\/](?:x?small|medium)[-_.\/]/i
         const sizeOf = async ({ bare, own: shown, element, size }) => {
             const img = element?.deref(), link = /\/wiki\/[^/]+:/.test(bare) ? shown : bare  // Not the page about a file.
             if (size) return size
