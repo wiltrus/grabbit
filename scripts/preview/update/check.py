@@ -196,6 +196,17 @@ def never_leaves(c):
     yield "but when they do", c.wait(updated)
 
 
+def told_late(c):
+    c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
+    yield "they are told", c.wait(lambda c: c.kept("notifiedVersion") == "1.1", 10)
+    # macOS empties the folder for temporary files of what nobody has used for three days.
+    for folder in Path(tempfile.gettempdir()).glob("*-*-*-*-*"):
+        for dmg in folder.glob("Grabbit-1.1-*.dmg"):
+            if hashlib.sha256(dmg.read_bytes()).hexdigest() == c.sum: shutil.rmtree(folder)
+    (c.place / "wanted").touch()
+    yield "and it's put in place when they click, also after macOS has thrown away the file", c.wait(updated)
+
+
 def soon_leaves(c):
     yield "it is fetched", c.wait(lambda c: any(a.endswith(".dmg") for a in c.asked))
     time.sleep(5)
@@ -357,6 +368,7 @@ CASES = [
     (dict(name="by itself"), by_itself),
     (dict(name="someone is there", files=["at-the-mac"]), waits),
     (dict(name="never leaves", age=200, files=["at-the-mac"], plan={"patience": 2}), never_leaves),
+    (dict(name="told late", age=200, files=["at-the-mac"], plan={"patience": 2}), told_late),
     (dict(name="soon leaves", files=["at-the-mac"], plan={"patience": 2}), soon_leaves),
     (dict(name="pulled back", files=["at-the-mac"]), pulled_back),
     (dict(name="pulled back while they stay", age=200, files=["at-the-mac"], plan={"patience": 4}), pulled_back_there),

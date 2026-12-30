@@ -530,8 +530,13 @@ final class Updater: NSObject {
                 if quietly && !writable { attempts.last(release.version); throw CocoaError(.fileWriteNoPermission) }
                 let permissions = [FileAttributeKey.posixPermissions: 0o700]
                 try files.createDirectory(at: temp, withIntermediateDirectories: false, attributes: permissions)
-                let dmg = try await UpdateFiles.download(release, into: temp, quietly: quietly)
+                var dmg = try await UpdateFiles.download(release, into: temp, quietly: quietly)
                 try await whenReady(release.version)
+                // macOS throws away temporary files that nobody has used for three days, and it can have waited longer.
+                if !files.fileExists(atPath: dmg.path) {
+                    try files.createDirectory(at: temp, withIntermediateDirectories: true, attributes: permissions)
+                    dmg = try await UpdateFiles.download(release, into: temp, quietly: self.quietly)
+                }
                 if !self.quietly { progress = "Installing update…" }
                 // Grabbit was quit while an earlier copy waited there. Only the last one is remembered.
                 if let left = defaults.string(forKey: "updateFolder") { _ = UpdateFiles.clear(URL(fileURLWithPath: left), now: .distantFuture) }

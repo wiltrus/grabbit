@@ -49,6 +49,7 @@ DispatchQueue.main.async {
         }
     }
     updater.start(after: 0.5, every: 1, pause: 0.3)
+    Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { if there("wanted") { $0.invalidate(); updater.fromNotification() } }
     if plan["hurry"] as? Bool == true { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { updater.performUpdate() } }
 }
 app.run()
