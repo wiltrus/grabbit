@@ -3094,6 +3094,16 @@ class SaidAboutFiles(unittest.TestCase):
             self.assertEqual(save.everyday_pictures([moving, broken]), {})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["a.webp", "b.webp"])
 
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_a_small_file_with_a_huge_picture_stays(self):
+        """One colour, 16000 × 16000 of it. macOS doesn't open it when the file is even smaller."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "a.webp")
+            path.write_bytes(b"RIFF\x1a\x4e\0\0WEBPVP8L\x0e\x4e\0\0" + bytes.fromhex("2f7ffe9f0fa84791ebd1ff02") + bytes(19970))
+            if not save.picture_sizes([path]):
+                self.skipTest("this Mac can't open it")
+            self.assertEqual(save.everyday_pictures([path]), {})
+
     def test_a_picture_without_loss_and_with_a_colour_profile(self):
         """The profile comes before what says how it was made. Lossless WebP becomes PNG, also with one."""
         part = lambda name, body: name + len(body).to_bytes(4, "little") + body + b"\0" * (len(body) % 2)

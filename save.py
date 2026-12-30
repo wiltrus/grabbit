@@ -2653,6 +2653,9 @@ def everyday_pictures(paths):
     """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
     what came without loss. An animation stays as it is."""
     paths, copies = [p for p in paths if p.suffix.lower() in WEB_PICTURES and not moves(p)], {}
+    # So does one that is huge. A small file can be made to take many gigabytes to open, and there are eight at a time.
+    sizes = picture_sizes(paths)
+    paths = [p for p in paths if math.prod(sizes.get(p, [])) < 150e6]
     clear = set()
     for start in range(0, len(paths), 50):
         text = subprocess.run(["/usr/bin/sips", "-g", "hasAlpha", *map(str, paths[start:start + 50])], capture_output=True, text=True, errors="replace").stdout
