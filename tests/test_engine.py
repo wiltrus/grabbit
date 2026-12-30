@@ -1358,6 +1358,7 @@ class SortedIntoFolders(Drives, unittest.TestCase):
         self.addCleanup(os.chflags, first, 0)
         whole = self.grab(*names, count=3)
         self.assertEqual((whole["message"], len(whole["files"])), ("Saved 3 from Instagram to Grabs/Pictures", 3))
+        self.assertEqual({save.note(f, "-p") for f in whole["files"][1:]}, {"-"})
         again = self.grab(*names, count=3)
         self.assertEqual((again["message"], again["files"]), ("Already in Grabs/Pictures", whole["files"]))
         # On a drive that was taken out, and is back.
