@@ -142,6 +142,8 @@ enum BrowserBridge {
     private static var waiting: [String: Question] = [:]
     /// The browsers whose helper has answered the last ping, and the version of the extension there.
     private static var there: [String: String] = [:]
+    /// And the helpers in each. Every profile has its own.
+    private static var helpers: [String: Set<Int>] = [:]
     private static var observing = false
     static let center = SignedCenter { accepts($1, $2, $3) }
 
@@ -199,7 +201,9 @@ enum BrowserBridge {
         guard !observing else { return }
         observing = true
         center.addObserver(forName: .init("no.wiltrus.grabbit.pong"), object: nil, queue: .main) { note in
-            if let browser = note.userInfo?["browser"] as? String { there[browser] = note.userInfo?["extension"] as? String ?? "" }
+            guard let browser = note.userInfo?["browser"] as? String else { return }
+            there[browser] = note.userInfo?["extension"] as? String ?? ""
+            if let host = note.userInfo?["host"] as? Int { helpers[browser, default: []].insert(host) }
         }
         center.addObserver(forName: .init("no.wiltrus.grabbit.result"), object: nil, queue: .main) { note in
             let info = note.userInfo ?? [:]
@@ -276,7 +280,7 @@ enum BrowserBridge {
     /// See connected().
     static func whoIsThere() {
         observe()
-        there = [:]
+        (there, helpers) = ([:], [:])
         pinged = CACurrentMediaTime()
         post("ping")
     }
@@ -392,7 +396,9 @@ enum BrowserBridge {
         observe()
         let id = UUID().uuidString
         var token: NSObjectProtocol?
-        var hidden = false
+        // How many profiles have said that they don't have the window in front. Only when all have, nobody can see it.
+        var behind = 0
+        var hidden: Bool { behind > 0 && behind >= helpers[bundleID]?.count ?? 0 }
         func finish(_ outcome: PageOutcome) {
             guard let observer = token else { return }
             token = nil
@@ -406,7 +412,7 @@ enum BrowserBridge {
             guard from.isEmpty || from == bundleID else { return }
             let error = info["error"] as? String ?? ""
             // Another profile of the same browser may still have the window in front.
-            if error == notInFront { hidden = true; return }
+            if error == notInFront { behind += 1; return }
             if error == noAccess { return finish(.noAnswer) }
             if !error.isEmpty { return finish(.unreadable) }
             let flat = info["sizes"] as? [Int] ?? [], sizes = stride(from: 0, to: flat.count - 1, by: 2).map { [flat[$0], flat[$0 + 1]] }

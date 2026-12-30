@@ -24,7 +24,7 @@
 //   extension → host → app    "no.wiltrus.grabbit.shelf" {id, host, browser, file}   an answer, as JSON in a file. See
 //                                                                        shelf() in capture.js and Sources/PageSource.swift
 //   app  → host               "no.wiltrus.grabbit.ping"                  are you there?
-//   host → app                "no.wiltrus.grabbit.pong"   {browser, extension}   the version of its code
+//   host → app                "no.wiltrus.grabbit.pong"   {browser, extension, host}   the version of its code
 //   app  → host → extension   "no.wiltrus.grabbit.reload" {version}      read yourself from disk again, if
 //                                                                        you're not this version
 //
@@ -188,7 +188,7 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.askShelf"), object: nil, q
     send(["type": "shelf", "id": info["id"] as? String ?? "", "what": info["what"] as? String ?? "", "links": info["links"] as? [String] ?? []])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.ping"), object: nil, queue: .main) { _ in
-    post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
+    post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion, "host": Int(getpid())])
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.reload"), object: nil, queue: .main) { note in
     guard let wanted = note.userInfo?["version"] as? String, !extensionVersion.isEmpty, wanted != extensionVersion else { return }
@@ -205,7 +205,7 @@ Thread.detachNewThread {
             case "hello":
                 extensionVersion = message["code"] as? String ?? ""
                 send(["type": "hello", "version": version])
-                post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion])
+                post("no.wiltrus.grabbit.pong", ["browser": browser, "extension": extensionVersion, "host": Int(getpid())])
             case "sight":
                 guard let sight = String(data: body, encoding: .utf8) else { break }
                 post("no.wiltrus.grabbit.sight", ["id": message["id"] as? String ?? "", "host": Int(getpid()), "browser": browser, "sight": sight])

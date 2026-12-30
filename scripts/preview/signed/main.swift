@@ -185,6 +185,23 @@ for mine in [false, true] {
     wait(0.4)
     check(got == "data:image/png;base64,AA", "and hands it over")
 }
+// Save All Pictures with two profiles open. The one behind says at once that it isn't in front, and the other can have a long
+// page to go through. Nothing is wrong with its window, and it gets the time it needs.
+for (what, both, right) in [("a slow page isn't called a private window when another profile is open", false, "page"), ("but it is when none of them has it in front", true, "hidden")] {
+    let chrome = "com.google.Chrome", began = Date()
+    var got = "", took = 0.0
+    let browser = [BrowserBridge.listen("ping") { _ in for one in [1, 2] { BrowserBridge.post("pong", ["browser": chrome, "extension": current, "host": one]) } },
+                   BrowserBridge.listen("askPictures") { asked in
+        let answer = { (info: [String: Any]) in BrowserBridge.post("pictures", info.merging(["id": asked["id"]!, "browser": chrome]) { $1 }) }
+        answer(["error": "not-in-front"])
+        if both { return answer(["error": "not-in-front"]) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { answer(["links": ["https://example.com/1.jpg"], "page": "https://example.com/", "focused": true]) }
+    }]
+    BrowserBridge.pictures(from: chrome) { (got, took) = ("\($0)", Date().timeIntervalSince(began)) }
+    for _ in 0..<90 where got.isEmpty { wait(0.1) }
+    check(got.hasPrefix(right) && took < (both ? 4.5 : 6), "\(what): \(got.prefix(8)) after \(took)")
+    for token in browser { BrowserBridge.center.removeObserver(token) }
+}
 let folder = SignedCenter.keyFile.deletingLastPathComponent()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
 try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
