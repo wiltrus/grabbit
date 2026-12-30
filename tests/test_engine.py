@@ -145,6 +145,12 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in({"uploader_id": None, "channel": None, "uploader": "spez"}), "spez")
         # gallery-dl: Instagram, X, Pinterest, Behance, Reddit.
         self.assertEqual(save.account_in({"username": "natgeo", "owner_id": "123"}), "natgeo")
+        # The handle, and not the display name, which each of them has under the name the other one uses for the handle.
+        tiktok = {"uploader_id": "7664638705177150477", "channel": "NASA", "uploader": "nasa", "webpage_url": "https://www.tiktok.com/@nasa/video/7720719284049022221"}
+        self.assertEqual(save.account_in(tiktok), "nasa")
+        instagram = {"uploader_id": "528817151", "channel": "nasa", "uploader": "NASA", "webpage_url": "https://www.instagram.com/p/Dg0iHhQK_Q9/"}
+        self.assertEqual(save.account_in(instagram), "nasa")
+        self.assertEqual(save.account_in({"uploader": "Kari", "webpage_url": "https://[broken"}), "Kari")
         self.assertEqual(save.account_in({"author": {"name": "jack", "nick": "Jack"}}), "jack")
         self.assertEqual(save.account_in({"pinner": {"username": "pinfan", "full_name": "Pin Fan"}}), "pinfan")
         self.assertEqual(save.account_in({"owners": [{"username": "studio", "display_name": "Studio"}]}), "studio")
@@ -2822,11 +2828,11 @@ for player in eval(sys.argv[1]):
 class ManyVideos(unittest.TestCase):
     """A streaming video only gives the page it is on, and yt-dlp takes the first video there."""
 
-    def grab(self, place):
+    def grab(self, place, name="1.mp4"):
         def run(cmd, tmp, deadline):
             self.assertIn(save.PLACE_FILE, cmd)
             (Path(tmp) / "v").mkdir()
-            (Path(tmp) / "v/1.mp4").write_bytes(b"\0video")
+            (Path(tmp) / "v" / name).write_bytes(b"\0video")
             if place:
                 (Path(tmp) / save.PLACE_FILE).write_text(place + "\n")
             return 0, deadline, ""
@@ -2843,6 +2849,12 @@ class ManyVideos(unittest.TestCase):
     def test_says_when_the_page_had_more(self):
         self.assertEqual(self.grab("1 6"), ("Saved 1 from news.example to Refs. This is the first of 6 videos on the page.", "first"))
         self.assertEqual(self.grab("1 NA"), ("Saved 1 from news.example to Refs. This is the first video on the page.", "first"))
+        # An album on Bandcamp.
+        self.assertEqual(self.grab("1 6", "1.mp3"), ("Saved 1 from news.example to Refs. This is the first of 6 sounds on the page.", "first"))
+        with tempfile.TemporaryDirectory() as tmp:
+            for place, said in (("1 6", " This is the first of 6 on the page."), ("1 NA", " This is the first one on the page.")):
+                Path(tmp, save.PLACE_FILE).write_text(place)
+                self.assertEqual(save.place_on_page(tmp, ""), said)
 
     def test_says_nothing_about_the_only_one(self):
         for place in ("NA NA", "1 1", "", "x"):
@@ -3322,6 +3334,18 @@ class SaidAboutFiles(unittest.TestCase):
             Path(tmp, "a.jpg.json").write_text(json.dumps({"content": "Earth"}))
             known = save.known_about(post, tmp, "g", [path], "NASA")[path]
         self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
+
+    def test_a_video_from_another_site_is_credited_there(self):
+        for link, credit, told in (("https://www.youtube.com/watch?v=jNQXAC9IVRw", "@jawed / YouTube", "@jawed / YouTube"),
+                                   ("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v", "@jawed / Bluesky", None)):
+            script = f"echo '{json.dumps({'uploader_id': '@jawed', 'webpage_url': link})}' > {save.ACCOUNT_FILE}; mkdir v; printf '\\0film' > v/1.mp4"
+            seen = []
+            with self.subTest(link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "v")], [])), \
+                    mock.patch.object(save, "write_in", lambda files: seen.extend(files.values())), \
+                    mock.patch.multiple(save, with_extras=lambda cmd, sub: cmd, load_config=lambda: {}, needs_conversion=lambda path: False):
+                answer = save.download(save.parse("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v"))
+            self.assertEqual((seen and seen[0]["credit"], answer["credit"], answer["account"]), (credit, told, "@jawed"))
 
     def test_the_picture_of_a_link_on_bluesky_has_the_words_of_the_post(self):
         post = {"site": {"name": "Bluesky", "key": "Bluesky"}, "source": "https://bsky.app/profile/a.com/post/1"}

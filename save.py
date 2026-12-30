@@ -1479,16 +1479,18 @@ SOUND_FORMATS = ("ba[acodec^=mp4a][audio_channels<=?2]/ba[audio_channels<=?2]/ba
                  "b[height<=?720][ext!~='^(?:mpd|m3u8)$']/b[ext!~='^(?:mpd|m3u8)$']/b/w*")
 
 
-def place_on_page(tmp):
+def place_on_page(tmp, what="video"):
     """What to say when a page had more videos than the one that was saved. A streaming video under the pointer
-    only gives the page it is on, and there yt-dlp takes the first one."""
+    only gives the page it is on, and there yt-dlp takes the first one. what: "sound" for the songs of an album, and "" when either of them can be what the page has."""
     try:
         index, count = (Path(tmp) / PLACE_FILE).read_text().split()[:2]
     except (OSError, ValueError):
         return ""
     if index == "NA" or count == "1":
         return ""
-    return f" This is the first of {count} videos on the page." if count.isdigit() else " This is the first video on the page."
+    if count.isdigit():
+        return f" This is the first of {count}{what and f' {what}s'} on the page."
+    return f" This is the first {what or 'one'} on the page."
 
 
 # Asks yt-dlp for its progress on its own lines, as a plain number ("42.1", or "NA" when unknown).
@@ -1498,7 +1500,7 @@ PROGRESS_ARGS = ["--newline", "--progress-template", "download:" + PROGRESS + " 
                  "--progress-template", "postprocess:" + WORKING + " %(progress.status)s"]
 # Who posted it, as yt-dlp knows it. Written into the temporary folder before the download starts.
 ACCOUNT_FILE = "account.json"
-ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator,title,description,upload_date,license})j", ACCOUNT_FILE]
+ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator,title,description,upload_date,license,webpage_url})j", ACCOUNT_FILE]
 
 
 def tell(kind, value=""):
@@ -1529,12 +1531,22 @@ ACCOUNT_KEYS = ("uploader_id", "channel", "uploader", "creator", "username", "au
                 "pinner", "owner", "owners", "artist")
 
 
+def site_in(meta):
+    """The site yt-dlp found the video on, when it has a file here. A post can show one from another site."""
+    with contextlib.suppress(ValueError):  # An address that can't be read.
+        if post := parse(str(meta.get("webpage_url") or "")):
+            return post["site"]
+    return None
+
+
 def account_in(meta):
     """The account in one downloader's metadata, or None. Skips numeric ids and YouTube channel ids,
     which mean nothing to people."""
     if not isinstance(meta, dict):
         return None
-    for key in ACCOUNT_KEYS:
+    # On TikTok, yt-dlp calls the display name the channel. On Instagram it's the other way around.
+    turned = (site_in(meta) or {}).get("key") == "TikTok"
+    for key in ("uploader", *ACCOUNT_KEYS) if turned else ACCOUNT_KEYS:
         value = meta.get(key)
         if isinstance(value, list):
             value = value[0] if value else None
@@ -1861,7 +1873,7 @@ FAILURES = [
      "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
     ("ratelimit", r"\b503\b|service (?:temporarily )?unavailable",
      "The site has too much to do right now. Try again in a few minutes."),
-    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable|"
+    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|could not be found|has been removed|does not exist|deleted|unavailable|"
                 r"recording is not available",
      "The post is gone or unavailable. Check that it still opens in your browser."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
@@ -2844,21 +2856,25 @@ def from_downloader(meta):
     return {name: value for name, value in found.items() if value}
 
 
+def site_name(site):
+    return re.sub(r"\s*\(.*\)$", "", site["name"])  # "X (Twitter)".
+
+
 def known_about(post, tmp, sub, files, account):
     """What is known about each file that came: {path: what write_in() takes}."""
     said = described_by(post.get("about") or {})
-    site, known = post["site"], {}
-    if account and site.get("key") != "Web":
-        site_name = re.sub(r"\s*\(.*\)$", "", site["name"])  # "X (Twitter)".
-        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site_name == "Reddit" else "@") + account
-        said.setdefault("credit", f"{handle} / {site_name}")
-    if account and sub == "v":
-        said["artist"] = account
-    lines = []
+    site, known, lines = post["site"], {}, []
     if sub == "v":
         with contextlib.suppress(OSError):
             lines = (Path(tmp) / ACCOUNT_FILE).read_text(errors="replace").splitlines()
-    elif sub == "p" and site.get("key") == "Bluesky":  # What page_main() read there is the post itself.
+        with contextlib.suppress(ValueError, IndexError, AttributeError):
+            site = site_in(json.loads(lines[0])) or site if site.get("key") != "Web" else site
+    if account and site.get("key") != "Web":
+        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site["name"] == "Reddit" else "@") + account
+        said.setdefault("credit", f"{handle} / {site_name(site)}")
+    if account and sub == "v":
+        said["artist"] = account
+    if sub == "p" and site.get("key") == "Bluesky":  # What page_main() read there is the post itself.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             record = json.loads((Path(tmp) / "p-page.html").read_text(errors="replace"))["thread"]["post"]["record"]
             lines = [json.dumps({"text": record["text"], "date": record.get("createdAt")})]
@@ -3593,6 +3609,12 @@ def threads_items(text, url):
     return []
 
 
+def threads_words(text, url):
+    code = urlsplit(url).path.split("/post/")[1].split("/")[0]
+    post = next(x for data in page_json(text, '"' + code + '"') for x in walk(data) if x.get("code") == code and "caption" in x)
+    return {"description": (post["caption"] or {}).get("text"), "upload_date": day_of(post.get("taken_at"))}
+
+
 def dribbble_media(text, url):
     """A Dribbble shot lists its uploads in window.__INITIAL_STATE__: the original file of each
     picture and video, which the shot itself shows smaller. Older shots only name one picture."""
@@ -3752,6 +3774,12 @@ def mastodon_media(text, url):
     if not found and isinstance(card, dict) and isinstance(card.get("image"), str):
         found.append([card["image"]])
     return found
+
+
+def mastodon_words(text, url):
+    post = json.loads(text)
+    said = re.sub(r"<[^<>]+>", "", re.sub(r"<br[^<>]*>|</p>", "\n", post["content"]))
+    return {"description": html.unescape(said), "upload_date": post.get("created_at")}
 
 
 BLUESKY_POST = re.compile(r"/profile/([^/]+)/post/(\w+)/?")
@@ -3938,7 +3966,7 @@ PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False),
          "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
          "bluesky": (bluesky_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
 # What some pages say about the post, in the words of yt-dlp.
-PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words}
+PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words}
 WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
@@ -4025,7 +4053,7 @@ def page_main(args):
     # For download(), to see whether all of them came.
     (folder.parent / "expected").write_text(str(len(items)))
     if reader in PAGE_WORDS:
-        with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError):  # The files are what counts.
+        with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError, StopIteration):  # The files are what counts.
             (folder.parent / WORDS_FILE).write_text(json.dumps(PAGE_WORDS[reader](text, url)))
     wanted = range(1, len(items) + 1)
     if one:
@@ -4835,7 +4863,9 @@ def download(post):
                         for p, came in every.items():
                             if came and came != COMPLETE:
                                 note(p, "-w", f"{this_folder()} {came}", name=REST)
-                    credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
+                    # The app makes one of the account and the site, and doesn't know it when the video is from another one.
+                    credit = next((x["credit"] for x in known.values() if x.get("credit") and (
+                        post["site"].get("key") == "Web" or not x["credit"].endswith(" / " + site_name(post["site"])))), None)
                     if not partial and not picked and any(notes.values()):
                         for p in [*existing, *saved]:
                             note(p, "-w", COMPLETE)
@@ -4858,7 +4888,7 @@ def download(post):
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = (". There wasn't room on the disk to convert it, so you got the original. Free up some space, and grab it again."
                         if any(left.values()) else ". A file couldn't be converted, so you got the original." if left else "")
-                first = place_on_page(tmp) if sub == "v" else ""
+                first = place_on_page(tmp, "" if only_sound else "sound" if kind_of(saved[0]) == "sounds" else "video") if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
                 count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"

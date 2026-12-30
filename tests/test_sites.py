@@ -116,6 +116,7 @@ class Sites(unittest.TestCase):
             "curl: (22) The requested URL returned error: 451": "geo",
             "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
             "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
+            "[pinterest][error] NotFoundError: Requested pin could not be found\nERROR: Unsupported URL: https://www.pinterest.com/": "missing",
             "something else": "failed",
         }
         for text, reason in cases.items():
@@ -1588,6 +1589,17 @@ class PageReaders(unittest.TestCase):
                     mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
+
+    def test_the_words_of_a_post_on_mastodon_and_threads(self):
+        toot = json.dumps({"created_at": "2026-12-23T16:28:43.373Z", "content": '<p>Long cat &amp; dog<br/>is long</p><p><a href="https://a.example/x">#<span>Caturday</span></a></p>'})
+        self.assertEqual(save.from_downloader(save.mastodon_words(toot, "https://mastodon.social/@a/117836567239385294")),
+                         {"caption": "Long cat & dog is long #Caturday", "date": "2026-12-23"})
+        page = ('<script type="application/json">{"a":[{"code":"ABC","quoted":1},{"code":"ABC","taken_at":1765497600,"caption":{"text":"Look up"}}]}</script>'
+                '<script type="application/json">{"code":"NONE","taken_at":1765497600,"caption":null}</script>')
+        self.assertEqual(save.from_downloader(save.threads_words(page, "https://www.threads.com/@nasa/post/ABC")), {"caption": "Look up", "date": "2025-12-12"})
+        self.assertEqual(save.from_downloader(save.threads_words(page, "https://www.threads.com/@nasa/post/NONE")), {"date": "2025-12-12"})
+        for reader in ("threads", "mastodon"):
+            self.assertIn(reader, save.PAGE_WORDS)
 
     def test_mastodon_hears_who_asks(self):
         """infosec.exchange and chaos.social turn away a program that says it is Chrome. The other sites want a browser."""
