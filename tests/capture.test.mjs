@@ -964,8 +964,9 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
 
 // The same, in a browser that knows more of CSS than jsdom does: data-css has what the style sheet gives an element, and
 // files what the page may read.
-function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about") {
+function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about", prepare = () => {}) {
     const dom = new JSDOM(html, { url }), { window } = dom, { document } = window, own = window.getComputedStyle.bind(window), asked = []
+    prepare(window)
     window.getComputedStyle = (e, part) => {
         const css = Object.fromEntries((e.getAttribute?.("data-css" + (part || "").replace("::", "-")) || "").split(/;(?=[\w-]+:|$)/).filter(Boolean).map(one => [one.slice(0, one.indexOf(":")).trim(), one.slice(one.indexOf(":") + 1).trim()]))
         const camel = name => name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), known = Object.fromEntries(Object.entries(css).map(([k, v]) => [camel(k), v])), real = own(e)
@@ -1039,6 +1040,84 @@ test("Any site: an icon from a file of its own on the same site", () => {
     assert.equal(styledIn(html, "#x", { [icons]: "<!doctype html><title>404</title>" }).link, "")
 })
 
+test("Any site: an icon file has nothing fetched when it's looked at", () => {
+    const away = "https://track.example.net/", file = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml"><style>@import url(${away}1); @\\69mport "${away}2"; @font-face{font-family:a;src:url(${away}3)} .k{fill:rgb(1, 2, 3);mask:u\\72l(${away}4)} .m{fill:url("#g")}</style>
+        <symbol id="x"><style>@import "${away}5";</style><path class="k" fill="url(${away}6)" style="cursor:image-set('${away}7' 1x)" d="M2 2h9"/><image href="${away}8.png" width="3"/><image href="//track.example.net/9.png" width="3"/><foreignObject><h:img src="${away}10"/><h:link rel="stylesheet" href="${away}11"/></foreignObject><use href="#g"/></symbol><path id="g"/></svg>`
+    const { svg, imported } = styledIn(`<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg>`, "#x", { "https://example.com/icons.svg": file })
+    assert.ok(imported.length > 2)
+    assert.doesNotMatch(imported.join().replace(/\bnot\([^)]*\)|@not-[^;}]*/g, ""), /track/)
+    assert.ok(imported.some(text => text.includes('fill:url("#g")') || text.includes("fill:url(&quot;#g&quot;)")), "what is in the file itself stays")
+    assert.ok(imported.some(text => text.includes('href="#g"')))
+    // The picture in it still goes along. grabbitWhole() gets that, and knows where it may.
+    assert.match(svg, /<image[^>]+href="https:\/\/track.example.net\/8.png"/)
+})
+
+test("Any site: a drawing where every part has a name in front", () => {
+    const { document, window } = new JSDOM("<body></body>", { url: "https://example.com/about" }).window, SVG = "http://www.w3.org/2000/svg"
+    const add = (to, name, all) => { const e = document.createElementNS(SVG, name); for (const [key, value] of Object.entries(all)) e.setAttribute(key, value); return to.appendChild(e) }
+    const root = add(document.body, "s:svg", { width: 80, height: 60, viewBox: "0 0 8 6" }), group = add(root, "s:g", { fill: "red" })
+    add(group, "s:path", { d: "M0 0h9", id: "a" })
+    add(root, "s:use", { href: "#a" })
+    const svg = decodeURIComponent(resolve(sites, document.defaultView.location, document, root))
+    assert.match(svg, /^data:image\/svg\+xml;charset=utf-8,<svg xmlns="http:\/\/www.w3.org\/2000\/svg"[^>]*><g[^>]*><path [^>]*d="M0 0h9"[^>]*\/><\/g><use [^>]*\/><\/svg>#/)
+    assert.doesNotMatch(svg, /[<\/ ]s:|xmlns:s/)
+})
+
+const inside = () => new Function(script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitWhole }")()
+const FONT = "data:font/woff2;base64," + btoa("wOF2 and so on")
+
+test("Any site: the page's own fonts for the words in a drawing are told, and nothing of it when there are none", () => {
+    const face = (family, src, weight = "") => ({ type: 5, style: { getPropertyValue: name => ({ "font-family": family, src, "font-weight": weight })[name] || "" } }), away = "https://cdn.example.net/a.css"
+    const styleSheets = [{ href: null, cssRules: [{ type: 1, cssRules: [] }, face('"Own"', `url(own.woff2) format("woff2")`), { type: 4, cssRules: [face("own", "url(bold.woff2)", "700")] }, face("Other", "url(other.woff2)")] },
+        { href: "https://example.com/css/b.css", cssRules: [{ type: 3, styleSheet: { href: away, get cssRules() { throw new Error("SecurityError") } } }] }]
+    const find = (body, fonts = [["Own", "loaded"]]) => {
+        const { window } = new JSDOM(body, { url: "https://example.com/about" }), { document } = window
+        Object.defineProperty(document, "styleSheets", { value: styleSheets })
+        document.fonts = fonts.map(([family, status]) => ({ family, status }))
+        const said = /&grabbit-fonts=([^&]*)/.exec(resolve(sites, window.location, document, document.querySelector("#x")))?.[1]
+        return said && JSON.parse(decodeURIComponent(said))
+    }
+    const words = `<svg id=x width="80" height="80"><text style="font-family:Missing, 'Own', serif;font-weight:bold">Ha <tspan>re</tspan></text></svg>`
+    const { words: said, faces, sheets } = find(words)
+    assert.deepEqual(said.map(([families, , , text]) => [families, text]), [[["own"], "Ha"], [["own"], "re"]])
+    assert.deepEqual(faces.map(([family, weight, , , src, base]) => [family, weight, src, base]), [["own", "", `url(own.woff2) format("woff2")`, "https://example.com/about"], ["own", "700", "url(bold.woff2)", "https://example.com/about"]])
+    assert.deepEqual(sheets, [away])
+    for (const [body, fonts] of [[words, []], [words, [["Own", "error"]]], [words, [["Other", "loaded"]]], [`<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`], [`<svg id=x width="80" height="80"><title>Own</title><path style="font-family:Own" d="M0 0h9"/></svg>`]]) assert.equal(find(body, fonts), undefined)
+})
+
+test("Any site: only the fonts with the right letters, weight and slant go into a drawing", async () => {
+    const { grabbitWhole } = inside(), base = "https://example.com/css/a.css"
+    const put = async (words, faces, sheets = [], files = {}) => {
+        const asked = [], said = JSON.stringify({ words, faces: faces.map(([family, weight, slant, range, src]) => [family, weight ?? "", slant ?? "", range ?? "", src ?? `url(${weight || slant || range || "a"}.woff2)`, base]), sheets })
+        const link = await grabbitWhole("data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="x" a="1 &gt; 0"><text>A</text></svg>`) + "#grabbit-from=x&grabbit-fonts=" + encodeURIComponent(said) + "&grabbit-b=1", async (src, kind) => { asked.push(kind + " " + src.replace("https://example.com/css/", "")); return files[src] ?? FONT })
+        assert.ok(link.endsWith("#grabbit-from=x&grabbit-b=1"), link)
+        return { asked, svg: decodeURIComponent(link.split("#")[0].split(",").slice(1).join(",")) }
+    }
+    const word = (weight = "400", slant = "normal", text = "Hare", families = ["own"]) => [[families, weight, slant, text]]
+    const one = await put(word(), [["own"]])
+    assert.match(one.svg, /^<svg xmlns="x" a="1 &gt; 0"><style>@font-face\{font-family:"own";font-weight:normal;font-style:normal;src:url\(data:font\/woff2;base64,[\w+/=]+\)\}<\/style><text>/)
+    const three = [["own", "300"], ["own", "400"], ["own", "700"], ["own", "400", "italic", "", "url(slant.woff2)"]], asked = async (...all) => (await put(...all)).asked.join()
+    for (const [weight, right] of [["100", "300"], ["400", "400"], ["500", "400"], ["600", "700"], ["900", "700"]]) assert.equal(await asked(word(weight), three), `font ${right}.woff2`, weight)
+    assert.equal(await asked(word("400", "italic"), three), "font slant.woff2")
+    assert.equal(await asked(word("550"), [["own", "100 900"], ["own", "700"]]), "font 100 900.woff2".replace(" 900", "%20900"))
+    // A font can be in many files, each with some of the letters.
+    const parts = [["own", "", "", "U+0-7F", "url(latin.woff2)"], ["own", "", "", "U+4??, U+500-52F", "url(cyrillic.woff2)"], ["own", "", "", "U+4E00-9FFF", "url(chinese.woff2)"]]
+    assert.equal(await asked(word("400", "normal", "Hareж"), parts), "font latin.woff2,font cyrillic.woff2")
+    assert.equal(await asked(word("400", "normal", "漢", ["own", "next"]), [...parts.slice(0, 2), ["next"], ["last"]]), "font a.woff2")
+    // The style sheet of another site, and one that it brings in. Only what is for old browsers is left out.
+    const sheet = "https://cdn.example.net/c/a.css", css = text => "data:text/css;base64," + btoa(text)
+    const away = await put(word("700"), [], [sheet], { [sheet]: css(`/* @font-face{ */@import url("b.css");@font-face{font-family:Own;src:url(x.eot);src:url(x.eot?#iefix) format("embedded-opentype"),url('../f/x.woff') format("woff")}`),
+        "https://cdn.example.net/c/b.css": css(`@font-face{font-family:'Own';font-weight:700;src:local("Own"),url(data:font/woff2;base64,${btoa("wOF2 here")})}`) })
+    assert.deepEqual(away.asked, ["css " + sheet, "css https://cdn.example.net/c/b.css"])
+    assert.match(away.svg, new RegExp(`font-weight:700;[^}]*base64,${btoa("wOF2 here")}`))
+    // Nothing from the local network, nothing that isn't a font, and nothing that could be more than that.
+    assert.deepEqual((await put(word(), [["own", "", "", "", "url(https://192.168.1.1/a.woff2)"]], ["https://router.local/a.css"])).asked, [])
+    for (const file of ["", "data:font/woff2;base64," + btoa("<html>"), FONT + `)}</style><script>go()</script>`]) assert.doesNotMatch((await put(word(), [["own"]], [], { "https://example.com/css/a.woff2": file })).svg, /style|script/)
+    const odd = (await put([[[`a"}</style><script>`], "400", "normal", "A"]], [[`a"}</style><script>`, "1;}", "x{", "U+0-FF;}<"]])).svg
+    assert.doesNotMatch(odd, /<script|1;\}|x\{|;\}</)
+    assert.equal(odd.match(/<\/style>/g).length, 1)
+})
+
 test("Any site: a file that never comes doesn't hold up the page, or the answer for long", async () => {
     const window = new JSDOM(`<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><image href="/a.png" width="9"/><circle r="4"/></svg>`, { url: "https://example.com/about" }).window
     const find = async (selector, answer) => {
@@ -1104,6 +1183,14 @@ test("Any site: an icon that is cut out of a colour (mask)", () => {
     const sign = (inside, size) => styledIn(`<a id=x data-box="0 0 ${size}" data-css-after="content:'';width:24px;height:24px;${css(link)}">${inside}</a>`, "#x", { [link]: icon }).link
     for (const inside of ["Read more", `<img alt="">`]) assert.equal(sign(inside, "300 30"), "", inside)
     assert.match(sign("<span>Home</span>", "30 30"), /^data:image\/svg/)  // Words that only a screen reader sees.
+    // A picture for the hole, from any site: the page is let to read it, or it wouldn't show.
+    const png = "https://cdn.example.net/a.png", canvas = {}
+    const { link: painted, asked } = styledIn(box(css(png)), "#x", { [png]: { width: 64, height: 32 } }, undefined, window => {
+        const paper = { clearRect() {}, fillRect: (...all) => { canvas.filled = [paper.fillStyle, ...all] }, drawImage: () => { canvas.how = paper.globalCompositeOperation }, getImageData: () => ({ data: { buffer: Uint32Array.from([1, 2]).buffer } }) }
+        window.HTMLCanvasElement.prototype.getContext = () => paper
+        window.HTMLCanvasElement.prototype.toDataURL = function () { return "data:image/png;base64," + this.width + "x" + this.height }
+    })
+    assert.deepEqual([painted.split("#")[0], asked, canvas.filled, canvas.how], ["data:image/png;base64,64x32", [png], ["rgb(192, 32, 128)", 0, 0, 64, 32], "destination-in"])
     // The page may not read it. Then it's the file, in its own colour.
     assert.equal(styledIn(box(css(link))).link.split("#")[0], link)
     assert.equal(styledIn(box(css("https://cdn.example.net/a.png"))).link.split("#")[0], "https://cdn.example.net/a.png")
