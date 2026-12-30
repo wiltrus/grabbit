@@ -635,6 +635,11 @@ class Generic(unittest.TestCase):
         post = save.generic("https://play.example/#/film/1#grabbit-from=https%3A%2F%2Fplay.example%2F&grabbit-locked")
         self.assertEqual(post["methods"], ["video"])
         self.assertEqual(save.for_browser(post, "https://play.example/#/film/1#grabbit-from=https%3A%2F%2Fplay.example%2F&grabbit-locked"), [])
+        # A picture opened on its own is its own page, and can be behind a login as well.
+        for link in ("https://a.example/logo.svg", "https://a.example/logo"):
+            url = link + "#grabbit-from=" + quote(link, safe="") + "&grabbit-picture"
+            self.assertEqual(save.for_browser(save.generic(url), url)[-1:], [link])
+            self.assertEqual(save.for_browser(save.generic(link + ".mp4"), link + ".mp4"), [])
 
     def test_a_page_with_many_videos(self):
         pages = {"https://www.youtube.com": ("", "/", "/@NASA", "/@NASA/videos", "/channel/UC1", "/playlist?list=PL1", "/results?search_query=x"),

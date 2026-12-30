@@ -928,12 +928,13 @@ test("Any site: a drawing in the page becomes a file, with what it borrows and w
 })
 
 test("Any site: a drawing opened on its own is the file, and not one the size of the window", () => {
-    const page = "https://example.com/tiger.svg?v=2"
-    const { window } = new JSDOM(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><path id="x" d="M0 0h9v9z"/></svg>`, { url: page, contentType: "image/svg+xml" })
-    window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 900, right: 900, bottom: 900 })
-    const path = window.document.querySelector("#x")
-    window.document.elementsFromPoint = () => [path, window.document.documentElement]
-    assert.equal(resolve(sites, window.location, window.document, path), page + "#grabbit-from=" + encodeURIComponent(page))
+    for (const page of ["https://example.com/tiger.svg?v=2", "https://example.com/tiger"]) {
+        const { window } = new JSDOM(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><path id="x" d="M0 0h9v9z"/></svg>`, { url: page, contentType: "image/svg+xml" })
+        window.Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 900, right: 900, bottom: 900 })
+        const path = window.document.querySelector("#x")
+        window.document.elementsFromPoint = () => [path, window.document.documentElement]
+        assert.equal(resolve(sites, window.location, window.document, path), page + "#grabbit-from=" + encodeURIComponent(page) + (page.includes(".svg") ? "" : "&grabbit-picture"))
+    }
 })
 
 test("Any site: what a drawing borrows brings the colours of the page's style sheet", () => {

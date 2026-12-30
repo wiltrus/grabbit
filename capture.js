@@ -593,7 +593,7 @@ const pick = asked => {
             if (!root || !view || tooSmall(root, DRAWING)) return ""
             // Opened on its own it is the file already, and what is written here would have the size of the window.
             const file = root === root.ownerDocument.documentElement && withPage(root.ownerDocument.URL)
-            if (file) return file
+            if (file) return asPicture(file)
             const files = []
             try { return drawn(root, view, files) } catch (e) {
                 if (!e.unread || !task?.live) throw e

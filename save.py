@@ -5139,7 +5139,10 @@ def named_post(page):
 def for_browser(post, url):
     """The links of a picture or file under the pointer, best first, for the browser to try when a site turned
     Grabbit away: it may be behind a login. Nothing for a page, or a player in one."""
-    if post["site"].get("key") != "Web" or not post.get("referer") or post["streams"] or post["media"] == post["referer"]:
+    if post["site"].get("key") != "Web" or not post.get("referer") or post["streams"]:
+        return []
+    # A picture can be opened on its own, and is its own page then.
+    if post["media"] == post["referer"] and post["kind"] != "image":
         return []
     if re.search(r"&grabbit-(?:frame|length|locked)", url):
         return []
