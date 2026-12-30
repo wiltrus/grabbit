@@ -2344,6 +2344,10 @@ ENCODERS = (["h264_videotoolbox", "-q:v", "78", "-g", "250"], ["libx264", "-crf"
 SMALL_FILM = 500_000
 
 
+# A WebM can say that its VP8 has the colours of HD. ffmpeg listens to what is inside the VP8, and that only knows television.
+VP8_IN_HD = re.compile(r"Video: vp8\b.*[ (]bt709,")
+
+
 def compatible_copy(path, target):
     """A film as QuickTime and Premiere want it: H.264 in 8-bit 4:2:0, with AAC."""
     told = probe(path)
@@ -2356,6 +2360,7 @@ def compatible_copy(path, target):
         audio_args = ["-c:a", "copy", "-strict", "unofficial"]  # Or it no longer says that it is Dolby Vision.
         for i, codec in enumerate(audio):
             audio_args += [] if codec in ("aac", "alac", "ac3", "eac3") else [f"-c:a:{i}", "aac", f"-b:a:{i}", "320k"]
+    unheard = VP8_IN_HD.search(told)
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
@@ -2379,7 +2384,7 @@ def compatible_copy(path, target):
         run = subprocess.run([
             "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *reader, "-i", str(path),
             "-map", "0:v:0", "-map", "0:a?", "-c:v", *encoder, "-pix_fmt", "yuv420p",
-            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
+            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0" + ",setparams=colorspace=bt709" * bool(unheard),  # H.264 has no odd sizes.
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)
         ], check=last, stderr=None if last else subprocess.DEVNULL)
         if run.returncode == 0:
@@ -5620,7 +5625,7 @@ def as_a_browser(told):
         small = width <= 640 and height <= 480 and "unknown/bt709/" not in line
     else:
         small = height < 720 and not re.search(r"Video: (?:vp9|av1)\b", line)
-    unheard = re.search(r"Video: vp8\b.*[ (]bt709,", line)  # ffmpeg listens to what is inside a VP8, and that only knows television.
+    unheard = VP8_IN_HD.search(line)
     return ",".join(["setparams=colorspace=bt709"] * (not marked and not small or bool(unheard))
                     + ["setparams=color_trc=iec61966-2-1"] * (not re.search(r"smpte2084|arib-std-b67", line))
                     + ["scale=iw*max(1\\,sar):ih/min(1\\,sar)", "setsar=1"])

@@ -2917,6 +2917,15 @@ for player in eval(sys.argv[1]):
             self.assertEqual({save.mime_type(q) for q in made.values()}, {"image/jpeg"})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), sorted(["source.png", *(p.name for p in [*pictures, *made.values()])]))
 
+    def test_a_vp8_in_the_colours_of_hd_keeps_them(self):
+        """What is inside a VP8 always says old television, and then the reds and greens of the MP4 were off."""
+        for colours, told in (("bt709", True), ("bt470bg/unknown/unknown", False)):
+            said = f"Stream #0:0: Video: vp8, yuv420p(tv, {colours}, progressive), 640x360, SAR 1:1 DAR 16:9, 25 fps"
+            with self.subTest(colours), mock.patch.object(save, "probe", return_value=said), \
+                    mock.patch.object(save.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                save.compatible_copy("a.webm", "b.mp4")
+                self.assertEqual("setparams=colorspace=bt709" in " ".join(run.call_args.args[0]), told)
+
     def test_an_old_film_without_a_picture_is_a_sound(self):
         """WMA comes in the same box as WMV, and was kept as a film that nothing opens."""
         for told, becomes in (("Stream #0:0: Audio: wmav2 (a[1][0][0] / 0x0161), 48000 Hz, stereo, fltp, 128 kb/s", ".m4a"),
