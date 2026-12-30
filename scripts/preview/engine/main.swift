@@ -3,6 +3,7 @@
 // save.py that prints like the real one, so nothing is downloaded.
 import Carbon
 import Foundation
+import IOKit.pwr_mgt
 
 let python = CommandLine.arguments[1], script = CommandLine.arguments[2]
 let queue = DispatchQueue(label: "check")
@@ -93,6 +94,44 @@ queue.sync {}
 completed.cancel()
 wait(5) { delivered }
 check(delivered && !completed.isCancelled, "a late Cancel keeps a successful result")
+
+/// What this program asks macOS not to do meanwhile.
+func awake() -> [String] {
+    var all: Unmanaged<CFDictionary>?
+    guard IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess else { return ["?"] }
+    let mine = (all?.takeRetainedValue() as? [NSNumber: [[String: Any]]])?[NSNumber(value: getpid())] ?? []
+    return mine.compactMap { $0[kIOPMAssertionTypeKey] as? String }
+}
+let sleep = [kIOPMAssertPreventUserIdleSystemSleep as String]  // And not the screen.
+
+// The Mac stays awake while something is on its way, however it ends.
+let long = EngineQueue()
+check(awake().isEmpty, "nothing keeps the Mac awake when nothing is downloaded: \(awake())")
+let four = (0..<4).map { _ in EngineJob() }
+for job in four { long.add(job) {} }
+wait(2) { awake() == sleep }
+check(awake() == sleep, "a download keeps the Mac awake, and not the screen: \(awake())")
+for job in four.dropLast() { long.finished(job) }
+check(awake() == sleep, "also the last one of them: \(awake())")
+long.finished(four[3])
+wait(2) { awake().isEmpty }
+check(awake().isEmpty, "when they are done, it may sleep: \(awake())")
+var ended = 0
+for how in ["progress", "slow", "crash"] {  // It went well, it was cancelled, and there was no answer.
+    let job = EngineJob()
+    long.add(job) {
+        runScript(python: how == "crash" ? "/usr/bin/false" : python, script: script, how, input: Data(), timeout: 30, on: queue, job: job) { _ in
+            DispatchQueue.main.async { long.finished(job); ended += 1 }
+        }
+    }
+}
+wait(2) { awake() == sleep }
+let during = awake()
+wait(10) { ended == 2 }
+let left = awake()
+long.cancel()
+wait(10) { ended == 3 && awake().isEmpty }
+check(during == sleep && left == sleep && ended == 3 && awake().isEmpty, "also after a failure and Cancel: \(during) \(left) \(ended) \(awake())")
 
 // 4. Three at once. The rest wait, and one that is done lets the next in.
 let line = EngineQueue()

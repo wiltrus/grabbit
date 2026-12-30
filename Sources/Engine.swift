@@ -58,6 +58,8 @@ final class EngineQueue {
     private(set) var waiting: [(job: EngineJob, start: () -> Void)] = []
     /// What went wrong while other downloads went on, so it isn't lost behind their progress.
     var failures: [String] = []
+    /// Held while something is on its way, so the Mac doesn't fall asleep in the middle of it. Its screen may.
+    private var awake: NSObjectProtocol?
 
     var jobs: [EngineJob] { running + waiting.map(\.job) }
 
@@ -87,6 +89,12 @@ final class EngineQueue {
             let (job, start) = waiting.removeFirst()
             running.append(job)
             start()
+        }
+        if running.isEmpty, let done = awake {
+            ProcessInfo.processInfo.endActivity(done)
+            awake = nil
+        } else if !running.isEmpty, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Downloading")
         }
     }
 
