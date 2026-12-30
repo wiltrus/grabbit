@@ -189,7 +189,13 @@ final class History {
     }
 
     func recent(_ count: Int) -> [Grab] {
-        Array(grabs.lazy.filter { $0.urls.contains(where: Disk.has) }.prefix(count))
+        // Each is asked about once. A slow drive can answer now, and not in time a moment later.
+        var found: [Grab] = []
+        for grab in grabs where grab.urls.contains(where: Disk.has) {
+            found.append(grab)
+            if found.count == count { break }
+        }
+        return found
     }
 
     private func changed() {
