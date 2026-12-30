@@ -73,7 +73,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 
 ## The sack
 
-What you grab hangs in a sack under the rabbit for six seconds. It stays as long as you point at it.
+What you grab hangs in a sack under the rabbit for six seconds. It stays as long as you point at it, and the first one until you click **Done** in the welcome.
 
 - **Drag it out** and into another program, like Premiere, Photoshop, Finder or a chat. You drag a copy, so the file stays in your folder.
 - **Several grabs** fill the same sack. Point at it, and it opens and shows them all. Drag one picture to take that one, or the sack or its label to take everything.
