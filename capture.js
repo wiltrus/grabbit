@@ -1287,9 +1287,13 @@ const pick = asked => {
         // A background picture under a layer that isn't in it, or on a box further out: a large picture with
         // its title in several boxes on top. Never the wallpaper of the whole page, or a pattern.
         function backdrop(element, most = Infinity) {
+            if (!document.defaultView?.getComputedStyle || !element.getBoundingClientRect) return ""
+            const all = covers(element)
+            // The picture can be the smaller half of a card, with the link's own words on it.
+            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(element.getBoundingClientRect(), element, most)
+        }
+        function backdropIn(box, element, most) {
             const view = document.defaultView
-            if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
-            const all = covers(element), box = isStretched(element, all) ? all : element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
             const below = stack(...spotIn(box, element)), [x, y] = spotIn(box, element)
             const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
