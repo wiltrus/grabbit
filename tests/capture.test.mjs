@@ -7,7 +7,9 @@ import { JSDOM } from "jsdom"
 const root = new URL("..", import.meta.url).pathname
 const script = readFileSync(root + "capture.js", "utf8")
 const core = script.split("// <core>")[1].split("// </core>")[0]
-const resolve = new Function(core + "; return resolve")()
+// The files a drawing needs are read while the page goes on, see whenRead(). Here there are none.
+const inCore = new Function(core + "; return { resolve, whenRead }")
+const resolve = (...all) => { const { resolve, whenRead } = inCore(); return whenRead(() => resolve(...all), true) }
 const sites = readdirSync(root + "sites").filter(f => f.endsWith(".json"))
     .map(f => JSON.parse(readFileSync(root + "sites/" + f, "utf8")))
 
@@ -954,10 +956,6 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
 // files what the page may read.
 function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about") {
     const dom = new JSDOM(html, { url }), { window } = dom, { document } = window, own = window.getComputedStyle.bind(window), asked = []
-    window.XMLHttpRequest = class {
-        open(_, link) { this.link = link; asked.push(link) }
-        send() { if (!(this.link in files)) throw new Error("Not for the page"); this.status = 200; this.responseText = files[this.link] }
-    }
     window.getComputedStyle = (e, part) => {
         const css = Object.fromEntries((e.getAttribute?.("data-css" + (part || "").replace("::", "-")) || "").split(/;(?=[\w-]+:|$)/).filter(Boolean).map(one => [one.slice(0, one.indexOf(":")).trim(), one.slice(one.indexOf(":") + 1).trim()]))
         const camel = name => name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), known = Object.fromEntries(Object.entries(css).map(([k, v]) => [camel(k), v])), real = own(e)
@@ -968,7 +966,12 @@ function styledIn(html, selector = "#x", files = {}, url = "https://example.com/
         e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
         e.getBBox = () => ({ x: left, y: top, width, height })
     }
-    const link = resolve(sites, window.location, document, document.querySelector(selector))
+    const { resolve } = inCore()
+    let link
+    while (link === undefined) try { link = resolve(sites, window.location, document, document.querySelector(selector)) } catch (e) {
+        if (!e.unread) throw e
+        for (const one of e.unread) { asked.push(one); e.read.set(one, files[one] ?? "") }
+    }
     return { link, asked, document, svg: link.startsWith("data:image/svg+xml;charset=utf-8,") ? decodeURIComponent(link.split("#")[0].split(",")[1]) : "" }
 }
 
@@ -1021,6 +1024,29 @@ test("Any site: an icon from a file of its own on the same site", () => {
     assert.deepEqual([away.link, away.asked], ["", []])
     assert.equal(styledIn(html, "#x").link, "")
     assert.equal(styledIn(html, "#x", { [icons]: "<!doctype html><title>404</title>" }).link, "")
+})
+
+test("Any site: a file that never comes doesn't hold up the page, or the answer for long", async () => {
+    const window = new JSDOM(`<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><image href="/a.png" width="9"/><circle r="4"/></svg>`, { url: "https://example.com/about" }).window
+    const find = async (selector, answer) => {
+        const { resolve, whenRead } = inCore(), asked = []
+        window.XMLHttpRequest = class {
+            open(_, link, wait = true) { assert.ok(wait, "the page stands still"); asked.push(link) }
+            send() { if (answer) setTimeout(() => { Object.assign(this, { status: 200, response: answer }); this.onloadend() }, 5) }
+            abort() { this.status = 0; this.onloadend() }
+        }
+        const start = Date.now(), link = await whenRead(() => resolve(sites, window.location, window.document, window.document.querySelector(selector)))
+        return { asked, link: decodeURIComponent(link.split("#")[0]), late: Date.now() - start }
+    }
+    const icon = await find("#x", `<svg xmlns="http://www.w3.org/2000/svg"><symbol id="x"><path d="M2 2h9"/></symbol></svg>`)
+    assert.match(icon.link, /<path[^>]+d="M2 2h9"/)
+    assert.deepEqual(icon.asked, ["https://example.com/icons.svg"])
+    const picture = await find("#y", new window.Blob(["ABC"], { type: "image/png" }))
+    assert.match(picture.link, /<image[^>]+href="data:image\/png;base64,QUJD"/)
+    const [none, without] = [await find("#x"), await find("#y")]
+    assert.equal(none.link, "")
+    assert.match(without.link, /<image[^>]+href="https:\/\/example.com\/a.png"/)
+    for (const { late } of [none, without]) assert.ok(late < 3000, late + " ms")
 })
 
 test("Any site: words of the page inside a drawing keep how they look", () => {

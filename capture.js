@@ -42,7 +42,7 @@ if (!pull && !shelfPage) {
     if (kept) { console.log("GRABBIT-UNREADABLE"); throw kept }
 }
 const pick = asked => {
-    const { outside, at, pull, again } = asked || {}
+    const { outside, at, pull, again, now } = asked || {}
     const SITES = /*SITES*/[]
 
     // <core>
@@ -494,20 +494,13 @@ const pick = asked => {
             return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
         }
 
-        const read = new Map()
-        // A text file of the site's own. The browser nearly always has it already. "" when it can't be read.
-        function fileText(link) {
-            if (!read.has(link)) {
-                let text = ""
-                try {
-                    const request = new document.defaultView.XMLHttpRequest()
-                    request.open("GET", link, false)
-                    request.send()
-                    if (request.status === 200) text = request.responseText
-                } catch (e) { /* Another site that doesn't let the page read it. */ }
-                read.set(link, text)
-            }
-            return read.get(link)
+        // Files that are part of a drawing: the text of one, or a picture as data:. The browser nearly always has them already.
+        // "" when it can't be read, as on another site that doesn't let the page. The first time this stops all of it, and
+        // whenRead() tries again with what they are.
+        function filesOf(links, picture) {
+            const unread = links.filter(link => !read.has(link))
+            if (unread.length) throw { unread, picture, read, view: document.defaultView }
+            return links.map(link => read.get(link))
         }
         // Nothing may run when the file is opened, or when a part of another file is put in the page.
         function harmless(root) {
@@ -525,7 +518,7 @@ const pick = asked => {
         // Another file with icons in it, that a drawing takes one from. That one is put in the page for a moment, out of
         // sight, since only then the browser tells how it looks.
         function iconFile(link) {
-            const root = asSvg(fileText(link)), host = root && document.createElement("div")
+            const root = asSvg(filesOf([link])[0]), host = root && document.createElement("div")
             if (!root) return null
             host.style.setProperty("display", "none", "important")
             const inside = host.attachShadow({ mode: "open" }), base = document.createElementNS(SVG, "svg"), had = new Map()
@@ -599,7 +592,10 @@ const pick = asked => {
             while (root?.parentElement?.closest("svg")) root = root.parentElement.closest("svg")
             if (!root || !view || tooSmall(root, DRAWING)) return ""
             const files = []
-            try { return drawn(root, view, files) } finally { for (const file of files) file?.done() }
+            try { return drawn(root, view, files) } catch (e) {
+                if (!e.unread || !task?.live) throw e
+                return "data:image/svg+xml," + from  // The files are for when it's let go.
+            } finally { for (const file of files) file?.done() }
         }
         function drawn(root, view, files) {
             const INHERITED = ["fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
@@ -710,12 +706,12 @@ const pick = asked => {
             harmless(copy)
             for (const e of copy.querySelectorAll("style")) e.remove()
             // A picture in it goes along. One from another site can't be read here, see grabbitWhole().
-            for (const e of copy.querySelectorAll("image")) {
-                const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
-                if (!href || /^data:/i.test(href)) continue
-                const link = new URL(href, address)
+            const pictures = [...copy.querySelectorAll("image")].map(e => [e, e.getAttribute("href") || e.getAttributeNS(XLINK, "href")])
+                .filter(([, href]) => href && !/^data:/i.test(href)).map(([e, href]) => [e, new URL(href, address)])
+            filesOf([...new Set(pictures.filter(([, link]) => link.origin === location.origin).map(([, link]) => link.href))], true)
+            for (const [e, { href }] of pictures) {
                 e.removeAttributeNS(XLINK, "href")
-                e.setAttribute("href", (link.origin === location.origin && !task?.live && bytesOf(link.href)) || link.href)
+                e.setAttribute("href", read.get(href) || href)
             }
             if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
             const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
@@ -747,7 +743,7 @@ const pick = asked => {
                 try { text = /^[^,]*;base64,/i.test(link) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) { /* It is as it stands. */ }
             } else if (/\.svg(?:$|[?#])/i.test(link)) {
                 if (task?.live) return "data:image/svg+xml," + from
-                text = fileText(new URL(link, address).href)
+                text = filesOf([new URL(link, address).href])[0]
             }
             const svg = asSvg(text)
             if (!svg) return ""
@@ -2056,6 +2052,36 @@ const pick = asked => {
         return (heavy && (!own || own.split("#")[0] === page) ? (own || page + from) + "&grabbit-heavy=" + Math.round(heavy / 1e6) : own) + about
     }
 
+    // Waits for the files that a drawing needs, for a moment, and then finds it again. Never while the page stands still: one
+    // that doesn't come would hold up all of it. now: there is no waiting for the answer, so it does without them.
+    const read = new Map()
+    function whenRead(find, now, end = Date.now() + 1500) {
+        try { return find() } catch (e) {
+            if (!e?.unread) throw e
+            const have = (link, text) => e.read.set(link, typeof text === "string" ? text : "")
+            if (now || Date.now() >= end) {
+                for (const link of e.unread) have(link)
+                return whenRead(find, now, end)
+            }
+            return Promise.all(e.unread.map(link => new Promise(done => {
+                const request = new e.view.XMLHttpRequest(), left = setTimeout(() => request.abort(), end - Date.now())
+                request.onloadend = () => {
+                    clearTimeout(left)
+                    const file = request.status === 200 && request.response
+                    if (!file || !e.picture) return done(have(link, file))
+                    const reader = new e.view.FileReader()
+                    reader.onloadend = () => done(have(link, /^data:image\//.test(reader.result) ? reader.result : ""))
+                    reader.readAsDataURL(file)
+                }
+                try {
+                    request.open("GET", link)
+                    request.responseType = e.picture ? "blob" : "text"
+                    request.send()
+                } catch (error) { done(have(link)) }
+            }))).then(() => whenRead(find, now, end))
+        }
+    }
+
     // What is inside a web component. A page can close it to other scripts, but the browser opens it for extensions. Aside
     // and the page's own world don't have that. Firefox would open its own video player too, so only for the elements of a page.
     function shadowOf(e) {
@@ -2405,7 +2431,7 @@ const pick = asked => {
             const got = globalThis.grabbitGot = () => {
                 if (kept) return kept
                 let link = ""
-                try { link = on ? resolve(SITES, location, document, on, { at: { x, y }, one: true }) : "" } catch (e) {}
+                try { link = on ? resolve(SITES, location, document, on, { at: { x, y }, one: true }) : "" } catch (e) { if (e?.unread) throw e }
                 return kept = { link, own: playsHere(document, link) }
             }
             // On the page itself, and not on a frame in it.
@@ -2416,7 +2442,7 @@ const pick = asked => {
                 const to = now && { x: x + now.left - from.left, y: y + now.top - from.top }
                 return to && to.x >= 0 && to.y >= 0 && to.x < innerWidth && to.y < innerHeight ? to : null
             }
-            setTimeout(got)
+            setTimeout(() => whenRead(got))
         }
         function deepest(x, y) {
             let on = document.elementFromPoint(x, y)
@@ -2798,28 +2824,30 @@ const pick = asked => {
     // <pick>
     // Runs in the page, and with what that found (outside) in each of its frames. at is the place where the rabbit
     // was let go, or true for the one that follow() remembers. That has kept what was there, too.
-    const place = at === true ? globalThis.grabbitAt : at, got = at === true && globalThis.grabbitGot?.()
-    const hovered = at ? place && document.elementFromPoint(place.x, place.y) : hoveredIn(document)
-    if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, outside || { ...(place && { at: place }), one: true })
-    // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
-    // its own can be in the way, so then it is about the video that fills the frame.
-    let depth = 0
-    for (let w = window; w !== w.parent; w = w.parent) depth++
-    const page = location.href.split("#")[0]
-    const filling = outside.startsWith(page + "#") && Array.from(document.querySelectorAll("video")).find(e => {
-        const r = e.getBoundingClientRect()
-        return r.width * r.height * 2 > innerWidth * innerHeight
-    })
-    const on = hovered || filling
-    const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, { ...(place && { at: place }), one: true }) : ""
-    // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
-    // when there is no video there.
-    const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
-    const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
-    const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
-    return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
-        ...(asks && { asks }), ...(got && { got: true }) }
+    return whenRead(() => {
+        const place = at === true ? globalThis.grabbitAt : at, got = at === true && globalThis.grabbitGot?.()
+        const hovered = at ? place && document.elementFromPoint(place.x, place.y) : hoveredIn(document)
+        if (typeof outside !== "string") return got ? got.link : resolve(SITES, location, document, hovered, outside || { ...(place && { at: place }), one: true })
+        // In a frame: also how deep it is, and whether the pointer is in it. An advertisement in a frame of
+        // its own can be in the way, so then it is about the video that fills the frame.
+        let depth = 0
+        for (let w = window; w !== w.parent; w = w.parent) depth++
+        const page = location.href.split("#")[0]
+        const filling = outside.startsWith(page + "#") && Array.from(document.querySelectorAll("video")).find(e => {
+            const r = e.getBoundingClientRect()
+            return r.width * r.height * 2 > innerWidth * innerHeight
+        })
+        const on = hovered || filling
+        const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, { ...(place && { at: place }), one: true }) : ""
+        // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
+        // when there is no video there.
+        const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
+        const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+        const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
+        const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
+        return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
+            ...(asks && { asks }), ...(got && { got: true }) }
+    }, now)
     // </pick>
 }
 
@@ -2903,7 +2931,7 @@ function grabbitAlone(SITES, where, moment) {
         // With a panel beside the page there is no telling on which side it is.
         if (side < 30 && on?.localName === "iframe" && !on.matches(":hover")) at = place
     }
-    const link = grabbitPick(SITES, null, null, at)
+    const link = grabbitPick(SITES, null, null, at, true)
     return JSON.stringify({ page, link, seen: link ? "" : grabbitSeen() })
 }
 // </inside>

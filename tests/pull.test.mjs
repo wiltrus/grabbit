@@ -369,7 +369,7 @@ test("the page can begin higher up than the window says, but not where the brows
 
 test("let go on the toolbar, nothing is taken, also when the page is about one video", () => {
     const { window } = page(STORY, BOXES, "https://www.youtube.com/watch?v=jNQXAC9IVRw")
-    const pick = () => window.eval(`((SITES, outside, at) => {${part("core")}${part("pick")}})`)(sites, undefined, true)
+    const pick = () => window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)(sites, undefined, true)
     window.pull("a", sites)
     window.grabbitPlace([300, 230], [100, 200, 1000, 880], 1)
     assert.equal(pick(), "")
@@ -384,7 +384,7 @@ test("a picture in a frame is taken, unless it can be the still of a player ther
         const plainly = document.querySelectorAll.bind(document)
         document.querySelectorAll = what => plainly(what.startsWith(":hover") ? hovered ?? "#one" : what)
         // jsdom has no frames inside frames here, so the page is told that it is in one.
-        const { depth, ...rest } = window.eval(`((SITES, outside, at, window) => {${part("core")}${part("pick")}})`)([], "https://frame.example.net/embed/7#grabbit-from=x&grabbit-frame", undefined,
+        const { depth, ...rest } = window.eval(`((SITES, outside, at, window, now) => {${part("core")}${part("pick")}})`)([], "https://frame.example.net/embed/7#grabbit-from=x&grabbit-frame", undefined,
             { parent: { get parent() { return this } } })
         return plain({ depth, ...rest })
     }
@@ -412,7 +412,7 @@ test("a cookie box from another site is told about, also when the page doesn't k
     const plainly = document.querySelectorAll.bind(document)
     document.querySelectorAll = what => plainly(what.startsWith(":hover") ? "#one" : what)
     Object.defineProperty(window, "parent", { value: {}, configurable: true })
-    const inside = window.eval(`((SITES, outside, at, window) => {${part("core")}${part("pick")}})`)([], "", undefined, { parent: { get parent() { return this } } })
+    const inside = window.eval(`((SITES, outside, at, window, now) => {${part("core")}${part("pick")}})`)([], "", undefined, { parent: { get parent() { return this } } })
     assert.deepEqual(plain(inside), { depth: 1, over: true, link: "", still: "", asks: true })
     const grabbitInside = new Function(part("inside") + "; return grabbitInside")(), news = "https://news.example.com/1"
     const says = news + "#grabbit-from=" + encodeURIComponent(news) + "&grabbit-consent", film = { depth: 1, over: false, link: "https://player.example.org/film.mp4#grabbit-from=x" }
@@ -452,7 +452,7 @@ test("the page forgets it when the rabbit is back, or another one comes", async 
 
 test("what it was let go on is saved, wherever the pointer is now", () => {
     const { window, document } = page(STORY, BOXES)
-    const pick = at => window.eval(`((SITES, outside, at) => {${part("core")}${part("pick")}})`)([], undefined, at)
+    const pick = at => window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)([], undefined, at)
     const hovered = document.querySelectorAll.bind(document)
     document.querySelectorAll = what => what.startsWith(":hover") ? hovered("#two") : hovered(what)
     assert.match(pick(), /two\.jpg/)
@@ -465,7 +465,7 @@ test("what it was let go on is saved, wherever the pointer is now", () => {
 
 test("what it was let go on is saved, also when the page has moved on", async () => {
     const boxes = { ...BOXES }, { window, dom, drag } = page(STORY, boxes)
-    const pick = (at, outside) => window.eval(`((SITES, outside, at) => {${part("core")}${part("pick")}})`)([], outside, at)
+    const pick = (at, outside) => window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)([], outside, at)
     const letGo = { drop: () => drag("drop", 200, 100), place: () => window.grabbitPlace([300, 380], [100, 200, 1000, 880], 1) }
     for (const how in letGo) {
         Object.assign(boxes, BOXES)
