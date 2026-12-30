@@ -1,11 +1,18 @@
-"""The cases for scripts/check-update.sh. Each has an app, a home folder and a GitHub of its own, and they run at the same time."""
-import hashlib, http.server, json, os, plistlib, shutil, subprocess, sys, threading, time, unicodedata
+"""The cases for scripts/check-update.sh. Each has an app, a home folder and a GitHub of its own, and a few run at the same time."""
+import fcntl, hashlib, http.server, json, os, plistlib, shutil, subprocess, sys, tempfile, threading, time, unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 W = Path(sys.argv[1])
 MADE = W / "made/Grabbit"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+AT_ONCE = 8
+# macOS looks into every copy that runs, and its permission service stops at 256 open files. Then it starts again, and every
+# program that needs a permission can end up waiting for an answer. So there are only a few at a time, and only one of
+# check-start.sh and check-update.sh, also from another checkout.
+TURN = open(Path(tempfile.gettempdir()) / "grabbit-check.lock", "w")
+fcntl.flock(TURN, fcntl.LOCK_EX)
 
 
 def run(*command, **more):
@@ -351,31 +358,30 @@ CASES = [
     (dict(name="turned off", config={"autoUpdate": False}), told),
     (dict(name="out today", age=2), young),
 ]
-failed = 0
-cases, results = {}, {}
+failed, results, more = 0, {}, {}
 
 
-def go(how, what):
-    name = how["name"]
+def go(pair):
+    how, what = pair
+    name, case = how["name"], None
+    results[name] = []
     try:
-        cases[name] = case = Case(**how)
+        case = Case(**how)
         results[name] = list(what(case))
     except Exception as error:
-        results[name] = results.get(name, []) + [(repr(error), False)]
+        results[name].append((repr(error), False))
+    # One that couldn't be set up has failed, but has nothing to show or clear away.
+    if case:
+        more[name] = (case.log, case.asked, case.version, case.rests)
+        case.end()
 
 
-threads = [threading.Thread(target=go, args=pair) for pair in CASES if not sys.argv[2:] or pair[0]["name"] in sys.argv[2:]]
-for thread in threads:
-    thread.start()
-for thread in threads:
-    thread.join()
+with ThreadPoolExecutor(AT_ONCE) as pool:
+    list(pool.map(go, [pair for pair in CASES if not sys.argv[2:] or pair[0]["name"] in sys.argv[2:]]))
 for name, result in results.items():
     for text, ok in result:
         print("ok   " if ok else "FAILED", f"{name}: {text}")
         failed += not ok
-    # One that couldn't be set up has failed, but has nothing to show or clear away.
-    if case := cases.get(name):
-        if not all(ok for _, ok in result):
-            print(case.log, case.asked, case.version, case.rests)
-        case.end()
+    if name in more and not all(ok for _, ok in result):
+        print(*more[name])
 sys.exit(1 if failed else 0)

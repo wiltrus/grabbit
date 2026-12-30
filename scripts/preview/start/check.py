@@ -1,15 +1,20 @@
 """The cases for scripts/check-start.sh. Each has a copy of the real Grabbit and a home folder of its own, and is watched for ten
 seconds. Someone whose new Grabbit doesn't start has no way back, so what an old one left behind, or a disk spoiled, must never
 stop it."""
-import json, os, plistlib, shutil, signal, subprocess, sys, time
+import fcntl, json, os, plistlib, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 W, APP, WANTED = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:]
-SECONDS, AT_ONCE = 10, 18
+SECONDS, AT_ONCE = 10, 6
 QUIET, SIGNER = W / "quiet.dylib", W / "ours"
 SUPPORT, HOST = "Library/Application Support/Grabbit", "NativeMessagingHosts/no.wiltrus.grabbit.json"
 CONTENTS = "Contents/Resources/"
+# macOS looks into every copy that runs, and its permission service stops at 256 open files. Then it starts again, and every
+# program that needs a permission can end up waiting for an answer. So there are only a few at a time, and only one of
+# check-start.sh and check-update.sh, also from another checkout.
+TURN = open(Path(tempfile.gettempdir()) / "grabbit-check.lock", "w")
+fcntl.flock(TURN, fcntl.LOCK_EX)
 
 
 def run(*command, **more):
