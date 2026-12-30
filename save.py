@@ -66,7 +66,7 @@ os.environ["PATH"] = ":".join([*paths, "/usr/bin", "/bin"])
 # so they are saved as an mp4.
 OLD_FILMS = {"video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/x-ms-asf": ".wmv", "video/mpeg": ".mpg",
              "video/x-flv": ".flv", "video/3gpp": ".3gp", "application/vnd.rn-realmedia": ".rm"}
-MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg",
+MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl",
          ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
 SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
@@ -329,7 +329,7 @@ def on_tumblr(url):
 
 # ---------------------------------------------------------------- any other site
 
-GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg"}
+GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl"}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
@@ -360,6 +360,7 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "image/avif": ".avif", "video/mp4": ".mp4", "video/quicktime": ".mov",
               "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv",
               "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
+              "image/bmp": ".bmp", "image/x-ms-bmp": ".bmp", "image/vnd.microsoft.icon": ".ico", "image/x-icon": ".ico", "image/jxl": ".jxl",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
               "audio/ogg": ".ogg", **OLD_FILMS}
@@ -2290,7 +2291,7 @@ OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
 
 def other_sound(path):
     """What a sound that QuickTime or Premiere can't open becomes, or None. A film without a picture is a sound too."""
-    if path.suffix.lower() in (".webm", ".mkv"):
+    if path.suffix.lower() in (".webm", ".mkv", *OLD_FILMS.values()):
         try:
             return ".m4a" if not video_codec(path) and sound_in(path) else None
         except FileNotFoundError:
@@ -2345,6 +2346,10 @@ ENCODERS = (["h264_videotoolbox", "-q:v", "78", "-g", "250"], ["libx264", "-crf"
 SMALL_FILM = 500_000
 
 
+# A WebM can say that its VP8 has the colours of HD. ffmpeg listens to what is inside the VP8, and that only knows television.
+VP8_IN_HD = re.compile(r"Video: vp8\b.*[ (]bt709,")
+
+
 def compatible_copy(path, target):
     """A film as QuickTime and Premiere want it: H.264 in 8-bit 4:2:0, with AAC."""
     told = probe(path)
@@ -2357,6 +2362,7 @@ def compatible_copy(path, target):
         audio_args = ["-c:a", "copy", "-strict", "unofficial"]  # Or it no longer says that it is Dolby Vision.
         for i, codec in enumerate(audio):
             audio_args += [] if codec in ("aac", "alac", "ac3", "eac3") else [f"-c:a:{i}", "aac", f"-b:a:{i}", "320k"]
+    unheard = VP8_IN_HD.search(told)
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,
@@ -2380,7 +2386,7 @@ def compatible_copy(path, target):
         run = subprocess.run([
             "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *reader, "-i", str(path),
             "-map", "0:v:0", "-map", "0:a?", "-c:v", *encoder, "-pix_fmt", "yuv420p",
-            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
+            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0" + ",setparams=colorspace=bt709" * bool(unheard),  # H.264 has no odd sizes.
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)
         ], check=last, stderr=None if last else subprocess.DEVNULL)
         if run.returncode == 0:
@@ -2768,7 +2774,7 @@ def write_in(files):
 
 
 # WebP and AVIF are what sites send browsers, to save time. Many programs can't open them, Premiere among them.
-WEB_PICTURES = (".webp", ".avif")
+WEB_PICTURES = (".webp", ".avif", ".jxl")
 
 
 def see_through(path):
@@ -2795,7 +2801,7 @@ def lossless(path):
 
 
 def everyday_pictures(paths):
-    """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
+    """JPEG or PNG copies of those that are WebP, AVIF or JPEG XL: {path: the copy}. PNG for what can be seen through, and for
     what came without loss. An animation stays as it is."""
     paths, copies = [p for p in paths if p.suffix.lower() in WEB_PICTURES and not moves(p)], {}
     # So does one that is huge. A small file can be made to take many gigabytes to open, and there are eight at a time.
@@ -4912,7 +4918,7 @@ def download(post):
                 files = [p.rename(p.with_suffix(EXTENSIONS[mime_type(p)])) for p in others if mime_type(p) in OLD_FILMS
                          or p.suffix == ".unknown_video" and EXTENSIONS.get(mime_type(p)) in wanted]
             if sub == "v" and not code and not files:
-                sound = all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
+                sound = post.get("kind") != "audio" and all(mime_type(p).startswith("audio/") or p.suffix.lower() in {".m4a", ".opus"} for p in others)
                 errors.append("Unsupported URL" if not others else "Found only sound" if sound
                               else "Found another kind of file")
             if sub == "img" and files and not mime_type(files[0]).startswith("image/"):
@@ -5110,6 +5116,11 @@ def save_link(url):
     return out
 
 
+# capture.js gives how long it is when it plays something it can't find the file of. Without a list of its pieces either,
+# saying that there is no video would be wrong: someone is looking at it.
+PUT_TOGETHER = "The page puts this together itself while it plays, so there is no file to save."
+
+
 def named_post(page):
     """The post for the one video a page names, or False. LOCKED when the site says that it is."""
     link = video_named_by(page)
@@ -5201,11 +5212,14 @@ def save_post(url):
                 out, named = second, other
         if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
+        if (out["reason"] in ("unsupported", "nomedia") and not out["ok"] and not post.get("streams")
+                and re.search(r"&grabbit-length=(?!0\.00)", url.partition(FROM_PAGE)[2])):
+            out["message"] = PUT_TOGETHER
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:
             link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
-            nothing = out["reason"] in ("unsupported", "nomedia")
+            nothing = out["reason"] in ("unsupported", "nomedia") and out["message"] != PUT_TOGETHER
             only = IN_FRAME in url and nothing  # It may have been no more than a picture all along.
             if still["ok"] and still["files"] and not still["message"].startswith("Already in"):
                 still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if nothing
@@ -5554,7 +5568,8 @@ def save_handed(link):
         file = Path(folder, "file")
         file.write_bytes(data)
         if mime_type(file) not in EXTENSIONS:
-            return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
+            reason, message = explain(["Found another kind of file" if data else "Unsupported URL"], [])
+            return result(False, message, reason=reason)
         return download_alone({**post, "methods": ["handed"], "handed": str(file)})
 
 
@@ -5621,7 +5636,7 @@ def as_a_browser(told):
         small = width <= 640 and height <= 480 and "unknown/bt709/" not in line
     else:
         small = height < 720 and not re.search(r"Video: (?:vp9|av1)\b", line)
-    unheard = re.search(r"Video: vp8\b.*[ (]bt709,", line)  # ffmpeg listens to what is inside a VP8, and that only knows television.
+    unheard = VP8_IN_HD.search(line)
     return ",".join(["setparams=colorspace=bt709"] * (not marked and not small or bool(unheard))
                     + ["setparams=color_trc=iec61966-2-1"] * (not re.search(r"smpte2084|arib-std-b67", line))
                     + ["scale=iw*max(1\\,sar):ih/min(1\\,sar)", "setsar=1"])

@@ -1,6 +1,7 @@
 """File names, duplicates, progress and the result fields the app keeps in its history.
 Run with: python3 -m unittest discover -s tests"""
 import ast
+import base64
 import contextlib
 import errno
 import gzip
@@ -2223,9 +2224,14 @@ class PageAgain(unittest.TestCase):
 
         saved = {page: "Saved the video.", still: "Saved the picture."}
         self.assertEqual(grab(page, saved), ([page], True, "Saved the video.", None, None))
-        self.assertEqual(grab(page, {}), ([page, still], False, "No video here.", "unsupported", None))
+        # It plays, so there is a video, also when nobody can find its file.
+        self.assertEqual(grab(page, {}), ([page, still], False, save.PUT_TOGETHER, "unsupported", None))
         self.assertEqual(grab(page, {still: "Saved the picture."}),
-                         ([page, still], True, "Saved the picture. Found no video there, so you got the picture.", "still", None))
+                         ([page, still], True, save.PUT_TOGETHER + " Saved its picture instead.", "still", None))
+        with mock.patch.object(save, "download_alone", lambda post: save.result(False, "No video here.", reason="unsupported")), \
+                mock.patch.object(save, "named_post", return_value=None), mock.patch.object(save, "is_local", return_value=False):
+            for length, message in ((4.08, save.PUT_TOGETHER), (0, "No video here.")):
+                self.assertEqual(save.save_post(f"{page}#grabbit-from=https%3A%2F%2Fexample.com%2Ffilm&grabbit-length={length:.2f}&grabbit-more")["message"], message)
         for reason in ("drm", "live", "login", "timeout"):
             self.assertEqual(grab(page, {still: "Saved the picture."}, reason),
                              ([page, still], True, "No video here. Saved its picture instead.", "still", None))
@@ -2918,6 +2924,45 @@ for player in eval(sys.argv[1]):
             self.assertEqual({save.mime_type(q) for q in made.values()}, {"image/jpeg"})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), sorted(["source.png", *(p.name for p in [*pictures, *made.values()])]))
 
+    def test_a_vp8_in_the_colours_of_hd_keeps_them(self):
+        """What is inside a VP8 always says old television, and then the reds and greens of the MP4 were off."""
+        for colours, told in (("bt709", True), ("bt470bg/unknown/unknown", False)):
+            said = f"Stream #0:0: Video: vp8, yuv420p(tv, {colours}, progressive), 640x360, SAR 1:1 DAR 16:9, 25 fps"
+            with self.subTest(colours), mock.patch.object(save, "probe", return_value=said), \
+                    mock.patch.object(save.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                save.compatible_copy("a.webm", "b.mp4")
+                self.assertEqual("setparams=colorspace=bt709" in " ".join(run.call_args.args[0]), told)
+
+    def test_an_old_film_without_a_picture_is_a_sound(self):
+        """WMA comes in the same box as WMV, and was kept as a film that nothing opens."""
+        for told, becomes in (("Stream #0:0: Audio: wmav2 (a[1][0][0] / 0x0161), 48000 Hz, stereo, fltp, 128 kb/s", ".m4a"),
+                              ("Stream #0:0: Audio: wmav2, 48000 Hz, stereo\nStream #0:1: Video: wmv2 (WMV2 / 0x32564D57), yuv420p, 640x360", None)):
+            with self.subTest(becomes), mock.patch.object(save, "probe", return_value=told):
+                self.assertEqual(save.other_sound(Path("a.wmv")), becomes)
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_every_picture_a_browser_shows_is_one(self):
+        """Browsers show BMP and ICO too, and some of them JPEG XL. Grabbit said that there was nothing there."""
+        xl = base64.b64decode("/woIELASCAgQAFwASxLFgkWAHL0xqnCBCV0qDp901Te/5QM=")
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "source.png")
+            source.write_bytes(drawing(64, 64))
+            for kind in ("bmp", "ico"):
+                subprocess.run(["/usr/bin/sips", "-s", "format", kind, str(source), "--out", str(Path(folder, "a." + kind))], capture_output=True)
+            for kind, data in (("bmp", Path(folder, "a.bmp").read_bytes()), ("ico", Path(folder, "a.ico").read_bytes()), ("jxl", xl)):
+                with self.subTest(kind), tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), \
+                        mock.patch.object(save, "load_config", AS_IT_CAME):
+                    answer = save.save_handed(f"data:image/{kind};base64," + base64.b64encode(data).decode() + "#grabbit-from=https%3A%2F%2Fexample.com%2F")
+                    self.assertTrue(answer["ok"], answer["message"])
+                    saved = Path(answer["files"][0])
+                    self.assertEqual((saved.suffix, saved.read_bytes()), ("." + kind, data))
+                    self.assertEqual(save.kind_of(saved), "pictures")
+                    self.assertEqual(save.generic(f"https://example.com/a.{kind}")["kind"], "image")
+            # Few programs open JPEG XL, so with "Common formats" it's a JPEG or a PNG, like WebP.
+            (picture := Path(folder, "b.jxl")).write_bytes(xl)
+            if save.picture_sizes([picture]):  # From macOS 14.
+                self.assertIn(save.everyday_pictures([picture])[picture].suffix, (".jpg", ".png"))
+
     @unittest.skipUnless(Path("/usr/bin/xattr").exists(), "needs macOS")
     def test_what_is_written_about_a_file_can_be_read_again(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -2997,6 +3042,19 @@ class WhatCame(unittest.TestCase):
         # But macOS doesn't know the films of every camera.
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(self.grab(tmp, {"00001.mp4": b"\0\0\0\x20ftypXAVC\0\0\2\0" + bytes(200)})["ok"])
+
+    def test_a_sound_of_another_kind(self):
+        """Someone who points at a song knows that there is no picture. It's a kind of sound that Grabbit can't save."""
+        song = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+        for link, reason in (("https://example.com/a.mp3", "filetype"), ("https://example.com/page", "sound")):
+            with self.subTest(link), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(self.grab(tmp, {"00001.mid": song}, link=link)["reason"], reason)
+
+    def test_a_file_from_the_browser_that_is_something_else(self):
+        """A song that only the page has. "Found nothing" wasn't true, when it can be heard."""
+        for data, reason in ((b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0", "filetype"), (b"", "unsupported")):
+            with self.subTest(reason):
+                self.assertEqual(save.save_handed("data:audio/midi;base64," + base64.b64encode(data).decode())["reason"], reason)
 
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
