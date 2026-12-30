@@ -2021,7 +2021,7 @@ const pick = asked => {
         if (globalThis.grabbitLeave?.id === id) return
         globalThis.grabbitLeave?.()  // One rabbit at a time.
         const view = window, root = document.documentElement, mark = Math.random().toString(36).slice(2, 8)
-        let at = null, where = null, element = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
+        let at = null, where = null, element = null, inner = null, lookedAt = 0, thing = null, number = 0, saidAt = 0, said = "", leaving = 0
         let turns = 0, dropped = false, put = false, asked = 0, corner = null, density = 2, inFrame = null, silent = 0
         // The screen's dots to one of the page's, and how many points that is.
         const ratio = () => devicePixelRatio * (view.visualViewport?.scale || 1), scale = () => devicePixelRatio / density
@@ -2093,7 +2093,10 @@ const pick = asked => {
             for (const e of one.around) cut(e.getBoundingClientRect())
             // Something placed outside the box it belongs to isn't cut off after all.
             const box = right - left < whole[2] / 4 || bottom - top < whole[3] / 4 ? whole : [left, top, right - left, bottom - top]
-            return one.e ? uncovered(one.e, box) : box
+            if (!one.e) return box
+            // What lies over it is only looked for when it has moved: on a large page the browser takes a while to tell.
+            if (one.at !== box.join()) [one.at, one.free] = [box.join(), uncovered(one.e, box)]
+            return one.free
         }
 
         function describe(found) {
@@ -2119,8 +2122,9 @@ const pick = asked => {
 
         // last: it was let go here. Then it's what the shortcut takes, whether it was lit or not.
         function look(on, last) {
-            const now = performance.now()
-            if (on === element && !shadowOf(on) && now - lookedAt < 400 && (thing || !last)) {
+            const now = performance.now(), before = inner
+            inner = shadowOf(on) ? deepest(at.x, at.y) : on
+            if (on === element && inner === before && now - lookedAt < 400 && (thing || !last)) {
                 if (thing) thing.box = boxOf(thing)
                 return
             }
