@@ -2845,10 +2845,10 @@ const pick = asked => {
         const on = hovered || filling
         const link = !depth ? "" : got ? got.link : on ? resolve(SITES, location, document, on, { ...(place && { at: place }), one: true }) : ""
         // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
-        // when there is no video there.
+        // when there is no video there. A frame with nothing but a picture file in it is no player.
         const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
         const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
-        const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
+        const still = outside && !own && (picture ? link.split("#")[0] !== page && maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
         const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
         return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
             ...(asks && { asks }), ...(got && { got: true }) }

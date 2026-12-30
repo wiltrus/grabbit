@@ -379,8 +379,9 @@ test("let go on the toolbar, nothing is taken, also when the page is about one v
 })
 
 test("a picture in a frame is taken, unless it can be the still of a player there", () => {
-    const pick = (html, box, hovered) => {
+    const pick = (html, box, hovered, type) => {
         const { window, document } = page(`<body id=body>${html}</body>`, { body: [0, 0, 1000, 800], one: box }, "https://frame.example.net/embed/7")
+        if (type) Object.defineProperty(document, "contentType", { value: type })
         const plainly = document.querySelectorAll.bind(document)
         document.querySelectorAll = what => plainly(what.startsWith(":hover") ? hovered ?? "#one" : what)
         // jsdom has no frames inside frames here, so the page is told that it is in one.
@@ -394,6 +395,8 @@ test("a picture in a frame is taken, unless it can be the still of a player ther
     assert.deepEqual(pick(`<p style="display: block">Words</p>${picture}`, small), itself)
     assert.deepEqual(pick(picture, large), still, "it fills the frame")
     for (const sign of ["<button>Play</button>", "<script>const list = '/a.m3u8'</script>", "<video></video>", "<iframe></iframe>"]) assert.deepEqual(pick(picture + sign, small), still, sign)
+    // A file opened in the frame: that can't be the still of a player.
+    assert.equal(pick(`<img id=one src="https://frame.example.net/embed/7">`, large, "#one", "image/png").link, "https://frame.example.net/embed/7" + from + "&grabbit-picture")
     // What isn't a picture is what it is.
     assert.equal(pick(`<a id=one href="https://cdn.example.com/song.mp3">Song</a><button>Play</button>`, small).link, "https://cdn.example.com/song.mp3" + from)
 })
