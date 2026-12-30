@@ -303,7 +303,8 @@ settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()
 check(spoken("Open Page") == "Open the page with the browser’s extensions", "and when one of them does something else")
 snap(settings.window!, "settings-attention")
-check(shows("Turned off for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
+// macOS answers the same when someone said no and when they haven't answered yet.
+check(shows("Not allowed for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
 check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView),
       "Settings says when a browser has an old extension")
 settings.notificationsBlocked = { $0(false) }

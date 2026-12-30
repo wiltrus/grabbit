@@ -374,7 +374,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         notificationsBlocked { [weak self] blocked in
             guard let self else { return }
             let on = Config.shared.notifications, show = blocked && on
-            self.notifyNote.stringValue = show ? "Turned off for Grabbit in System Settings."
+            self.notifyNote.stringValue = show ? "Not allowed for Grabbit in System Settings."
                 : on && Config.shared.sack ? "If it’s in the sack: mostly when it took a while." : ""
             self.notifyNote.isHidden = self.notifyNote.stringValue.isEmpty
             self.notifyButton.isHidden = !show
