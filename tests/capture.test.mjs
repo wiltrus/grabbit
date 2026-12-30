@@ -493,7 +493,7 @@ function layered(html, boxes, styles = {}, at) {
     document.elementsFromPoint = (x, y) => [...document.querySelectorAll("*")].reverse().filter(e => holds(e, x, y) && plain(e).pointerEvents !== "none")
     view.getComputedStyle = (e, pseudo) => pseudo ? { content: "none", position: "static", backgroundImage: "none", ...styles[e.id + pseudo] } : plain(e)
     const on = (id, place) => resolve(sites, page.dom.window.location, document, document.getElementById(id), place && { at: place })
-    return { document, at: (id, place = at) => on(id, place).split("#")[0] }
+    return { document, dom: page.dom, at: (id, place = at) => on(id, place).split("#")[0] }
 }
 
 test("Any site: a picture or video that doesn't show isn't taken, also when it is on top", () => {
@@ -750,7 +750,7 @@ test("Any site: a picture that only the browser has goes along itself", () => {
     // A canvas, when something is painted on it.
     assert.equal(look("<canvas id=x width=640 height=480></canvas>")[0], "data:image/png;base64,iVBO" + from)
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { dots: [7, 7] })[0], "")
-    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "")
+    assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "" })[0], "data:image/png," + from + "&grabbit-shot")  // Locked: then it's taken as it shows.
     assert.equal(look("<canvas id=x width=640 height=480></canvas>", { paint: "data:," })[0], "")
     assert.equal(look("<canvas id=x width=48 height=48></canvas>")[0], "")
     // Google's museums show a picture in square pieces. save.py finds all of it by the page, which also names it.
@@ -1976,13 +1976,71 @@ test("Not a cookie box: an app, a side column or a shopping cart that stays wher
     assert.equal(at(`<iframe id="x" title="FastCMP" name="fast-cmp-iframe"></iframe>`), asks)
 })
 
+test("Any site: what nobody can read is taken as it shows, and a 3D view right after the page has painted it", () => {
+    const from = FROM
+    const canvas = ({ deep = false, locked = false, dots = [7, 7], size = [640, 400] } = {}) => {
+        const page = layered("<canvas id=x></canvas>", { x: [0, 0, 640, 400] }), { window } = page.dom, x = window.document.getElementById("x")
+        const flat = { clearRect() {}, drawImage() {}, getImageData() { if (locked) throw new Error("SecurityError"); return { data: { buffer: new Uint32Array(dots).buffer } } } }
+        ;[x.width, x.height] = size
+        window.HTMLCanvasElement.prototype.getContext = function (kind) { return this === x && deep ? null : flat }
+        window.HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,iVBO"
+        return resolve(sites, window.location, window.document, x)
+    }
+    const shot = "data:image/png," + from + "&grabbit-shot"
+    assert.equal(canvas({ locked: true }), shot)
+    assert.equal(canvas({ deep: true }), shot)  // Nothing left of it, and nobody waits here.
+    assert.equal(canvas({ deep: true, dots: [1, 2] }), "data:image/png;base64,iVBO" + from)
+    assert.equal(canvas(), "")  // Flat, and nothing on it.
+    assert.equal(canvas({ size: [0, 0] }), "")
+})
+
+test("Any site: a map is all of it that shows, and a photo on it is a photo", () => {
+    const shot = "data:image/png,", tile = (x, y) => `<img id=t${x}${y} src="https://tile.example/12/${2170 + x}/${1190 + y}.png">`, tiles = tile(0, 0) + tile(1, 0) + tile(0, 1) + tile(1, 1)
+    const boxes = { map: [0, 0, 500, 500], t00: [0, 0, 256, 256], t10: [256, 0, 256, 256], t01: [0, 256, 256, 256], t11: [256, 256, 256, 256] }
+    const leaflet = layered(`<div id=map class=leaflet-container>${tiles}<div id=pop><img id=photo src="/photo.jpg"></div></div>`, { ...boxes, pop: [100, 100, 220, 170], photo: [110, 110, 200, 150] })
+    assert.deepEqual(["map", "t00", "t11", "photo"].map(id => leaflet.at(id)), [shot, shot, shot, "https://example.com/photo.jpg"])
+    // One that nobody has a name for says it with its tiles. The same pictures in a list of them are just pictures.
+    const own = layered(`<div id=map style="overflow-x: hidden">${tiles}</div>`, boxes), list = layered(`<div id=map>${tiles}</div>`, boxes)
+    assert.equal(own.at("t10"), shot)
+    assert.equal(list.at("t10"), "https://tile.example/12/2171/1190.png")
+    // Four photos in a slider aren't a map.
+    const slider = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/12\/(\d+)\/(\d+)/g, "photo-$1-$2")}</div>`, boxes)
+    assert.equal(slider.at("t10"), "https://tile.example/photo-2171-1190.png")
+})
+
+test("what is taken as it shows: where in the window it is, and what lies on it is back afterwards", async () => {
+    const say = "; return { grabbitPlaced, grabbitReady, grabbitDone }", code = script.split("// <inside>")[1].split("// </inside>")[0]
+    const { grabbitPlaced } = new Function(code + say)()
+    const top = { depth: 0, inner: [1000, 800], view: [1000, 0, 0, 1], frame: [200, 100, 1, 400, 300] }
+    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0, inner: [1000, 800] }, [top]), [0.1, 0.05, 0.5, 0.4])
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, [top, null]), [0.2, 0.1, 0.4, 0.3])
+    // Pinched to twice the size, and moved.
+    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0, inner: [1000, 800] }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
+    // The frame the pointer is in is another one than the one that answered, or it doesn't answer.
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1, inner: [300, 200] }, [top]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, []), null)
+
+    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="visibility: inherit">+</button></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
+    const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
+    by("map").getBoundingClientRect = () => box(0, 0, 600, 400)
+    document.elementsFromPoint = () => [by("cookies"), by("zoom"), by("tile"), by("map"), document.body]
+    let rung = 0
+    const scope = { grabbitShot: { element: by("map"), box: () => box(-50, 0, 600, 400), flash: () => rung++ } }
+    const { grabbitReady, grabbitDone } = new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", code + say)(scope, { get parent() { return this } }, document, 500, 900, done => setTimeout(done, 1))
+    const { box: at, depth } = await grabbitReady()
+    assert.deepEqual([at, depth, rung], [[0, 0, 500, 400], 0, 0])
+    assert.deepEqual(["map", "tile", "zoom", "cookies"].map(id => by(id).style.visibility), ["", "", "hidden", "hidden"])
+    grabbitDone(); grabbitDone()
+    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["visibility: inherit;", null, 1, undefined])
+})
+
 test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {
     const film = "https://example.com/film.mp4", frame = `<iframe id=v src="https://www.youtube.com/embed/jNQXAC9IVRw"></iframe>`
     for (const player of ["<video id=v src=/film.mp4></video>", frame]) {
         const page = layered(`<main>${player}<p id=on>Title</p><p id=bar>0:12</p><p id=text>Words</p><canvas id=chart></canvas><p id=side>More</p></main>`,
             { v: [100, 0, 600, 340], on: [120, 20, 300, 40], bar: [100, 340, 600, 40], text: [100, 900, 600, 40], chart: [100, 345, 600, 60], side: [900, 100, 200, 60] })
         const link = player === frame ? "https://www.youtube.com/watch?v=jNQXAC9IVRw" : film
-        assert.deepEqual(["v", "on", "bar", "text", "chart", "side"].map(id => page.at(id)), [link, link, link, "", "", ""])
+        assert.deepEqual(["v", "on", "bar", "text", "chart", "side"].map(id => page.at(id)), [link, link, link, "", "data:image/png,", ""])  // The chart itself, as it shows: nothing can be painted here.
     }
     // One that waits for the pointer has no size yet. Then the card around it says how near it is.
     for (const [height, found] of [[300, film], [3000, ""]]) {

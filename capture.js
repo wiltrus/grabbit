@@ -329,11 +329,34 @@ const pick = asked => {
         function handOver(src) {
             // Reading one is slow, and it can be asked for several times.
             if (!handed.has(src)) {
-                const file = src.startsWith("data:") ? src : src !== CANVAS && bytesOf(src)
-                handed.set(src, file && file.length < MOST_HANDED ? file : painted(...shownBy.get(src) || []))
+                const file = src.startsWith("data:") ? src : src !== CANVAS && bytesOf(src), layers = shownBy.get(src) || []
+                handed.set(src, file && file.length < MOST_HANDED ? file : src === CANVAS ? onCanvas(layers) : painted(...layers))
             }
             const file = handed.get(src)
-            return file && file.length < MOST_HANDED ? file + from : ""
+            return file && file.length < MOST_HANDED ? file + from + (file === SHOT ? AS_SHOWN : "") : ""
+        }
+        // What nobody can read, but anyone can see: a 3D view, a picture from another site painted on a canvas, or a map made
+        // of a hundred small ones. The browser can take a picture of the page as it shows, and that part of it is it. This
+        // only says which part. See grabbitReady().
+        const SHOT = "data:image/png,", AS_SHOWN = "&grabbit-shot"
+        function asShown(e) {
+            globalThis.grabbitShot = { element: e, box: () => shownOf(e), flash: () => flash(document, e, "data:,") }
+            return SHOT
+        }
+        function onCanvas(layers) {
+            if (layers[0].tagName !== "CANVAS") return asShown(layers[0])
+            const looks = layers.map(lookOf)
+            if (looks.includes("locked")) return asShown(layers[0])
+            const deep = layers.filter((e, n) => looks[n] === "empty" && is3D(e))
+            if (!deep.length) return painted(...layers)
+            // The browser throws a 3D view away once it shows. It is there right after the page has painted it, for as long as
+            // the page paints it again and again.
+            const [file] = filesOf([CANVAS], () => deep.some(e => lookOf(e) === "empty") ? "" : painted(...layers))
+            return file || asShown(deep[0])
+        }
+        // A canvas is either flat or 3D, and one that is 3D has nothing flat to give. One that is neither yet has no size of its own.
+        function is3D(e) {
+            try { return (e.width !== 300 || e.height !== 150) && !e.getContext("2d") } catch (error) { return true }
         }
         // The file as it is. Not for a stream (a video that comes in pieces), and some pages don't let scripts read one.
         function bytesOf(src) {
@@ -360,21 +383,22 @@ const pick = asked => {
                 return "data:" + type + ";base64," + btoa(parts.join(""))
             } catch (e) { return "" }
         }
-        // One or more things on the page, painted on top of each other as they lie there, as a picture. "" when one
-        // comes from another site, which can't be read, or when there is nothing: a 3D view, for one, is only
-        // there while it is being painted.
-        function painted(...layers) {
+        // "empty" when it's all one colour, and "locked" when something on it comes from another site.
+        function lookOf(e) {
             const small = document.createElement("canvas")
             small.width = small.height = 32
-            const seen = layers.filter(e => {
-                try {
-                    const look = small.getContext("2d", { willReadFrequently: true })
-                    look.clearRect(0, 0, 32, 32)
-                    look.drawImage(e, 0, 0, 32, 32)
-                    const dots = new Uint32Array(look.getImageData(0, 0, 32, 32).data.buffer)
-                    return e.tagName !== "CANVAS" || dots.some(dot => dot !== dots[0])
-                } catch (error) { return false }
-            })
+            try {
+                const look = small.getContext("2d", { willReadFrequently: true })
+                look.clearRect(0, 0, 32, 32)
+                look.drawImage(e, 0, 0, 32, 32)
+                const dots = new Uint32Array(look.getImageData(0, 0, 32, 32).data.buffer)
+                return e.tagName !== "CANVAS" || dots.some(dot => dot !== dots[0]) ? "painted" : "empty"
+            } catch (error) { return e.tagName === "CANVAS" && !(e.width && e.height) ? "empty" : "locked" }
+        }
+        // One or more things on the page, painted on top of each other as they lie there, as a picture. "" when one
+        // comes from another site, which can't be read, or when there is nothing.
+        function painted(...layers) {
+            const seen = layers.filter(e => lookOf(e) === "painted")
             if (!seen.length) return ""
             const copy = document.createElement("canvas"), size = e => [e.naturalWidth || e.width, e.naturalHeight || e.height]
             const largest = seen.reduce((a, b) => size(b)[0] > size(a)[0] ? b : a), box = largest.getBoundingClientRect()
@@ -460,6 +484,21 @@ const pick = asked => {
             return here.filter(e => e.tagName === "CANVAS" && !tooSmall(e, LEAST) && alike(e)).reverse()
         }
 
+        // The map the pointer is on, all of it that shows. A map is many small pictures side by side, or a 3D view, with names
+        // and pins on top. A photo in it, or in what opens from a pin, is something of its own.
+        const MAP = ".leaflet-container, .ol-viewport, .gm-style, .mapboxgl-map, .maplibregl-map, .esri-view-root, .MicrosoftMap, .mk-map-view"
+        const TILE = /\/\d{1,2}\/\d{1,8}\/\d{1,8}(?:@\dx)?(?:\.\w+)?(?:$|[?#])|[?&](?:x|col|tilecol)=\d+&(?:.*&)?(?:y|row|tilerow)=\d+/i
+        function mapAt(element) {
+            const isTile = e => e.tagName === "IMG" && e.getBoundingClientRect && TILE.test(e.currentSrc || e.src) && Math.abs(e.getBoundingClientRect().width - e.getBoundingClientRect().height) < 2 && !tooSmall(e, LEAST)
+            const img = element.closest("img"), whole = e => e && !tooSmall(e, 150) && isShowing(e) && e !== document.body
+            if (img && !isTile(img) && !tooSmall(img) || element.closest("video, iframe")) return null
+            const map = element.closest(MAP)
+            if (map) return whole(map) && (map.querySelector("canvas") || [...map.querySelectorAll("img")].filter(e => !tooSmall(e, LEAST)).length > 1) ? map : null
+            // One made by something else: the tiles say which one they are, and fill a box that cuts them off.
+            const tile = img || (document.elementsFromPoint && /^(?:DIV|A|svg|path|canvas)$/i.test(element.tagName) && stack(...spotIn(element.getBoundingClientRect(), element)).find(isTile))
+            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && [...e.querySelectorAll("img")].filter(isTile).length > 3) || null
+        }
+
         const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }
 
         // An empty picture of a few pixels, stretched to keep the place for the real one: a background, or
@@ -499,7 +538,7 @@ const pick = asked => {
         // whenRead() tries again with what they are.
         function filesOf(links, kind) {
             const unread = links.filter(link => !read.has(link))
-            if (unread.length) throw { unread, kind, read, view: document.defaultView }
+            if (unread.length) throw { unread, read, view: document.defaultView, ...(typeof kind === "function" ? { paint: kind } : { kind }) }
             return links.map(link => read.get(link))
         }
         // Nothing may run when the file is opened, or when a part of another file is put in the page.
@@ -1735,6 +1774,8 @@ const pick = asked => {
         }
 
         function atPointer(element, pageAllowed) {
+            const map = pageAllowed && mapAt(element)
+            if (map) { shownBy.set(CANVAS, [map]); return take(map, CANVAS) }
             // 1. A link to a picture or video file. Often the full size of the picture it holds.
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
@@ -1823,9 +1864,11 @@ const pick = asked => {
             const alike = e => e.tagName === "IMG" && size(e) * 2 > size(element) && size(element) * 2 > size(e) && !barOver(e, element)
             const real = layers.length && stack(...spotIn(element.getBoundingClientRect(), element)).find(alike)
             const last = found || (real && take(real, bestImage(real))) || (unseen ? fromVideo(unseen, pageAllowed, true) : "")
-            if (last || !layers.length) return last
-            shownBy.set(CANVAS, layers)
-            return CANVAS
+            // A map under a link over all of it.
+            const under = !last && !layers.length && pageAllowed && stack(...spotIn(element.getBoundingClientRect(), element)).map(e => e.closest(MAP)).find(e => e && size(e) * 2 > size(element) && mapAt(e))
+            if (last || !(layers.length || under)) return last
+            shownBy.set(CANVAS, under ? [under] : layers)
+            return under ? take(under, CANVAS) : CANVAS
         }
 
         // The large picture in a gallery that is open over the page. After "next" the pointer is still on the arrow. That is
@@ -2123,7 +2166,9 @@ const pick = asked => {
         if (task?.live) return { link: found, on: shown, post: Boolean(post), kind: found && kindOf(found) }
         // Grabbit has drawn a ring around it already when it was let go there. The rest of the post stays out of it when only
         // this one is saved.
-        if (!task?.at) part && site.alone ? flash(document, part, "data:,") : flash(document, shown, found)
+        // One that is to be taken as it shows gets it afterwards.
+        const onScreen = found === CANVAS && handOver(found).includes(AS_SHOWN)
+        if (!task?.at && !onScreen) part && site.alone ? flash(document, part, "data:,") : flash(document, shown, found)
         const own = found === CANVAS || (ONLY_HERE.test(found) && !found.includes(FROM)) ? handOver(found) : found
         // What the page says about it goes along, for save.py to write in the file.
         const told = /^https:/.test(own) && own.includes(FROM) && (isFile(own, PICTURE_FILE, FILM_FILE) || /&grabbit-(?:picture|length=)/.test(own))
@@ -2148,6 +2193,17 @@ const pick = asked => {
                 for (const link of e.unread) have(link)
                 return whenRead(find, now, end)
             }
+            // One that is only there for a moment: right after the page has painted, a few times over. Nothing is painted in a window that is hidden.
+            if (e.paint) return new Promise(done => {
+                let left = 4
+                const late = setTimeout(done, 300), look = () => {
+                    const found = e.paint()
+                    if (!found && --left) return e.view.requestAnimationFrame(look)
+                    clearTimeout(late)
+                    done(found)
+                }
+                e.view.requestAnimationFrame(look)
+            }).then(found => { have(e.unread[0], found); return whenRead(find, now, end) })
             return Promise.all(e.unread.map(link => new Promise(done => {
                 const request = new e.view.XMLHttpRequest(), left = setTimeout(() => request.abort(), end - Date.now())
                 request.onloadend = () => {
@@ -2928,7 +2984,7 @@ const pick = asked => {
         // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
         // when there is no video there. A frame with nothing but a picture file in it is no player.
         const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-        const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+        const picture = !link.includes("&grabbit-shot") && /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
         const still = outside && !own && (picture ? link.split("#")[0] !== page && maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
         const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
         return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
@@ -3049,6 +3105,65 @@ async function grabbitFonts(link, get) {
     }))
     return all.join("")
 }
+// What is taken as it shows, because nobody can read it: see asShown(). What lies over it and isn't a part of it goes out of
+// sight first, and so do the buttons on it. Gives where it is in the window. Runs in the page or frame it is on.
+async function grabbitReady() {
+    const { element, box, flash } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
+    if (!element?.isConnected) return null
+    const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0), width = Math.min(r.right, innerWidth) - left, height = Math.min(r.bottom, innerHeight) - top
+    if (width < 24 || height < 24) return null
+    // Its own names and pins can be beside it in the page, in a box of the same size.
+    const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
+    let home = element
+    while (outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
+    const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
+    for (let n = 0; n < 150; n++) {
+        for (const on of document.elementsFromPoint(left + width * (n % 15 + 0.5) / 15, top + height * (Math.floor(n / 15) + 0.5) / 10)) {
+            if (on === element || on.contains(element)) break
+            let over = part(on) ? on.closest("button, [role=button], input, select, [class*='-control-zoom'], [class*='ctrl-group'], .ol-control:not(.ol-attribution)") : on
+            while (over && !part(on) && outOf(over) && !outOf(over).contains(element) && outOf(over) !== root) over = outOf(over)
+            if (over && !hidden.has(over) && hidden.size < 60) hidden.set(over, [over.style.getPropertyValue("visibility"), over.style.getPropertyPriority("visibility"), over.style.getPropertyValue("transition"), over.style.getPropertyPriority("transition")])
+        }
+    }
+    for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("visibility", "hidden", "important") }
+    const back = globalThis.grabbitShot = () => {
+        clearTimeout(late)
+        for (const [e, [seen, how, moves, much]] of hidden) { e.style.setProperty("visibility", seen, how); e.style.setProperty("transition", moves, much); if (!e.getAttribute("style")) e.removeAttribute("style") }
+        delete globalThis.grabbitShot
+        flash()
+    }
+    const late = setTimeout(back, 3000)  // Whatever happens to the one who asked.
+    if (hidden.size) await new Promise(done => { setTimeout(done, 200); requestAnimationFrame(() => requestAnimationFrame(done)) })
+    let depth = 0
+    for (let w = window; w !== w.parent; w = w.parent) depth++
+    return { box: [left, top, width, height], depth, inner: [innerWidth, innerHeight] }
+}
+function grabbitDone() { if (typeof globalThis.grabbitShot === "function") globalThis.grabbitShot() }
+// The way to it from the window: where in this page the frame with the pointer begins, how much larger it shows, and how large it is inside.
+function grabbitWhere() {
+    const at = globalThis.grabbitAt, { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}
+    let depth = 0, on = at ? document.elementFromPoint(at.x, at.y) : [...document.querySelectorAll(":hover:not(x-none)")].pop()
+    for (let w = window; w !== w.parent; w = w.parent) depth++
+    for (let inner; (inner = on?.shadowRoot && (at ? on.shadowRoot.elementFromPoint(at.x, at.y) : [...on.shadowRoot.querySelectorAll(":hover")].pop())) && inner !== on;) on = inner
+    const frame = on?.localName === "iframe" ? on : null, r = frame?.getBoundingClientRect(), style = frame && getComputedStyle(frame), size = r?.width / frame?.offsetWidth || 1
+    const pads = frame && ["Left", "Top", "Right", "Bottom"].map(side => parseFloat(style["padding" + side]) || 0)
+    return { depth, inner: [innerWidth, innerHeight], view: [innerWidth, offsetLeft, offsetTop, scale],
+        frame: frame && [r.left + (frame.clientLeft + pads[0]) * size, r.top + (frame.clientTop + pads[1]) * size, size, frame.clientWidth - pads[0] - pads[2], frame.clientHeight - pads[1] - pads[3]] }
+}
+// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't say.
+function grabbitPlaced({ box: [left, top, width, height], depth, inner }, pages) {
+    while (depth-- > 0) {
+        const frame = pages.find(page => page?.depth === depth && page.frame && [0, 1].every(n => Math.abs(page.frame[3 + n] - inner[n]) < 3))?.frame
+        if (!frame) return null
+        const [x, y, size] = frame;
+        [left, top, width, height] = [x + left * size, y + top * size, width * size, height * size]
+        if (left < 0) { width += left; left = 0 }
+        if (top < 0) { height += top; top = 0 }
+        inner = pages.find(page => page?.depth === depth && page.frame === frame).inner
+    }
+    const [wide, x, y, scale] = pages.find(page => page?.depth === 0)?.view || []
+    return wide && width > 24 && height > 24 ? [left - x, top - y, width, height].map(n => n * scale / wide) : null
+}
 // There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
 // page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
 function grabbitSeen(put) {
@@ -3080,16 +3195,28 @@ function grabbitAlone(SITES, where, moment) {
         // With a panel beside the page there is no telling on which side it is.
         if (side < 30 && on?.localName === "iframe" && !on.matches(":hover")) at = place
     }
-    const link = grabbitPick(SITES, null, null, at, true).replace(/&grabbit-fonts=[^&]*/, "")  // Nobody to get them here.
+    const link = grabbitPick(SITES, null, null, at, true).replace(/&grabbit-fonts=[^&]*|^data:image\/png,#.*/, "")  // Nobody to get them here, or to take a picture of the page.
+    delete globalThis.grabbitShot
     return JSON.stringify({ page, link, seen: link ? "" : grabbitSeen() })
 }
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
-const find = async (tab, at) => grabbitWhole(await point(tab, at), async (src, kind) => {
+const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at)), async (src, kind) => {
     const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
     return answer.ok && (/^(?:font|css)$/.test(kind) || /^image\//.test(type)) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
 })
+// What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
+const shot = async (tab, link) => {
+    if (typeof link !== "string" || !link.includes("&grabbit-shot")) return link
+    const frames = [tab, ...tab.frames().slice(1, 60)], ask = act => Promise.all(frames.map(f => Promise.race([f.evaluate(act), sleep(800)]).catch(() => null)))
+    try {
+        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere) : [], part = ready && grabbitPlaced(ready, pages)
+        const [x, y, width, height] = part ? part.map(n => n * pages[0].view[0]) : []
+        const picture = part && await Promise.race([tab.screenshot({ type: "png", clip: { x, y, width, height } }), sleep(3000)])
+        return picture ? "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") : ""
+    } catch (e) { return "" } finally { await ask(grabbitDone) }
+}
 const point = async (tab, at) => {
     let link = await tab.evaluate(pick, { at })
     if (typeof link !== "string" || link.startsWith("PAGE:") || (link && !link.includes("&grabbit-frame"))) return link
