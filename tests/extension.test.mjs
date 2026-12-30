@@ -416,6 +416,11 @@ test("a file the site only gives to the browser", async () => {
     assert.deepEqual(asked, links.slice(1).map(link => [link, "include"]))
     assert.deepEqual(await ask("b", ["https://a.example/login"]), [{ type: "file", id: "f", link: "" }], "also when something else was taken since")
     assert.deepEqual(await ask("a", ["https://a.example/yes"]), [], "only once")
+    // The login here is not the one in a private window, and the site would learn who it is.
+    chrome.api.tabs = { query: async () => [{ id: 2, url: "https://a.example/", incognito: true }] }
+    await chrome.hear[0]({ type: "grab", id: "c" })
+    await ask("c", ["https://a.example/yes"])
+    assert.deepEqual(asked.at(-1), ["https://a.example/yes", "omit"])
 })
 
 test("the browser only gives files from the sites of what was found", async () => {
