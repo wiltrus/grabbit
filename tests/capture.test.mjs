@@ -72,6 +72,9 @@ test("BBC Sounds is a part of the BBC's address, and the rest of it is like any 
     const logo = `<ul><li><svg id=x viewBox="0 0 100 100"><path d="M0 0h9v9z"/></svg></li></ul>`, sound = `<li><a href="/sounds/play/p0ptdf2t">Hør</a><i id=x></i></li>`
     for (const host of ["www.bbc.com", "www.bbc.co.uk"]) assert.match(run(`https://${host}/news`, logo, "#x"), /^data:image\/svg/)
     assert.equal(run("https://www.bbc.co.uk/sounds", sound, "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
+    // Abroad, the BBC sends its listeners on to there.
+    assert.equal(run("https://www.bbc.com/audio/play/p0ptdf2t", "<div id=x></div>", "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
+    assert.equal(run("https://www.bbc.com/audio", sound.replace("sounds", "audio"), "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
     assert.equal(run("https://www.bbc.co.uk/news", sound.replace("<i id=x></i>", "").replace("<a", "<a id=x"), "#x"), "https://www.bbc.co.uk/sounds/play/p0ptdf2t")
 })
 
