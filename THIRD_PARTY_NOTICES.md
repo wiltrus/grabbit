@@ -27,7 +27,7 @@ The Grabbit app from the DMG also carries the programs below. They run as separa
 | gallery-dl | Downloads images and galleries | GNU GPL v2 | https://codeberg.org/mikf/gallery-dl |
 | mutagen | Writes the title and the credit in videos and sounds | GNU GPL v2 or later | https://github.com/quodlibet/mutagen |
 | requests, urllib3, idna, certifi, charset-normalizer | Used by gallery-dl | Apache 2.0, MIT, BSD-3-Clause, MPL 2.0, MIT | https://pypi.org |
-| FFmpeg, with x264, dav1d and OpenSSL inside | Joins video and audio, converts VP9 to H.264 | GNU GPL v3 or later (x264 GPL v2 or later, dav1d BSD-2-Clause, OpenSSL Apache 2.0) | Built from the sources in `scripts/tools.json` by `scripts/fetch-tools.py`, https://ffmpeg.org/download.html#get-sources |
+| FFmpeg, with x264, dav1d and OpenSSL inside | Joins video and audio, converts VP9 to H.264 | GNU GPL v3 or later (x264 GPL v2 or later, dav1d BSD-2-Clause, OpenSSL Apache 2.0, see `Contents/Resources/FFmpeg-LICENSES.txt`) | https://ffmpeg.org/download.html#get-sources, https://code.videolan.org/videolan/x264, https://code.videolan.org/videolan/dav1d, https://github.com/openssl/openssl. Built by `scripts/fetch-tools.py` in the Grabbit repository, https://github.com/wiltrus/grabbit |
 
 ## GPL programs
 

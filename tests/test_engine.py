@@ -612,6 +612,14 @@ class Results(unittest.TestCase):
             with room(10 ** 8), self.assertRaises(subprocess.CalledProcessError):
                 save.just_sound(film, tmp, 1)
 
+    def test_the_chip_reads_only_the_films_it_reads_as_well_as_ffmpeg_does(self):
+        """Of a damaged AV1 film it makes a damaged picture and says that all is well. Then the original would be thrown away."""
+        for film, chip in (("vp9 (Profile 0), yuv420p(tv, bt709)", True), ("vp9 (Profile 2), yuv420p10le(tv)", False), ("av1 (Main), yuv420p(tv)", False)):
+            with self.subTest(film), mock.patch.object(save, "probe", return_value=f"Stream #0:0: Video: {film}, 1920x1080, 25 fps"), \
+                    mock.patch.object(save.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                save.compatible_copy("a.webm", "b.mp4")
+                self.assertEqual("-hwaccel" in run.call_args[0][0], chip)
+
     def crowded(self, came, convert, free, config=None, about=""):
         """A post with this one file, on a drive with so much room. Returns the answer, and whether it was downloaded."""
         post, asked = save.generic("https://example.com/a.webm#grabbit-from=https%3A%2F%2Fexample.com%2Fpage" + about), []

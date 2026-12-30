@@ -11,9 +11,11 @@ Downloads are cached in build/cache and checked against the SHA-256 in tools.jso
   vendor/             yt-dlp, gallery-dl and their dependencies, pure Python, works on both arches
 """
 import hashlib
+import inspect
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -99,7 +101,7 @@ def zip_pip(site):
 # ffmpeg is three times as big. macOS has libxml2, for DASH.
 FFMPEG = """--enable-gpl --enable-version3 --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-ffprobe
 --enable-videotoolbox --enable-zlib --enable-bzlib --enable-iconv --enable-libxml2 --enable-openssl --enable-libx264 --enable-libdav1d
---disable-encoders --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,png,mjpeg,rawvideo,wrapped_avframe,libx264,h264_videotoolbox,mov_text,srt,subrip,webvtt,ass
+--disable-encoders --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,png,mjpeg,rawvideo,wrapped_avframe,libx264,h264_videotoolbox,movtext,srt,subrip,webvtt,ass
 --disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps
 --disable-indevs --disable-outdevs"""
 OPENSSL = """no-shared no-module no-tests no-docs no-apps no-legacy no-engine no-comp no-dtls no-srp no-psk no-idea no-camellia no-seed
@@ -107,10 +109,10 @@ no-aria no-sm2 no-sm3 no-sm4 no-gost no-cms no-ts no-ct no-ocsp no-quic"""
 
 
 def build_ffmpeg(arch, python_exe):
-    """Builds ffmpeg from the pinned sources, and keeps it in build/cache until one of them or the choices above change.
+    """Builds ffmpeg from the pinned sources, and keeps it in build/cache until one of them or how it is built changes.
     Takes a couple of minutes."""
     entry = TOOLS["ffmpeg"]
-    made = CACHE / f"ffmpeg-{arch}-{hashlib.sha256((json.dumps(entry) + FFMPEG + OPENSSL).encode()).hexdigest()[:12]}"
+    made = CACHE / f"ffmpeg-{arch}-{hashlib.sha256((json.dumps(entry) + FFMPEG + OPENSSL + inspect.getsource(build_ffmpeg)).encode()).hexdigest()[:12]}"
     if made.exists():
         return made
     print(f"Building ffmpeg for {arch}", flush=True)
@@ -164,8 +166,14 @@ endian = 'little'
         run("openssl", ["./Configure", f"darwin64-{arch}-cc", f"--prefix={out}", "--libdir=lib", "--openssldir=/etc/ssl", *OPENSSL.split(), "-mmacosx-version-min=13.0"],
             [*make, "build_libs"], ["make", "install_dev"])
         run("ffmpeg", ["./configure", f"--arch={cpu}", *(["--enable-cross-compile", "--target-os=darwin"] if platform.machine() != arch else []), "--cc=clang",
-                       f"--extra-cflags={flag} -I{out}/include", f"--extra-ldflags={flag} -L{out}/lib -Wl,-dead_strip", "--extra-libs=-liconv", *FFMPEG.split()],
-            [*make, "ffmpeg"])
+                       f"--extra-cflags={flag} -I{out}/include", f"--extra-ldflags={flag} -L{out}/lib -Wl,-dead_strip", "--extra-libs=-liconv", *FFMPEG.split()])
+        # A name it doesn't know is only left out, without an error.
+        has = (folder["ffmpeg"] / "config_components.h").read_text()
+        for kind in "encoder", "filter":
+            for name in re.search(rf"--enable-{kind}=(\S+)", FFMPEG)[1].split(","):
+                if f"#define CONFIG_{name.upper()}_{kind.upper()} 1\n" not in has:
+                    sys.exit(f"ffmpeg would be without the {kind} {name}")
+        run("ffmpeg", [*make, "ffmpeg"])
         CACHE.mkdir(parents=True, exist_ok=True)
         shutil.copy(folder["ffmpeg"] / "ffmpeg", str(made) + ".part")
         Path(str(made) + ".part").rename(made)
@@ -178,6 +186,12 @@ def ffmpeg(resources, arches, python_exe):
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["lipo", "-create", "-output", str(target)] + [str(build_ffmpeg(arch, python_exe)) for arch in arches], check=True)
     target.chmod(0o755)
+    with open(resources / "FFmpeg-LICENSES.txt", "wb") as out:
+        for name, file in ("dav1d", "COPYING"), ("openssl", "LICENSE.txt"):
+            part = TOOLS["ffmpeg"]["parts"][name]
+            with tarfile.open(fetch(part["url"], part["sha256"])) as tar:
+                member = next(m for m in tar.getmembers() if m.name.split("/", 1)[1:] == [file])
+                out.write(f"{name}\n\n".encode() + tar.extractfile(member).read() + b"\n\n")
 
 
 def quickjs(resources, arches):

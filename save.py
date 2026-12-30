@@ -2324,11 +2324,13 @@ def compatible_copy(path, target):
                         "-movflags", "+faststart", str(target)], check=True)
         return
     size = re.search(r"Video: [^\n]*?\b(\d{2,5})x(\d{2,5})\b", told)
+    # The chip can read VP9 too, with a third of the work, and gives the very same picture. Not so for 10-bit, and of a
+    # damaged AV1 film it makes a damaged picture without a word.
+    chip = ["-hwaccel", "videotoolbox"] if re.search(r"Video: vp9\b[^\n]*\byuv420p\b", told) else []
     for encoder in ENCODERS[1:] if size and int(size[1]) * int(size[2]) < SMALL_FILM else ENCODERS:
         last = encoder is ENCODERS[-1]
         run = subprocess.run([
-            # The chip can read VP9 too, with a third of the work, and gives the very same picture.
-            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *([] if last else ["-hwaccel", "videotoolbox"]), "-i", str(path),
+            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *([] if last else chip), "-i", str(path),
             "-map", "0:v:0", "-map", "0:a?", "-c:v", *encoder, "-pix_fmt", "yuv420p",
             "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)

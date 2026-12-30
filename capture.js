@@ -2416,7 +2416,7 @@ const pick = asked => {
             const own = /^https?:/.test(src) && new URL(src).origin === location.origin, firefox = typeof cloneInto === "function"
             // The file opens beside the page. Painted from the page, a large photo holds everything there up while it opens.
             if (loaded && own && !firefox && performance.getEntriesByName(src)[0]?.encodedBodySize > 1e6) try {
-                const answer = await fetch(src, { cache: "force-cache", signal: AbortSignal.timeout(8000) }), copy = answer.ok && await fromFile(await answer.blob())
+                const answer = await fetch(src, { cache: "only-if-cached", mode: "same-origin", signal: AbortSignal.timeout(8000) }), copy = answer.ok && await fromFile(await answer.blob())
                 if (copy) return copy
             } catch (e) { /* Then from the page. */ }
             // The page's own, one that is written into it, or any in Firefox, which is where cloneInto is.
