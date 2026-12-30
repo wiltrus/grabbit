@@ -5502,7 +5502,7 @@ def download(post):
                             note(p, "-w", COMPLETE)
                             if alone.get(p):
                                 note(p, "-d", name=ALONE)
-                if picked:
+                if picked or sub == "f" and saved:  # What is here from before is the first part of the same file.
                     existing, total = [], 1
                 elif any(alone.values()):
                     existing, new, saved = sorted(existing + saved, key=number_of), saved, []

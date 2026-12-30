@@ -4539,6 +4539,19 @@ class StopsEarly(Fetched, unittest.TestCase):
             answer = self.grab(self.LINK + ending, {self.LINK + ending: self.files[ending][:much]}, length=False)
             self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
 
+    def test_the_rest_of_it_later_is_still_one_file(self):
+        link, data, folder = self.LINK + ".png", self.files[".png"], self.enterContext(tempfile.TemporaryDirectory())
+        said = []
+        for answer in (data[:len(data) // 2], data):
+            def run(cmd, tmp, deadline):
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(answer)
+                return 0, deadline, ""
+
+            with mock.patch.multiple(save, ROOT=Path(folder), load_config=AS_IT_CAME, run_download=run):
+                said.append(save.download(save.generic(link)))
+        self.assertEqual([x["message"].partition(" to ")[0] for x in said], ["Saved 1 from example.com"] * 2)
+        self.assertEqual([Path(f).read_bytes() for f in said[1]["files"]], [data])
+
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_a_film_without_its_index_is_no_film(self):
         """It comes last in many, and half of such a film can't be opened."""
