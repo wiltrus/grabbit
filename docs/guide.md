@@ -102,7 +102,7 @@ With the sack out, a notification comes only when a grab took more than 20 secon
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-The browser extension tells nobody but Grabbit on your Mac what it finds. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture or a video to your own browser. Then it gets the one you pointed at, logged in as you are there, and passes it on. It does so with **Use login** off too.
+What the browser extension finds goes to Grabbit and stays on your Mac, though another program there could be made to listen in. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture or a video to your own browser. Then it gets the one you pointed at, logged in as you are there, and passes it on. It does so with **Use login** off too.
 
 ## Settings
 
