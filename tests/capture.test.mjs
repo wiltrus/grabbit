@@ -2052,7 +2052,7 @@ test("what is taken as it shows: where in the window it is, and what lies on it 
     assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1, inner: [300, 200] }, [top]), null)
     assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, []), null)
 
-    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="visibility: inherit">+</button></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
+    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
     const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
     by("map").getBoundingClientRect = () => box(0, 0, 600, 400)
     document.elementsFromPoint = () => [by("cookies"), by("zoom"), by("tile"), by("map"), document.body]
@@ -2061,9 +2061,9 @@ test("what is taken as it shows: where in the window it is, and what lies on it 
     const { grabbitReady, grabbitDone } = new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", code + say)(scope, { get parent() { return this } }, document, 500, 900, done => setTimeout(done, 1))
     const { box: at, depth } = await grabbitReady()
     assert.deepEqual([at, depth, rung], [[0, 0, 500, 400], 0, 0])
-    assert.deepEqual(["map", "tile", "zoom", "cookies"].map(id => by(id).style.visibility), ["", "", "hidden", "hidden"])
+    assert.deepEqual(["map", "tile", "pin", "zoom", "cookies"].map(id => by(id).style.opacity), ["", "", "", "0", "0"])
     grabbitDone(); grabbitDone()
-    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["visibility: inherit;", null, 1, undefined])
+    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["opacity: 0.8;", null, 1, undefined])
 })
 
 test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {

@@ -3140,23 +3140,27 @@ async function grabbitReady() {
     if (!element?.isConnected) return null
     const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0), width = Math.min(r.right, innerWidth) - left, height = Math.min(r.bottom, innerHeight) - top
     if (width < 24 || height < 24) return null
-    // Its own names and pins can be beside it in the page, in a box of the same size.
+    // Names and pins on a canvas can be beside it in the page, in a box of the same size. A map has its own inside.
     const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
     let home = element
-    while (outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
+    while (element.localName === "canvas" && outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
     const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
-    for (let n = 0; n < 150; n++) {
-        for (const on of document.elementsFromPoint(left + width * (n % 15 + 0.5) / 15, top + height * (Math.floor(n / 15) + 0.5) / 10)) {
+    const hide = e => { if (!hidden.has(e) && hidden.size < 200) hidden.set(e, ["opacity", "transition"].map(name => [name, e.style.getPropertyValue(name), e.style.getPropertyPriority(name)])) }
+    // The buttons on it, but not who made the map, how far a kilometre is, or a pin that can be pressed.
+    const stays = "[class*=attribution], [class*=attrib], [class*=scale], [class*=marker i], .gm-style [role=button]"
+    for (const e of home.querySelectorAll("button, [role=button], input, select, .leaflet-control, .ol-control, .maplibregl-ctrl, .mapboxgl-ctrl, .gm-svpc")) if (!e.matches(stays) && !e.querySelector("canvas")) hide(e)
+    for (let n = 0; n < 280; n++) {
+        for (let on of document.elementsFromPoint(left + width * (n % 20 + 0.5) / 20, top + height * (Math.floor(n / 20) + 0.5) / 14)) {
             if (on === element || on.contains(element)) break
-            let over = part(on) ? on.closest("button, [role=button], input, select, [class*='-control-zoom'], [class*='ctrl-group'], .ol-control:not(.ol-attribution)") : on
-            while (over && !part(on) && outOf(over) && !outOf(over).contains(element) && outOf(over) !== root) over = outOf(over)
-            if (over && !hidden.has(over) && hidden.size < 60) hidden.set(over, [over.style.getPropertyValue("visibility"), over.style.getPropertyPriority("visibility"), over.style.getPropertyValue("transition"), over.style.getPropertyPriority("transition")])
+            if (part(on)) continue
+            while (outOf(on) && !outOf(on).contains(element) && outOf(on) !== root) on = outOf(on)
+            hide(on)
         }
     }
-    for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("visibility", "hidden", "important") }
+    for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("opacity", "0", "important") }
     const back = globalThis.grabbitShot = () => {
         clearTimeout(late)
-        for (const [e, [seen, how, moves, much]] of hidden) { e.style.setProperty("visibility", seen, how); e.style.setProperty("transition", moves, much); if (!e.getAttribute("style")) e.removeAttribute("style") }
+        for (const [e, all] of hidden) { for (const one of all) e.style.setProperty(...one); if (!e.getAttribute("style")) e.removeAttribute("style") }
         delete globalThis.grabbitShot
         flash()
     }
