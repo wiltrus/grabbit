@@ -7,11 +7,12 @@ Downloads are cached in build/cache and checked against the SHA-256 in tools.jso
   python/<arch>/      Python for save.py, one per processor type
   bin/yt-dlp          a small launcher that runs vendor/yt_dlp with the Python above
   bin/qjs             QuickJS-ng for YouTube, built for the same macOS versions as Grabbit
-  bin/ffmpeg          universal when two arches are given (no ffprobe, see ffmpeg())
+  bin/ffmpeg          built from source with what Grabbit needs, universal when two arches are given
   vendor/             yt-dlp, gallery-dl and their dependencies, pure Python, works on both arches
 """
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -93,30 +94,89 @@ def zip_pip(site):
     (site / "pip.pth").write_text("pip.zip\n")
 
 
-def unzip_one(archive, name, dest):
-    with zipfile.ZipFile(archive) as z:
-        member = next(m for m in z.namelist() if m.rsplit("/", 1)[-1] == name)
-        dest.write_bytes(z.read(member))
-    dest.chmod(0o755)
+# What Grabbit and yt-dlp use. ffmpeg's own readers of films and sounds all stay, since a site can send anything. Left out
+# are the ones it borrows from others for the same formats, and nearly all that writes and changes films: a ready-made
+# ffmpeg is three times as big. macOS has libxml2, for DASH.
+FFMPEG = """--enable-gpl --enable-version3 --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-ffprobe
+--enable-videotoolbox --enable-zlib --enable-bzlib --enable-iconv --enable-libxml2 --enable-openssl --enable-libx264 --enable-libdav1d
+--disable-encoders --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,png,mjpeg,rawvideo,wrapped_avframe,libx264,h264_videotoolbox,mov_text,srt,subrip,webvtt,ass
+--disable-filters --enable-filter=crop,scale,setsar,setdar,setparams,format,aformat,aresample,null,anull,trim,atrim,setpts,asetpts,transpose,hflip,vflip,rotate,fps
+--disable-indevs --disable-outdevs"""
+OPENSSL = """no-shared no-module no-tests no-docs no-apps no-legacy no-engine no-comp no-dtls no-srp no-psk no-idea no-camellia no-seed
+no-aria no-sm2 no-sm3 no-sm4 no-gost no-cms no-ts no-ct no-ocsp no-quic"""
 
 
-def ffmpeg(resources, arches):
-    bin_dir = resources / "bin"
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    # ffprobe is left out on purpose: it is as big as ffmpeg, and save.py and yt-dlp manage without.
-    parts = []
-    for arch in arches:
-        entry = TOOLS["ffmpeg"][arch]
-        part = bin_dir / f".ffmpeg-{arch}"
-        unzip_one(fetch(entry["url"], entry["sha256"]), "ffmpeg", part)
-        parts.append(part)
-    target = bin_dir / "ffmpeg"
-    if len(parts) == 1:
-        parts[0].rename(target)
-    else:
-        subprocess.run(["lipo", "-create", "-output", str(target)] + [str(p) for p in parts], check=True)
-        for p in parts:
-            p.unlink()
+def build_ffmpeg(arch, python_exe):
+    """Builds ffmpeg from the pinned sources, and keeps it in build/cache until one of them or the choices above change.
+    Takes a couple of minutes."""
+    entry = TOOLS["ffmpeg"]
+    made = CACHE / f"ffmpeg-{arch}-{hashlib.sha256((json.dumps(entry) + FFMPEG + OPENSSL).encode()).hexdigest()[:12]}"
+    if made.exists():
+        return made
+    print(f"Building ffmpeg for {arch}", flush=True)
+    intel, cpu = arch == "x86_64", {"arm64": "aarch64"}.get(arch, arch)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        out, src = tmp / "out", tmp / "src"
+        (tmp / "bin").mkdir()
+        src.mkdir()
+        for part in [entry, *(x for name, x in entry["parts"].items() if name != "nasm" or intel)]:
+            unpack(fetch(part["url"], part["sha256"]), src)
+        folder = {path.name.split("-")[0]: path for path in src.iterdir()}
+        subprocess.run([str(python_exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps",
+                        "--only-binary=:all:", "--require-hashes", "--target", str(tmp / "py"), "-r", "/dev/stdin"],
+                       input="".join(f"{x} --hash=sha256:{y}\n" for x, y in entry["build"].items()), text=True, check=True)
+        # ffmpeg asks this where the libraries are. They are all in one place.
+        (tmp / "bin/pkg-config").write_text(f"""#!/bin/sh
+case "$*" in *--libs*) for x in "$@"; do case $x in *x264*) echo -lx264;; *dav1d*) echo -ldav1d;; *openssl*) echo -lssl -lcrypto;;
+libxml*) echo -lxml2;; esac; done;; *--cflags*libxml*) echo "-I$(xcrun --show-sdk-path)/usr/include/libxml2";; esac
+""")
+        (tmp / "bin/pkg-config").chmod(0o755)
+        flag = f"-arch {arch} -mmacosx-version-min=13.0"
+        env = {"PATH": f"{tmp}/bin:{tmp}/py/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(tmp), "PYTHONPATH": str(tmp / "py")}
+
+        def run(name, *commands):
+            for command in commands:
+                done = subprocess.run(command, cwd=folder[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if done.returncode:
+                    sys.exit(f"Building {name} failed:\n" + done.stdout.decode(errors="replace")[-3000:])
+
+        jobs = f"-j{max(2, (os.cpu_count() or 4) // 2)}"
+        make, install = ["make", jobs], ["make", "install"]
+        if intel:
+            run("nasm", ["./configure", f"--prefix={tmp}"], make, install)
+        (tmp / "cross").write_text(f"""[binaries]
+c = ['clang', '-arch', '{arch}']
+strip = 'strip'
+[host_machine]
+system = 'darwin'
+cpu_family = '{cpu}'
+cpu = '{cpu}'
+endian = 'little'
+""")
+        run("x264", ["./configure", f"--prefix={out}", f"--host={cpu}-apple-darwin", "--enable-static", "--enable-pic", "--disable-cli", "--bit-depth=8",
+                     "--chroma-format=420", "--disable-opencl", "--extra-cflags=" + flag, "--extra-asflags=" + ("" if intel else flag),
+                     "--extra-ldflags=" + flag], make, install)
+        meson = [str(python_exe), "-B", "-m", "mesonbuild.mesonmain"]
+        run("dav1d", [*meson, "setup", "made", f"--prefix={out}", "--libdir=lib", "--default-library=static", "--buildtype=release", f"--cross-file={tmp}/cross",
+                      "-Denable_tools=false", "-Denable_tests=false", "-Dc_args=" + flag, "-Dc_link_args=" + flag],
+            [f"{tmp}/py/bin/ninja", jobs, "-C", "made", "install"])
+        run("openssl", ["./Configure", f"darwin64-{arch}-cc", f"--prefix={out}", "--libdir=lib", "--openssldir=/etc/ssl", *OPENSSL.split(), "-mmacosx-version-min=13.0"],
+            [*make, "build_libs"], ["make", "install_dev"])
+        run("ffmpeg", ["./configure", f"--arch={cpu}", *(["--enable-cross-compile", "--target-os=darwin"] if platform.machine() != arch else []), "--cc=clang",
+                       f"--extra-cflags={flag} -I{out}/include", f"--extra-ldflags={flag} -L{out}/lib -Wl,-dead_strip", "--extra-libs=-liconv", *FFMPEG.split()],
+            [*make, "ffmpeg"])
+        CACHE.mkdir(parents=True, exist_ok=True)
+        shutil.copy(folder["ffmpeg"] / "ffmpeg", str(made) + ".part")
+        Path(str(made) + ".part").rename(made)
+    return made
+
+
+def ffmpeg(resources, arches, python_exe):
+    # ffprobe is left out on purpose: save.py and yt-dlp manage without.
+    target = resources / "bin" / "ffmpeg"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["lipo", "-create", "-output", str(target)] + [str(build_ffmpeg(arch, python_exe)) for arch in arches], check=True)
     target.chmod(0o755)
 
 
@@ -174,10 +234,21 @@ def compile_bytecode(resources, python_exe):
     """The app never writes into itself, so without bytecode every run compiles Python again.
     Unchecked, because copying the app changes the dates that ordinary bytecode is checked against.
     yt-dlp's extractors are left out to save space: it loads only the one a link needs."""
-    for tree in resources.glob("python/*/lib"), [resources / "vendor"]:
+    def compile(*args):
         subprocess.run([str(python_exe), "-IB", "-m", "compileall", "-qq", "-f", "-j0",
-                        "--invalidation-mode", "unchecked-hash", "-s", str(resources),
-                        "-x", "yt_dlp/extractor/(?!lazy_extractors|common|__init__)", *map(str, tree)], check=True)
+                        "--invalidation-mode", "unchecked-hash", "-s", str(resources), *map(str, args)], check=True)
+
+    compile("-x", "yt_dlp/extractor/(?!lazy_extractors|common|__init__)", resources / "vendor")
+    # Python's own library is there as bytecode alone (-b puts it where the source was), which is 10 MB less. The one
+    # that is running may be among them, so the sources go last.
+    libraries = list(resources.glob("python/*/lib/python3.12"))
+    compile("-b", *libraries)
+    for source in [x for library in libraries for x in library.rglob("*.py")]:
+        if source.with_suffix(".pyc").is_file():
+            source.unlink()
+    for library in libraries:  # What running pip left.
+        for folder in list(library.rglob("__pycache__")):
+            shutil.rmtree(folder)
     # Python never keeps the bytecode of the file it is told to run, so the app runs this one. See engine in main.swift.
     subprocess.run([str(python_exe), "-IBc", "import py_compile, sys; py_compile.compile(sys.argv[1], sys.argv[1] + 'c', 'save.py', True, "
                     "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)", str(resources / "save.py")], check=True)
@@ -196,8 +267,8 @@ def main():
         exe = exes.get(host) or python(Path(tmp), host)
         packages(resources, exe)
         compile_bytecode(resources, exe)
+        ffmpeg(resources, arches, exe)
     ytdlp(resources)
-    ffmpeg(resources, arches)
     quickjs(resources, arches)
     print("Tools ready in", resources)
 

@@ -45,15 +45,35 @@
   },
   "ffmpeg": {
     "version": "9.1",
-    "license": "GPL-3.0-or-later (static build with x264 and other GPL libraries)",
-    "source": "https://ffmpeg.martin-riedl.de",
-    "arm64": {
-      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
-      "sha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"
+    "license": "GPL-3.0-or-later (built by scripts/fetch-tools.py, with x264, dav1d and OpenSSL)",
+    "source": "https://ffmpeg.org",
+    "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+    "parts": {
+      "x264": {
+        "license": "GPL-2.0-or-later",
+        "url": "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz",
+        "sha256": "cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9"
+      },
+      "dav1d": {
+        "license": "BSD-2-Clause",
+        "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz",
+        "sha256": "bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7"
+      },
+      "openssl": {
+        "license": "Apache-2.0",
+        "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+        "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+      },
+      "nasm": {
+        "license": "BSD-2-Clause, only when building for Intel",
+        "url": "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz",
+        "sha256": "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148"
+      }
     },
-    "x86_64": {
-      "url": "https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip",
-      "sha256": "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"
+    "build": {
+      "meson==1.13.1": "a00d772ab99f1388b360f9641563927261b27856f61d0f34e3efee791967acf7",
+      "ninja==1.13.2": "fd82e26c0706ad4ab88e5fdd26f3fab0a987a90f810160f6c322e752c6af298b"
     }
   }
 }

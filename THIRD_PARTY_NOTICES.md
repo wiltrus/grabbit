@@ -27,11 +27,11 @@ The Grabbit app from the DMG also carries the programs below. They run as separa
 | gallery-dl | Downloads images and galleries | GNU GPL v2 | https://codeberg.org/mikf/gallery-dl |
 | mutagen | Writes the title and the credit in videos and sounds | GNU GPL v2 or later | https://github.com/quodlibet/mutagen |
 | requests, urllib3, idna, certifi, charset-normalizer | Used by gallery-dl | Apache 2.0, MIT, BSD-3-Clause, MPL 2.0, MIT | https://pypi.org |
-| FFmpeg (static builds by Martin Riedl) | Joins video and audio, converts VP9 to H.264 | GNU GPL v3 or later | https://ffmpeg.martin-riedl.de, https://ffmpeg.org/download.html#get-sources |
+| FFmpeg, with x264, dav1d and OpenSSL inside | Joins video and audio, converts VP9 to H.264 | GNU GPL v3 or later (x264 GPL v2 or later, dav1d BSD-2-Clause, OpenSSL Apache 2.0) | Built from the sources in `scripts/tools.json` by `scripts/fetch-tools.py`, https://ffmpeg.org/download.html#get-sources |
 
 ## GPL programs
 
-gallery-dl, mutagen and FFmpeg are under the GNU General Public License. You may get their complete source code, for the exact versions in this app, from the addresses above. If an address stops working, open an issue in the Grabbit repository and the source will be provided for at least three years after the release that carried it.
+gallery-dl, mutagen, FFmpeg and x264 are under the GNU General Public License. You may get their complete source code, for the exact versions in this app, from the addresses above. If an address stops working, open an issue in the Grabbit repository and the source will be provided for at least three years after the release that carried it.
 
 The full license texts are at https://www.gnu.org/licenses/gpl-2.0.txt, https://www.gnu.org/licenses/gpl-3.0.txt, https://docs.python.org/3/license.html and in the folders of each package inside the app (`Contents/Resources/vendor`, `Contents/Resources/python`).
 

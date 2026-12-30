@@ -5738,6 +5738,11 @@ def update():
         reason, message = explain([errors], [])
         return result(False, "Update failed. " + (message if reason == "network" else "Try again later."),
                       reason="update")
+    # What the app has as new is never taken from here (see vendor_with), and all of it is 40 MB.
+    own = HERE / "vendor"
+    unused = [x for x in ("yt_dlp", "gallery_dl") if (own / x).is_dir() and package_version(own, x) >= package_version(fresh, x)]
+    for x in list(fresh.iterdir()) if len(unused) == 2 else [fresh / x for x in unused]:
+        shutil.rmtree(x) if x.is_dir() else x.unlink()
     old = SUPPORT / "vendor.old"
     shutil.rmtree(old, ignore_errors=True)
     try:
