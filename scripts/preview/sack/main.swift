@@ -270,6 +270,21 @@ check(carried() == [ten[6]], "so any of them can be taken")
 letGo(taken: true)
 check(sack.pile == [1, 2, 3, 4, 5, 7, 8, 9].map { ten[$0] }, "from the middle too")
 
+// The one on top is in the sack, and not half outside it.
+let outside = [1, 2, 3, 4, 10].filter { count in
+    fresh()
+    sack.add(Array(ten.prefix(count)))
+    pass(0.5)
+    point(at: .all)
+    pass(0.3)
+    wait(2) { sack.view.cards[ten[0]]?.picture != nil }
+    let card = sack.view.cards[ten[0]]!, box = card.bounds
+    return ![(0, 0), (1, 0), (0, 1), (1, 1)].allSatisfy { x, y in
+        sack.view.cloth.path!.contains(card.convert(CGPoint(x: box.width * x, y: box.height * y), to: sack.view.belly))
+    }
+}
+check(outside.isEmpty, "the picture on top is all inside the sack, however many there are \(outside)")
+
 // A whole page.
 fresh()
 let began = Date()
