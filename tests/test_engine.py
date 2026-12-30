@@ -1178,7 +1178,7 @@ class Streams(unittest.TestCase):
         self.assertEqual(save.shown_streams(link), (["https://c.example/a.m3u8?x=1&y=2"], 0))
         self.assertEqual(named('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"></iframe>'),
                          "https://www.youtube.com/embed/dQw4w9WgXcQ" + self.FROM)
-        self.assertEqual(named('<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</script>'),
+        self.assertEqual(named('<SCRIPT type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</SCRIPT>'),
                          "https://example.com/film.mp4" + self.FROM)
         # Two players: nobody knows which. And a loose file could be anything.
         self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
@@ -1218,15 +1218,38 @@ class Streams(unittest.TestCase):
 
 
 class OddPlaylists(unittest.TestCase):
+    @contextlib.contextmanager
+    def at_once(self, name):
+        """Fails after a few seconds. What is tried here used to go on for hours."""
+        def late(*_):
+            raise AssertionError("still at it")
+        with self.subTest(name):
+            before = signal.signal(signal.SIGALRM, late)
+            signal.alarm(4)
+            try:
+                yield
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, before)
+
     def test_a_line_that_goes_on_and_on_is_read_at_once(self):
         """Written to keep Grabbit busy, or by accident: each "# " used to double the time."""
-        long = "# " * 60
-        start = time.monotonic()
-        for text in (f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{long}", f"#EXTM3U\n#EXTINF:9,\n{long}\n#EXT-X-ENDLIST"):
-            with mock.patch.object(save, "read_playlists", lambda links, referer: {x: text for x in links}), \
+        long, many = "# " * 60, 50_000
+        for text in (f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{long}", f"#EXTM3U\n#EXTINF:9,\n{long}\n#EXT-X-ENDLIST", "<MPD " * many,
+                     "#EXTM3U\n" + "#EXT-X-STREAM-INF:\n" * many, "#EXTM3U\n#EXTINF:9,\n" + "#EXTINF:0,\n" * many + "#EXT-X-ENDLIST"):
+            with self.at_once(text[:40]), mock.patch.object(save, "read_playlists", lambda links, referer: {x: text for x in links}), \
                     mock.patch.object(save, "fetch_all", lambda links, referer: {}):
                 save.matching_streams(["https://a.example/1.m3u8"], 9, "https://a.example/", tempfile.gettempdir())
-        self.assertLess(time.monotonic() - start, 1)
+
+    def test_a_page_that_never_ends_a_tag_is_read_at_once(self):
+        for tag in ("<meta ", '<meta name="og:image" ', "<script ", '<script type="application/json">', "<"):
+            text = tag * 30_000
+            with self.at_once(tag), tempfile.NamedTemporaryFile("w") as page:
+                page.write(text)
+                page.flush()
+                self.assertIsNone(save.page_picture(page.name, "https://a.example/"))
+                self.assertEqual(save.named_in_page(text, "https://a.example/"), "")
+                save.from_downloader({"title": text})
 
     def test_the_first_list_is_found_past_the_remarks(self):
         asked = []

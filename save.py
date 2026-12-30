@@ -921,10 +921,11 @@ def archived(link, compatible):
 
 
 # A page's own picture, for links that lead to a page about a picture rather than to the file,
-# like Wikimedia's File: pages. Most sites name it for link previews.
+# like Wikimedia's File: pages. Most sites name it for link previews. No tag goes on into the next one, or for long:
+# a page with a hundred thousand of them that never end took hours.
 PAGE_PICTURE = re.compile(
-    r"""<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*?content=["']([^"']+)"""
-    r"""|<meta[^>]+content=["']([^"']+)["'][^>]*?(?:property|name)=["'](?:og:image|twitter:image)["']""", re.I)
+    r"""<meta[^<>]{1,2000}(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^<>]{0,2000}?content=["']([^"']+)"""
+    r"""|<meta[^<>]{1,2000}content=["']([^"']+)["'][^<>]{0,2000}?(?:property|name)=["'](?:og:image|twitter:image)["']""", re.I)
 
 
 def page_picture(path, base):
@@ -2787,7 +2788,7 @@ def page_to_name(page):
 
 def from_downloader(meta):
     """What a downloader knows about a post, in the words used here."""
-    text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
+    text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^<>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
     # Only Bluesky has "text", which is the post. The description there is what a picture shows, for those who can't see it.
     title, caption = text("title"), text("text", "description", "content", "caption", "closeup_description", "selftext", "body")
     who = text("uploader", "channel")
@@ -3219,15 +3220,20 @@ def playlist_length(text):
         return sum(map(float, re.findall(r"#EXTINF:\s*(\d+(?:\.\d+)?)", text))) if "#EXT-X-ENDLIST" in text else 0
     if "<MPD" not in text or is_live(text):
         return 0
-    lasts = (re.search(r"""<MPD[^>]*\smediaPresentationDuration=["']([^"']+)""", text)
-             or re.search(r"""<Period[^>]*\sduration=["']([^"']+)""", text))
+    lasts = (re.search(r"""<MPD[^<>]*\smediaPresentationDuration=["']([^"']+)""", text)
+             or re.search(r"""<Period[^<>]*\sduration=["']([^"']+)""", text))
     parts = lasts and re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", lasts[1])
     return sum(float(n or 0) * size for n, size in zip(parts.groups(), (86400, 3600, 60, 1))) if parts else 0
 
 
 def is_live(text):
     """Whether a playlist is a broadcast that is still going on."""
-    return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^>]*\stype=["']dynamic""", text))
+    return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^<>]*\stype=["']dynamic""", text))
+
+
+def first_link(text, after):
+    """The first link in a playlist after a line that starts like this. Remarks and blank lines can come between."""
+    return re.search(r"^[^\S\n]*([^#\s]\S*)", text.partition(after)[2].partition("\n")[2], re.M)
 
 
 MOST_TEXT = 64 << 20  # The most Grabbit reads of a page or a list. curl's limit is for what is sent, and that can be packed.
@@ -3267,7 +3273,7 @@ def join_parts(texts, referer, folder):
     first = {}
     for link, text in texts.items():
         start = re.search(r"""#EXT-X-MAP:[^\n]*URI="([^"]+)""", text)
-        piece = re.search(r"#EXTINF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
+        piece = first_link(text, "#EXTINF")
         if piece and "#EXT-X-KEY" not in text:
             first[link] = [full_link(m[1], link) for m in (start, piece) if m]
     pieces = fetch_all(list(dict.fromkeys(x for links in first.values() for x in links)), referer)
@@ -3311,7 +3317,7 @@ def matching_streams(links, length, referer, folder):
     first = {}  # A list of playlists says nothing about length, so the first one in it is read.
     for link, text in texts.items():
         if "#EXT-X-STREAM-INF" in text:
-            inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
+            inside = first_link(text, "#EXT-X-STREAM-INF")
             if inside:
                 first[link] = full_link(inside[1], link)
     more = read_playlists(sorted(set(first.values()) - set(texts)), referer)
@@ -3340,7 +3346,7 @@ def named_in_page(text, url):
     # What the page itself tells other sites is its video.
     told = [item["contentUrl"] for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"
             and isinstance(item.get("contentUrl"), str)]
-    told += [m[2] for tag in re.findall(r"<meta\b[^>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
+    told += [m[2] for tag in re.findall(r"<meta\b[^<>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
              for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
     told = list(filter(None, dict.fromkeys(full_link(html.unescape(x), url) for x in told)))
     lists = re.findall(r"https://[^\s\"'<>\\]{1,2000}?\.(?:m3u8|mpd)(?![\w/])[^\s\"'<>\\]*", plain)
@@ -3413,7 +3419,7 @@ PAGE_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.3
 # Threads only puts the post into the page when the request looks like a browser opening it.
 PAGE_HEADERS = ["-H", "Accept: text/html,application/xhtml+xml", "-H", "Accept-Language: en-US,en;q=0.9",
                 "-H", "Sec-Fetch-Mode: navigate", "-H", "Sec-Fetch-Dest: document"]
-SCRIPT_JSON = re.compile(r"""<script[^>]*type=["']application/(?:ld\+)?json["'][^>]*>(.*?)</script>""", re.S | re.I)
+SCRIPT_JSON = re.compile(r"""<script[^<>]{0,2000}type=["']application/(?:ld\+)?json["'][^<>]{0,2000}>(.*?)</script>""", re.S | re.I)
 
 
 def page_as_it_comes(cmd, found):
@@ -3438,7 +3444,7 @@ def page_as_it_comes(cmd, found):
 def page_json(text, must_contain=""):
     """The JSON blocks of a page (<script type="application/json"> and ld+json), parsed."""
     found = []
-    for m in SCRIPT_JSON.finditer(text):
+    for m in SCRIPT_JSON.finditer(text[:text.lower().rfind("</script>") + 9]):
         if must_contain and must_contain not in m[1]:
             continue
         try:
