@@ -2327,7 +2327,8 @@ def compatible_copy(path, target):
     for encoder in ENCODERS[1:] if size and int(size[1]) * int(size[2]) < SMALL_FILM else ENCODERS:
         last = encoder is ENCODERS[-1]
         run = subprocess.run([
-            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", "-i", str(path),
+            # The chip can read VP9 too, with a third of the work, and gives the very same picture.
+            "ffmpeg", "-nostdin", "-n", "-v", "error", *strict, "-noautorotate", *([] if last else ["-hwaccel", "videotoolbox"]), "-i", str(path),
             "-map", "0:v:0", "-map", "0:a?", "-c:v", *encoder, "-pix_fmt", "yuv420p",
             "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0",  # H.264 has no odd sizes.
             "-fps_mode", "passthrough", "-enc_time_base:v", "demux", *audio_args, "-movflags", "+faststart", str(target)
