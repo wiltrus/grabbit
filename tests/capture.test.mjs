@@ -966,13 +966,14 @@ function styledIn(html, selector = "#x", files = {}, url = "https://example.com/
         e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
         e.getBBox = () => ({ x: left, y: top, width, height })
     }
-    const { resolve } = inCore()
+    const { resolve } = inCore(), bring = document.importNode.bind(document), imported = []
+    document.importNode = (e, deep) => { imported.push(e.outerHTML); return bring(e, deep) }
     let link
     while (link === undefined) try { link = resolve(sites, window.location, document, document.querySelector(selector)) } catch (e) {
         if (!e.unread) throw e
         for (const one of e.unread) { asked.push(one); e.read.set(one, files[one] ?? "") }
     }
-    return { link, asked, document, svg: link.startsWith("data:image/svg+xml;charset=utf-8,") ? decodeURIComponent(link.split("#")[0].split(",")[1]) : "" }
+    return { link, asked, imported, document, svg: link.startsWith("data:image/svg+xml;charset=utf-8,") ? decodeURIComponent(link.split("#")[0].split(",")[1]) : "" }
 }
 
 test("Any site: a part of a drawing that the style sheet turns or moves stays where it is", () => {
@@ -1006,9 +1007,9 @@ test("Any site: a part of a drawing that has its shape from the style sheet", ()
 
 test("Any site: an icon from a file of its own on the same site", () => {
     const icons = "https://example.com/icons.svg", file = `<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="g"><stop offset="1"/></linearGradient>
-        <symbol id="x" viewBox="0 0 24 24"><path class="k" data-css="fill:rgb(1, 2, 3)" onclick="go()" d="M2 2h9"/><circle r="3" data-css='fill:url("#g")'/><use href="#part"/><script>go()</script></symbol><symbol id="part"><rect width="4" height="4"/></symbol><symbol id="other"><text>B</text></symbol></svg>`
+        <symbol id="x" viewBox="0 0 24 24"><path class="k" data-css="fill:rgb(1, 2, 3)" onclick="go()" d="M2 2h9"/><circle r="3" data-css='fill:url("#g")'/><use href="#part"/><script>go()</script><a href="java&#10;script:go()"><set attributeName="href" to="javascript:go()"/></a></symbol><symbol id="part"><rect width="4" height="4"/></symbol><symbol id="other"><text>B</text></symbol></svg>`
     const html = `<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><use href="https://cdn.example.net/icons.svg#x"/></svg>`
-    const { svg, asked, document } = styledIn(html, "#x", { [icons]: file })
+    const { svg, asked, document, imported } = styledIn(html, "#x", { [icons]: file })
     assert.deepEqual(asked, [icons])
     // It has the name of the drawing itself here.
     assert.match(svg, /<use href="#file0-x"/)
@@ -1016,7 +1017,9 @@ test("Any site: an icon from a file of its own on the same site", () => {
     assert.match(svg, /<path[^>]+d="M2 2h9"[^>]*fill="rgb\(1, 2, 3\)"/)
     assert.match(svg, /url\(#file0-g\)/)
     for (const id of ["file0-g", "file0-part"]) assert.ok(svg.includes(`id="${id}"`), id + " in " + svg)
-    assert.doesNotMatch(svg, /script|onclick|class=|<text/)
+    assert.doesNotMatch(svg, /script|onclick|class=|<text|<set/)
+    // It would run when it's put in the page.
+    assert.ok(imported.length && !imported.some(text => /script|onclick/.test(text)), imported.join())
     // Nothing of it is left in the page.
     assert.equal(document.querySelectorAll("div").length, 0)
     // One on another site isn't asked for, and one that can't be read or has no such icon gives nothing.

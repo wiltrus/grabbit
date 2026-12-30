@@ -504,9 +504,9 @@ const pick = asked => {
         }
         // Nothing may run when the file is opened, or when a part of another file is put in the page.
         function harmless(root) {
-            for (const e of root.querySelectorAll("script, iframe")) e.remove()
+            for (const e of root.querySelectorAll("script, iframe, object, embed, animate[attributeName$=href], set[attributeName$=href]")) e.remove()
             for (const e of [root, ...root.querySelectorAll("*")]) {
-                for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
+                for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^javascript:/i.test(a.value.replace(/[\0- ]/g, ""))) e.removeAttributeNode(a)
             }
             return root
         }
@@ -527,7 +527,7 @@ const pick = asked => {
             document.documentElement.append(host)
             const get = name => {
                 if (!had.has(name)) {
-                    const e = root.ownerDocument.getElementById(name), own = e && harmless(document.importNode(e, true))
+                    const e = root.ownerDocument.getElementById(name), own = e && document.importNode(harmless(e), true)  // In the page, what it has would run at once.
                     if (own) base.append(own)
                     had.set(name, own)
                 }
