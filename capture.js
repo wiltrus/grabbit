@@ -501,7 +501,23 @@ const pick = asked => {
             if (map) return whole(map) && (map.querySelector("canvas") || [...map.querySelectorAll("img")].filter(e => !tooSmall(e, LEAST)).length > 1) ? map : null
             // One made by something else: the tiles say which one they are, and fill a box that cuts them off.
             const tile = img || (document.elementsFromPoint && /^(?:DIV|A|svg|path|canvas)$/i.test(element.tagName) && stack(...spotIn(element.getBoundingClientRect(), element)).find(isTile))
-            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && [...e.querySelectorAll("img")].filter(isTile).length > 3) || null
+            return tile && around(tile, 8).find(e => whole(e) && /hidden|clip/.test(styleOf(e).overflowX) && isLaid([...e.querySelectorAll("img")].filter(isTile))) || null
+        }
+        // Whether they are parts of one picture. Photos in a gallery can have a date or a number in the same place in the address.
+        // Tiles lie edge to edge, and count by one to the side, and in another number down. They aren't links of their own either.
+        function isLaid(tiles) {
+            if (tiles.length < 4 || tiles.length > 400) return false
+            const all = tiles.map(e => ({ r: e.getBoundingClientRect(), in: e.closest("a[href], button, li, figure, article"), wide: e.naturalWidth || 256, numbers: TILE.exec(e.currentSrc || e.src)[0].match(/\d+/g).map(Number) }))
+            const near = (a, b) => Math.abs(a - b) < 1.5, places = { left: new Set(), top: new Set() }
+            let laid = 0, apart = 0
+            for (const a of all) for (const b of all) for (const [side, size, other] of [["left", "width", "top"], ["top", "height", "left"]]) {
+                if (!near(a.r[side] + a.r[size], b.r[side]) || !near(a.r[other], b.r[other]) || !near(a.r.width, b.r.width)) continue
+                const steps = a.numbers.map((n, i) => Math.abs(n - b.numbers[i])), at = steps.findIndex(n => n)
+                if (a.in === b.in && steps[at] === 1 && steps.filter(n => n).length === 1 && ++laid) places[side].add(at)
+                else apart++
+            }
+            const [[x], [y]] = [[...places.left], [...places.top]]
+            return all.every(e => Math.log2(e.wide) % 1 === 0) && places.left.size < 2 && places.top.size < 2 && apart * 4 <= laid && laid > 0 && x !== y
         }
 
         const size = e => { const r = e.getBoundingClientRect(); return r.width * r.height }

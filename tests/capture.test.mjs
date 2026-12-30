@@ -2079,6 +2079,12 @@ test("Any site: a map is all of it that shows, and a photo on it is a photo", ()
     // Four photos in a slider aren't a map.
     const slider = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/12\/(\d+)\/(\d+)/g, "photo-$1-$2")}</div>`, boxes)
     assert.equal(slider.at("t10"), "https://tile.example/photo-2171-1190.png")
+    // Nor is a wall of square photos with a date and a number in the address, also when they lie edge to edge: each in a link, or not.
+    for (const wrap of [img => `<a href="/item">${img}</a>`, img => img]) {
+        let n = 0
+        const wall = layered(`<div id=map style="overflow-x: hidden">${tiles.replace(/<img.*?>/g, img => wrap(img.replace(/12\/\d+\/\d+/, () => "12/31/" + (4500 + n++))))}</div>`, boxes)
+        assert.equal(wall.at("t10"), "https://tile.example/12/31/4501.png")
+    }
 })
 
 test("what is taken as it shows: where in the window it is, and what lies on it is back afterwards", async () => {
