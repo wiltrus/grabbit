@@ -99,6 +99,12 @@ static void look(void) {
     }
     instead(NSApplication.class, @selector(isActive), ^(id app) { return YES; });
     for (NSWindow *window in NSApp.windows) if ([window.title isEqual:@"Grabbit Settings"]) [window close];
+    // A message goes away without being closed.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        note(@"a message is gone");
+        NSWindow *message = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 9, 9) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification object:message];
+    });
 }
 
 __attribute__((constructor)) static void begin(void) {

@@ -936,11 +936,14 @@ NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActiva
     guard let one = $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, one.activationPolicy == .regular else { return }
     before = one
 }
-NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) {
-    guard ($0.object as? NSWindow)?.styleMask.contains(.titled) == true else { return }
-    // Something the window opens on its way out, like a page in the browser, gets to come first.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-        if NSApp.isActive, before?.isHidden == false, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { before?.activate() }
+// A message with an OK button is never closed. It just stops being the one with the keys.
+for left in [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification] {
+    NotificationCenter.default.addObserver(forName: left, object: nil, queue: .main) {
+        guard ($0.object as? NSWindow)?.styleMask.contains(.titled) == true else { return }
+        // Something the window opens on its way out, like a page in the browser, gets to come first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            if NSApp.isActive, before?.isHidden == false, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { before?.activate() }
+        }
     }
 }
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
