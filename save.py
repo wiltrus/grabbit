@@ -22,7 +22,6 @@ import functools
 import hashlib
 import html
 import importlib.util
-import itertools
 import json
 import math
 import os
@@ -112,7 +111,7 @@ def folder_name(files=()):
     if len(at) > 1 and all(ROOT in (p, *p.parents) for p in at):
         at = []
     if at and at != [ROOT]:
-        names = [folder_name() if p == ROOT else f"{folder_name()}/{p.name}" if p.parent == ROOT else p.name for p in at]
+        names = list(dict.fromkeys(folder_name() if p == ROOT else f"{folder_name()}/{p.name}" if p.parent == ROOT else p.name for p in at))
         return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
     recent = load_config().get("recentFolders")
     others = {Path(str(f)).parts for f in recent} - {ROOT.parts} if isinstance(recent, list) else ()
@@ -141,15 +140,19 @@ def chosen_folders():
     return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path))} if isinstance(own, dict) else {}
 
 
+def own_folders():
+    """All the folders someone chose for a kind, now and before. They can be shared with other save folders."""
+    before = load_config().get("sortedBefore")
+    return [*chosen_folders().values(), *filter(None, map(as_folder, before if isinstance(before, list) else []))]
+
+
 def places():
     """Every folder a file can be in from before, also when it's sorted another way now, or not any more. Each of them
     once: a link, or small letters for large ones, can lead to one that is there already."""
     config, found = load_config(), {}
-    before = config.get("sortedBefore")  # The app writes it the first time someone sorts.
-    if config.get("sort") is not True and not isinstance(before, list):
+    if config.get("sort") is not True and not isinstance(config.get("sortedBefore"), list):  # The app writes it the first time someone sorts.
         return [ROOT]
-    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values(),
-                   *filter(None, map(as_folder, before if isinstance(before, list) else []))]:
+    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *own_folders()]:
         with contextlib.suppress(OSError):  # Not there now, or in one that is locked.
             if folder.is_dir():
                 at = folder.stat()
@@ -1650,8 +1653,10 @@ def here_already(key, titled=False):
 # ---------------------------------------------------------------- posts that only partly came through
 
 # The files of such a post carry this note: the fingerprint of the download each was made from.
-# A later grab then fetches the post again, and keeps what isn't here yet.
+# A later grab then fetches the post again, and keeps what isn't here yet. When the rest has come, they have this instead:
+# one of them can be locked, or on a drive that is out, and still say that something is missing.
 PARTIAL = "no.wiltrus.grabbit.partial"
+COMPLETE = "-"
 
 
 def fingerprint(path):
@@ -1693,22 +1698,26 @@ def on_their_drives(files):
     with contextlib.ExitStack() as after:
         there, rooms = {}, {}
         for i, p in enumerate(files):
-            kind = kind_of(p)
-            folder = folders[kind]
+            folder = folders[kind_of(p)]
             there[p] = p, folder
-            if folder.stat().st_dev == p.stat().st_dev:
-                continue
             try:
+                if folder.stat().st_dev == p.stat().st_dev:
+                    continue
                 if folder not in rooms:
-                    rooms[folder] = tempfile.TemporaryDirectory(dir=folder, prefix=".grabbit-")
-                    after.callback(rooms[folder].cleanup)
-                copy = Path(shutil.copyfile(p, Path(rooms[folder].name, f"{i}{p.suffix}")))
+                    rooms[folder] = tempfile.mkdtemp(dir=folder, prefix=".grabbit-")
+                    after.callback(shutil.rmtree, rooms[folder], ignore_errors=True)  # The drive can be gone by then.
+                copy = Path(shutil.copyfile(p, Path(rooms[folder], f"{i}{p.suffix}")))
                 copy_notes(p, copy)
                 there[p] = copy, folder
             except OSError:
-                folder = in_save_folder(kind)  # That one can be a link to the same drive.
-                there[p] = p, folder if folder.stat().st_dev == p.stat().st_dev else ROOT
+                there[p] = p, close_by(p)
         yield there
+
+
+def close_by(path):
+    """The folder in the save folder for a file that's being worked on. That one can be a link to another drive."""
+    folder = in_save_folder(kind_of(path))
+    return folder if folder.stat().st_dev == path.stat().st_dev else ROOT
 
 
 def copy_notes(path, target):
@@ -1717,8 +1726,8 @@ def copy_notes(path, target):
     ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(target), None, ctypes.c_uint32(4))  # COPYFILE_XATTR
 
 
-# A file in a folder someone chose for its kind, when the rest of its post is in the save folder, has this one: which
-# save folder that was, not by name, and the fingerprint it had when it came. Another project has a save folder of its own.
+# The files of a post that went in more than one folder have this one: which save folder that was, not by name, and the
+# fingerprint it had when it came. Another project has a save folder of its own, but one for films can be the same.
 REST = "no.wiltrus.grabbit.rest"
 
 
@@ -1934,7 +1943,7 @@ def defer_stop(committing=False):
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN if committing else stop)
     if pending and not committing:
-        raise Stopped()
+        stop()
 
 
 @contextmanager
@@ -2736,7 +2745,7 @@ def convert_waiting(files, config):
 def convert_there(place, files, config):
     pictures, films = config.get("commonPictures") is not False, config.get("quality", "compatible") == "compatible"
     asked = [p for p in files if (pictures if p.suffix.lower() in WEB_PICTURES else films and p.suffix.lower() not in GENERIC_IMAGE)]
-    waiting = {p: said for p in asked if (said := note(p, "-p", name=CROWDED))}
+    waiting = {p: said for p in asked if os.access(p, os.W_OK) and (said := note(p, "-p", name=CROWDED))}  # Not one that is locked.
     if not waiting:
         return files, [], []
     new = {}
@@ -4490,12 +4499,14 @@ def download(post):
     existing, converted, still = convert_waiting(existing, config)
     notes = {p: note(p, "-p") for p in existing}
     alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
-    inside = [p for p in existing if ROOT in p.parents]
+    placed = {number_of(p): p for p in existing if alone[p]}  # Only these are known to have the number they have in the post.
+    own = set(map(os.path.realpath, own_folders()))  # Another project can have its files there too, also when that is in this save folder.
+    inside = [p for p in existing if os.path.realpath(p.parent) not in own]
     if not inside or any(notes[p] for p in inside):  # The rest is in the save folder of another project, or didn't all come.
         for p in (p for p in existing if p not in inside):
             where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
             if came and (inside or where != this_folder()):
-                notes[p], alone[p] = notes[p] or came, alone[p] or "-"
+                notes[p], alone[p] = came, alone[p] or "-"
 
     def already(files):
         if set(files) & set(converted):
@@ -4504,13 +4515,12 @@ def download(post):
             return result(True, f"Already in {folder_name(files)}. There still isn't room on the disk to convert it.", files, reason="original", **about)
         return result(True, f"Already in {folder_name(files)}", files, **about)
 
-    one, whole = post.get("one"), bool(existing) and not any(notes.values())
+    one, whole = post.get("one"), bool(existing) and (COMPLETE in notes.values() or not any(notes.values()))
     if one:
         called = lambda names: [p for p, own in alone.items() if set(names) & set((own or "").split())]
         if there := called(names_in([one["shown"]]) if one["shown"] else ()):
             return already(there)
-        # Only these are known to have the number they have in the post.
-        numbered = {number_of(p): p for p in existing if whole or alone[p]}
+        numbered = {number_of(p): p for p in existing} if whole else placed
         one = post["one"] = {**one, "sound": bool(post.get("only_sound")), "here": sorted(numbered)}
     elif whole:
         return already(existing)
@@ -4743,7 +4753,7 @@ def download(post):
                     for i, p in enumerate(files, 1):
                         numbers[p] = (picked["number"] if picked else int(p.stem) if sub == "p" and not only_sound
                                       else place(p)[0] if code and place(p)[0] < math.inf else i)
-                taken = {number_of(p) for p in existing if alone[p]} if sure and not picked else ()
+                taken = placed if sure and not picked else ()
                 if picked and (there := [p for p in existing if notes[p] == prints[files[0]]]):
                     return already(there)
                 files = [p for p in files if prints[p] not in notes.values() and numbers.get(p) not in taken]
@@ -4779,7 +4789,7 @@ def download(post):
                 number = last = max(map(number_of, existing), default=0)
                 with on_their_drives(ready) as there, defer_stop(committing=True):
                     for p, title, came in zip(ready, titles, files):
-                        p, folder = there[p]
+                        at, folder = there[p]
                         if came in numbers:  # Unless another one has it already.
                             number = numbers[came] - 1 if numbers[came] not in map(number_of, existing) else max(last, *numbers.values(), picked["of"] if picked else 0)
                         # On a case-insensitive volume, IG_Abc and IG_abc can collide.
@@ -4787,20 +4797,24 @@ def download(post):
                             number += 1
                             stem = file_stem(f"{title}_{key}" if title else key, number, account, naming)
                             dest = folder / (stem + p.suffix.lower())
-                            if not os.path.lexists(dest) and publish(p, dest, source) is not False:
-                                break
+                            try:
+                                if not os.path.lexists(dest) and publish(at, dest, source) is not False:
+                                    break
+                            except OSError:
+                                if at == p:
+                                    raise
+                                at, folder, number = p, close_by(p), number - 1  # The drive has been taken out.
                         saved.append(dest)
                     every = {**notes, **dict(zip(saved, map(prints.get, files)))}
-                    if any(ROOT in p.parents for p in every):
+                    if len({p.parent for p in every}) > 1:
                         for p, came in every.items():
-                            if came and ROOT not in p.parents:
+                            if came and came != COMPLETE:
                                 note(p, "-w", f"{this_folder()} {came}", name=REST)
                     credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
-                    if not partial and not picked:
-                        for p, noted in notes.items():
-                            if noted:
-                                note(p, "-d")
-                            if alone[p]:
+                    if not partial and not picked and any(notes.values()):
+                        for p in [*existing, *saved]:
+                            note(p, "-w", COMPLETE)
+                            if alone.get(p):
                                 note(p, "-d", name=ALONE)
                 if picked:
                     existing, total = [], 1
@@ -4925,7 +4939,7 @@ def download_alone(post):
     if ONLY_SOUND and post.get("kind") != "audio":  # That is a sound already, and saved as one.
         # With a name of its own. The video can be here too, or come later.
         post = {**post, "only_sound": True, "key": post["key"] + "_Sound"}
-    with only_one("grabs.lock", f"{ROOT}/{post['key']}"):
+    with only_one("grabs.lock", post["key"]):  # Also in another save folder. They can have one for films in common.
         return download(post)
 
 
@@ -5171,39 +5185,40 @@ def too_small(paths):
     return {p.name for p, sides in picture_sizes(paths).items() if max(sides) < PICTURE_LEAST}
 
 
-def page_folder(page, title, host):
-    """The folder for a page's pictures, and whether it's new. The same page again the same day gets the same one, and
-    another page with the same name gets its own. It is made at once, since that page can be on its way too."""
+def page_folder(page, title, host, home):
+    """The folder for a page's pictures, whether it's new, and those that have some of them from before. The same page
+    again the same day gets the same one, and another page with the same name gets its own. It is made at once, since
+    that page can be on its way too."""
     # Finder takes a folder that ends in .app for a broken program, and the site or the title can.
     name = re.sub(r"\.([^\W_]+)$", r"_\1", "_".join(filter(None, (day(), account_tag(host), account_tag(title)))))
-    named = lambda place: (place / (name if number == 1 else f"{name}_{number}") for number in range(1, 1000))
 
     def its_own(folder):
         raw = subprocess.run(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(folder)],
                              capture_output=True, text=True).stdout
         try:
-            return folder.is_dir() and plistlib.loads(bytes.fromhex(raw)) == [page]
+            return plistlib.loads(bytes.fromhex(raw)) == [page]
         except (ValueError, plistlib.InvalidFileException):
             return False
 
-    home = place_for("pictures")
-    for place in places():  # It can be from before the pictures got another folder.
-        if place != home and place.stat().st_dev == home.stat().st_dev and (folder := next(filter(its_own, itertools.takewhile(os.path.lexists, named(place))), None)):
-            return folder, False
-    for folder in named(home):
+    # It can be from before the pictures got another folder. That can be on another drive, and then new ones don't go there.
+    before = [folder for place in places() for folder in place.glob(f"{name}*") if folder.is_dir() and its_own(folder)]
+    for folder in before:
+        if folder.stat().st_dev == home.stat().st_dev:
+            return folder, False, before
+    for number in range(1, 1000):
+        folder = home / (name if number == 1 else f"{name}_{number}")
         with contextlib.suppress(FileExistsError):
             folder.mkdir()
             subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
                             plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(folder)], capture_output=True)
-            return folder, True
-        if its_own(folder):
-            return folder, False
+            return folder, True, before
     raise OSError("too many folders")
 
 
-def save_page(data):
+def save_page(data, drive=None):
     """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
-    main() gets here by the mode "page" alone, never by a link."""
+    main() gets here by the mode "page" alone, never by a link. drive: where they go, when that is another drive than
+    the save folder is on. It's an error when there isn't room for them all there."""
     global furthest
     furthest = -1
     try:
@@ -5221,7 +5236,12 @@ def save_page(data):
     referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
     sweep()
     SUPPORT.mkdir(parents=True, exist_ok=True)
-    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=place_for("pictures"), prefix=".grabbit-") as tmp, \
+    home = drive or place_for("pictures")
+    if not drive and home.stat().st_dev != ROOT.stat().st_dev:
+        with contextlib.suppress(OSError):  # Full, or taken out on the way. Then they go in the save folder.
+            return save_page(data, home)
+        home = in_save_folder("pictures")
+    with only_one("grabs.lock", f"page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
         arrived, errors = {}, []
         came, asked = larger_pictures(pictures, referer, tmp)
@@ -5242,12 +5262,15 @@ def save_page(data):
                     arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
+        missed = len(pictures) - len(arrived)
+        if drive and missed and explain(errors, [])[0] == "full":
+            raise OSError("no room there")
         small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
         with defer_stop():
-            dest, made = page_folder(page, title, host)
+            dest, made, before = page_folder(page, title, host, home)
             if made:  # Goes away again if nothing gets into it.
                 after.callback(lambda: os.path.lexists(dest) and not any(dest.iterdir()) and dest.rmdir())
-        existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE)
+        existing = sorted((p for folder in before for p in folder.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE), key=lambda p: p.name)
         config = load_config()
         existing, converted, still = convert_waiting(existing, config)
         have, new = {fingerprint(p) for p in existing}, []
@@ -5261,7 +5284,6 @@ def save_page(data):
             if print_ not in have:
                 have.add(print_)
                 new.append((pictures[i], path, print_))
-        missed = len(pictures) - len(arrived)
         if not new and not existing:
             if arrived:
                 return result(False, "Found only icons on this page.", reason="unsupported", **about)
@@ -5288,7 +5310,7 @@ def save_page(data):
                     wait_for_room(path, known[path], config)
                 publish(path, target, page)
                 saved.append(target)
-    where = f"{folder_name([dest])}/{dest.name}"
+    where = lambda files: " and ".join(f"{folder_name([folder])}/{folder.name}" for folder in dict.fromkeys(p.parent for p in files))
     lost = f" {missed} didn't come through." if missed else ""
     crowded = still or any(left.values())
     if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
@@ -5297,10 +5319,10 @@ def save_page(data):
         lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
     reason = "partial" if missed else "original" if crowded else None
     if not saved and not converted:
-        return result(True, f"Already in {where}.{lost}", existing, reason=reason or "already", **about)
+        return result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about)
     several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"
-    text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where}" if saved
-            else f"Converted {several(converted)} in {where}, now that there's room")
+    text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where(saved)}" if saved
+            else f"Converted {several(converted)} in {where(converted)}, now that there's room")
     return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about),
             "new": [str(p) for p in converted + saved]}  # For the sack.
 
@@ -5451,7 +5473,13 @@ def save_image(data):
         with on_their_drives([copied]) as there:
             path, folder = there[copied]
             dest = folder / f"{day()}_Image_{key}.png"
-            publish(path, dest)
+            try:
+                publish(path, dest)
+            except OSError:
+                if path == copied:
+                    raise
+                dest = close_by(copied) / dest.name  # A full drive can take the picture, and not its name.
+                publish(copied, dest)
     return result(True, f"Saved image to {folder_name([dest])}", [dest])
 
 
@@ -5617,9 +5645,11 @@ class Stopped(BaseException):
     that carries on after an error (reading cookies, yt-dlp's own code) carries on after this."""
 
 
-def stop(signum, frame):
+def stop(signum=None, frame=None):
     # Python would otherwise die on the spot, leaving yt-dlp and ffmpeg running in their own
     # process groups and the temporary folder in the save folder. Raising runs the clean-up.
+    # Cancel can come again meanwhile, also when Grabbit quits. That must not stop the clean-up.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise Stopped()
 
 
