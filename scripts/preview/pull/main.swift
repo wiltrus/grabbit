@@ -106,6 +106,14 @@ check(pull.clock != nil && Fake.draws < 6, "«Pull me down» isn't drawn again a
 grip.mouseExited(with: moved)
 wait(0.4) { pull.clock == nil }
 check(pull.clock == nil, "and goes as soon as the pointer leaves")
+// Those who haven't said yes to notifications get every message this way, for as long as Grabbit is open.
+for n in 0..<100 {
+    pull.heist.tip("Message \(n)", icon: CGPoint(x: 1215, y: 15), bar: 30)
+    pull.heist.step(0.02)
+    pull.heist.draw()
+}
+check((1...30).contains(pull.heist.stages[0].drawn.count), "what has been said isn't kept: \(pull.heist.stages[0].drawn.count)")
+pull.heist.tip(nil)
 
 // The link comes at once, and the picture of it a little later: the browser has to make one first.
 Fake.windows = [(0, chrome, CGRect(x: 100, y: 100, width: 600, height: 600))]

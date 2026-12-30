@@ -39,7 +39,7 @@ for file in Pull Heist Lookout PageScript MenuBarRabbit; do
         -e 's/CGWindowListCopyWindowInfo\((\[[^]]*\]), kCGNullWindowID\)/Fake.list(\1)/' \
         -e 's/NSRunningApplication\(processIdentifier: pid\)\?\.bundleIdentifier/Fake.app(pid)/' \
         -e 's/view\.beginDraggingSession\(.*/Fake.drag = self; _ = (thing, event)/; s/_ session: NSDraggingSession,/_ session: NSDraggingSession?,/; s/NSObject, NSDraggingSource/NSObject/' \
-        -e 's/private (let heist|var clock)/\1/' Sources/$file.swift > "$PULL/$file.swift"
+        -e 's/private (let heist|var clock|var holes)/\1/' Sources/$file.swift > "$PULL/$file.swift"
 done
 print 'extension Heist { var carries: Bool { loot?.picture != nil } }' >> "$PULL/Heist.swift"
 # What an update waits for, cut out of main.swift.
