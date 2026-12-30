@@ -56,9 +56,9 @@ The sound is exactly as the site has it when that is AAC or MP3, which opens eve
 
 ## All pictures on a page
 
-Rabbit → **Save All Pictures on Page…**. The pictures stand on shelves in a window, and nothing is saved yet. A size shows when the browser knows it for sure. Press Return to take them all, or click the ones you want. ⇧-click takes a row of them, and you can drag a frame around some. **Hide small** leaves out the little ones. **Look for More** goes down the page and finds those it loads on the way. Let the page show meanwhile, beside the window or behind it. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
+Rabbit → **Save All Pictures on Page…**. The pictures stand on shelves in a window, and nothing is saved yet. A size shows when the browser knows it for sure. Press Return to take them all, or click the ones you want. ⇧-click takes a row of them, and you can drag a frame around some. **Hide small** leaves out the little ones. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
 
-Long pages load more pictures on the way down. Press **Look for More**, and the rabbit goes through the page for you. It stops at 500 pictures, after a minute and a half, or when you press **Stop** or scroll the page yourself. The page goes back to where you were, unless you scrolled it.
+Long pages load more pictures on the way down. Press **Look for More**, and the rabbit goes through the page for you. Let the page show meanwhile, beside the window or behind it. It stops at 500 pictures, after a minute and a half, or when you press **Stop** or scroll the page yourself. The page goes back to where you were, unless you scrolled it.
 
 This is separate from the shortcut: ⌃⌥S, and the rabbit when you pull it down, always take just what you point at. Icons, avatars and videos are left out. At most 500 at a time. It needs Aside or the browser extension, so it doesn't work in Safari.
 
