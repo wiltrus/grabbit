@@ -363,7 +363,8 @@ func checkAll() {
     let huge = open(many(500))!
     huge.image = { _ in flat }
     window.setContentSize(NSSize(width: 5000, height: 2700))
-    wait(1.5)
+    for _ in 0..<10 where huge.asked.count <= 250 || grid.tiles.values.contains(where: { $0.isWaiting }) { wait(1) }
+    wait(0.5)
     check(huge.asked.count == Set(huge.asked).count && huge.asked.count > 250 && !grid.tiles.values.contains { $0.isWaiting },
           "on a huge screen nothing is asked for twice, with \(grid.tiles.count) up and \(huge.asked.count) asked for")
     shelf.room = NSRect(x: 0, y: 0, width: 1512, height: 900)
