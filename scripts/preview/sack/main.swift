@@ -423,6 +423,29 @@ sack.add(hundred)
 pass(0.5)
 check(!titles(.all).contains { $0.hasPrefix("Open") }, "and nobody gets a hundred windows")
 
+// The same goes for the ones further down, which all move one step.
+fresh()
+sack.add(Array(ten.prefix(6)))
+pass(0.5)
+point(at: .all)
+pass(0.5)
+let aimed = sack.panel.convertPoint(toScreen: place(.one(ten[3])))
+func press(_ screen: NSPoint) -> [URL] {
+    let at = sack.panel.convertPoint(fromScreen: screen)
+    sack.view.mouseDown(with: event(.leftMouseDown, at))
+    sack.view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: at.x - 9, y: at.y - 9)))
+    defer { letGo(taken: false) }
+    return carried()
+}
+sack.add([ten[7]])
+Fake.time += 0.1
+check(press(aimed) == [ten[3]], "one further down that moves as a new one comes, is still the one that was aimed at")
+fresh()
+sack.add([ten[0]])
+pass(0.5)
+for n in 1...5 { sack.add([ten[n]]); Fake.time += 0.2 }
+check(press(sack.panel.convertPoint(toScreen: place(.one(ten[5])))) == [ten[4]], "with one after the other, it's the one that lay there a moment ago")
+
 // VoiceOver.
 fresh()
 sack.add(Array(ten.prefix(3)))

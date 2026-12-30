@@ -33,8 +33,8 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     /// Where the pointer was when the sack came. One that just lies there isn't pointing at it.
     private var resting: NSPoint?
     private var overSince: Double?, overAt = 0.0, cameAt = 0.0
-    /// What was on top until the last grab came, and when that was.
-    private var covered: URL?, coveredAt = 0.0
+    /// Where the pictures lay on the screen before each of the last grabs, and until when.
+    private var earlier: [(until: Double, pictures: [(file: URL, box: NSRect)])] = []
     fileprivate var menuIsOpen = false
 
     // MARK: In and out
@@ -46,8 +46,8 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         // The same file again is only moved to the top.
         grabs = grabs.map { $0.filter { !files.contains($0) } }.filter { !$0.isEmpty } + [files]
         let now = CACurrentMediaTime(), came = !isOut
-        if now - coveredAt > Sack.moment { covered = came ? nil : view.top }
-        coveredAt = now
+        earlier.removeAll { came || now - $0.until > Sack.moment }
+        if !came { earlier.append((now, view.pictures.map { ($0, panel.convertToScreen(view.convert(view.box(of: $0) ?? .zero, to: nil))) })) }
         until = now + Sack.stay
         if came {
             (isOut, resting, overSince, cameAt) = (true, NSEvent.mouseLocation, nil, now)
@@ -185,8 +185,9 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         // Someone was about to press what it came down in front of.
         let now = CACurrentMediaTime()
         guard isOut, now - cameAt > Sack.moment, var part = view.part(at: at) else { return }
-        // Or was on the way to the picture that lay on top until now.
-        if let covered, now - coveredAt < Sack.moment, part == view.top.map({ .one($0) }), pile.contains(covered) { part = .one(covered) }
+        // Or was on the way to the picture that lay there until now.
+        if case .one = part, let then = earlier.first(where: { now - $0.until < Sack.moment })?.pictures,
+           let file = then.first(where: { $0.box.contains(panel.convertPoint(toScreen: at)) })?.file, pile.contains(file) { part = .one(file) }
         pressed = (at, part)
         guard clicks == 2 else { return }
         pressed = nil
@@ -357,7 +358,8 @@ final class SackView: NSView {
     private let rope = CAShapeLayer(), stitches = CAShapeLayer(), rim = CAShapeLayer(), cloth = CAShapeLayer(), folds = CAShapeLayer()
     private let cord = CAShapeLayer(), thread = CAShapeLayer(), ticket = CALayer(), grid = CALayer(), bar = CALayer()
     private var cards: [URL: Card] = [:], pile: [URL] = []
-    var top: URL? { pile.first }
+    /// Those that can be taken one by one.
+    var pictures: [URL] { open ? pile.filter { cards[$0]?.isHidden == false } : Array(pile.prefix(1)) }
 
     /// How far down it goes, and to each side of the neck.
     private var low: CGFloat = 0, sides: (left: CGFloat, right: CGFloat) = (0, 0), columns = 1, scrolled: CGFloat = 0
