@@ -75,6 +75,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         until = now + Sack.stay
         if came {
             (isOut, resting, overSince, cameAt) = (true, NSEvent.mouseLocation, nil, now)
+            view.empty()  // The last one can still be on its way up.
         }
         refresh(added: true)
         if came { view.come() }
@@ -518,7 +519,9 @@ final class SackView: NSView {
     func lay(_ count: Int, room: (left: CGFloat, right: CGFloat), rope from: CGFloat) {
         let others = open ? max(0, count - 1) : 0
         columns = min(4, max(1, others))
-        let rows = CGFloat((others + columns - 1) / columns), wide = count == 0 ? 90 : max(others == 0 ? SackView.rest : 140, CGFloat(columns) * SackView.step.width + 24)
+        // The longer it is, the further down are its shoulders, and the picture on top has to be inside them.
+        let rows = CGFloat((others + columns - 1) / columns), least = others == 0 ? SackView.rest : 140
+        let wide = count == 0 ? 90 : max(least, CGFloat(columns) * SackView.step.width + 24)
         // A row that is cut off shows that there are more.
         low = count == 0 ? 104 : others == 0 ? 133 : SackView.under + min(rows, 3.45) * SackView.step.height + 12
         let right = min(room.right, max(wide / 2, wide - room.left))
@@ -574,7 +577,10 @@ final class SackView: NSView {
     func empty() {
         cards.values.forEach { $0.removeFromSuperlayer() }
         (cards, pile, open, lit) = ([:], [], false, nil)
-        for shape in [rim, cloth] { shape.path = nil }
+        for shape in [rim, cloth] {
+            shape.path = nil
+            shape.removeAllAnimations()
+        }
         setAccessibilityChildren([])
     }
 
