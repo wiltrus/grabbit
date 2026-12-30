@@ -6,7 +6,7 @@
   "rules": [
     {
       "host": "behance\\.net",
-      "url": "/gallery/(\\d+)(?:/[^/]*)?/?",
+      "url": "/gallery/(\\d+)(?:/[^/]*)?(?:/modules/\\d+)?/?",
       "id": "$1",
       "canonical": "https://www.behance.net/gallery/$1"
     }
