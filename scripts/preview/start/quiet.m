@@ -91,6 +91,14 @@ static void look(void) {
         if ([actions respondsToSelector:action]) ((void (*)(id, SEL))[actions methodForSelector:action])(actions, action);
     }
     note(@"looked");
+    // Someone came from Finder, and has had the Mac locked since. Then they close the last window.
+    for (NSString *name in @[@"com.apple.finder", @"com.apple.loginwindow"]) {
+        NSRunningApplication *one = [NSRunningApplication runningApplicationsWithBundleIdentifier:name].firstObject;
+        if (one) [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceDidActivateApplicationNotification
+                                                                               object:NSWorkspace.sharedWorkspace userInfo:@{NSWorkspaceApplicationKey: one}];
+    }
+    instead(NSApplication.class, @selector(isActive), ^(id app) { return YES; });
+    for (NSWindow *window in NSApp.windows) if ([window.title isEqual:@"Grabbit Settings"]) [window close];
 }
 
 __attribute__((constructor)) static void begin(void) {
@@ -118,6 +126,11 @@ __attribute__((constructor)) static void begin(void) {
     instead(NSWindow.class, @selector(makeKeyWindow), ^(NSWindow *window) {});
     instead(NSAlert.class, @selector(runModal), ^(NSAlert *alert) { note([@"question: " stringByAppendingString:alert.messageText]); return (NSModalResponse)NSAlertSecondButtonReturn; });
     instead(NSApplication.class, @selector(activateIgnoringOtherApps:), ^(id app, BOOL all) {});
+
+    instead(NSRunningApplication.class, @selector(activateWithOptions:), ^(NSRunningApplication *one, NSApplicationActivationOptions how) {
+        note([@"in front: " stringByAppendingString:one.bundleIdentifier ?: @"?"]);
+        return YES;
+    });
 
     // The Grabbit and the browsers that are open on this Mac listen to the same names.
     instead(object_getClass(NSDistributedNotificationCenter.defaultCenter), @selector(postNotificationName:object:userInfo:deliverImmediately:),

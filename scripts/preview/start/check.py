@@ -113,6 +113,9 @@ class Case:
                 self.wrong.append(f"no «{line}»")
         if ("window: Welcome to Grabbit" in said) != self.welcome:
             self.wrong.append("no welcome" if self.welcome else "the welcome again")
+        # Back to what someone used before. It can be another program by now, when someone uses the Mac.
+        if not any(line.startswith("in front: ") for line in said) or "in front: com.apple.loginwindow" in said:
+            self.wrong.append("the wrong program, or none, is in front when the last window is closed")
         # What can't be read is somebody's settings all the same.
         for name, content in kept:
             if not any(f.is_file() and f.read_bytes() == content for f in self.support.glob(name + "*")):
