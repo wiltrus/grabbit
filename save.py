@@ -135,16 +135,37 @@ def as_folder(path):
     return Path(os.path.expanduser(path)) if isinstance(path, str) and path.startswith(("/", "~")) else None
 
 
+DRIVE_SECONDS = 20  # A hard disk that sleeps needs up to ten to start.
+
+
+@functools.cache
+def answers(drive):
+    """Whether a drive says anything at all, also that it isn't there. One on the network that went away can keep whoever
+    asks about it waiting for as long as it likes, and can't be told to stop. So another program asks, and is left behind."""
+    quiet = subprocess.DEVNULL
+    asking = subprocess.Popen(["/bin/test", "-d", drive], stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    try:
+        asking.wait(DRIVE_SECONDS)
+    except subprocess.TimeoutExpired:
+        asking.kill()
+        return False
+    return True
+
+
+def reachable(folder):
+    return folder.parts[:2] != ("/", "Volumes") or answers(str(Path(*folder.parts[:3])))
+
+
 def chosen_folders():
-    """The folders someone chose for a kind: {kind: folder}."""
+    """The folders someone chose for a kind: {kind: folder}. Not one on a drive that doesn't answer."""
     own = load_config().get("sortFolders")
-    return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path))} if isinstance(own, dict) else {}
+    return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path)) and reachable(folder)} if isinstance(own, dict) else {}
 
 
 def own_folders():
     """All the folders someone chose for a kind, now and before. They can be shared with other save folders."""
     before = load_config().get("sortedBefore")
-    return [*chosen_folders().values(), *filter(None, map(as_folder, before if isinstance(before, list) else []))]
+    return [*chosen_folders().values(), *(folder for path in (before if isinstance(before, list) else []) if (folder := as_folder(path)) and reachable(folder))]
 
 
 def places():
@@ -667,6 +688,7 @@ SIZED_BY_PATH = [
     (r"(?:play-)?\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"(?:=[\w-]+(?:=[\w,-]+)?)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
+    (r"collectionapi\.metmuseum\.org", r"^(/api/collection/v1/iiif/\d+/\d+)/[\w-]+$", r"\1/source"),
     (r"uploads\d*\.wikiart\.org", r"^(/.+\.\w+)!\w+\.\w+$", r"\1"),
     (r"media\.tate\.org\.uk", r"^(/art/images/work/.+)_\d+(\.jpg)$", r"\1_10\2"),
     (r"openaccess-cdn\.clevelandart\.org", r"_web(\.jpg)$", r"_print\1"),
@@ -1226,8 +1248,29 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 """
 
 
+# A long post on X doesn't say what those it mentions are called. gallery-dl looks for that, and then gives up on the
+# post, pictures and all.
+MENTIONED = """
+if "//x.com/" in sys.argv[-1]:
+    try:
+        from gallery_dl.extractor.twitter import TwitterExtractor
+        read_post = TwitterExtractor._transform_tweet
+    except (ImportError, AttributeError):
+        pass  # A later gallery-dl, which does it in another way.
+    else:
+        def with_names(self, post):
+            try:
+                for one in post["note_tweet"]["note_tweet_results"]["result"]["entity_set"]["user_mentions"]:
+                    one.setdefault("name", one.get("screen_name"))
+            except (LookupError, TypeError, AttributeError):
+                pass  # Most posts aren't long.
+            return read_post(self, post)
+        TwitterExtractor._transform_tweet = with_names
+"""
+
+
 def package_in(folder, package):
-    more = UNLOCK + UNMARK + CHARSET + GO_ON + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + CHARSET + GO_ON + READ_ONCE if package == "yt_dlp" else MENTIONED
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -1247,7 +1290,7 @@ def package_command(package, program):
 # that everything gallery-dl knows about a site still counts. It also looks for the site by its name first: gallery-dl
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
-TOGETHER = f"""
+TOGETHER = MENTIONED + f"""
 import copy, os, time
 from concurrent.futures import ThreadPoolExecutor
 from gallery_dl import config, extractor, job, main
@@ -1457,16 +1500,18 @@ SOUND_FORMATS = ("ba[acodec^=mp4a][audio_channels<=?2]/ba[audio_channels<=?2]/ba
                  "b[height<=?720][ext!~='^(?:mpd|m3u8)$']/b[ext!~='^(?:mpd|m3u8)$']/b/w*")
 
 
-def place_on_page(tmp):
+def place_on_page(tmp, what="video"):
     """What to say when a page had more videos than the one that was saved. A streaming video under the pointer
-    only gives the page it is on, and there yt-dlp takes the first one."""
+    only gives the page it is on, and there yt-dlp takes the first one. what: "sound" for the songs of an album, and "" when either of them can be what the page has."""
     try:
         index, count = (Path(tmp) / PLACE_FILE).read_text().split()[:2]
     except (OSError, ValueError):
         return ""
     if index == "NA" or count == "1":
         return ""
-    return f" This is the first of {count} videos on the page." if count.isdigit() else " This is the first video on the page."
+    if count.isdigit():
+        return f" This is the first of {count}{what and f' {what}s'} on the page."
+    return f" This is the first {what or 'one'} on the page."
 
 
 # Asks yt-dlp for its progress on its own lines, as a plain number ("42.1", or "NA" when unknown).
@@ -1476,7 +1521,7 @@ PROGRESS_ARGS = ["--newline", "--progress-template", "download:" + PROGRESS + " 
                  "--progress-template", "postprocess:" + WORKING + " %(progress.status)s"]
 # Who posted it, as yt-dlp knows it. Written into the temporary folder before the download starts.
 ACCOUNT_FILE = "account.json"
-ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator,title,description,upload_date,license})j", ACCOUNT_FILE]
+ACCOUNT_ARGS = ["--print-to-file", "video:%(.{uploader_id,channel,uploader,creator,title,description,upload_date,license,webpage_url})j", ACCOUNT_FILE]
 
 
 def tell(kind, value=""):
@@ -1507,12 +1552,22 @@ ACCOUNT_KEYS = ("uploader_id", "channel", "uploader", "creator", "username", "au
                 "pinner", "owner", "owners", "artist")
 
 
+def site_in(meta):
+    """The site yt-dlp found the video on, when it has a file here. A post can show one from another site."""
+    with contextlib.suppress(ValueError):  # An address that can't be read.
+        if post := parse(str(meta.get("webpage_url") or "")):
+            return post["site"]
+    return None
+
+
 def account_in(meta):
     """The account in one downloader's metadata, or None. Skips numeric ids and YouTube channel ids,
     which mean nothing to people."""
     if not isinstance(meta, dict):
         return None
-    for key in ACCOUNT_KEYS:
+    # On TikTok, yt-dlp calls the display name the channel. On Instagram it's the other way around.
+    turned = (site_in(meta) or {}).get("key") == "TikTok"
+    for key in ("uploader", *ACCOUNT_KEYS) if turned else ACCOUNT_KEYS:
         value = meta.get(key)
         if isinstance(value, list):
             value = value[0] if value else None
@@ -1802,6 +1857,8 @@ FAILURES = [
     # Before the rest: offline, every downloader fails in its own words, and some then say "unsupported".
     ("network", r"could not resolve host|failed to resolve|nodename nor servname|network is unreachable|no route to host|"
                 r"failed to connect to", UNREACHABLE),
+    # What Vimeo's says about that has the word "cookies" in it.
+    ("refused", r"blocked due to its TLS fingerprint", TURNED_AWAY + NEWER_TOOLS),
     ("ffmpeg", r"ffmpeg (?:is )?not found|ffprobe and ffmpeg|ffmpeg.*not installed",
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),
@@ -1837,7 +1894,7 @@ FAILURES = [
      "The site turned Grabbit away. Copy the picture in your browser and choose Save from Clipboard."),
     ("ratelimit", r"\b503\b|service (?:temporarily )?unavailable",
      "The site has too much to do right now. Try again in a few minutes."),
-    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|has been removed|does not exist|deleted|unavailable|"
+    ("missing", r"\b404\b|error:? 410\b|\b410 Gone|not found|no longer available|could not be found|has been removed|does not exist|deleted|unavailable|"
                 r"recording is not available",
      "The post is gone or unavailable. Check that it still opens in your browser."),
     ("ratelimit", r"\b429\b|rate.?limit|too many requests",
@@ -1852,7 +1909,7 @@ FAILURES = [
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
-    ("unsupported", r"Unsupported URL|Unable to extract playlist data|No video could be found", "Found nothing to save here. Point at a picture or a video."),
+    ("unsupported", r"Unsupported URL|Unable to extract playlist data|No video could be found|is not a video or", "Found nothing to save here. Point at a picture or a video."),
 ]
 
 
@@ -2820,21 +2877,25 @@ def from_downloader(meta):
     return {name: value for name, value in found.items() if value}
 
 
+def site_name(site):
+    return re.sub(r"\s*\(.*\)$", "", site["name"])  # "X (Twitter)".
+
+
 def known_about(post, tmp, sub, files, account):
     """What is known about each file that came: {path: what write_in() takes}."""
     said = described_by(post.get("about") or {})
-    site, known = post["site"], {}
-    if account and site.get("key") != "Web":
-        site_name = re.sub(r"\s*\(.*\)$", "", site["name"])  # "X (Twitter)".
-        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site_name == "Reddit" else "@") + account
-        said.setdefault("credit", f"{handle} / {site_name}")
-    if account and sub == "v":
-        said["artist"] = account
-    lines = []
+    site, known, lines = post["site"], {}, []
     if sub == "v":
         with contextlib.suppress(OSError):
             lines = (Path(tmp) / ACCOUNT_FILE).read_text(errors="replace").splitlines()
-    elif sub == "p" and site.get("key") == "Bluesky":  # What page_main() read there is the post itself.
+        with contextlib.suppress(ValueError, IndexError, AttributeError):
+            site = site_in(json.loads(lines[0])) or site if site.get("key") != "Web" else site
+    if account and site.get("key") != "Web":
+        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site["name"] == "Reddit" else "@") + account
+        said.setdefault("credit", f"{handle} / {site_name(site)}")
+    if account and sub == "v":
+        said["artist"] = account
+    if sub == "p" and site.get("key") == "Bluesky":  # What page_main() read there is the post itself.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             record = json.loads((Path(tmp) / "p-page.html").read_text(errors="replace"))["thread"]["post"]["record"]
             lines = [json.dumps({"text": record["text"], "date": record.get("createdAt")})]
@@ -3379,8 +3440,8 @@ def named_in_page(text, url):
     pages yt-dlp finds nothing in. With several, nobody knows which one was meant."""
     plain = html.unescape(re.sub(r"\\u002f", "/", text, flags=re.I).replace("\\/", "/").replace("\\u0026", "&"))
     # What the page itself tells other sites is its video.
-    told = [item["contentUrl"] for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"
-            and isinstance(item.get("contentUrl"), str)]
+    videos = [item for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"]
+    told = [item["contentUrl"] for item in videos if isinstance(item.get("contentUrl"), str)]
     told += [m[2] for tag in re.findall(r"<meta\b[^<>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
              for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
     told = list(filter(None, dict.fromkeys(full_link(html.unescape(x), url) for x in told)))
@@ -3392,7 +3453,10 @@ def named_in_page(text, url):
     players = set(re.findall(r"https://(?:www\.)?youtube(?:-nocookie)?\.com/embed/[\w-]{11}(?![\w-])"
                              r"|https://player\.vimeo\.com/video/\d+(?:\?h=\w+)?", plain))
     files = {x for x in told if media_kind(urlsplit(x).path) == "video"}
-    found = players or files
+    # Or the player it lets other sites show (Brightcove, on Al Jazeera).
+    embeds = {x for item in videos if isinstance(item.get("embedUrl"), str) and (x := full_link(item["embedUrl"], url)).startswith("https://")
+              and x.split("#")[0] != url.split("#")[0]}
+    found = players or files or embeds
     return found.pop() + FROM_PAGE + quote(url, safe="") if len(found) == 1 else ""
 
 
@@ -3569,6 +3633,48 @@ def threads_items(text, url):
     return []
 
 
+def threads_words(text, url):
+    code = urlsplit(url).path.split("/post/")[1].split("/")[0]
+    post = next(x for data in page_json(text, '"' + code + '"') for x in walk(data) if x.get("code") == code and "caption" in x)
+    return {"description": (post["caption"] or {}).get("text"), "upload_date": day_of(post.get("taken_at"))}
+
+
+def instagram_post(text):
+    """What Instagram tells the page that shows a post inside an article, which anyone can see. {} when it says nothing."""
+    for m in re.finditer(r'"contextJSON":("(?:[^"\\]|\\.)*")', text):
+        with contextlib.suppress(ValueError, LookupError, TypeError):
+            return json.loads(json.loads(m[1]))["gql_data"]["shortcode_media"] or {}
+    return {}
+
+
+def instagram_parts(text):
+    """(The link of the video, those of the picture) for each of them. A video has its still as the picture, and None
+    when there is no link to it. For a post with one picture, the page only has the picture."""
+    post = instagram_post(text)
+    parts = [x["node"] for x in (post.get("edge_sidecar_to_children") or {}).get("edges") or []] or [post]
+    found = [(part.get("video_url") if part.get("is_video") else "", [part["display_url"]]) for part in parts if part.get("display_url")]
+    if not found and (shown := re.search(r'<img[^<>]*\bclass="EmbeddedMediaImage"[^<>]*?\ssrc="([^"]+)"', text)):
+        found = [("", [html.unescape(shown[1])])]
+    return found
+
+
+def instagram_media(text, url):
+    found = [([video] if video else []) if video != "" else images for video, images in instagram_parts(text)]
+    if not any(found):
+        raise CantRead("Instagram wants you to log in to see this")
+    return found
+
+
+def instagram_words(text, url):
+    post = instagram_post(text)
+    if post:
+        said = post["edge_media_to_caption"]["edges"]
+        return {"uploader": post["owner"]["username"], "description": said[0]["node"]["text"] if said else "",
+                "upload_date": day_of(post.get("taken_at_timestamp"))}
+    name, said = re.search(r'<a class="CaptionUsername"[^<>]*>([^<>]+)</a>(.*?)<div', text, re.S).groups()
+    return {"uploader": name, "description": html.unescape(re.sub(r"<[^<>]+>", "", re.sub(r"<br[^<>]*>", "\n", said)))}
+
+
 def dribbble_media(text, url):
     """A Dribbble shot lists its uploads in window.__INITIAL_STATE__: the original file of each
     picture and video, which the shot itself shows smaller. Older shots only name one picture."""
@@ -3728,6 +3834,12 @@ def mastodon_media(text, url):
     if not found and isinstance(card, dict) and isinstance(card.get("image"), str):
         found.append([card["image"]])
     return found
+
+
+def mastodon_words(text, url):
+    post = json.loads(text)
+    said = re.sub(r"<[^<>]+>", "", re.sub(r"<br[^<>]*>|</p>", "\n", post["content"]))
+    return {"description": html.unescape(said), "upload_date": post.get("created_at")}
 
 
 BLUESKY_POST = re.compile(r"/profile/([^/]+)/post/(\w+)/?")
@@ -3899,6 +4011,8 @@ def page_address(reader, url):
         name, post = BLUESKY_POST.fullmatch(urlsplit(url).path).groups()
         return ("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?depth=0&parentHeight=0&uri="
                 + quote(f"at://{name}/app.bsky.feed.post/{post}", safe=""))
+    if reader == "instagram":
+        return url + "embed/captioned/"
     if reader == "mastodon":
         u = urlsplit(url)
         return f"https://{u.netloc}/api/v1/statuses/{MASTODON_POST.fullmatch(u.path)[1]}"
@@ -3912,9 +4026,10 @@ def page_address(reader, url):
 # visitors who aren't logged in. "later" is for those that show most posts to anyone, and some only with a login.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
          "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
-         "bluesky": (bluesky_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
+         "bluesky": (bluesky_media, False), "instagram": (instagram_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
 # What some pages say about the post, in the words of yt-dlp.
-PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words}
+PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
+              "instagram": instagram_words}
 WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
 # Where Tumblr sends a visitor who asks for a post in a blog that isn't for everyone.
@@ -3923,6 +4038,7 @@ LOGIN_FIRST = re.compile(r"login_required|blog_auth")
 SENT_AWAY = re.compile(r"https://www\.(?:threads\.(?:com|net)/login|linkedin\.com/(?:signup|login|authwall|uas/login))\b")
 # For a post with several: what a page may show of each one instead of the file, like the still of a video. In the same order.
 STILLS = {"threads": lambda text, url: [images for videos, images in threads_items(text, url)],
+          "instagram": lambda text, url: [images for video, images in instagram_parts(text)],
           "mastodon": lambda text, url: [[item["preview_url"]] if isinstance(item.get("preview_url"), str) else []
                                          for item in json.loads(text).get("media_attachments") or []
                                          if any(isinstance(item.get(k), str) for k in ("url", "remote_url"))]}
@@ -4001,7 +4117,7 @@ def page_main(args):
     # For download(), to see whether all of them came.
     (folder.parent / "expected").write_text(str(len(items)))
     if reader in PAGE_WORDS:
-        with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError):  # The files are what counts.
+        with contextlib.suppress(LookupError, TypeError, AttributeError, ValueError, StopIteration):  # The files are what counts.
             (folder.parent / WORDS_FILE).write_text(json.dumps(PAGE_WORDS[reader](text, url)))
     wanted = range(1, len(items) + 1)
     if one:
@@ -4481,7 +4597,9 @@ def sweep():
         try:
             if (re.fullmatch(r"\.(?:grabbit|image)-[a-z0-9_]{8}", path.name) and not path.is_symlink()
                     and time.time() - path.stat().st_mtime > 24 * 3600):
-                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                # On exFAT and FAT, the notes about a file are in one of their own (._name), which goes with it. Then that one
+                # can't be found, and the rest must go all the same.
+                shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink()
         except OSError:
             pass  # A drive that doesn't let us. The grab goes on.
 
@@ -4508,6 +4626,9 @@ def download(post):
             where, _, came = (note(p, "-p", name=REST) or "").partition(" ")
             if came and (inside or where != this_folder()):
                 notes[p], alone[p] = came, alone[p] or "-"
+    elif COMPLETE not in notes.values():  # All of it is here. The other project didn't get everything, and those are its own.
+        existing = [p for p in existing if not notes[p]]
+        notes = dict.fromkeys(existing, "")
 
     def already(files):
         if set(files) & set(converted):
@@ -4811,7 +4932,9 @@ def download(post):
                         for p, came in every.items():
                             if came and came != COMPLETE:
                                 note(p, "-w", f"{this_folder()} {came}", name=REST)
-                    credit = next((x["credit"] for x in known.values() if post["site"].get("key") == "Web" and x.get("credit")), None)
+                    # The app makes one of the account and the site, and doesn't know it when the video is from another one.
+                    credit = next((x["credit"] for x in known.values() if x.get("credit") and (
+                        post["site"].get("key") == "Web" or not x["credit"].endswith(" / " + site_name(post["site"])))), None)
                     if not partial and not picked and any(notes.values()):
                         for p in [*existing, *saved]:
                             note(p, "-w", COMPLETE)
@@ -4834,7 +4957,7 @@ def download(post):
                                   existing + saved, reason="partial", account=account, credit=credit, **about)
                 kept = (". There wasn't room on the disk to convert it, so you got the original. Free up some space, and grab it again."
                         if any(left.values()) else ". A file couldn't be converted, so you got the original." if left else "")
-                first = place_on_page(tmp) if sub == "v" else ""
+                first = place_on_page(tmp, "" if only_sound else "sound" if kind_of(saved[0]) == "sounds" else "video") if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
                 count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
@@ -4851,6 +4974,10 @@ def download(post):
     # A tool that doesn't know the site finds nothing there, and that isn't why. Other sites can cut off all but browsers.
     if reason in ("failed", "unsupported") and post["site"].get("key") != "Web" and re.search(CUT_OFF, "\n".join(errors), re.I):
         reason, message = "network", UNREACHABLE
+    if reason == "unsupported" and post["site"].get("key") != "Web":
+        # The post is known, so there is nothing to point better at. When a tool stumbled, nobody knows what is in it.
+        reason, message = ("failed", FAILED) if re.search(OTHER_CODE + "|An unexpected error", "\n".join(errors)) else (
+            "nomedia", "This post has no pictures or videos to save.")
     if post.get("only_sound") and reason in ("unsupported", "nomedia"):
         message = NO_SOUND
     # On a site Grabbit doesn't know, 401 can also be the answer to anything that isn't a browser.
@@ -5003,10 +5130,10 @@ def save_post(url):
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:
             link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
-            # In a frame it may have been no more than a picture all along.
-            only = IN_FRAME in url and out["reason"] in ("unsupported", "nomedia")
+            nothing = out["reason"] in ("unsupported", "nomedia")
+            only = IN_FRAME in url and nothing  # It may have been no more than a picture all along.
             if still["ok"] and still["files"] and not still["message"].startswith("Already in"):
-                still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if only
+                still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if nothing
                              else f"{out['message']} Saved its picture instead.")
             elif only and still["reason"] in ASK_BROWSER and (links := for_browser(generic(link), link)):
                 still["ask"] = links
@@ -5613,6 +5740,8 @@ def main(mode, data=b""):
         return doctor()
     if mode == "update":
         return update()
+    if not reachable(ROOT):
+        return result(False, NO_FOLDER, reason="folder")
     ROOT.mkdir(parents=True, exist_ok=True)
     if mode == "png":
         return save_image(data)

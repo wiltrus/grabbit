@@ -102,6 +102,8 @@ class Sites(unittest.TestCase):
             "curl: (18) transfer closed with 726674 bytes remaining to read": "network",
             "ERROR: [download] Got error: 443634 bytes read, 1069779 more expected. Giving up after 1 retries": "network",
             "[downloader.http][warning] ('Connection broken: IncompleteRead(5 bytes read)', IncompleteRead(5 bytes read))": "network",
+            "ERROR: [vimeo] 1: This request has been blocked due to its TLS fingerprint. Install a required impersonation dependency if possible, or else "
+            "if you are okay with compromising your security/cookies, try replacing \"https:\" with \"http:\" in the input URL.": "refused",
             # Offline. Vimeo then goes on to gallery-dl, which doesn't know the site.
             "Failed to resolve 'player.vimeo.com' ([Errno 8] nodename nor servname provided, or not known)\n"
             "[gallery-dl][error] Unsupported URL 'https://vimeo.com/1'": "network",
@@ -114,6 +116,8 @@ class Sites(unittest.TestCase):
             "curl: (22) The requested URL returned error: 451": "geo",
             "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
             "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
+            "[pinterest][error] NotFoundError: Requested pin could not be found\nERROR: Unsupported URL: https://www.pinterest.com/": "missing",
+            "ERROR: [Imgur] 21yMxCS: 21yMxCS is not a video or animated image": "unsupported",
             "something else": "failed",
         }
         for text, reason in cases.items():
@@ -978,6 +982,7 @@ class MoreSites(unittest.TestCase):
             "https://www.facebook.com/NASA/posts/pfbid02Z98C4": ["gallery", "video"],
             "https://www.linkedin.com/feed/update/urn:li:activity:7539091194685865985/": ["page", "video"],
             "https://www.threads.com/@nasa/post/DgqUeutEh_9": ["page"],
+            "https://www.instagram.com/p/DgqSvVqn29N/": ["gallery", "page", "video"],
             "https://dribbble.com/shots/27998324": ["page"],
             "https://www.artstation.com/artwork/XaG1Aa": ["gallery"],
         }
@@ -1132,6 +1137,8 @@ class MoreSites(unittest.TestCase):
             "https://cdn.freesound.org/previews/167/167563_634166-lq.ogg": "https://cdn.freesound.org/previews/167/167563_634166-hq.mp3",
             "https://images.metmuseum.org/CRDImages/ep/web-large/DP-42549-001.jpg":
                 "https://images.metmuseum.org/CRDImages/ep/original/DP-42549-001.jpg",
+            "https://collectionapi.metmuseum.org/api/collection/v1/iiif/436535/2383011/main-image":
+                "https://collectionapi.metmuseum.org/api/collection/v1/iiif/436535/2383011/source",
             "https://uploads7.wikiart.org/images/edvard-munch/self-portrait-i-1896.jpg!Portrait.jpg":
                 "https://uploads7.wikiart.org/images/edvard-munch/self-portrait-i-1896.jpg",
             "https://media.tate.org.uk/art/images/work/N/N01/N01981_7.jpg": "https://media.tate.org.uk/art/images/work/N/N01/N01981_10.jpg",
@@ -1584,6 +1591,43 @@ class PageReaders(unittest.TestCase):
                     mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
                 self.assertEqual(save.page_main(["dribbble", "https://dribbble.com/shots/1", tmp + "/p"]), 1)
                 self.assertEqual(save.explain([err.getvalue()], [])[0], reason)
+
+    def test_the_words_of_a_post_on_mastodon_and_threads(self):
+        toot = json.dumps({"created_at": "2026-12-23T16:28:43.373Z", "content": '<p>Long cat &amp; dog<br/>is long</p><p><a href="https://a.example/x">#<span>Caturday</span></a></p>'})
+        self.assertEqual(save.from_downloader(save.mastodon_words(toot, "https://mastodon.social/@a/117836567239385294")),
+                         {"caption": "Long cat & dog is long #Caturday", "date": "2026-12-23"})
+        page = ('<script type="application/json">{"a":[{"code":"ABC","quoted":1},{"code":"ABC","taken_at":1765497600,"caption":{"text":"Look up"}}]}</script>'
+                '<script type="application/json">{"code":"NONE","taken_at":1765497600,"caption":null}</script>')
+        self.assertEqual(save.from_downloader(save.threads_words(page, "https://www.threads.com/@nasa/post/ABC")), {"caption": "Look up", "date": "2025-12-12"})
+        self.assertEqual(save.from_downloader(save.threads_words(page, "https://www.threads.com/@nasa/post/NONE")), {"date": "2025-12-12"})
+        for reader in ("threads", "mastodon"):
+            self.assertIn(reader, save.PAGE_WORDS)
+
+    def test_instagram_in_an_article(self):
+        """The page that shows a post inside an article has all of it, also for those who aren't logged in."""
+        url = "https://www.instagram.com/p/DgqSvVqn29N/"
+        self.assertEqual(save.page_address("instagram", url), url + "embed/captioned/")
+
+        def page(post):
+            return 'x,"contextJSON":' + json.dumps(json.dumps({"gql_data": {"shortcode_media": post}})) + "}]"
+        about = {"owner": {"username": "nasa"}, "edge_media_to_caption": {"edges": [{"node": {"text": "Look \"up\""}}]}}
+        picture, film = {"display_url": "https://a.example/1.jpg", "is_video": False}, {"display_url": "https://a.example/2.jpg", "is_video": True}
+        several = {**about, **picture, "edge_sidecar_to_children": {"edges": [{"node": picture}, {"node": {**film, "video_url": "https://a.example/2.mp4"}}, {"node": film}]}}
+        # Never the still instead of the video.
+        self.assertEqual(save.instagram_media(page(several), url), [["https://a.example/1.jpg"], ["https://a.example/2.mp4"], []])
+        self.assertEqual(save.STILLS["instagram"](page(several), url), [["https://a.example/1.jpg"], ["https://a.example/2.jpg"], ["https://a.example/2.jpg"]])
+        self.assertEqual(save.instagram_media(page({**about, **film, "video_url": "https://a.example/2.mp4"}), url), [["https://a.example/2.mp4"]])
+        self.assertEqual(save.from_downloader(words := save.instagram_words(page(several), url)), {"caption": 'Look "up"'})
+        self.assertEqual(save.account_in(words), "nasa")
+        # With one picture, there is only the page itself.
+        one = ('"contextJSON":null<img class="EmbeddedMediaImage" alt="a" src="https://a.example/1.jpg?a=1&amp;b=2" srcset="x"/><div class="Caption">'
+               '<a class="CaptionUsername" href="/nasa/">nasa</a><br /><br />Look<br />up <a href="/x">#sky</a><div class="CaptionComments">View all 7</div></div>')
+        self.assertEqual(save.instagram_media(one, url), [["https://a.example/1.jpg?a=1&b=2"]])
+        self.assertEqual({**save.instagram_words(one, url), **save.from_downloader(save.instagram_words(one, url))}["caption"], "Look up #sky")
+        for private in ('"contextJSON":null', page(None), page({**about, **film})):
+            with self.assertRaises(save.CantRead) as said:
+                save.instagram_media(private, url)
+            self.assertEqual(save.explain([str(said.exception)], [])[0], "login")
 
     def test_mastodon_hears_who_asks(self):
         """infosec.exchange and chaos.social turn away a program that says it is Chrome. The other sites want a browser."""

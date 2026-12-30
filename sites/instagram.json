@@ -2,6 +2,7 @@
   "name": "Instagram",
   "key": "IG",
   "several": true,
+  "download": { "methods": ["gallery", "page", "video"], "page": "instagram" },
   "place": "[?&]img_index=(\\d+)",
   "short": [{ "host": "instagram\\.com", "url": "/share/.+" }],
   "many": [{ "host": "instagram\\.com", "url": "/(?:[\\w.]+/?)?|/[\\w.]+/(?:reels|tagged)/?|/explore/.*" }],

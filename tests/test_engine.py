@@ -145,6 +145,12 @@ class Accounts(unittest.TestCase):
         self.assertEqual(save.account_in({"uploader_id": None, "channel": None, "uploader": "spez"}), "spez")
         # gallery-dl: Instagram, X, Pinterest, Behance, Reddit.
         self.assertEqual(save.account_in({"username": "natgeo", "owner_id": "123"}), "natgeo")
+        # The handle, and not the display name, which each of them has under the name the other one uses for the handle.
+        tiktok = {"uploader_id": "7664638705177150477", "channel": "NASA", "uploader": "nasa", "webpage_url": "https://www.tiktok.com/@nasa/video/7720719284049022221"}
+        self.assertEqual(save.account_in(tiktok), "nasa")
+        instagram = {"uploader_id": "528817151", "channel": "nasa", "uploader": "NASA", "webpage_url": "https://www.instagram.com/p/Dg0iHhQK_Q9/"}
+        self.assertEqual(save.account_in(instagram), "nasa")
+        self.assertEqual(save.account_in({"uploader": "Kari", "webpage_url": "https://[broken"}), "Kari")
         self.assertEqual(save.account_in({"author": {"name": "jack", "nick": "Jack"}}), "jack")
         self.assertEqual(save.account_in({"pinner": {"username": "pinfan", "full_name": "Pin Fan"}}), "pinfan")
         self.assertEqual(save.account_in({"owners": [{"username": "studio", "display_name": "Studio"}]}), "studio")
@@ -411,6 +417,24 @@ class Results(unittest.TestCase):
             save.sweep()
             self.assertEqual({p.name for p in root.iterdir()}, set(keep) | {".grabbit-link1234"})
             self.assertTrue((root / ".git/file").exists())
+
+    def test_sweep_on_a_drive_that_takes_the_notes_with_the_file(self):
+        """exFAT and FAT: ._1.jpg goes when 1.jpg does, and Python up to 3.12 then stops halfway."""
+        unlink = os.unlink
+
+        def like_fat(name, **more):
+            unlink(name, **more)
+            with contextlib.suppress(OSError):  # Whichever of the two is listed first here.
+                unlink(name[2:] if name.startswith("._") else "._" + name, **more)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)):
+            (left := Path(tmp, ".grabbit-abcd1234")).mkdir()
+            for name in ("0.jpg", "._0.jpg", "1.jpg", "._1.jpg"):
+                (left / name).write_text("x")
+            os.utime(left, (0, 0))
+            with mock.patch.object(save.os, "unlink", like_fat):
+                save.sweep()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_sound_is_saved_where_it_was_asked_for(self):
         import wave
@@ -1213,6 +1237,11 @@ class Streams(unittest.TestCase):
                          "https://www.youtube.com/embed/dQw4w9WgXcQ" + self.FROM)
         self.assertEqual(named('<SCRIPT type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</SCRIPT>'),
                          "https://example.com/film.mp4" + self.FROM)
+        # Al Jazeera only names the player. A page that names itself says nothing.
+        video = '<script type="application/ld+json">{"@type":"VideoObject","embedUrl":"%s"}</script>'
+        player = "https://players.brightcove.net/665003303001/6tKQRAx7lu_default/index.html?videoId=6410292513112"
+        self.assertEqual(named(video % player), player + self.FROM)
+        self.assertEqual([named(video % x) for x in (self.PAGE, "http://a.example/1", "")] + [named(video % player + video % "https://a.example/1")], [""] * 4)
         # Two players: nobody knows which. And a loose file could be anything.
         self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
         self.assertEqual(named('<a href="https://c.example/loop.mp4">'), "")
@@ -1617,6 +1646,23 @@ class SortedIntoFolders(Drives, unittest.TestCase):
                 self.assertEqual(self.grab(*names, key=own.name)["message"], "Already in Grabs")
                 self.assertEqual(self.tree(own).count(self.named("", 2, "mp4", own.name)), 1)
 
+    def test_a_whole_post_when_another_project_only_got_some_of_it(self):
+        """The pictures of both projects go in the same folder now. This one has had all of the post since before that."""
+        names = "1.jpg", "2.jpg", "3.jpg"
+        other = self.top / "Other"
+        other.mkdir()
+        self.config["sort"] = False
+        first = self.grab(*names)
+        with mock.patch.object(save, "ROOT", other):
+            self.assertEqual(self.grab("2.jpg", "3.jpg", count=3, code=4)["reason"], "partial")
+            self.config.update(sort=True, sortFolders={"pictures": str(other)})
+        again = self.grab(*names)
+        self.assertEqual((again["message"], again["files"]), ("Already in Grabs", first["files"]))
+        # The other one still gets the rest.
+        with mock.patch.object(save, "ROOT", other):
+            self.assertEqual(self.grab(*names, count=3)["message"][:5], "Saved")
+        self.assertEqual((len(self.tree(other)), len(self.tree())), (3, 3))
+
     def test_two_folders_with_the_same_name(self):
         self.config["sortFolders"] = {"pictures": str(self.top / "a/Loot"), "videos": str(self.top / "b/Loot")}
         (self.top / "a/Loot").mkdir(parents=True), (self.top / "b/Loot").mkdir(parents=True)
@@ -1668,6 +1714,29 @@ class SortedIntoFolders(Drives, unittest.TestCase):
         self.assertEqual((out["message"], Path(out["files"][0]).parent), ("Saved image to Grabs/Pictures", self.root / "Pictures"))
         self.config["sort"] = False
         self.assertEqual(save.save_image(b"\x89PNG data")["message"], "Already in Grabs/Pictures")
+
+    def test_a_drive_on_the_network_that_stopped_answering(self):
+        """It would keep every grab waiting, also those that go somewhere else."""
+        start, asked = subprocess.Popen, []
+
+        def silent(cmd, **more):
+            asked.append(cmd)
+            return start(["/bin/sleep", "9"], **more)
+
+        gone = "/Volumes/A drive that went away"
+        self.config.update(sortFolders={"pictures": gone + "/Pictures", "videos": str(self.top)}, sortedBefore=[gone + "/Old"])
+        self.addCleanup(save.answers.cache_clear)
+        with mock.patch.object(save, "DRIVE_SECONDS", .2), mock.patch.object(save.subprocess, "Popen", silent):
+            began = time.monotonic()
+            self.assertEqual((save.place_for("pictures"), save.place_for("videos")), (self.root / "Pictures", self.top))
+            self.assertNotIn(gone, " ".join(map(str, [*save.places(), *save.own_folders()])))
+            with mock.patch.object(save, "ROOT", Path(gone, "Grabs")):
+                self.assertEqual(save.main("png", b"x")["reason"], "folder")
+            self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(asked, [["/bin/test", "-d", gone]])  # Asked once.
+        # One that has been taken out answers at once, and the folder is as it was.
+        save.answers.cache_clear()
+        self.assertEqual(save.own_folders(), [Path(gone, "Pictures"), self.top, Path(gone, "Old")])
 
     def test_what_a_crash_left(self):
         own = self.top / "Films"
@@ -2139,7 +2208,9 @@ class PageAgain(unittest.TestCase):
         saved = {page: "Saved the video.", still: "Saved the picture."}
         self.assertEqual(grab(page, saved), ([page], True, "Saved the video.", None, None))
         self.assertEqual(grab(page, {}), ([page, still], False, "No video here.", "unsupported", None))
-        for reason in ("unsupported", "drm", "live", "login", "timeout"):
+        self.assertEqual(grab(page, {still: "Saved the picture."}),
+                         ([page, still], True, "Saved the picture. Found no video there, so you got the picture.", "still", None))
+        for reason in ("drm", "live", "login", "timeout"):
             self.assertEqual(grab(page, {still: "Saved the picture."}, reason),
                              ([page, still], True, "No video here. Saved its picture instead.", "still", None))
         self.assertEqual(grab(page, {still: "Already in Downloads."}), ([page, still], True, "Already in Downloads.", None, None))
@@ -2413,6 +2484,39 @@ def main():
         told = save.progress_values(run.stdout)
         self.assertEqual((len(came), told, told[-1]), (4, sorted(set(told)), 100), run.stderr)
         self.assertTrue(25 < told[0] < 100, told)
+
+    def test_a_long_post_on_x_that_mentions_someone(self):
+        reader = """
+class TwitterExtractor:
+    def _transform_tweet(self, tweet):
+        note = tweet.get("note_tweet")
+        return [u["name"] for u in note["note_tweet_results"]["result"]["entity_set"]["user_mentions"]] if note else "short"
+"""
+        main = """
+def main():
+    from gallery_dl.extractor.twitter import TwitterExtractor
+    long = {"note_tweet": {"note_tweet_results": {"result": {"entity_set": {"user_mentions": [{"screen_name": "nasa"}, {"screen_name": "a", "name": "A"}]}}}}}
+    print([TwitterExtractor()._transform_tweet(x) for x in (long, {})])
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (package := Path(tmp, "gallery_dl", "extractor")).mkdir(parents=True)
+            (package / "twitter.py").write_text(reader), (package / "__init__.py").write_text("modules = []\n")
+            (package.parent / "__init__.py").write_text(main), (package.parent / "config.py").write_text("")
+            (package.parent / "job.py").write_text("class DownloadJob: pass\n")
+            for code in (save.package_in(Path(tmp), "gallery_dl")[3], save.guarded(save.TOGETHER)):
+                run = subprocess.run([sys.executable, "-IB", "-c", code, tmp, "https://x.com/a/status/1"], capture_output=True, text=True)
+                self.assertEqual(run.stdout, "[['nasa', 'A'], 'short']\n", run.stderr)
+
+    def test_a_known_post_with_nothing_in_it(self):
+        """The video tool follows the link in a post and finds no video there. That says nothing when the other one stumbled."""
+        nothing = "echo 'ERROR: Unsupported URL: https://example.com/' >&2; exit 1"
+        for first, reason, message in (("exit 0", "nomedia", "This post has no pictures or videos to save."),
+                                       ("echo \"An unexpected error occurred: KeyError - 'name'\" >&2; exit 1", "failed", save.FAILED + " Try again." + save.NEWER_TOOLS)):
+            commands = [(["/bin/sh", "-c", first], "g"), (["/bin/sh", "-c", nothing], "v")]
+            with self.subTest(reason), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=(commands, [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                answer = save.download(save.parse("https://x.com/a/status/1"))
+            self.assertEqual((answer["reason"], answer["message"]), (reason, message))
 
     def test_the_same_song_in_every_part_of_a_story_comes_once(self):
         files = [("https://example.com/song", {"name": "song.mp3"}), ("https://example.com/1", {"name": "1.jpg", "wait": 0}),
@@ -2789,11 +2893,11 @@ for player in eval(sys.argv[1]):
 class ManyVideos(unittest.TestCase):
     """A streaming video only gives the page it is on, and yt-dlp takes the first video there."""
 
-    def grab(self, place):
+    def grab(self, place, name="1.mp4"):
         def run(cmd, tmp, deadline):
             self.assertIn(save.PLACE_FILE, cmd)
             (Path(tmp) / "v").mkdir()
-            (Path(tmp) / "v/1.mp4").write_bytes(b"\0video")
+            (Path(tmp) / "v" / name).write_bytes(b"\0video")
             if place:
                 (Path(tmp) / save.PLACE_FILE).write_text(place + "\n")
             return 0, deadline, ""
@@ -2810,6 +2914,12 @@ class ManyVideos(unittest.TestCase):
     def test_says_when_the_page_had_more(self):
         self.assertEqual(self.grab("1 6"), ("Saved 1 from news.example to Refs. This is the first of 6 videos on the page.", "first"))
         self.assertEqual(self.grab("1 NA"), ("Saved 1 from news.example to Refs. This is the first video on the page.", "first"))
+        # An album on Bandcamp.
+        self.assertEqual(self.grab("1 6", "1.mp3"), ("Saved 1 from news.example to Refs. This is the first of 6 sounds on the page.", "first"))
+        with tempfile.TemporaryDirectory() as tmp:
+            for place, said in (("1 6", " This is the first of 6 on the page."), ("1 NA", " This is the first one on the page.")):
+                Path(tmp, save.PLACE_FILE).write_text(place)
+                self.assertEqual(save.place_on_page(tmp, ""), said)
 
     def test_says_nothing_about_the_only_one(self):
         for place in ("NA NA", "1 1", "", "x"):
@@ -3289,6 +3399,18 @@ class SaidAboutFiles(unittest.TestCase):
             Path(tmp, "a.jpg.json").write_text(json.dumps({"content": "Earth"}))
             known = save.known_about(post, tmp, "g", [path], "NASA")[path]
         self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
+
+    def test_a_video_from_another_site_is_credited_there(self):
+        for link, credit, told in (("https://www.youtube.com/watch?v=jNQXAC9IVRw", "@jawed / YouTube", "@jawed / YouTube"),
+                                   ("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v", "@jawed / Bluesky", None)):
+            script = f"echo '{json.dumps({'uploader_id': '@jawed', 'webpage_url': link})}' > {save.ACCOUNT_FILE}; mkdir v; printf '\\0film' > v/1.mp4"
+            seen = []
+            with self.subTest(link), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=([(["/bin/sh", "-c", script], "v")], [])), \
+                    mock.patch.object(save, "write_in", lambda files: seen.extend(files.values())), \
+                    mock.patch.multiple(save, with_extras=lambda cmd, sub: cmd, load_config=lambda: {}, needs_conversion=lambda path: False):
+                answer = save.download(save.parse("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v"))
+            self.assertEqual((seen and seen[0]["credit"], answer["credit"], answer["account"]), (credit, told, "@jawed"))
 
     def test_the_picture_of_a_link_on_bluesky_has_the_words_of_the_post(self):
         post = {"site": {"name": "Bluesky", "key": "Bluesky"}, "source": "https://bsky.app/profile/a.com/post/1"}
