@@ -148,6 +148,8 @@
   {"url": "https://soundcloud.com/search/sounds?q=rain", "key": null},
   {"url": "https://soundcloud.com/you/library", "key": null},
   {"url": "https://soundcloud.com/discover", "key": null},
+  {"url": "https://soundcloud.com/company/newsroom", "key": null},
+  {"url": "https://soundcloud.com/getstarted/getheard", "key": null},
   {"url": "https://podcasts.apple.com/us/podcast/capturing-artemis-return/id1262594123?i=1000803137948&uo=4", "key": "ApplePodcasts_1000803137948", "canonical": "https://podcasts.apple.com/us/podcast/id1262594123?i=1000803137948"},
   {"url": "https://podcasts.apple.com/podcast/id1262594123?i=1000803137948", "key": "ApplePodcasts_1000803137948", "canonical": "https://podcasts.apple.com/podcast/id1262594123?i=1000803137948"},
   {"url": "https://podcasts.apple.com/us/podcast/houston-we-have-a-podcast/id1262594123", "key": null}
