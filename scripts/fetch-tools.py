@@ -156,7 +156,9 @@ libxml*) echo -lxml2;; esac; done;; *--cflags*libxml*) echo "-I$(xcrun --show-sd
             for command in commands:
                 done = subprocess.run(command, cwd=folder[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if done.returncode:
-                    sys.exit(f"Building {name} failed:\n" + done.stdout.decode(errors="replace")[-3000:])
+                    # What went wrong with the compiler is only in a log, which goes with the folder.
+                    logs = [log.read_bytes()[-3000:] for log in folder[name].rglob("config.log") if command[0] == "./configure"]
+                    sys.exit(f"Building {name} failed:\n" + b"\n".join([*logs, done.stdout[-3000:]]).decode(errors="replace"))
 
         jobs = f"-j{max(2, (os.cpu_count() or 4) // 2)}"
         make, install = ["make", jobs], ["make", "install"]
