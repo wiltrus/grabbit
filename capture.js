@@ -2940,7 +2940,7 @@ function grabbitAlone(SITES, where, moment) {
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
 const find = async (tab, at) => grabbitWhole(await point(tab, at), async src => {
-    const answer = await fetch(src, { credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
+    const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
     return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
 })
 const point = async (tab, at) => {

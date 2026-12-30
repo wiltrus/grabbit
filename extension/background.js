@@ -296,9 +296,9 @@ function siteOf(link) {
 const MOST = 45e6  // grabbit-host takes 64 MB, and base64 makes a third more of it.
 // What is fetched here goes with the login and the cache of the ordinary windows. For a private one it does without both.
 const HIDDEN = { credentials: "omit", cache: "no-store" }
-// One that is part of a drawing.
+// One that is part of a drawing. Never on to another address, which could be on the local network.
 async function pictureIn(src, tab) {
-    const answer = await fetch(src, { credentials: "omit", signal: AbortSignal.timeout(2000), ...(tab.incognito && HIDDEN) }), type = answer.headers.get("content-type") || ""
+    const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000), ...(tab.incognito && HIDDEN) }), type = answer.headers.get("content-type") || ""
     return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + inBase64(new Uint8Array(await answer.arrayBuffer()))
 }
 async function file({ id, grab, links }) {
