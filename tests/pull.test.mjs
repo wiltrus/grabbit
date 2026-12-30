@@ -173,8 +173,12 @@ test("the page's own places for files don't hear about it", () => {
 test("let go before the page was listening, with a panel beside the page", async () => {
     // The page is 1000 wide in a window of 1400, and it begins at 100, 280 on the screen. The panel is on the right.
     const letGo = (window, id) => { window.pull(id); window.grabbitPlace([300, 380], [100, 200, 1400, 880], 1) }
-    const { window, last } = page(STORY, BOXES), hover = window.Element.prototype.matches
+    const { window, drag, told, last } = page(STORY, BOXES), hover = window.Element.prototype.matches
     letGo(window, "moves")
+    const count = told.length
+    drag("dragleave", 200, 410)
+    await sleep(120)
+    assert.equal(told.length, count)
     window.dispatchEvent(new window.MouseEvent("pointermove", { clientX: 201, clientY: 100, screenX: 301, screenY: 380 }))
     await sleep(80)
     assert.deepEqual([last().at, last().thing?.box], [[200, 100], [20, 20, 400, 300]])

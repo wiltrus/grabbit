@@ -2276,7 +2276,7 @@ const pick = asked => {
             density = dots
             const side = width - innerWidth * scale(), panel = side > 30, edge = panel ? 0 : side / 2
             if (panel && !corner && view.mozInnerScreenX === undefined) {
-                clearTimeout(asked)
+                put = true  // What comes late from the drag doesn't count.
                 const on = from => (e => e?.matches(":hover") && !e.querySelector(":hover") || false)(deepest((x - from) / scale(), innerHeight - (top + height - y) / scale()))
                 const [first, second] = [on(left), on(left + side)]
                 if (first !== second) corner = [first ? left : left + side, top + height - innerHeight * scale(), 0, 0]
