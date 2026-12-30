@@ -36,6 +36,9 @@ function connect() {
         state = { connected: false, error: String(e.message || e) }
         return retryLater()
     }
+    // The browser can lose this in a crash, and then only something that happens there wakes it up. So the browser looks
+    // after it once a minute, for as long as Grabbit is there to connect to.
+    ext.alarms?.create("connected", { periodInMinutes: 1 })
     const current = port
     current.onMessage.addListener(onHostMessage)
     current.onDisconnect.addListener(() => {
@@ -43,6 +46,7 @@ function connect() {
         const reason = current.error?.message || ext.runtime.lastError?.message || "Grabbit closed the connection."
         state = { connected: false, error: reason }
         if (port === current) port = null
+        ext.alarms?.clear("connected")
         retryLater()
     })
     // code is the version that really runs, see renew().
@@ -563,6 +567,7 @@ ext.runtime.onStartup.addListener(connect)
 // Someone who comes back from opening Grabbit doesn't have to wait for the next try. The browser may also have stopped
 // this, and then only something that happens wakes it up.
 ext.windows?.onFocusChanged?.addListener(connect)
+ext.alarms?.onAlarm.addListener(connect)
 ext.runtime.onInstalled.addListener(() => { connect(); showAccess() })
 ext.permissions.onAdded?.addListener(showAccess)
 ext.permissions.onRemoved?.addListener(showAccess)

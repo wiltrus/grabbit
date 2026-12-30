@@ -145,7 +145,7 @@ const pick = asked => {
         // the browser knows where on it the pointer is.
         function partAt() {
             const element = withBox(innermost(pointed)), box = element.getBoundingClientRect(), large = e => /^(?:IMG|VIDEO)$/.test(e?.tagName) && !tooSmall(e, LEAST)
-            const all = document.elementsFromPoint ? stack(...spotIn(box)) : []
+            const all = document.elementsFromPoint ? stack(...spotIn(box, element)) : []
             const under = beneath(element, all, all.filter(e => large(e) && size(e) * 2 >= size(element) && !barOver(e, element)))
             const own = element.closest("img, video"), found = [own, ...under, covered(element)].find(e => large(e) && shows(e))
             if (found && found !== own && !task?.at && besides(found, box, e => large(e) && shows(e))) return null
@@ -633,6 +633,11 @@ const pick = asked => {
         // An empty src is read as the address of the page. That isn't a picture, unless one is all there is on it.
         const isPage = url => withPage(url).split("#")[0] === page && !/^image\//.test(document.contentType || "") && !isFile(page, PICTURE_FILE)
 
+        // Where the scripts that load pictures late keep the address until then. Some only say "true" there.
+        const LAZY = ["data-src", "data-original", "data-lazy-src", "data-lazy", "data-flickity-lazyload", "data-flickity-lazyload-src", "data-splide-lazy"]
+        const SETS = ["srcset", "data-srcset", "data-lazy-srcset", "data-flickity-lazyload-srcset", "data-splide-lazy-srcset"]
+        const lazyOf = img => LAZY.map(name => img.getAttribute(name)).filter(url => /[/.]/.test(url || ""))
+
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
@@ -646,9 +651,9 @@ const pick = asked => {
             // Google's museums show a picture as square pieces. save.py finds all of it by the page.
             if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
-                .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
+                .flatMap(e => SETS.flatMap(name => candidates(e.getAttribute(name))))
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
-            const plain = [shown[0], filled(img, img.getAttribute("data-src")), filled(img, img.getAttribute("data-original")), shown[1]]
+            const plain = [shown[0], ...lazyOf(img).map(url => filled(img, url)), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
             let best = null
             for (const c of [...sets, ...plain]) {
@@ -1118,8 +1123,8 @@ const pick = asked => {
         }
 
         // The part of it that shows. A box around it can cut it off, as with the slides on each side in a carousel.
-        function seen(e) {
-            const view = document.defaultView, r = e.getBoundingClientRect(), box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
+        function seen(e, r = e.getBoundingClientRect()) {
+            const view = document.defaultView, box = { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }
             let { position } = view.getComputedStyle(e)
             for (let a = parentOf(e); a && a !== document.body && a !== document.documentElement && position !== "fixed"; a = parentOf(a)) {
                 const style = view.getComputedStyle(a)
@@ -1154,10 +1159,13 @@ const pick = asked => {
             return [shown(x, box.left, box.left + box.width, innerWidth), shown(y, box.top, box.top + box.height, innerHeight)]
         }
         // Where the pointer is in a box, or the middle of it when only the browser knows. One that is larger than the window
-        // can have several pictures, and then the middle of what shows is rather another one.
-        function spotIn(box) {
+        // can have several pictures, and then the middle of what shows is rather another one. In a list that scrolls, the middle
+        // can be cut off, and something else on the page lies there. So then it's the middle of what is left of it.
+        function spotIn(box, element) {
             const { x, y } = task?.at || {}, { innerWidth, innerHeight } = document.defaultView
             if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return [x, y]
+            const { left, top, right, bottom } = seen(element, box), [across, down] = middle(box)
+            if (left < right && top < bottom && (across < left || across > right || down < top || down > bottom)) return middleShown({ left, top, width: right - left, height: bottom - top })
             return box.width <= innerWidth && box.height <= innerHeight ? middleShown(box) : middle(box)
         }
 
@@ -1167,7 +1175,7 @@ const pick = asked => {
             if (!document.elementsFromPoint || !element.getBoundingClientRect) return []
             const box = element.getBoundingClientRect()
             if (!box.width || !box.height) return []
-            const spot = spotIn(box), all = stack(...spot)
+            const spot = spotIn(box, element), all = stack(...spot)
             // Where the rabbit was let go, a smaller one counts as well, when it can be seen through all that lies on it.
             const exact = task?.at && spot[0] === task.at.x && spot[1] === task.at.y
             const clear = e => all.slice(0, all.indexOf(e)).every(on => on.contains(e) || /^(?:IMG|VIDEO)$/.test(on.tagName)
@@ -1245,6 +1253,14 @@ const pick = asked => {
             return null
         }
 
+        // The only picture in a box, with nothing else there, under a layer over all of it that is much wider.
+        function alone(element) {
+            const box = element.getBoundingClientRect(), parent = around(element, 12).find(e => e.querySelector("img, video, iframe, canvas"))
+            const [e, more] = parent?.querySelectorAll("img, video, iframe, canvas") || [], r = e?.getBoundingClientRect()
+            return r && !more && !element.contains(e) && !parent.textContent.trim() && Math.min(r.width, r.height) >= 100 && isShowing(e) && !isCutOff(e) && !barOver(e, element)
+                && r.left > box.left - 1 && r.top > box.top - 1 && r.right < box.right + 1 && r.bottom < box.bottom + 1 ? e : null
+        }
+
         // The picture of a card with a link stretched over all of it, text and price included: the only
         // large one in there. Several about as large are for the pointer to choose between, and it can't
         // through the link.
@@ -1275,7 +1291,7 @@ const pick = asked => {
             if (!view || !view.getComputedStyle || !element.getBoundingClientRect) return ""
             const all = covers(element), box = isStretched(element, all) ? all : element.getBoundingClientRect()
             if (!box.width || !box.height) return ""
-            const below = stack(...spotIn(box)), [x, y] = spotIn(box)
+            const below = stack(...spotIn(box, element)), [x, y] = spotIn(box, element)
             const silent = [...new Set(around(element, 3).flatMap(e => [...e.querySelectorAll("*")]))].slice(0, 400).filter(e => {
                 const r = e.getBoundingClientRect()
                 return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom && isSilent(e)
@@ -1476,16 +1492,16 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
+            const card = ofCard(element), only = card ? null : alone(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (pageAllowed ? drawingAt(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
             const alike = e => e.tagName === "IMG" && size(e) * 2 > size(element) && size(element) * 2 > size(e) && !barOver(e, element)
-            const real = layers.length && stack(...spotIn(element.getBoundingClientRect())).find(alike)
+            const real = layers.length && stack(...spotIn(element.getBoundingClientRect(), element)).find(alike)
             const last = found || (real && take(real, bestImage(real))) || (unseen ? fromVideo(unseen, pageAllowed, true) : "")
             if (last || !layers.length) return last
             shownBy.set(CANVAS, layers)
@@ -1536,7 +1552,7 @@ const pick = asked => {
         // Whether an element can be part of the player there: on the video, or on a bar with buttons just above or below it.
         // On a small page, the box around them both can be the whole article. A drawing is something of its own.
         function isNear(video, element, around) {
-            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own) : middle(own)
+            const r = video.getBoundingClientRect(), own = element.getBoundingClientRect(), [x, y] = task?.at ? spotIn(own, element) : middle(own)
             if (!r.width || !r.height) {  // One that waits. Then the box tells how far away it can be.
                 const box = around.getBoundingClientRect(), view = document.defaultView
                 return box.width * box.height * 2 <= view?.innerWidth * view?.innerHeight
@@ -1664,7 +1680,7 @@ const pick = asked => {
                 const img = element?.tagName === "IMG" || !SEARCH ? element : element?.querySelector("img")
                 // A background that shows. The address in the style is a whole one, and in quotes.
                 if (img?.tagName !== "IMG") return { src: own, loaded: Boolean(img?.offsetWidth) && document.defaultView.getComputedStyle(img).backgroundImage.includes(`"${own}"`) }
-                const copies = ["srcset", "data-srcset"].flatMap(name => candidates(img.getAttribute(name))).filter(c => c.width).sort((a, b) => a.width - b.width)
+                const copies = SETS.flatMap(name => candidates(img.getAttribute(name))).filter(c => c.width).sort((a, b) => a.width - b.width)
                 const better = withPage(copies.find(c => c.width >= 320)?.url) || later(img, true)
                 // A few dots that keep the place are no use to look at. The browser says they're as many as the page promised.
                 const few = (copies.find(c => withPage(c.url).split("#")[0] === img.currentSrc)?.width ?? img.naturalWidth) < 200
@@ -1675,8 +1691,8 @@ const pick = asked => {
             // The picture a lazy page has yet to show, instead of the empty one in its place.
             const later = (img, small) => {
                 if (img.naturalWidth >= 64) return ""
-                const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
-                return name ? withPage(filled(img, img.getAttribute(name), small)) : ""
+                const [url] = lazyOf(img)
+                return url ? withPage(filled(img, url, small)) : ""
             }
             // A copy of a few dots, stretched or hidden, that keeps the place for the only other picture in the same box.
             const waits = img => {
@@ -1713,7 +1729,7 @@ const pick = asked => {
                         if (!full && isLow(e)) continue
                         const picture = bestImage(e)
                         // The large set of links wins, unless all there is, is the empty one.
-                        const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture
+                        const best = !SETS.some(name => e.getAttribute(name)) && later(e) || picture
                         if (best && !standsFor(e, best)) add(full || best, best, e)
                     } else if (!/^(?:SCRIPT|STYLE|HEAD|META|LINK|SOURCE|VIDEO|AUDIO|IFRAME)$/i.test(e.tagName) && e.namespaceURI !== SVG) {
                         // Behind a line of text it is an icon, however long the line.
@@ -2252,12 +2268,20 @@ const pick = asked => {
         function spot(e) { corner = [e.screenX, e.screenY, e.clientX, e.clientY] }
 
         // Let go before this was here, or before the browser had heard that there was something to take. Then Grabbit knows
-        // the place on the screen, and where the window is. The page fills it below the toolbar, next to a panel on the left
-        // if there is one. The pointer knows better, if it moved.
-        globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots) => {
+        // the place on the screen, and where the window is. The page fills it below the toolbar, next to a panel if there is one.
+        // The pointer knows better, if it moved. It also knows on which side the panel is, so that waits a moment for it, and
+        // then for what the browser says the pointer is on. If nothing says so, the panel is on the left.
+        globalThis.grabbitPlace = ([x, y], [left, top, width, height], dots, tries = 0) => {
             if (dropped) return
             density = dots
             const side = width - innerWidth * scale(), panel = side > 30, edge = panel ? 0 : side / 2
+            if (panel && !corner && view.mozInnerScreenX === undefined) {
+                put = true  // What comes late from the drag doesn't count.
+                const on = from => (e => e?.matches(":hover") && !e.querySelector(":hover") || false)(deepest((x - from) / scale(), innerHeight - (top + height - y) / scale()))
+                const [first, second] = [on(left), on(left + side)]
+                if (first !== second) corner = [first ? left : left + side, top + height - innerHeight * scale(), 0, 0]
+                else if (tries < 6) { asked = setTimeout(globalThis.grabbitPlace, 50, [x, y], [left, top, width, height], dots, tries + 1); return }
+            }
             let page = view.mozInnerScreenX !== undefined ? [view.mozInnerScreenX * scale(), view.mozInnerScreenY * scale()]
                 : [left + (panel ? side : edge), top + height - innerHeight * scale() - edge]
             // Some browsers make up where the window is. But with their tools open below the page, it does begin higher up.

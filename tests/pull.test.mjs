@@ -170,6 +170,35 @@ test("the page's own places for files don't hear about it", () => {
     assert.equal(told.length, count)
 })
 
+test("let go before the page was listening, with a panel beside the page", async () => {
+    // The page is 1000 wide in a window of 1400, and it begins at 100, 280 on the screen. The panel is on the right.
+    const letGo = (window, id) => { window.pull(id); window.grabbitPlace([300, 380], [100, 200, 1400, 880], 1) }
+    const { window, drag, told, last } = page(STORY, BOXES), hover = window.Element.prototype.matches
+    letGo(window, "moves")
+    const count = told.length
+    drag("dragleave", 200, 410)
+    await sleep(120)
+    assert.equal(told.length, count)
+    window.dispatchEvent(new window.MouseEvent("pointermove", { clientX: 201, clientY: 100, screenX: 301, screenY: 380 }))
+    await sleep(80)
+    assert.deepEqual([last().at, last().thing?.box], [[200, 100], [20, 20, 400, 300]])
+    window.Element.prototype.matches = function (what) { return what === ":hover" ? this.id === "one" : hover.call(this, what) }
+    letGo(window, "still")
+    assert.deepEqual([last().at, last().thing?.box], [[200, 100], [20, 20, 400, 300]])
+    // Nothing says so.
+    window.Element.prototype.matches = hover
+    window.pull("left")
+    window.grabbitPlace([700, 380], [100, 200, 1400, 880], 1)
+    await sleep(400)
+    assert.deepEqual([last().at, last().thing?.box], [[200, 100], [20, 20, 400, 300]])
+    // Back before that.
+    letGo(window, "back")
+    window.grabbitLeave("back")
+    const before = plain(last())
+    await sleep(80)
+    assert.deepEqual(last(), before)
+})
+
 test("when that was, if the browser knows", () => {
     const { window, document, last } = page(STORY, BOXES)
     const time = () => {
@@ -312,6 +341,7 @@ test("let go before the browser knew: Grabbit gives the place on the screen", as
     other.window.devicePixelRatio = 3
     other.window.pull("a")
     other.window.grabbitPlace([10 + 300 + 200 * 1.5, 50 + 80 + 100 * 1.5], [10, 50, 1800, 80 + 1200], 2)
+    await sleep(400)
     assert.deepEqual([other.last().at, other.last().thing?.box], [[200, 100], [20, 20, 400, 300]])
 })
 
