@@ -1196,6 +1196,19 @@ do {
     for file in many { FileManager.default.createFile(atPath: file.path, contents: nil) }
     _ = Disk.ask(many[0]) { usleep(200_000) }
     check(Disk.ready(many) == many, "a slow drive gives all the files that are dragged")
+    // One that answers at first, and then not in time. What was gone a moment ago can't be known to be that any more.
+    func answers(_ times: Int) {
+        var left = times
+        Disk.drives = { left -= 1; return left < 0 ? [place] : [] }
+    }
+    let gone = (0..<30).map { Grab(id: "\($0)", date: Date(), files: ["\(place)/Project/\($0 == 0 ? "one" : "gone \($0)").png"], page: nil, site: "Site", account: nil) }
+    answers(20)
+    let listed = History(file: samples.appendingPathComponent("away.json"), grabs: gone).recent(5).count
+    check(listed == 5, "Recent never has more than the last five: \(listed)")
+    config.sortFolders = ["videos": URL(fileURLWithPath: place + "/Gone", isDirectory: true)]
+    answers(1)
+    settings.refresh()
+    check(shows("Can’t find Gone. Videos go to ", in: settings.window!.contentView), "and Settings asks about a folder once")
     Disk.drives = usual
     (config.folder, config.recentFolders, config.sort, config.sortFolders) = before
 }
