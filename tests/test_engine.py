@@ -1237,6 +1237,11 @@ class Streams(unittest.TestCase):
                          "https://www.youtube.com/embed/dQw4w9WgXcQ" + self.FROM)
         self.assertEqual(named('<SCRIPT type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</SCRIPT>'),
                          "https://example.com/film.mp4" + self.FROM)
+        # Al Jazeera only names the player. A page that names itself says nothing.
+        video = '<script type="application/ld+json">{"@type":"VideoObject","embedUrl":"%s"}</script>'
+        player = "https://players.brightcove.net/665003303001/6tKQRAx7lu_default/index.html?videoId=6410292513112"
+        self.assertEqual(named(video % player), player + self.FROM)
+        self.assertEqual([named(video % x) for x in (self.PAGE, "http://a.example/1", "")] + [named(video % player + video % "https://a.example/1")], [""] * 4)
         # Two players: nobody knows which. And a loose file could be anything.
         self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
         self.assertEqual(named('<a href="https://c.example/loop.mp4">'), "")
@@ -2186,7 +2191,9 @@ class PageAgain(unittest.TestCase):
         saved = {page: "Saved the video.", still: "Saved the picture."}
         self.assertEqual(grab(page, saved), ([page], True, "Saved the video.", None, None))
         self.assertEqual(grab(page, {}), ([page, still], False, "No video here.", "unsupported", None))
-        for reason in ("unsupported", "drm", "live", "login", "timeout"):
+        self.assertEqual(grab(page, {still: "Saved the picture."}),
+                         ([page, still], True, "Saved the picture. Found no video there, so you got the picture.", "still", None))
+        for reason in ("drm", "live", "login", "timeout"):
             self.assertEqual(grab(page, {still: "Saved the picture."}, reason),
                              ([page, still], True, "No video here. Saved its picture instead.", "still", None))
         self.assertEqual(grab(page, {still: "Already in Downloads."}), ([page, still], True, "Already in Downloads.", None, None))

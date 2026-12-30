@@ -1909,7 +1909,7 @@ FAILURES = [
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
     ("sound", r"Found only sound", "There is only sound here, no picture or video."),
     ("filetype", r"Found another kind of file", "This file isn't a picture, video or sound Grabbit can save."),
-    ("unsupported", r"Unsupported URL|Unable to extract playlist data|No video could be found", "Found nothing to save here. Point at a picture or a video."),
+    ("unsupported", r"Unsupported URL|Unable to extract playlist data|No video could be found|is not a video or", "Found nothing to save here. Point at a picture or a video."),
 ]
 
 
@@ -3440,8 +3440,8 @@ def named_in_page(text, url):
     pages yt-dlp finds nothing in. With several, nobody knows which one was meant."""
     plain = html.unescape(re.sub(r"\\u002f", "/", text, flags=re.I).replace("\\/", "/").replace("\\u0026", "&"))
     # What the page itself tells other sites is its video.
-    told = [item["contentUrl"] for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"
-            and isinstance(item.get("contentUrl"), str)]
+    videos = [item for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"]
+    told = [item["contentUrl"] for item in videos if isinstance(item.get("contentUrl"), str)]
     told += [m[2] for tag in re.findall(r"<meta\b[^<>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
              for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
     told = list(filter(None, dict.fromkeys(full_link(html.unescape(x), url) for x in told)))
@@ -3453,7 +3453,10 @@ def named_in_page(text, url):
     players = set(re.findall(r"https://(?:www\.)?youtube(?:-nocookie)?\.com/embed/[\w-]{11}(?![\w-])"
                              r"|https://player\.vimeo\.com/video/\d+(?:\?h=\w+)?", plain))
     files = {x for x in told if media_kind(urlsplit(x).path) == "video"}
-    found = players or files
+    # Or the player it lets other sites show (Brightcove, on Al Jazeera).
+    embeds = {x for item in videos if isinstance(item.get("embedUrl"), str) and (x := full_link(item["embedUrl"], url)).startswith("https://")
+              and x.split("#")[0] != url.split("#")[0]}
+    found = players or files or embeds
     return found.pop() + FROM_PAGE + quote(url, safe="") if len(found) == 1 else ""
 
 
@@ -5124,10 +5127,10 @@ def save_post(url):
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:
             link = post["shown"] + FROM_PAGE + quote(split_page(url)[0], safe="") + "&grabbit-picture" + said_as_sent(url)
             still = download_alone(generic(link))
-            # In a frame it may have been no more than a picture all along.
-            only = IN_FRAME in url and out["reason"] in ("unsupported", "nomedia")
+            nothing = out["reason"] in ("unsupported", "nomedia")
+            only = IN_FRAME in url and nothing  # It may have been no more than a picture all along.
             if still["ok"] and still["files"] and not still["message"].startswith("Already in"):
-                still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if only
+                still.update(reason="still", message=f"{still['message'].rstrip('.')}. Found no video there, so you got the picture." if nothing
                              else f"{out['message']} Saved its picture instead.")
             elif only and still["reason"] in ASK_BROWSER and (links := for_browser(generic(link), link)):
                 still["ask"] = links

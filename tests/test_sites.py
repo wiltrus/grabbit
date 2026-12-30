@@ -117,6 +117,7 @@ class Sites(unittest.TestCase):
             "ERROR: [NRK] ABCD12345678: NRK har ikke rettigheter til å vise dette programmet utenfor Norge\n"
             "You might want to use a VPN or a proxy server (with --proxy) to workaround.": "geo",
             "[pinterest][error] NotFoundError: Requested pin could not be found\nERROR: Unsupported URL: https://www.pinterest.com/": "missing",
+            "ERROR: [Imgur] 21yMxCS: 21yMxCS is not a video or animated image": "unsupported",
             "something else": "failed",
         }
         for text, reason in cases.items():
