@@ -884,8 +884,8 @@ DispatchQueue.main.async {
             refreshStatus()
         }
     }
-    // A grab is a download only when the browser has answered.
-    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 }
+    // A grab is a download only when the browser has answered, and it isn't over while someone drags it from the sack.
+    Updater.shared.busy = { !actions.jobs.isEmpty || actions.capturing || actions.asking || updatingTools > 0 || sack.isInUse }
     Updater.shared.start()
     Count.shared.start()
 }
