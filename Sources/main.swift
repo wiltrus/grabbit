@@ -413,7 +413,7 @@ class Actions: NSObject {
                 tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
             Misses.note(pulled ? "rabbit" : part.rawValue, "no extension", app: name)
-            show("\(name) needs the Grabbit extension first.", .note("!"))
+            show("\(name) needs the Grabbit extension first.", .note("!"), seen: true)  // The window below says so.
             Onboarding.shared.setUp(bundleID)
         case .noAnswer:
             let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
@@ -921,8 +921,8 @@ pull.pressed = { sack.hide() }
 sack.saying = { pull.said }
 // The question sounds like more than it is, and is about nothing else.
 BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
-// The welcome window says it itself while it's open.
-Notifier.shared.instead = { if Onboarding.shared.window == nil { pull.say($0) } }
+// The last page of the welcome says it itself until something is grabbed.
+Notifier.shared.instead = { if !Onboarding.shared.says($0) { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(.moment) } }
 Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }
