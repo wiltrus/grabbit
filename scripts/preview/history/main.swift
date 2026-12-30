@@ -241,6 +241,14 @@ do {
     NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
     wait(0.1)
     check(away && back && cell?.missing != nil, "a history that is open notices a drive and a new day")
+    let full = CellView(frame: .zero)
+    full.picture = NSImage(size: NSSize(width: 40, height: 40))
+    open.collection.addSubview(full)
+    HistoryWindow.linger = 0.1
+    open.window!.close()
+    let kept = full.picture != nil
+    wait(0.3)
+    check(kept && full.picture == nil, "one that is closed lets go of its pictures, but not at once")
 }
 
 // The search follows the Mac's language, and the names of the sites are English in all of them.

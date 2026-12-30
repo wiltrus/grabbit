@@ -38,7 +38,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD/obj"
 echo "▸ Compiling for ${ARCHES[*]}"
 app_parts=() host_parts=()
 for arch in $ARCHES; do
-    swiftc -O -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch"
+    swiftc -O -whole-module-optimization -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch"
     swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch"
     app_parts+=("$BUILD/obj/Grabbit-$arch") host_parts+=("$BUILD/obj/grabbit-host-$arch")
 done

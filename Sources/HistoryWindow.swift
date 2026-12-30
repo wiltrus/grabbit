@@ -24,20 +24,22 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
     private let undoer = UndoManager()
     private(set) var shown: [Grab] = []
     private var query = ""
+    /// Reloaded when it's shown, so a closed one has nothing to keep up with.
+    private var isClosed = false
     private static let searchItem = NSToolbarItem.Identifier("search")
 
     init(history: History) {
         self.history = history
         super.init()
         NotificationCenter.default.addObserver(forName: History.didChange, object: history, queue: .main) { [weak self] _ in
-            if self?.window != nil { self?.reload() }
+            if self?.window != nil, self?.isClosed == false { self?.reload() }
         }
         // It can stay open for days. Then "Today" is another day, and a drive comes and goes.
         let drives = NSWorkspace.shared.notificationCenter
         for (center, name) in [(NotificationCenter.default, Notification.Name.NSCalendarDayChanged),
                                (drives, NSWorkspace.didMountNotification), (drives, NSWorkspace.didUnmountNotification)] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                if self?.window != nil { self?.reload() }
+                if self?.window != nil, self?.isClosed == false { self?.reload() }
             }
         }
     }
@@ -45,6 +47,7 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
     func show() {
         if window == nil { build() }
         history.prune()
+        isClosed = false
         reload()
         selectFirst()
         NSApp.activate(ignoringOtherApps: true)
@@ -344,7 +347,15 @@ final class HistoryWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSSear
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().orderOut(nil)
         }
+        isClosed = true
+        // The pictures take more memory than all the rest of Grabbit. Someone who opens it again right away finds them there.
+        DispatchQueue.main.asyncAfter(deadline: .now() + HistoryWindow.linger) { [self] in
+            guard isClosed else { return }
+            for cell in collection.subviews { (cell as? CellView)?.picture = nil }
+            Thumbnails.shared.forget()
+        }
     }
+    static var linger = 30.0
 }
 
 /// The grid. Adds double-click, the context menu, keys and Quick Look to NSCollectionView.
