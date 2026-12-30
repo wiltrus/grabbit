@@ -121,6 +121,9 @@ test("Any site: an address with http on a secure page, where the browser uses ht
     assert.equal(run(PAGE, html, "#x"), "https://example.com/full.jpg" + FROM + "&grabbit-image=" + encodeURIComponent("https://example.com/small.jpg"))
     assert.equal(run(PAGE, html, "#y"), "https://example.com/hero.jpg" + FROM)
     assert.equal(run(PAGE, html, "#z"), "https://example.com/film.mp4" + FROM)
+    const set = host => `<img id=x src="/small.jpg" srcset="/small.jpg 600w, http://${host}/large.jpg 2400w">`
+    assert.equal(run(PAGE, set("example.com"), "#x"), "https://example.com/large.jpg" + FROM)
+    assert.equal(run(PAGE, set("old.example.net"), "#x"), "https://example.com/small.jpg" + FROM)
     // Another port has no https to go to, and a page without it says nothing about the picture.
     assert.equal(run(PAGE, html, "#v"), "")
     assert.equal(run(PAGE.replace("https", "http"), html, "#y"), "")

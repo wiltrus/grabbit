@@ -654,6 +654,8 @@ const pick = asked => {
             if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => SETS.flatMap(name => candidates(e.getAttribute(name))))
+                // The browser doesn't try https for one in a set, so only the page's own site is known to have it.
+                .filter(c => !/^http:/i.test(c.url) || c.url.split("/")[2] === location.host)
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
             const plain = [shown[0], ...lazyOf(img).map(url => filled(img, url)), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
