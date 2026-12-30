@@ -2972,7 +2972,7 @@ def known_about(post, tmp, sub, files, account):
         with contextlib.suppress(ValueError, IndexError, AttributeError):
             site = site_in(json.loads(lines[0])) or site if site.get("key") != "Web" else site
     if account and site.get("key") != "Web":
-        handle = account if account.startswith(("@", "u/")) or " " in account else ("u/" if site["name"] == "Reddit" else "@") + account
+        handle = account if account.startswith(("@", "u/")) or " " in account else {"Reddit": "u/", "LinkedIn": ""}.get(site["name"], "@") + account
         said.setdefault("credit", f"{handle} / {site_name(site)}")
     if account and sub == "v":
         said["artist"] = account
@@ -3671,6 +3671,17 @@ def linkedin_media(text, url):
     return []
 
 
+def linkedin_words(text, url):
+    """Who posted it and what they wrote, from the same place. The page also has the posts of others further down."""
+    for data in page_json(text):
+        for post in (data if isinstance(data, list) else [data]):
+            if isinstance(post, dict) and post.get("@type") in ("SocialMediaPosting", "DiscussionForumPosting", "VideoObject"):
+                who = post.get("author") or post.get("creator")
+                return {"uploader": who.get("name") if isinstance(who, dict) else None, "description": post.get("articleBody") or post.get("description"),
+                        "upload_date": post.get("datePublished") or post.get("uploadDate")}
+    return {}
+
+
 def linkedin_video(text, content_url):
     """The sizes of the post's video, largest first. data-sources holds them as JSON."""
     asset = re.search(r"/vid/v2/([\w-]+)/", content_url)
@@ -4109,7 +4120,7 @@ PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False),
          "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
          "bluesky": (bluesky_media, False), "instagram": (instagram_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
 # What some pages say about the post, in the words of yt-dlp.
-PAGE_WORDS = {"flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
+PAGE_WORDS = {"linkedin": linkedin_words, "flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
               "instagram": instagram_words}
 WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
