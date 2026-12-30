@@ -929,6 +929,20 @@ Notifier.shared.instead = { if !Onboarding.shared.says($0) { pull.say($0) } }
 Hotkey.grab.onPress = { if !settings.keptShortcut(Config.shared.shortcut) { actions.capture() } }
 Hotkey.moment.onPress = { if !settings.keptShortcut(Config.shared.shortcut.withOneMore) { actions.capture(.moment) } }
 Hotkey.sound.onPress = { if !settings.keptShortcut(Config.shared.shortcut.forSound) { actions.capture(.sound) } }
+// With its last window closed, Grabbit would still be the app in use, and the shortcut would find no browser before someone
+// clicks it. So the one that was in use before is again.
+var before = NSWorkspace.shared.frontmostApplication
+NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) {
+    guard let one = $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, one != .current else { return }
+    before = one
+}
+NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) {
+    guard ($0.object as? NSWindow)?.styleMask.contains(.titled) == true else { return }
+    // Something the window opens on its way out, like a page in the browser, gets to come first.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        if NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { before?.activate() }
+    }
+}
 // Otherwise save.py goes on without Grabbit, and saves files the history never hears about.
 NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
     Onboarding.shared.quitting = true
