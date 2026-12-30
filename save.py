@@ -1161,14 +1161,18 @@ def lacks_some(path):
 
 def jpeg_stops(data, path):
     at = 2
-    while at + 4 <= len(data) and data[at] == 0xFF:
+    for _ in range(PARTS_TO_COUNT):
+        if at + 4 > len(data):
+            return True
+        if data[at] != 0xFF:
+            break
         mark = data[at + 1]
         if mark == 0xDA:  # The picture itself, after which the end can't be taken for that of a small copy inside.
             if data.find(b"\xff\xd9", at) > 0:
                 return False
             return lacks_some(path)
         at += 1 if mark == 0xFF else 2 if mark == 1 or 0xD0 <= mark <= 0xD8 else 2 + int.from_bytes(data[at + 2:at + 4], "big")
-    return at + 4 > len(data)
+    return False
 
 
 def png_stops(f, size):
@@ -3816,36 +3820,58 @@ def named_in_page(text, url):
 LATEST = "&grabbit-latest"  # A page about a podcast gives its newest episode, and the message says so.
 
 
+def said_in_list(part, name):
+    """What stands between <name> and </name> in a list of episodes. Looks at each letter once: a list can be 64 MB of
+    <title> without an end."""
+    found, at = [], 0
+    for m in re.finditer(rf"<{name}(?:\s[^<>]*)?>", part):
+        if m.start() >= at:
+            if (at := part.find(f"</{name}>", m.end())) < 0:
+                break
+            found.append(html.unescape(part[m.end():at].replace("<![CDATA[", "").replace("]]>", "")).strip())
+    return found
+
+
+NOT_THE_PAGE = re.compile(r"(?:utm_\w+|fbclid|gclid|mc_\w+|igshid|si)=")  # What newsletters and others add to a link.
+
+
 def episode_named_by(text, url):
     """The sound of a podcast's episode, for its page, or for the page about the whole podcast: then the newest one. The
     page names the list that podcast apps read. "" when the list is about something else, like the news of the site."""
-    where = lambda link: (HOST_PREFIX.sub("", (urlsplit(link).hostname or "").lower()), urlsplit(link).path.rstrip("/"))
-    said = lambda part, name: [html.unescape(re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", x, flags=re.S)).strip()
-                               for x in re.findall(rf"<{name}(?:\s[^<>]*)?>(.*?)</{name}>", part, re.S)]
+    def where(link):  # Some sites only tell their pages apart by what comes after the question mark.
+        u = urlsplit(link)
+        return HOST_PREFIX.sub("", (u.hostname or "").lower()), u.path.rstrip("/"), {x for x in u.query.split("&") if x and not NOT_THE_PAGE.match(x)}
+
+    here = where(url)
     lists = [full_link(html.unescape(m[2]), url) for tag in re.findall(r"<link\b[^<>]*>", text) if "application/rss+xml" in tag
              for m in [re.search(r"""\bhref=(["'])(.*?)\1""", tag)] if m]
     lists = [x for x in dict.fromkeys(re.sub("^http:", "https:", x) for x in lists) if x.startswith("https://") and not is_local(urlsplit(x).hostname)][:4]
     with contextlib.suppress(ValueError), concurrent.futures.ThreadPoolExecutor(4) as pool:
         for feed in pool.map(read_page, lists):
             about, *episodes = re.split(r"<item\b", feed)
-            episodes = [x for x in episodes if re.search(r"<enclosure\b", x)]
+            # The news of a site can have a picture there.
+            episodes = [(x, file[0]) for x in episodes for file in [re.search(r"<enclosure\b[^<>]*", x)] if file and re.search(r"""\btype=["'](?:audio|video)/""", file[0])]
             if not episodes or "itunes" not in about:
                 continue
-            this = [x for x in episodes if where(url) in map(where, said(x, "link"))]
-            if not this and where(url) not in map(where, said(about, "link")) and (where(url)[1] or len(lists) > 1):
+            links = [[where(link) for link in said_in_list(x, "link")] for x, _ in episodes]
+            this = [x for x, there in zip(episodes, links) if here in there]
+            if not this and here[1]:  # The page can have been asked for in a way of its own: ?autoplay=1
+                this = [x for x, there in zip(episodes, links) if any(here[:2] == link[:2] and link[2] < here[2] for link in there)]
+                this = this if len(this) == 1 else []  # Or else nobody knows which one it asks for.
+            if not this and here not in map(where, said_in_list(about, "link")) and (here[1] or here[2] or len(lists) > 1):
                 continue
 
             def when(episode):
                 with contextlib.suppress(ValueError, TypeError, IndexError, OverflowError):
-                    return email.utils.parsedate_to_datetime(said(episode, "pubDate")[0]).timestamp()
+                    return email.utils.parsedate_to_datetime(said_in_list(episode[0], "pubDate")[0]).timestamp()
                 return 0
 
-            episode = (this or [max(episodes, key=when)])[0]
-            file = re.search(r"""<enclosure\b[^<>]*?\burl=(["'])(.*?)\1""", episode)
+            episode, file = this[0] if len(this) == 1 else max(this or episodes, key=when)  # All can lead to the page about the podcast.
+            file = re.search(r"""\burl=(["'])(.*?)\1""", file)
             file = re.sub("^http:", "https:", html.unescape(file[2])) if file else ""
             if file.startswith("https://") and not is_local(urlsplit(file).hostname):
                 return (file.split("#")[0] + FROM_PAGE + quote(url.split("#")[0], safe="") + EXTRA + "name="
-                        + quote(next(iter(said(episode, "title")), ""), safe="") + ("" if this else LATEST))
+                        + quote(next(iter(said_in_list(episode, "title")), ""), safe="") + ("" if len(this) == 1 else LATEST))
     return ""
 
 
@@ -3870,7 +3896,7 @@ def read_page(url, extra=()):
 
 def ask_for_page(url, extra, plainly=False):
     try:
-        run = subprocess.Popen(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M",
+        run = subprocess.Popen(["/usr/bin/curl", "-q", "-fsSL", "--compressed", "--max-time", "12", "--max-filesize", "20M", "-w", "%{onerror}%{http_code}",
                                 *(["--http2", *(x for x in WEB_ONLY if x != "--http1.1")] if plainly else agent(url) + WEB_ONLY + PAGE_HEADERS),
                                 *extra, url], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
@@ -3878,7 +3904,9 @@ def ask_for_page(url, extra, plainly=False):
     with run:
         try:
             text = run.stdout.read(MOST_TEXT).decode(errors="replace")
-            return text, not text and run.wait(timeout=5) == 22
+            if len(text) == 3 and run.wait(timeout=5):  # No page, but what the server said instead.
+                return "", text == "403"
+            return text, False
         except subprocess.TimeoutExpired:
             return "", False
         finally:  # It has said it all, or it would go on, or the save was cancelled.
@@ -5478,7 +5506,7 @@ def download(post):
                             note(p, "-w", COMPLETE)
                             if alone.get(p):
                                 note(p, "-d", name=ALONE)
-                if picked:
+                if picked or sub == "f" and saved:  # What is here from before is the first part of the same file.
                     existing, total = [], 1
                 elif any(alone.values()):
                     existing, new, saved = sorted(existing + saved, key=number_of), saved, []
@@ -5631,6 +5659,9 @@ def download_alone(post):
         return download(post)
 
 
+LASTS = r"&grabbit-length=(?!0\.00)"  # What was pointed at is a film or a sound, in a player.
+
+
 def save_post(url):
     try:
         url = long_link(url)
@@ -5675,6 +5706,8 @@ def save_post(url):
             other = None
         elif page and not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia"):
             other = None if first else named_post(page)
+            if other and other.get("latest") and (post.get("shown") or re.search(LASTS, url)):
+                other = None  # A film was pointed at, on a page that has a podcast too. That isn't it.
         elif (not out["ok"] and post["methods"] == ["file", "video"] and post.get("referer")
                 and media_kind(urlsplit(post["media"]).path) == "video" and out["reason"] in ("failed", "missing", "network", "ratelimit")):
             # An address the site left behind and no longer serves. Its player has another one.
@@ -5689,7 +5722,7 @@ def save_post(url):
         if not named and not out["ok"] and out["reason"] in ASK_BROWSER and (links := for_browser(post, url)):
             out["ask"] = links
         if (out["reason"] in ("unsupported", "nomedia") and not out["ok"] and not post.get("streams")
-                and re.search(r"&grabbit-length=(?!0\.00)", url.partition(FROM_PAGE)[2])):
+                and re.search(LASTS, url.partition(FROM_PAGE)[2])):
             out["message"] = PUT_TOGETHER
         # The still of a video that waited for someone to press play. Better than nothing.
         if not out["ok"] and not out.get("ask") and post.get("shown") and "video" in post["methods"] and not ONLY_SOUND:

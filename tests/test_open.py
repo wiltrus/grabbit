@@ -2,6 +2,8 @@
 import html
 import importlib.util
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -108,6 +110,45 @@ class Podcasts(unittest.TestCase):
         self.assertEqual(self.named("https://example.com/show", self.feed(("a", "", "https://192.168.1.1/a.mp3"))), "")
         self.assertEqual(self.named("https://example.com/show", self.feed()), "")
         self.assertEqual(self.named("https://example.com/show", self.feed(*self.TWO), self.PAGE.replace("https://feeds.example.com", "https://192.168.1.1")), "")
+
+    def test_pages_told_apart_by_what_comes_after_the_question_mark(self):
+        one, two = (("1", "Mon, 01 Dec 2025 10:00:00 GMT", "https://cdn.example.com/1.mp3"), ("2", "Wed, 30 Dec 2026 10:00:00 GMT", "https://cdn.example.com/2.mp3"))
+        site = lambda path, about="https://example.com/show": self.feed(one, two, about=about).replace("https://www.example.com/", "https://www.example.com/" + path)
+        for path in ("episode?id=", "?p="):
+            for number in "12":
+                found = self.named(f"https://example.com/{path}{number}&utm_source=x", site(path))
+                self.assertTrue(found.startswith(f"https://cdn.example.com/{number}.mp3#") and save.LATEST not in found, found)
+            self.assertEqual(self.named(f"https://example.com/{path}9", site(path, "https://example.com/")), "")  # Too old for the list.
+        found = self.named("https://example.com/", site("?p="))
+        self.assertTrue(found.startswith("https://cdn.example.com/2.mp3#") and found.endswith(save.LATEST), found)
+
+    def test_every_episode_leads_to_the_page_of_the_podcast(self):
+        feed = self.feed(*self.TWO).replace("https://www.example.com/old", "https://example.com/show").replace("https://www.example.com/new", "https://example.com/show")
+        found = self.named("https://example.com/show", feed)
+        self.assertTrue(found.startswith("https://cdn.example.com/new.mp3#") and found.endswith(save.LATEST), found)
+
+    def test_the_picture_of_a_piece_of_news_is_no_episode(self):
+        self.assertEqual(self.named("https://example.com/show", self.feed(("a", "", "https://cdn.example.com/a.jpg")).replace("audio/mpeg", "image/jpeg")), "")
+
+    def test_a_list_made_to_keep_grabbit_busy(self):
+        many, item = 100_000, self.ITEM.format("a", "", "https://cdn.example.com/a.mp3")
+        run = """if 1:
+            import sys; sys.path.insert(0, sys.argv[1]); import save
+            save.read_page, save.is_local = lambda url: sys.stdin.read(), lambda host: False
+            print(save.episode_named_by(sys.argv[2], "https://www.example.com/a"))"""
+        for feed in ("itunes" + "<link>" * many + item, "itunes<link>" + "<![CDATA[" * many + "</link>" + item, "itunes" + item.replace("<title>", "<title>" * many).replace("</title>", "")):
+            out = subprocess.run([sys.executable, "-Bc", run, str(ROOT), self.PAGE], input=feed, capture_output=True, text=True, timeout=10)
+            self.assertTrue(out.stdout.startswith("https://cdn.example.com/a.mp3#"), out)
+
+    def test_a_film_on_a_page_that_has_a_podcast_too(self):
+        page, still = "https://news.example.com/", "https://cdn.example.com/still.jpg"
+        latest = "https://cdn.example.com/new.mp3#grabbit-from=" + quote(page, safe="") + "&grabbit-name=a" + save.LATEST
+        with mock.patch.multiple(save, is_local=lambda host: False, video_named_by=lambda url: latest), mock.patch.object(save, "download", side_effect=lambda post: (
+                save.result(False, "x", reason="unsupported") if post["methods"] == ["video"] else save.result(True, "Saved 1", [post["media"]]))):
+            got = lambda more: save.save_post(page + "#grabbit-from=" + quote(page, safe="") + more)["files"]
+            self.assertEqual(got("&grabbit-length=30.00&grabbit-image=" + quote(still, safe="")), [still])
+            self.assertEqual(got("&grabbit-length=30.00"), [])
+            self.assertEqual(got(""), ["https://cdn.example.com/new.mp3"])
 
     def test_apple_podcasts(self):
         show, link = "https://podcasts.apple.com/no/podcast/the-daily/id1200361736", "https://podcasts.apple.com/no/podcast/x/id1200361736?i={}&uo=4"

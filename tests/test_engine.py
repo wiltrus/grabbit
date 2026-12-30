@@ -1297,6 +1297,15 @@ class Streams(unittest.TestCase):
                     mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: real([sys.executable, "-Ic", "import sys\n" + says], **kwargs)):
                 self.assertEqual(save.read_page("https://a.example/"), kept)
 
+    def test_only_a_no_is_asked_about_again(self):
+        """Not a page that is gone, and not a server with too much to do."""
+        real = subprocess.Popen
+        for code, status, times in (("403", 22, 2), ("404", 22, 1), ("429", 22, 1), ("000", 28, 1), ("403", 0, 1)):
+            asked = []
+            says = f"import sys\nsys.stdout.write('{code}')\nsys.exit({status})"
+            with self.subTest(code, status=status), mock.patch.object(subprocess, "Popen", lambda cmd, **kwargs: asked.append(cmd) or real([sys.executable, "-Ic", says], **kwargs)):
+                self.assertEqual((save.read_page("https://a.example/"), len(asked)), ("" if status else code, times))
+
 
 class OddPlaylists(unittest.TestCase):
     @contextlib.contextmanager
@@ -4529,6 +4538,24 @@ class StopsEarly(Fetched, unittest.TestCase):
         for ending, much in ((".png", 60), (".svg", 80)):  # Nothing to see in it.
             answer = self.grab(self.LINK + ending, {self.LINK + ending: self.files[ending][:much]}, length=False)
             self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
+
+    def test_the_rest_of_it_later_is_still_one_file(self):
+        link, data, folder = self.LINK + ".png", self.files[".png"], self.enterContext(tempfile.TemporaryDirectory())
+        said = []
+        for answer in (data[:len(data) // 2], data):
+            def run(cmd, tmp, deadline):
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(answer)
+                return 0, deadline, ""
+
+            with mock.patch.multiple(save, ROOT=Path(folder), load_config=AS_IT_CAME, run_download=run):
+                said.append(save.download(save.generic(link)))
+        self.assertEqual([x["message"].partition(" to ")[0] for x in said], ["Saved 1 from example.com"] * 2)
+        self.assertEqual([Path(f).read_bytes() for f in said[1]["files"]], [data])
+
+    def test_a_picture_made_to_keep_grabbit_busy(self):
+        started = time.monotonic()
+        self.early(b"\xff\xd8" + b"\xff" * (40 << 20))
+        self.assertLess(time.monotonic() - started, 2)
 
     @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
     def test_a_film_without_its_index_is_no_film(self):
