@@ -153,6 +153,7 @@ final class NewsWindow: NSObject, NSWindowDelegate {
         film.autoresizingMask = [.width, .height]
         stage.addSubview(film)
         self.film = film
+        playIfSeen()
 
         page?.removeFromSuperview()
         let version = NSTextField.label("New in " + now.version, .systemFont(ofSize: 12, weight: .semibold), .secondaryLabelColor)
@@ -191,10 +192,9 @@ final class NewsWindow: NSObject, NSWindowDelegate {
         render(forward: false)
     }
 
-    /// It can lie behind other windows for days.
-    func windowDidChangeOcclusionState(_ notification: Notification) {
-        film?.play(window?.occlusionState.contains(.visible) == true)
-    }
+    /// It can lie behind other windows for days, and come while the screen is locked.
+    func windowDidChangeOcclusionState(_ notification: Notification) { playIfSeen() }
+    private func playIfSeen() { film?.play(window?.occlusionState.contains(.visible) == true) }
 
     func windowWillClose(_ notification: Notification) {
         film?.stop()
@@ -207,7 +207,7 @@ final class NewsWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// Plays a film over and over, or shows one moment of it.
+/// Plays a film over and over once it's told to, or shows one moment of it.
 private final class FilmView: NSView {
     private var player: AVQueuePlayer?, loop: AVPlayerLooper?
 
@@ -232,7 +232,6 @@ private final class FilmView: NSView {
         screen.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         screen.videoGravity = .resizeAspectFill
         layer?.addSublayer(screen)
-        player.play()
         self.player = player
     }
 
