@@ -731,6 +731,8 @@ const pick = asked => {
                 if (!fills({ backgroundRepeat: style.maskRepeat || style.webkitMaskRepeat, backgroundSize: style.maskSize || style.webkitMaskSize })) continue
                 const r = element.getBoundingClientRect(), width = name ? parseFloat(style.width) : r.width, height = name ? parseFloat(style.height) : r.height
                 if (!(Math.max(width, height) >= DRAWING && width * height * 2 < view.innerWidth * view.innerHeight)) continue
+                // A sign beside words or a picture isn't what the pointer is on, and only the browser knows where it is.
+                if (name && width * height * 2 < r.width * r.height && (element.textContent.trim() || element.querySelector("img, video, picture, svg, canvas"))) continue
                 const link = url.replace(/\\(["'\\])/g, "$1"), drawn = shaded(link, style.backgroundColor, width, height)
                 if (drawn || !/^data:/.test(link)) return drawn || asPicture(withPage(link))
             }

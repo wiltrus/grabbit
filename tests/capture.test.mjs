@@ -1090,6 +1090,10 @@ test("Any site: an icon that is cut out of a colour (mask)", () => {
         assert.match(svg, /viewBox="0 0 24 24"/)
         assert.match(svg, / width="48" height="32"/)
     }
+    // The arrow after a link, or the tick before a line, isn't what the words or the picture there are about.
+    const sign = (inside, size) => styledIn(`<a id=x data-box="0 0 ${size}" data-css-after="content:'';width:24px;height:24px;${css(link)}">${inside}</a>`, "#x", { [link]: icon }).link
+    for (const inside of ["Read more", `<img alt="">`]) assert.equal(sign(inside, "300 30"), "", inside)
+    assert.match(sign("<span>Home</span>", "30 30"), /^data:image\/svg/)  // Words that only a screen reader sees.
     // The page may not read it. Then it's the file, in its own colour.
     assert.equal(styledIn(box(css(link))).link.split("#")[0], link)
     assert.equal(styledIn(box(css("https://cdn.example.net/a.png"))).link.split("#")[0], "https://cdn.example.net/a.png")
