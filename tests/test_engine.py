@@ -1403,6 +1403,18 @@ class SortedIntoFolders(unittest.TestCase):
         self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Grabs")
         self.assertEqual(save.places(), [self.root])
 
+    def test_a_link_to_a_full_drive(self):
+        disk = self.disk(kind="ExFAT")
+        (self.root / "Videos").symlink_to(disk)
+        self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Grabs/Videos")
+        real = save.shutil.copyfile
+        def full(source, target, **more):
+            if str(target).startswith(str(self.root / "Videos")):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(source, target, **more)
+        with mock.patch.object(save.shutil, "copyfile", full):
+            self.assertEqual(self.grab("1.mp4", key="big")["message"], "Saved 1 from Instagram to Grabs")
+
     def test_a_copied_picture(self):
         out = save.save_image(b"\x89PNG data")
         self.assertEqual((out["message"], Path(out["files"][0]).parent), ("Saved image to Grabs/Pictures", self.root / "Pictures"))

@@ -1702,7 +1702,8 @@ def on_their_drives(files):
                 copy_notes(p, copy)
                 there[p] = copy, folder
             except OSError:
-                there[p] = p, in_save_folder(kind)
+                folder = in_save_folder(kind)  # That one can be a link to the same drive.
+                there[p] = p, folder if folder.stat().st_dev == p.stat().st_dev else ROOT
         yield there
 
 
