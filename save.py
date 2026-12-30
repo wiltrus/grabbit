@@ -92,6 +92,8 @@ def load_config():
         config.update(saved if isinstance(saved, dict) else {})
     except (OSError, ValueError):
         pass
+    if os.environ.get("GRABBIT_NO_LOGIN") and config.get("cookiesFrom"):  # From a private window. See login_advice().
+        config.update(cookiesFrom="", private=True)
     return config
 
 
@@ -1948,7 +1950,11 @@ def login_advice(reason, message, config, site):
     """The advice for posts that need a login says to pick a browser in Settings. When one is picked
     already, that is no help, so say what else can be wrong."""
     browser = str(config.get("cookiesFrom") or "").lower()
-    if not browser or reason not in ("login", "wrongpost", "blocked", "check", "private"):
+    if reason not in ("login", "wrongpost", "blocked", "check", "private"):
+        return message
+    if config.get("private"):
+        return f"{site} didn't show Grabbit this post. Your login isn't used in a private window, so try again in an ordinary one."
+    if not browser:
         return message
     name = browser.capitalize()
     if not has_cookies(browser):

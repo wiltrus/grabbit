@@ -3,6 +3,8 @@ import Foundation
 /// One run of save.py that the user can stop with Cancel, whether it runs or still waits its turn.
 final class EngineJob {
     let folder: URL?
+    /// It comes from a private window. The login from the ordinary ones, under Use login in Settings, stays out of it.
+    let hidden: Bool
     let since = Date()
     private let lock = NSLock()
     private var process: Process?
@@ -17,7 +19,7 @@ final class EngineJob {
     /// Called by Cancel while nothing runs that can be stopped: the browser can take its time to answer.
     var onCancel: (() -> Void)?
 
-    init(folder: URL? = nil) { self.folder = folder }
+    init(folder: URL? = nil, hidden: Bool = false) { (self.folder, self.hidden) = (folder, hidden) }
 
     var isCancelled: Bool {
         lock.lock(); defer { lock.unlock() }
@@ -164,6 +166,7 @@ func runScript(python: String?, script: String, _ mode: String, input: Data, tim
         let process = Process(), stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.executableURL = URL(fileURLWithPath: python)
         process.arguments = ["-IB", script, mode] + (job?.folder.map { [$0.path] } ?? [])
+        if job?.hidden == true { process.environment = ProcessInfo.processInfo.environment.merging(["GRABBIT_NO_LOGIN": "1"]) { $1 } }
         process.standardInput = stdin
         process.standardOutput = stdout
         if let progress {

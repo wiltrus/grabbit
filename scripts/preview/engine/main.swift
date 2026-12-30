@@ -40,6 +40,13 @@ wait(20) { finished }
 check(events == ["0.0", "42.5", "100.0", "convert"], "progress lines arrive in order: \(events)")
 check(answer?["ok"] as? Bool == true && answer?["account"] as? String == "@someone", "the JSON answer comes through")
 
+var logins: [String?] = []
+for hidden in [false, true] {
+    runScript(python: python, script: script, "login", input: Data(), timeout: 30, on: queue, job: EngineJob(hidden: hidden)) { logins.append($0?["login"] as? String) }
+}
+wait(10) { logins.count == 2 }
+check(logins == ["used", "not used"], "the login stays out of what comes from a private window: \(logins)")
+
 // 2. Cancel while it runs: SIGTERM, and save.py answers that it stopped.
 let job = EngineJob()
 var cancelled: [String: Any]?

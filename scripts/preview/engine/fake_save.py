@@ -1,5 +1,6 @@
 """Stands in for save.py in scripts/check-engine.sh: prints progress like it, and stops on SIGTERM."""
 import json
+import os
 import signal
 import sys
 import time
@@ -19,6 +20,8 @@ if sys.argv[1] == "progress":
         time.sleep(0.05)
     print("other output")
     print(json.dumps({"ok": True, "message": "Saved", "files": [], "reason": None, "account": "@someone"}))
+elif sys.argv[1] == "login":
+    print(json.dumps({"login": "not used" if os.environ.get("GRABBIT_NO_LOGIN") else "used"}))
 else:
     while True:
         print("GRABBIT-PROGRESS 1.0", file=sys.stderr, flush=True)

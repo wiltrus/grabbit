@@ -221,6 +221,20 @@ class Cookies(unittest.TestCase):
             self.assertIn("found no login in Chrome", ask({"cookiesFrom": "chrome"}))
             self.assertIn("Full Disk Access", ask({"cookiesFrom": "safari"}))
 
+    def test_a_private_window_keeps_the_login_out(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(save, "SUPPORT", Path(home)):
+            saved = Path(home, "config.json")
+            with mock.patch.dict(os.environ, {"GRABBIT_NO_LOGIN": "1"}):
+                saved.write_text('{"cookiesFrom": "chrome"}')
+                config = save.load_config()
+                self.assertEqual(save.cookie_args(config, "https://www.instagram.com/p/x/"), [])
+                self.assertIn("isn't used in a private window", save.login_advice("login", "Pick a browser.", config, "Instagram"))
+                self.assertEqual(save.login_advice("missing", "Gone.", config, "Instagram"), "Gone.")
+                saved.write_text('{"cookiesFrom": ""}')
+                self.assertEqual(save.login_advice("login", "Pick a browser.", save.load_config(), "Instagram"), "Pick a browser.")
+            saved.write_text('{"cookiesFrom": "chrome"}')
+            self.assertEqual(save.load_config()["cookiesFrom"], "chrome")
+
     def test_instagram_401_means_login(self):
         text = "[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/1/info/'"
         self.assertEqual(save.explain([text], [])[0], "login")

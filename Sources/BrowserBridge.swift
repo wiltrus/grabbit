@@ -93,8 +93,8 @@ enum BrowserBridge {
     static let itself = "data:"
 
     enum Outcome {
-        /// The post under the pointer, and which question that answered, for file().
-        case link(String, grab: String)
+        /// The post under the pointer, and which question that answered, for file(). hidden: it was in a private window.
+        case link(String, grab: String, hidden: Bool = false)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
         /// And that is none on the web, like a new tab.
@@ -207,15 +207,15 @@ enum BrowserBridge {
             let focused = info["focused"] as? Bool ?? false
             let error = info["error"] as? String ?? ""
             if error == working { waiting[id]?.working = true; return }
-            let outcome: Outcome
-            if let link = link(in: info) { outcome = found(link, grab: id) }
+            let outcome: Outcome, hidden = info["hidden"] as? Bool ?? false
+            if let link = link(in: info) { outcome = found(link, grab: id, hidden: hidden) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
             else if error == closed { outcome = .closed(tab: true) }
             else if error == busy {
-                // The address is no help when what a video shows was asked for.
-                outcome = .busy((info["page"] as? String).flatMap { !asked.moment && $0.hasPrefix("https://") ? $0 : nil })
+                // The address is no help when what a video shows was asked for, or without the login that a private window may have.
+                outcome = .busy((info["page"] as? String).flatMap { !asked.moment && !hidden && $0.hasPrefix("https://") ? $0 : nil })
             }
             else { outcome = error.isEmpty ? .nothing(page: info["page"] as? String, seen: info["seen"] as? String) : .unreadable }
             if focused { return answer(id, outcome) }
@@ -231,8 +231,8 @@ enum BrowserBridge {
     }
 
     /// What capture.js found. It marks the page's address when a cookie box was in the way.
-    static func found(_ link: String, grab: String) -> Outcome {
-        guard !link.hasPrefix(itself), link.hasSuffix("&grabbit-consent") else { return .link(link, grab: grab) }
+    static func found(_ link: String, grab: String, hidden: Bool = false) -> Outcome {
+        guard !link.hasPrefix(itself), link.hasSuffix("&grabbit-consent") else { return .link(link, grab: grab, hidden: hidden) }
         return .asksFirst(page: String(link.prefix { $0 != "#" }))
     }
 
@@ -358,6 +358,8 @@ enum BrowserBridge {
         var links: [String] { pictures.map(\.entry) }
         /// Where the small copies and the rest of the page come from. nil with an extension from before 1.0.
         var source: ShelfSource?
+        /// It's in a private window.
+        var hidden = false
         /// Whether the page goes on further down. nil from capture.js or an extension that didn't say.
         private(set) var more: Bool?
 
@@ -408,6 +410,7 @@ enum BrowserBridge {
             if !error.isEmpty { return finish(.unreadable) }
             let flat = info["sizes"] as? [Int] ?? [], sizes = stride(from: 0, to: flat.count - 1, by: 2).map { [flat[$0], flat[$0 + 1]] }
             var page = Page(address: info["page"] as? String ?? "", title: info["title"] as? String ?? "", links: info["links"] as? [String] ?? [], sizes: sizes)
+            page.hidden = info["hidden"] as? Bool ?? false
             // Not one that comes when nobody waits any more.
             if token != nil, let host = info["host"] as? Int, let more = info["more"] as? Bool {
                 page.source = source(page.pictures, more: more, id: id, host: host)

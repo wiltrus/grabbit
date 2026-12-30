@@ -317,7 +317,7 @@ test("all pictures on the page is its own question, and the shortcut never gets 
     }
     const page = await ask("pictures")
     assert.deepEqual(page.ran, ["grabbitPictures"])
-    assert.deepEqual(page.reply, { type: "pictures", id: "a", focused: true, page: "https://example.com/", title: "T",
+    assert.deepEqual(page.reply, { type: "pictures", id: "a", focused: true, hidden: false, page: "https://example.com/", title: "T",
         links: ["https://example.com/a.jpg"], error: "" })
     const one = await ask("grab")
     assert.deepEqual(one.ran, ["grabbitPick"])
@@ -418,7 +418,9 @@ test("a file the site only gives to the browser", async () => {
     assert.deepEqual(await ask("a", ["https://a.example/yes"]), [], "only once")
     // The login here is not the one in a private window, and the site would learn who it is.
     chrome.api.tabs = { query: async () => [{ id: 2, url: "https://a.example/", incognito: true }] }
+    assert.equal(chrome.sent.findLast(message => message.type === "result").hidden, false)
     await chrome.hear[0]({ type: "grab", id: "c" })
+    assert.equal(chrome.sent.at(-1).hidden, true, "Grabbit gets to know that Use login doesn't count there")
     await ask("c", ["https://a.example/yes"])
     assert.deepEqual(asked.at(-1), ["https://a.example/yes", "omit"])
 })

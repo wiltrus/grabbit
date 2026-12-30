@@ -239,6 +239,7 @@ async function onHostMessage(message) {
         const [tab] = pulled ? [await ext.tabs.get(message.tab)] : await Promise.all((await ext.tabs.query({ active: true, windowId: win.id })).map(meant))
         if (tab) {
             reply.page = (tab.url || "").slice(0, 4096)
+            reply.hidden = Boolean(tab.incognito)
             // Without the pointer on it, this page isn't the one that was meant.
             if (!reply.focused && !await isOver(tab.id)) {
                 reply.error = NOT_IN_FRONT
@@ -495,6 +496,7 @@ async function pictures(id) {
         if (!reply.focused || !tab) reply.error = NOT_IN_FRONT
         else {
             reply.page = (tab.url || "").slice(0, 4096)
+            reply.hidden = Boolean(tab.incognito)
             const look = (injectImmediately) => ext.scripting.executeScript({
                 target: { tabId: tab.id },
                 injectImmediately,

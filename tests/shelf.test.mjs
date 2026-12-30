@@ -269,7 +269,7 @@ test("the extension: sizes and small copies go along, for that page and that win
     await ask({ type: "shelf", id: "a", what: "small", links: ["x"] })
     assert.deepEqual([sent.splice(0), ran], [[{ type: "shelf", id: "a", gone: true }], []], "before there is a list")
     await ask({ type: "pictures", id: "a" })
-    assert.deepEqual(sent.splice(0), [{ type: "pictures", id: "a", focused: true, page: "https://example.com/", title: "T", links: ["https://a.example/1.jpg"], error: "", sizes: [900, 600], more: true }])
+    assert.deepEqual(sent.splice(0), [{ type: "pictures", id: "a", focused: true, hidden: false, page: "https://example.com/", title: "T", links: ["https://a.example/1.jpg"], error: "", sizes: [900, 600], more: true }])
     await ask({ type: "shelf", id: "a", what: "small", links: ["https://a.example/1.jpg"] })
     assert.deepEqual([sent, ran], [[], [[2, "a", "small", ["https://a.example/1.jpg"]]]])
     await tell({ id: "a", small: [["https://a.example/1.jpg", "data:image/jpeg;base64,AA"]] })

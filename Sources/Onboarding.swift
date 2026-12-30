@@ -610,6 +610,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     }
 
     private func checkBrowsers() {
+        // Someone who finds the way to the extensions page without these steps gets connected too, also in a browser that
+        // was opened for the first time while this window is.
+        BrowserBridge.installHosts()
         findConnected { [weak self] names in self?.connected(names) }
     }
 

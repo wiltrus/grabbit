@@ -213,13 +213,13 @@ Thread.detachNewThread {
             case "result":
                 var info: [String: Any] = ["browser": browser, "host": Int(getpid())]
                 for key in ["id", "page", "error", "seen"] { info[key] = message[key] as? String ?? "" }
-                info["focused"] = message["focused"] as? Bool ?? false
+                for key in ["focused", "hidden"] { info[key] = message[key] as? Bool ?? false }
                 post("no.wiltrus.grabbit.result", info.merging(linkInfo(message)) { $1 })
             case "file":
                 post("no.wiltrus.grabbit.file", ["id": message["id"] as? String ?? ""].merging(linkInfo(message)) { $1 })
             case "pictures":
                 var info: [String: Any] = ["browser": browser, "links": message["links"] as? [String] ?? [],
-                                           "focused": message["focused"] as? Bool ?? false]
+                                           "focused": message["focused"] as? Bool ?? false, "hidden": message["hidden"] as? Bool ?? false]
                 for key in ["id", "page", "title", "error"] { info[key] = message[key] as? String ?? "" }
                 if let sizes = message["sizes"] as? [Int] {
                     info.merge(["host": Int(getpid()), "sizes": sizes, "more": message["more"] as? Bool ?? false]) { $1 }

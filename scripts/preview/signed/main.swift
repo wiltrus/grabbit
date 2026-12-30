@@ -157,17 +157,19 @@ BrowserBridge.center.renewKey()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
 asked = []
 var link = "", page = Lookout.Page(browser: "com.google.Chrome", host: Int(host.processIdentifier), tab: 7)
-BrowserBridge.take(page, pull: "p") { if case .link(let found, _) = $0 { link = found } }
+var hidden = false
+BrowserBridge.take(page, pull: "p") { if case .link(let found, _, let secret) = $0 { (link, hidden) = (found, secret) } }
 wait(0.4)
 let id = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
-say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused": true])
+say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused": true, "hidden": true])
 wait(0.4)
 check(link == "https://example.com/2.jpg", "the shortcut works also when the key has been cleaned away")
+check(hidden, "and says that it was in a private window")
 let folder = SignedCenter.keyFile.deletingLastPathComponent()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
 try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
 (asked, link) = ([], "")
-BrowserBridge.take(page, pull: "p") { if case .link(let found, _) = $0 { link = found } }
+BrowserBridge.take(page, pull: "p") { if case .link(let found, _, _) = $0 { link = found } }
 wait(0.4)
 let next = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
 say(["type": "result", "id": next, "link": "https://example.com/3.jpg", "focused": true])

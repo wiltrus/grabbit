@@ -390,9 +390,9 @@ class Actions: NSObject {
             if pulled { pull.say(tip) }
         }
         switch outcome {
-        case .link(let link, let grab):
+        case .link(let link, let grab, let hidden):
             // Only the extension and Aside can fetch a file. Without them there's nobody to wait for.
-            enqueue(Data(link.utf8), mode: part.mode, link: link, ask: aside ? askAsideForFile : grab.isEmpty ? nil : { BrowserBridge.file($0, grab: grab, done: $1) })
+            enqueue(Data(link.utf8), mode: part.mode, link: link, hidden: hidden, ask: aside ? askAsideForFile : grab.isEmpty ? nil : { BrowserBridge.file($0, grab: grab, done: $1) })
         case .page(let page):
             // save.py knows this ending, and explains it when there was nothing to save on the page.
             let hasExtension = BrowserBridge.browser(bundleID)?.family != .safari
@@ -513,7 +513,7 @@ class Actions: NSObject {
             browser?.activate()  // Back to the page.
             guard let picked, !picked.isEmpty, let input = try? JSONSerialization.data(withJSONObject: [
                 "page": page.address, "title": page.title, "links": picked]) else { return show("Nothing saved.", .note("×")) }
-            enqueue(input, mode: "page", link: page.address)
+            enqueue(input, mode: "page", link: page.address, hidden: page.hidden)
         }
     }
     private let shelf = ShelfWindow()
@@ -628,11 +628,11 @@ class Actions: NSObject {
     var jobs: [EngineJob] { queue.jobs }
     let queue = EngineQueue()
 
-    /// ask: how to get the file from the browser, if the site doesn't give it to Grabbit.
-    func enqueue(_ data: Data, mode: String, link: String?,
+    /// hidden: from a private window. ask: how to get the file from the browser, if the site doesn't give it to Grabbit.
+    func enqueue(_ data: Data, mode: String, link: String?, hidden: Bool = false,
                  ask: (([String], @escaping (String?) -> Void) -> Void)? = nil) {
         // Save To applies to new grabs. Waiting ones keep the folder chosen for them.
-        let job = EngineJob(folder: Config.shared.saveFolder)
+        let job = EngineJob(folder: Config.shared.saveFolder, hidden: hidden)
         job.ask = ask
         // A drawing from the page is its own link. The notification and the history want the page.
         let link = link?.hasPrefix(BrowserBridge.itself) == true ? nil : link

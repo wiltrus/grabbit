@@ -667,7 +667,7 @@ test("the link is for the page and the place where it was let go", async () => {
     ran.length = 0
     await ask({ type: "grab", id: "g", pull: "a", tab: 11 })
     assert.deepEqual(ran.map(one => [one.tab, one.func, one.args.at(-1)]), [[11, "grabbitPick", true]])
-    assert.deepEqual(sent.at(-1), { type: "result", id: "g", focused: true, link: "https://example.com/one.jpg#grabbit-from=x", page: "https://example.com/a", error: "" })
+    assert.deepEqual(sent.at(-1), { type: "result", id: "g", focused: true, link: "https://example.com/one.jpg#grabbit-from=x", page: "https://example.com/a", error: "", hidden: false })
     // The shortcut still goes by the pointer.
     await ask({ type: "grab", id: "h" })
     assert.equal(ran.at(-1).args.at(-1), false)

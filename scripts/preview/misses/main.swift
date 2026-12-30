@@ -151,7 +151,7 @@ BrowserBridge.permission = permission
 
 // A browser without the extension, that ran its script. See PageScript.
 let answer = { (link: String, moment: Bool) in PageScript.read(#"{"page":"https://news.example.com/1","seen":"10x10 div","link":"\#(link)"}"#, .chromium, moment: moment) }
-if case .link("https://a.example.com/1.jpg", grab: "") = answer("https://a.example.com/1.jpg", false) { check(true, "the link from a page script") } else { check(false, "the link from a page script") }
+if case .link("https://a.example.com/1.jpg", grab: "", hidden: false) = answer("https://a.example.com/1.jpg", false) { check(true, "the link from a page script") } else { check(false, "the link from a page script") }
 if case .nothing("https://news.example.com/1", "10x10 div") = answer("", false) { check(true, "nothing there") } else { check(false, "nothing there") }
 check(answer("", true) == nil && PageScript.read("missing value", .chromium, moment: false) == nil, "no answer leaves it to the others")
 check(PageScript.read(#"{"page":"https://news.example.com/1","link":""}"#, .safari, moment: false) == nil, "Safari still gives the page that is open")
