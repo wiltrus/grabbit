@@ -44,7 +44,7 @@ import unicodedata
 import zlib
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, unquote_to_bytes, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 escape = functools.partial(html.escape, quote=False)  # The one in xml.sax brings all of urllib.request with it.
@@ -69,7 +69,12 @@ OLD_FILMS = {"video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/x-ms-asf": "
 MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl",
          ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
-SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
+SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus", ".wma", ".caf", ".mid", ".midi"}
+# What someone works in: pictures from Photoshop, cameras and 3D, and drawings from Illustrator. Kept exactly as they come, and
+# only when the file itself is what was asked for.
+WORK_PICTURES = {".psd", ".psb", ".jp2", ".tga", ".exr", ".dng"}
+DOCUMENTS = {".pdf", ".ai", ".eps"}
+WORK_FILES = WORK_PICTURES | DOCUMENTS
 IDLE_SECONDS = 15
 # A downloader that has a page to read first. A connection now and then goes silent, and then there is time for one more.
 ANSWER_SECONDS = 12
@@ -131,7 +136,9 @@ KINDS = {"pictures": "Pictures", "videos": "Videos", "sounds": "Sounds", "graphi
 
 def kind_of(path):
     kind = Path(path).suffix.lower()
-    return "graphics" if kind == ".svg" else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
+    if kind in (".webm", ".mkv") and only_heard(path):
+        return "sounds"
+    return "graphics" if kind == ".svg" or kind in DOCUMENTS else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
 
 
 def as_folder(path):
@@ -329,7 +336,7 @@ def on_tumblr(url):
 
 # ---------------------------------------------------------------- any other site
 
-GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl"}
+GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl", *WORK_PICTURES}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
@@ -361,9 +368,11 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv",
               "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
               "image/bmp": ".bmp", "image/x-ms-bmp": ".bmp", "image/vnd.microsoft.icon": ".ico", "image/x-icon": ".ico", "image/jxl": ".jxl",
+              "image/vnd.adobe.photoshop": ".psd", "image/jp2": ".jp2", "image/x-tga": ".tga", "image/x-exr": ".exr",
+              "image/x-adobe-dng": ".dng", "application/pdf": ".pdf", "application/x-eps": ".eps", "image/x-psb": ".psb",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
-              "audio/ogg": ".ogg", **OLD_FILMS}
+              "audio/ogg": ".ogg", "audio/x-ms-wma": ".wma", "audio/x-caf": ".caf", "audio/midi": ".mid", **OLD_FILMS}
 
 
 def split_page(url):
@@ -429,7 +438,7 @@ def sound_name(url, link):
     """What to call a sound, for its file name. capture.js adds what the page calls it as &grabbit-name=<text>. If it
     doesn't say, the file's own name will do, when there are words in it."""
     shown = next((unquote(part[5:]) for part in url.partition(FROM_PAGE)[2].split(EXTRA)[1:] if part.startswith("name=")), "")
-    shown, own = (re.sub(r"\W+", " ", re.sub(r"\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$", "", x, flags=re.I)).strip()
+    shown, own = (re.sub(r"\W+", " ", re.sub(r"\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus|wma|caf|midi?)$", "", x, flags=re.I)).strip()
                   for x in (shown, unquote(urlsplit(link).path).rsplit("/", 1)[-1].replace("_", " ")))
     if not shown and not re.search(r"[a-z]{3,} [a-z]{3,}", own, re.I):
         return None
@@ -455,7 +464,7 @@ def file_behind(link):
     Returns the link to the file itself, or the same link for anything else."""
     u = urlsplit(link)
     host = (u.hostname or "").lower()
-    if not media_kind(u.path):
+    if not media_kind(u.path) and not document(u.path):
         return link
     path = u.path
     if host in ("github.com", "www.github.com"):
@@ -467,6 +476,16 @@ def file_behind(link):
     return link if path == u.path else f"https://{u.netloc}{path}"
 
 
+def work_file(link):
+    """Whether a link is to something to work in. The small picture it can have on the page is no other version of it."""
+    return os.path.splitext(urlsplit(link).path.lower())[1] in WORK_FILES
+
+
+def document(path):
+    """Whether a link is named like a PDF or a drawing. A page can be too: /companies/character.ai"""
+    return os.path.splitext(path.lower())[1] in DOCUMENTS
+
+
 def media_kind(path, content_type=None):
     """"image", "video", "audio" or None, from the file name, or else from what the server said it is."""
     extension = os.path.splitext(path.lower())[1]
@@ -476,6 +495,8 @@ def media_kind(path, content_type=None):
         return "video"
     if extension in SOUND:
         return "audio"
+    if content_type == "application/pdf" or content_type is not None and document(path) and content_type != "text/html":
+        return "image"
     kind = (content_type or "").split("/")[0]
     return kind if kind in ("image", "video", "audio") else None
 
@@ -520,7 +541,7 @@ def generic(url, content_type=None):
         "media": link,
         "kind": kind,
         "larger": larger(link),
-        "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
+        "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith((".svg", *WORK_FILES))
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown,
         "shows": shows and link != page,  # capture.js gives the page itself for a picture in pieces. The page names all of it.
@@ -999,11 +1020,16 @@ def is_svg(data):
     at = 0
     while m := SVG_LEAD.match(data, at):
         at = m.end()
-    return re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I) is not None
+    if re.match(rb"<(?:svg:)?svg[\s/>]", data[at:at + 10], re.I):
+        return True
+    # The name can have anything in front, when the drawing says that it stands for SVG.
+    root = re.match(rb"<([A-Za-z_][\w.-]{0,60}):svg\s[^<>]*", data[at:])
+    return bool(root and re.search(rb"xmlns:" + re.escape(root[1]) + rb"\s*=\s*[\"']http://www\.w3\.org/2000/svg[\"']", root[0]))
 
 
 # What nearly every picture starts with. For the rest there is `file`, which takes longer to start than to answer.
-STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"))
+STARTS = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "image/png"), (b"GIF8", "image/gif"),
+          (b"caff\0\1\0\0", "audio/x-caf"))
 
 
 # `file` goes by a name at the start of an mp4, and there are many it doesn't know, or takes for something else: films from
@@ -1045,6 +1071,60 @@ def in_boxes(path):
             f.seek(at)
 
 
+def is_dng(path):
+    """Whether a TIFF is a raw picture (DNG): then it says which version of that in its list of facts."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+        order = "<" if head[:2] == b"II" else ">"
+        if len(head) < 8 or head[2:4] not in (b"*\0", b"\0*"):
+            return False
+        f.seek(struct.unpack(order + "I", head[4:])[0])
+        facts = f.read(2 + 12 * 200)
+    count = struct.unpack(order + "H", facts[:2])[0] if len(facts) > 1 else 0
+    return any(struct.unpack_from(order + "H", facts, at)[0] == 50706 for at in range(2, min(2 + 12 * count, len(facts) - 1), 12))
+
+
+def is_tga(path):
+    """Whether this can be a TGA. Nothing at the start of one says so, and `file` takes many other things for one."""
+    with open(path, "rb") as f:
+        head, size = f.read(18), f.seek(0, 2)
+        f.seek(max(0, size - 18))
+        if f.read() == b"TRUEVISION-XFILE.\0":
+            return True
+    if len(head) < 18:
+        return False
+    colours, wide, high, bits = head[1], *struct.unpack_from("<HHB", head, 12)
+    least = 1 if head[2] > 8 else wide * high * bits // 8  # Packed, or as it is.
+    return (head[2], colours) in {(1, 1), (2, 0), (3, 0), (9, 1), (10, 0), (11, 0)} and bits in (8, 15, 16, 24, 32) and 0 < wide * high and size - 18 >= least
+
+
+# Names in the start of a WMA or WMV of what is in it, and in that of an Ogg.
+ASF_FILM, ASF_SOUND = bytes.fromhex("c0ef19bc4d5bcf11a8fd00805f5c442b"), bytes.fromhex("409e69f84d5bcf11a8fd00805f5c442b")
+OGG_FILM, OGG_SOUND = re.compile(rb"\x80theora|OVP80|\x01video\0"), re.compile(rb"\x01vorbis|OpusHead|\x7fFLAC|Speex   ")
+
+
+LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "video/x-ms-asf", "application/octet-stream", "application/postscript", "image/x-eps"}
+
+
+def look_closer(path, kind):
+    """What a file is, when `file` says one of a few things that several kinds are called."""
+    with open(path, "rb") as f:
+        start = f.read(1 << 16)
+    if kind == "image/tiff" and is_dng(path):
+        return "image/x-adobe-dng"
+    if kind == "image/x-tga" and not is_tga(path):
+        return "application/octet-stream"
+    if kind == "video/x-ms-asf" and ASF_SOUND in start and ASF_FILM not in start:
+        return "audio/x-ms-wma"
+    if start.startswith(b"OggS"):
+        return "video/ogg" if OGG_FILM.search(start) else "audio/ogg" if OGG_SOUND.search(start) else kind
+    if start[:6] == b"8BPS\0\2":  # For what is too large for a PSD.
+        return "image/x-psb"
+    if start.startswith(b"\xc5\xd0\xd3\xc6") or re.match(rb"%!PS-Adobe-[\d.]+ EPSF", start):  # The first can have a preview in it.
+        return "application/x-eps"
+    return kind
+
+
 def mime_type(path):
     with open(path, "rb") as f:
         start = f.read(16)
@@ -1054,14 +1134,159 @@ def mime_type(path):
         if start.startswith(begins):
             return kind
     kind = subprocess.check_output(["file", "-b", "--mime-type", str(path)]).decode().strip()
-    if kind in GUESSED:
-        return in_boxes(path) or kind
+    if kind in GUESSED and ((found := in_boxes(path)) or kind != "application/octet-stream"):
+        return found or kind
     # `file` misses drawings that start with a comment, a blank line or a byte order mark.
     if kind.startswith("text/") or kind in ("application/xml", "application/octet-stream"):
         with open(path, "rb") as f:
             if is_svg(f.read(20_000)):
                 return "image/svg+xml"
-    return kind
+    return look_closer(path, kind) if kind in LOOK_CLOSER else kind
+
+
+# ---------------------------------------------------------------- files that stop in the middle
+
+# Not every server says how long a file is, and then nobody hears about it when one stops halfway. Most kinds of files tell:
+# in what comes last, or in how long they say that they are. Whatever isn't sure counts as whole.
+
+PARTS_TO_COUNT = 100_000  # More than in the longest film. A file can be made of nothing else, to keep Grabbit busy.
+
+
+def lacks_some(path):
+    """Whether some of a JPEG or GIF without an end is missing. A few cameras and programs leave out the end, and nothing else."""
+    return bool(tool("ffmpeg")) and bool(subprocess.run([tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True).stderr)
+
+
+def jpeg_stops(data, path):
+    at = 2
+    while at + 4 <= len(data) and data[at] == 0xFF:
+        mark = data[at + 1]
+        if mark == 0xDA:  # The picture itself, after which the end can't be taken for that of a small copy inside.
+            if data.find(b"\xff\xd9", at) > 0:
+                return False
+            return lacks_some(path)
+        at += 1 if mark == 0xFF else 2 if mark == 1 or 0xD0 <= mark <= 0xD8 else 2 + int.from_bytes(data[at + 2:at + 4], "big")
+    return at + 4 > len(data)
+
+
+def png_stops(f, size):
+    at = 8
+    for _ in range(PARTS_TO_COUNT):
+        if at + 8 > size:
+            return True
+        f.seek(at)
+        head = f.read(8)
+        at += 12 + int.from_bytes(head[:4], "big")
+        if head[4:] == b"IEND":
+            return False
+        if not head[4:].isalpha():
+            break  # Something else is wrong with it.
+    return False
+
+
+def gif_stops(data, path):
+    flags = data[10] if len(data) > 12 else 0
+    at = 13 + (3 << (flags & 7) + 1 if flags & 128 else 0)
+    while at < len(data):
+        if data[at] == 0x2C and at + 10 <= len(data):
+            at += 11 + (3 << (data[at + 9] & 7) + 1 if data[at + 9] & 128 else 0)
+        elif data[at] == 0x21:
+            at += 2
+        else:
+            return False  # The end, or something else after the last picture.
+        while at < len(data) and data[at]:
+            at += 1 + data[at]
+        at += 1
+    return len(data) < 13 or at > len(data) and lacks_some(path)
+
+
+def boxes_stop(f, size):
+    """An mp4, a MOV or an AVIF. One that is written while it's filmed has its index last, and shows nothing without it."""
+    at, names = 0, set()
+    for _ in range(PARTS_TO_COUNT):
+        if at + 8 > size:
+            return b"mdat" in names and not names & {b"moov", b"meta"}
+        f.seek(at)
+        head = f.read(16)
+        length = int.from_bytes(head[8:] if head[:4] == b"\0\0\0\1" else head[:4], "big")
+        if length == 0:  # Goes on to the end, wherever that is.
+            return False
+        if length < 8 or not at and head[4:8] not in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            return False
+        if at + length > size:
+            return head[4:8] in (b"mdat", b"moov", b"moof", b"meta")
+        names.add(head[4:8])
+        at += length
+    return False
+
+
+def webm_stops(f, size):
+    f.seek(0)
+    data, at = f.read(4096), 4
+
+    def number(at):
+        first = data[at]
+        length = 9 - first.bit_length()
+        value = int.from_bytes(data[at:at + length], "big") & (1 << 7 * length) - 1
+        return (None if value == (1 << 7 * length) - 1 else value), at + length
+
+    with contextlib.suppress(IndexError):
+        head, at = number(at)
+        if head is not None and data[at + head:at + head + 4] == b"\x18\x53\x80\x67":
+            long, at = number(at + head + 4)
+            return long is not None and at + long > size  # Nobody knows how long a broadcast gets.
+    return False
+
+
+def svg_stops(data):
+    if re.search(rb"</(?:[\w.-]+:)?svg\s*>\s*$", data[-200:]):
+        return False
+    from xml.parsers import expat
+    reader = expat.ParserCreate()
+    try:
+        reader.Parse(data, True)
+    except expat.ExpatError as e:
+        return e.code in (3, 4, 5, 6, 20) and e.lineno >= data.count(b"\n")  # Of all that can be wrong, only that there was no more.
+    return False
+
+
+def stops_early(path):
+    """Whether a file is only the first part of one."""
+    size = path.stat().st_size
+    with open(path, "rb") as f:
+        start = f.read(16)
+        f.seek(max(0, size - (1 << 16)))
+        end = f.read()
+        if start.startswith(b"\x89PNG"):
+            return png_stops(f, size)
+        if start[:4] in (b"RIFF", b"FORM"):  # WebP, AVI, WAV and AIFF. A program that couldn't know how long it got says a very large number.
+            long = int.from_bytes(start[4:8], "little" if start[:1] == b"R" else "big")
+            return long < 0x7fff0000 and long + 8 > size + 16
+        if start.startswith(b"\x1a\x45\xdf\xa3"):
+            return webm_stops(f, size)
+        if start.startswith(b"%PDF"):
+            return b"%%EOF" not in end and b"startxref" not in end
+        if start[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            return boxes_stop(f, size)
+    if size > 128 << 20:  # Those that are left are read whole.
+        return False
+    if start.startswith(b"\xff\xd8\xff"):
+        return jpeg_stops(path.read_bytes(), path)
+    if start.startswith(b"GIF8"):
+        return gif_stops(path.read_bytes(), path)
+    if b"\0" not in start and mime_type(path) == "image/svg+xml":
+        return svg_stops(path.read_bytes())
+    return False
+
+
+def can_be_seen(path):
+    """Whether there is anything to see or hear in the first part of a file."""
+    kind = mime_type(path)
+    if kind.startswith("image/") and kind != "image/svg+xml":
+        return len(set(shades(path, 8) or [])) > 1
+    with contextlib.suppress(FileNotFoundError):
+        return kind.startswith(("video/", "audio/")) and bool(video_codec(path) or sound_in(path))
+    return False
 
 
 # What a downloader left in a folder. On exFAT and FAT drives macOS keeps what it knows about a file in one of its own
@@ -1069,13 +1294,20 @@ def mime_type(path):
 SHOWN = "[!.]*"
 
 
-def name_by_type(folder):
+def name_by_type(folder, link=None):
     """Gives downloaded files the extension of what they really are. Removes anything that is
-    not a picture or video, like the web page a server sends instead of the file."""
+    not a picture or video, like the web page a server sends instead of the file. link: what was asked for, when
+    that is the file itself. Other links are guesses, or what a picture was made from: a page of a PDF, or a PSD."""
+    named = os.path.splitext(urlsplit(link or "").path.lower())[1]
     for path in list(folder.glob(SHOWN)):
         kind = mime_type(path)
-        if kind in EXTENSIONS:
-            path.rename(path.with_suffix(EXTENSIONS[kind]))
+        extension = EXTENSIONS.get(kind)
+        if link and named == ".ai" and kind in ("application/pdf", "application/postscript", "application/x-eps"):
+            extension = ".ai"  # Illustrator writes both, and only the name says that it's meant for Illustrator.
+        elif link and named == ".eps" and kind == "application/postscript":
+            extension = ".eps"
+        if extension and (link or extension not in WORK_FILES):
+            path.rename(path.with_suffix(extension))
         else:
             path.unlink()
 
@@ -1744,7 +1976,7 @@ def already_saved(folder, key, titled=False):
     # Before 0.9.1, a page that came instead of a film was saved as one. The film itself isn't here then.
     page = lambda p: p.suffix.lower() in GENERIC_VIDEO and NO_FILM.fullmatch(mime_type(p))
     return sorted(p for p in folder.glob("*_" + key + "_*.*")
-                  if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p) and not page(p))
+                  if p.suffix.lower() in MEDIA | SOUND | WORK_FILES and p.is_file() and p.stat().st_size and matches(p) and not page(p))
 
 
 def here_already(key, titled=False):
@@ -1950,6 +2182,7 @@ FAILURES = [
      "The site has trouble right now. Try again in a few minutes."),
     ("local", r"from this Mac or your local network",
      "Grabbit only saves from the web, not from this Mac or your local network."),
+    ("network", r"The file stopped in the middle", "The site stopped before the whole file had come. Try again."),
     ("network", r"timed out|operation too slow|temporary failure|network is unreachable|connection (?:refused|reset|error|broken)|"
                 r"transfer closed|more expected|getaddrinfo|name or service|\bssl\b", UNREACHABLE),
     ("toolarge", r"Maximum file size exceeded", "The file is larger than 2 GB."),
@@ -2286,22 +2519,40 @@ def needs_conversion(path):
 
 
 # Sounds that QuickTime or Premiere can't open, and what is made of them. Nothing is lost from FLAC to WAV.
-OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
+OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".wma": ".m4a", ".flac": ".wav"}
+
+
+def only_heard(path):
+    """The first sound in what can be a film, as from sound_in(), when there is no picture with it. None otherwise."""
+    with contextlib.suppress(FileNotFoundError):  # No ffmpeg.
+        return None if video_codec(path) else sound_in(path)
 
 
 def other_sound(path):
     """What a sound that QuickTime or Premiere can't open becomes, or None. A film without a picture is a sound too."""
-    if path.suffix.lower() in (".webm", ".mkv", *OLD_FILMS.values()):
-        try:
-            return ".m4a" if not video_codec(path) and sound_in(path) else None
-        except FileNotFoundError:
-            return None
-    return OTHER_SOUNDS.get(path.suffix.lower())
+    kind = path.suffix.lower()
+    if kind == ".caf":  # Premiere can't open any.
+        with contextlib.suppress(FileNotFoundError):
+            sound = sound_in(path)
+            return sound and (".wav" if sound[0].startswith("pcm_") or sound[0] == "flac" else ".mp3" if sound[0] == "mp3" else ".m4a")
+        return None
+    if kind in (".webm", ".mkv", *OLD_FILMS.values()):
+        return ".m4a" if only_heard(path) else None
+    if kind in (".m4a", ".mp4", ".m4v", ".mov"):  # Can hold nearly any sound, and QuickTime is silent about these.
+        with contextlib.suppress(FileNotFoundError):
+            sound = sound_in(path) if kind == ".m4a" else only_heard(path)  # The cover of a song is a picture too.
+            return sound and {"mp3": ".mp3", "opus": ".m4a", "vorbis": ".m4a", "flac": ".wav"}.get(sound[0])
+        return None
+    return OTHER_SOUNDS.get(kind)
 
 
-def compatible_sound(path, target, more=()):
-    if Path(target).suffix == ".wav":
-        codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|24 bit)\b", probe(path)) else "pcm_s16le"]
+def compatible_sound(path, target, more=(), anew=False):
+    """anew: also when the sound is of a kind that could be kept."""
+    kind = Path(target).suffix
+    if kind == ".wav":
+        codec = ["-c:a", "pcm_s24le" if re.search(r"Audio: .*\b(?:s32|fltp?|dblp?|24 bit)\b", probe(path)) else "pcm_s16le"]
+    elif not anew and sound_in(path)[0] in {".mp3": ("mp3",), ".m4a": ("aac", "alac")}[kind]:
+        codec = ["-c:a", "copy"] + ["-movflags", "+faststart"] * (kind == ".m4a")
     else:
         codec = ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
     subprocess.run(["ffmpeg", "-nostdin", "-n", "-v", "error", "-i", str(path), "-map", "0:a:0", *codec, *more, str(target)], check=True)
@@ -2311,6 +2562,15 @@ def sound_in(path):
     """The first sound in a file: its codec, and how many channels it has (6 for all kinds of surround). None without sound."""
     m = re.search(r"Stream #\S+.*?: Audio: (\w+)([^\n]*)", probe(path))
     return m and (m[1], 1 if re.search(r"\bmono\b", m[2]) else 2 if re.search(r"\bstereo\b|\b2 channels", m[2]) else 6)
+
+
+def sounds_of(total, songs):
+    """What to say was saved of a post with several sounds. songs: how many weren't in a video, but came by themselves."""
+    films = total - songs
+    if not films:
+        return f"{songs} sounds"
+    return ("the sound of " + ("the video" if films == 1 else f"{films} videos")
+            + (" and " + ("the song" if songs == 1 else f"{songs} songs") if songs else ""))
 
 
 def just_sound(path, folder, number):
@@ -2329,7 +2589,7 @@ def just_sound(path, folder, number):
     tell(STAGE, "convert")
     with only_one("convert.lock"):
         try:
-            compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [])
+            compatible_sound(path, target, ["-ac", "2"] if channels > 2 else [], anew=True)
         except subprocess.CalledProcessError:
             if no_room(Path(path)):
                 raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
@@ -2983,11 +3243,18 @@ def known_about(post, tmp, sub, files, account):
     elif sub == "p":
         with contextlib.suppress(OSError):
             lines = [(Path(tmp) / WORDS_FILE).read_text()]
+    own = None
     for i, path in enumerate(files):
         meta = {}
         with contextlib.suppress(OSError, ValueError, IndexError):
             meta = json.loads(path.with_name(path.name + ".json").read_text(errors="replace") if sub == "g"
                               else lines[i if len(lines) == len(files) else -1])
+        if sub == "g" and isinstance(meta, dict):
+            # After the song in a pin, gallery-dl calls all the rest by the name of the song.
+            if "audio_url" not in meta:
+                own = meta.get("title") if own is None else own
+            elif path.suffix.lower() not in SOUND:
+                meta["title"] = own if own is not None else meta.get("grid_title")
         meta = from_downloader(meta) if isinstance(meta, dict) else {}
         known[path] = {**meta, **said, "page": page_to_name(post["source"])}
     return known
@@ -3321,8 +3588,11 @@ def largest(files):
     A guess is only used when it shows the same, moves if that one does, and is about as large or larger. The
     file itself can be a little smaller than what a server blows it up to."""
     shown = files[-1]
+    early = {p for p in files if p.is_file() and p.stat().st_size and stops_early(p)}
+    files = [p for p in files if p not in early] if len(early) < sum(p.is_file() for p in files) and shown not in early else files
     kinds = {p: mime_type(p) for p in files if p.is_file() and p.stat().st_size}
-    came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS]
+    came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS
+            and (p == shown or EXTENSIONS[kinds[p]] not in WORK_FILES)]
     if shown not in came or kinds[shown] == "image/svg+xml":
         return came[0] if came else None
     if drawing := next((p for p in came if kinds[p] == "image/svg+xml"), None):
@@ -4460,7 +4730,7 @@ def build_commands(post, tmp, config):
             elif maybe := maybe[:3]:
                 (Path(tmp) / "s").mkdir(exist_ok=True)
                 commands.append((versions_command(maybe + links[-2:], post.get("referer"), Path(tmp) / "s"), "s"))
-            if post.get("shown") and post.get("kind") != "video":  # If the link led to a page and not to a file.
+            if post.get("shown") and post.get("kind") != "video" and not work_file(post["media"]):  # If the link led to a page and not to a file.
                 links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
             for link in links:
                 commands.append((file_command(link, post.get("referer"), target), "f"))
@@ -4559,6 +4829,31 @@ def put_together(folder, err):
     """True when yt-dlp made a film of the pieces that did come. It can still say that it failed, since some didn't."""
     names = [p.name for p in folder.glob(SHOWN) if "-Frag" not in p.name]
     return GAP in err and "Postprocessing" not in err and all(re.fullmatch(r"\d+\.\w+", x) for x in names) and names != []
+
+
+# In a film from a list of pieces, the sound can begin a little before the picture. QuickTime then opens it in black, and so
+# does Finder. When it's this long before, in seconds, it's more than how the pieces were cut.
+HEARD_FIRST = .2
+
+
+def put_right(path):
+    """What yt-dlp made, as an mp4 should be: called sound when there is no picture in it, and with a picture from the start.
+    Nothing is made anew, and what is left of the sound comes at the same time as before."""
+    if path.suffix.lower() != ".mp4":
+        return path
+    if only_heard(path):
+        return path.rename(path.with_suffix(".m4a"))
+    late = re.search(r": Video: [^\n]*, start (\d+\.\d+)", probe(path))
+    if not late or not 0 < float(late[1]) <= HEARD_FIRST or no_room(path):
+        return path
+    fresh = path.with_name("." + path.name)
+    # A hair earlier: the number is rounded, and the first picture must not be left out.
+    run = subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-xerror", "-ss", f"{float(late[1]) - .000001:.6f}", "-i", str(path), "-map", "0",
+                          "-c", "copy", "-strict", "unofficial", "-movflags", "+faststart", str(fresh)], capture_output=True)
+    if run.returncode:
+        fresh.unlink(missing_ok=True)
+        return path
+    return fresh.replace(path)
 
 
 # What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
@@ -4751,7 +5046,7 @@ def download(post):
         if one and whole and len(existing) == 1 and commands and commands[0][1] == "v" and existing[0].suffix.lower() not in GENERIC_IMAGE:
             return already(existing)
         http2 = None  # Whether the server sends that way what it turned away the usual way. Tried once.
-        by_name = False
+        by_name = half = False
         for at, (cmd, sub) in enumerate(commands):
             if callable(cmd):  # Reading a login takes time, and wasn't needed until now.
                 cmd = cmd()
@@ -4866,15 +5161,32 @@ def download(post):
                     return result(False, message, reason=reason, **about)
             except OSError:
                 continue
+            if sub == "f" and (found := Path(tmp) / sub / "download").exists() and found.stat().st_size and stops_early(found):
+                if cmd[0] == "/usr/bin/curl" and "--parallel" not in cmd and arrived(Path(tmp) / "answer", found) is None:
+                    first = found.rename(Path(tmp) / "first")  # Nobody said how long it is. The next answer can be all of it.
+                    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                        code, deadline, _ = run_download(cmd, tmp, max(deadline, time.monotonic() + IDLE_SECONDS))
+                        if code:
+                            found.unlink(missing_ok=True)
+                    if not found.exists() or found.stat().st_size < first.stat().st_size:
+                        first.replace(found)
+                    code = 0
+                if stops_early(found):
+                    if any(sub == "f" for _, sub in commands[at + 1:]) or not can_be_seen(found):
+                        found.unlink()
+                        errors.append("The file stopped in the middle")
+                        continue
+                    half = True
             if sub == "f":
                 found = Path(tmp) / sub / "download"
                 # Only the requested page can identify the picture. A guessed URL may lead to a site's error page.
                 picture = (cmd[-1] == post.get("media") and not post.get("shows") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
                 kind = mime_type(found) if found.exists() else ""
-                if kind and kind not in EXTENSIONS and not kind.startswith("text/"):
+                itself = post.get("media") if cmd[-1] in (post.get("media"), str(found)) else None  # Or handed over by the browser.
+                name_by_type(Path(tmp) / sub, itself)
+                if kind and not kind.startswith("text/") and not any((Path(tmp) / sub).glob(SHOWN)):
                     errors.append("Found another kind of file")
-                name_by_type(Path(tmp) / sub)
                 # A page that came instead of the file, like one that asks for a login, has a picture of its own.
                 named = post.get("shown") or media_kind(urlsplit(cmd[-1]).path)
                 if picture and (post.get("kind") in ("video", "audio") or named and not same_picture(picture, cmd[-1])):
@@ -4894,7 +5206,7 @@ def download(post):
                         if any(found.parent.glob(SHOWN)):
                             break
             files = sorted((p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file() and p.stat().st_size > 0
-                            and (p.suffix.lower() in wanted or only_sound and sub == "v")), key=place_in_post(Path(tmp) / sub))
+                            and (p.suffix.lower() in wanted or only_sound and sub == "v" or sub == "f" and p.suffix in WORK_FILES)), key=place_in_post(Path(tmp) / sub))
             if sub == "v" and (pages := [p for p in files if NO_FILM.fullmatch(mime_type(p))]):
                 # yt-dlp takes what a server answers for the film, also when that is a page that says it's gone.
                 files = [p for p in files if p not in pages]
@@ -4907,10 +5219,24 @@ def download(post):
                 # gallery-dl does the same with pictures, and doesn't say that one is missing.
                 files, code = [p for p in files if p not in pages], code or 1
                 errors.append("Found another kind of file")
+            if sub in ("g", "p") and (parts := [p for p in files if stops_early(p)]):
+                for p in parts:  # Not kept, so that the next grab fetches it.
+                    p.unlink()
+                files, code = [p for p in files if p not in parts], code or 1
+                errors.append("The file stopped in the middle")
             if sub == "v" and files and post.get("streams") and not only_sound and tool("ffmpeg") and not video_codec(files[0]):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                 continue
+            if sub == "v" and files and any(map(stops_early, files)):
+                files = [p for p in files if not stops_early(p) or can_be_seen(p)]
+                half = bool(files)
+                if not files:
+                    errors.append("The file stopped in the middle")
+                    shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
+                    continue
+            if sub == "v" and not only_sound and tool("ffmpeg"):
+                files = [put_right(p) for p in files]
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob(SHOWN) if p.is_file() and p.stat().st_size]
@@ -4966,7 +5292,7 @@ def download(post):
                 # means something is missing. A page reader exits 0 as long as one file came.
                 failed = code != 0 or sub == "p"
                 gaps = sub == "v" and GAP in err
-                partial = gaps or not picked and failed and (total < expected if expected else code != 0)
+                partial = gaps or half or not picked and failed and (total < expected if expected else code != 0)
                 # Convert the entire post first. Cancelling a later video must not leave an
                 # incomplete post that looks like a duplicate on the next attempt.
                 known, naming = known_about(post, tmp, sub, files, account), config.get("naming", "date")
@@ -5029,7 +5355,7 @@ def download(post):
                         return already(existing)
                 if partial:
                     count = f"{total} of {expected}" if expected else str(total)
-                    missed = "" if expected else " Some of the video didn't come through." if gaps else " Some files didn't come through."
+                    missed = "" if expected else " Some of the video didn't come through." if gaps else " It stops in the middle, so some of it is missing." if half else " Some files didn't come through."
                     # A video that is private or gone stays missing, so say so instead of asking for a retry.
                     why, advice = explain(errors, missing)
                     retry = ("The rest is private, gone or needs a login, so grabbing it again won't help." if why in PERMANENT
@@ -5041,7 +5367,7 @@ def download(post):
                 first = place_on_page(tmp, "" if only_sound else "sound" if kind_of(saved[0]) == "sounds" else "video") if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
-                count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
+                count = total if not only_sound else "the sound" if total == 1 else sounds_of(total, sum(p.suffix.lower() in SOUND for p in files) if sub == "g" else 0)
                 return result(True, f"Saved {count} from {name} to {folder_name(existing + saved)}{kept or first and '.'}{first}",
                               existing + saved, reason="first" if first else "original" if left else None,
                               account=account, credit=credit, **about)
@@ -5146,7 +5472,7 @@ def for_browser(post, url):
         return []
     if re.search(r"&grabbit-(?:frame|length|locked)", url):
         return []
-    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") and not ONLY_SOUND else [])
+    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") and not ONLY_SOUND and not work_file(post["media"]) else [])
     return list(dict.fromkeys(links))
 
 
@@ -5269,7 +5595,7 @@ def page_links(entries):
     for entry in entries[:PAGE_PICTURES]:
         links = []
         tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link) and full_link(link, link)]
-        if len(tries) == 2 and WIKI_PAGE.search(tries[0]):
+        if len(tries) == 2 and (WIKI_PAGE.search(tries[0]) or work_file(tries[0])):
             tries = tries[1:]
         for link in tries:
             for candidate in [*page_versions(link), link]:
@@ -5463,10 +5789,15 @@ def save_page(data, drive=None):
         home = in_save_folder("pictures")
     with only_one("grabs.lock", f"page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
-        arrived, errors = {}, []
+        arrived, halves, errors = {}, {}, []
+
+        def keep(i, path, kind):
+            half = stops_early(path)  # Used when nothing better comes.
+            (halves if half else arrived)[i] = path.rename(path.with_name(f"{i:04}{'-half' * half}{EXTENSIONS[kind]}"))
+
         came, asked = larger_pictures(pictures, referer, tmp)
         for i, path in came.items():
-            arrived[i] = path.rename(path.with_suffix(EXTENSIONS[mime_type(path)]))
+            keep(i, path, mime_type(path))
         for turn in range(max(map(len, pictures))):
             # The next link to try, for those that haven't come yet.
             links = {f"{i:04}": found[turn] for i, found in enumerate(pictures) if i not in arrived and turn < len(found)}
@@ -5478,10 +5809,12 @@ def save_page(data, drive=None):
             for name in came:
                 path = Path(tmp) / name
                 kind = mime_type(path) if path.exists() and path.stat().st_size else ""
-                if kind.startswith("image/") and kind in EXTENSIONS:
-                    arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
+                if kind.startswith("image/") and kind in EXTENSIONS and EXTENSIONS[kind] not in WORK_FILES:
+                    keep(int(name), path, kind)
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
+        halves = {i: path for i, path in halves.items() if i not in arrived and can_be_seen(path)}
+        arrived.update(halves)
         missed = len(pictures) - len(arrived)
         if drive and missed and explain(errors, [])[0] == "full":
             raise OSError("no room there")
@@ -5535,12 +5868,14 @@ def save_page(data, drive=None):
     picked = {"picked": list(dict.fromkeys(str(have[x]) for x in picked))}
     where = lambda files: " and ".join(f"{folder_name([folder])}/{folder.name}" for folder in dict.fromkeys(p.parent for p in files))
     lost = f" {missed} didn't come through." if missed else ""
+    if halves:
+        lost += f" {len(halves)} stop{'s' if len(halves) == 1 else ''} in the middle."
     crowded = still or any(left.values())
     if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
         lost += " " + why[1]
     elif crowded:
         lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
-    reason = "partial" if missed else "original" if crowded else None
+    reason = "partial" if missed or halves else "original" if crowded else None
     if not saved and not converted:
         return {**result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about), **picked}
     several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"
@@ -5555,7 +5890,7 @@ def save_handed(link):
     head, _, body = link.partition(",")
     body, _, after = body.partition("#")
     try:
-        data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote(body).encode()
+        data = base64.b64decode(unquote(body), validate=False) if ";base64" in head.lower() else unquote_to_bytes(body)
         asked = unquote(after.partition(HANDED)[2])
         post = generic(asked) if asked else None
     except ValueError:

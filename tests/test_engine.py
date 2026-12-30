@@ -5,6 +5,7 @@ import base64
 import contextlib
 import errno
 import gzip
+import hashlib
 import http.server
 import importlib.util
 import io
@@ -16,6 +17,7 @@ import shlex
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -3045,16 +3047,82 @@ class WhatCame(unittest.TestCase):
 
     def test_a_sound_of_another_kind(self):
         """Someone who points at a song knows that there is no picture. It's a kind of sound that Grabbit can't save."""
-        song = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+        song = b"#!AMR\n" + bytes(40)
         for link, reason in (("https://example.com/a.mp3", "filetype"), ("https://example.com/page", "sound")):
             with self.subTest(link), tempfile.TemporaryDirectory() as tmp:
-                self.assertEqual(self.grab(tmp, {"00001.mid": song}, link=link)["reason"], reason)
+                self.assertEqual(self.grab(tmp, {"00001.amr": song}, link=link)["reason"], reason)
 
     def test_a_file_from_the_browser_that_is_something_else(self):
         """A song that only the page has. "Found nothing" wasn't true, when it can be heard."""
-        for data, reason in ((b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0", "filetype"), (b"", "unsupported")):
+        for data, reason in ((b"#!AMR\n" + bytes(40), "filetype"), (b"", "unsupported")):
             with self.subTest(reason):
-                self.assertEqual(save.save_handed("data:audio/midi;base64," + base64.b64encode(data).decode())["reason"], reason)
+                self.assertEqual(save.save_handed("data:audio/amr;base64," + base64.b64encode(data).decode())["reason"], reason)
+
+    def test_a_drawing_that_calls_svg_something_else(self):
+        """Inkscape and XML tools write <s:svg> and <ns0:svg>, and browsers draw them."""
+        inside = b'<%s:svg xmlns:%s="http://www.w3.org/2000/svg" width="9" height="9"/>'
+        for data, answer in ((inside % (b"s", b"s"), True), (inside % (b"ns0", b"ns0"), True), (b"<?xml version='1.0'?>\n" + inside % (b"a.b-c", b"a.b-c"), True),
+                             (inside.replace(b'"', b"'").replace(b" xmlns", b"\n  xmlns") % (b"s", b"s"), True),
+                             (inside % (b"s", b"t"), False), (b'<s:svg xmlns:s="http://example.com/svg"/>', False), (b"<s:svg/>", False),
+                             (b'<a:b xmlns:a="http://www.w3.org/2000/svg"/>', False), (b"<html><s:svg></s:svg>", False)):
+            self.assertEqual(save.is_svg(data), answer, data)
+
+    def test_an_ogg_with_vp8(self):
+        """`file` only knows the older picture, and calls this one nothing at all."""
+        page = lambda data: b"OggS\0\2" + bytes(20) + b"\1" + bytes([len(data)]) + data + bytes(99)
+        with tempfile.TemporaryDirectory() as tmp:
+            for data, kind in ((page(b"OVP80\1\1\0" + bytes(18)), "video/ogg"), (page(b"\x80theora" + bytes(30)), "video/ogg"), (page(b"OpusHead" + bytes(11)), "audio/ogg"),
+                               (page(b"\1vorbis" + bytes(23)), "audio/ogg"), (page(b"nothing known")[:60], None)):
+                path = Path(tmp, "a")
+                path.write_bytes(data)
+                self.assertEqual(save.EXTENSIONS.get(save.mime_type(path)), save.EXTENSIONS.get(kind), data[:40])
+
+    def test_a_sound_written_in_the_page_without_base64(self):
+        """Each byte is a sign of its own then, and not a letter in UTF-8."""
+        import wave
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(save, ROOT=Path(tmp), load_config=AS_IT_CAME):
+            sound = io.BytesIO()
+            with wave.open(sound, "wb") as f:
+                f.setnchannels(1), f.setsampwidth(2), f.setframerate(8000), f.writeframes(bytes(range(256)) * 9)
+            answer = save.save_handed("data:audio/wav," + urllib.parse.quote(sound.getvalue()))
+            self.assertEqual((answer["ok"], [Path(f).read_bytes() for f in answer["files"]]), (True, [sound.getvalue()]), answer)
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_list_with_only_sound_becomes_a_sound(self):
+        """yt-dlp calls what it puts together an mp4 either way."""
+        tone, picture = ["-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"], ["-f", "lavfi", "-i", "testsrc=s=64x64:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        for how, ending in ((tone, ".m4a"), (tone[:4] + picture[:4] + tone[4:] + picture[4:], ".mp4")):
+            with self.subTest(ending), tempfile.TemporaryDirectory() as tmp:
+                saved, = self.grab(tmp, {"00001.mp4": how}, link="https://radio.example/live.m3u8" + self.PAGE)["files"]
+                self.assertEqual((Path(saved).suffix, save.kind_of(saved)), (ending, "sounds" if ending == ".m4a" else "videos"))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_film_that_starts_with_sound_alone(self):
+        """Some lists have a few hundredths of sound before the first picture. QuickTime opens those in black."""
+        def about(path):
+            """When the first picture and the first sound come, how many pictures there are, and what is in them."""
+            run = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-copyts", "-i", str(path), "-map", "0:v", "-map", "0:a", "-c", "copy", "-f", "framemd5", "-"],
+                                 capture_output=True, text=True, check=True).stdout
+            scale = [eval(x) for x in re.findall(r"#tb \d: (\S+)", run)]
+            rows = [line.split(",") for line in run.splitlines() if line[:1] in "01"]
+            first = lambda n: next(int(r[2]) * scale[n] for r in rows if int(r[0]) == n and int(r[2]) >= 0)
+            return first(0), first(1), [r[5].strip() for r in rows if r[0] == "0"]
+
+        for late, changed in ((.04, True), (.12, True), (0, False), (1.5, False)):
+            with self.subTest(late=late), tempfile.TemporaryDirectory() as tmp:
+                path, other = Path(tmp, "a.mp4"), Path(tmp, "b.mp4")
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-itsoffset", str(late), "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2:r=48000",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True)
+                shutil.copy(path, other)
+                self.assertEqual(save.put_right(path), path)
+                if not changed:
+                    self.assertEqual(path.read_bytes(), other.read_bytes())
+                    continue
+                (picture, _, pictures), (before, _, all_of_them) = about(path), about(other)
+                self.assertAlmostEqual(before, late, delta=.002)
+                self.assertAlmostEqual(picture, 0, delta=.001)
+                self.assertEqual(pictures, all_of_them)
+                self.assertEqual([p.name for p in sorted(Path(tmp).iterdir())], ["a.mp4", "b.mp4"])
 
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
@@ -3531,6 +3599,23 @@ class SaidAboutFiles(unittest.TestCase):
             known = save.known_about(post, tmp, "g", [path], "NASA")[path]
         self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
 
+    def test_the_song_of_a_pin_is_no_video_and_gives_no_name(self):
+        """gallery-dl calls everything after the song by the name of the song."""
+        post = save.parse("https://www.pinterest.com/pin/5/")
+        song = {"title": "Summer nights", "audio_url": "https://a.example/a.mp3"}
+        for first, given, expected in (({"title": "Nine cakes"}, {}, "Nine cakes"), (None, {"grid_title": "Cakes"}, "Cakes"), (None, {}, None)):
+            with self.subTest(expected), tempfile.TemporaryDirectory() as tmp:
+                told = ([("1.mp4", first)] if first else []) + [("2.mp3", song), ("3.mp4", {**song, **given}), ("4.mp4", {**song, **given})]
+                for name, meta in told:
+                    Path(tmp, name + ".json").write_text(json.dumps(meta))
+                known = save.known_about(post, tmp, "g", [Path(tmp, name) for name, _ in told], None)
+                self.assertEqual([known[Path(tmp, name)].get("title") for name, _ in told], ([expected] if first else []) + ["Summer nights"] + [expected] * 2)
+
+    def test_how_many_sounds(self):
+        for total, songs, said in ((8, 0, "the sound of 8 videos"), (9, 1, "the sound of 8 videos and the song"), (2, 1, "the sound of the video and the song"),
+                                   (5, 2, "the sound of 3 videos and 2 songs"), (3, 3, "3 sounds")):
+            self.assertEqual(save.sounds_of(total, songs), said)
+
     def test_a_video_from_another_site_is_credited_there(self):
         for link, credit, told in (("https://www.youtube.com/watch?v=jNQXAC9IVRw", "@jawed / YouTube", "@jawed / YouTube"),
                                    ("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v", "@jawed / Bluesky", None)):
@@ -3821,6 +3906,20 @@ class LargestVersion(unittest.TestCase):
                 self.assertEqual(save.moves(moving), answer)
         with mock.patch.object(save, "moves", lambda p: p.name == "1"):
             self.assertEqual(self.largest(drawing(960, 640), drawing(240, 160)), 1)
+
+    def test_a_larger_one_that_stops_before_the_end(self):
+        """Only the last lines are missing, and that is too little to look like another picture."""
+        def spotted(side):
+            """Large spots, with a grain in them that makes the file grow with every line."""
+            rows = []
+            for y in range(side):
+                spots, dots = hashlib.shake_128(bytes([y * 16 // side])).digest(16), hashlib.shake_128(y.to_bytes(2, "big")).digest(side)
+                rows.append(b"\0" + bytes(spots[x * 16 // side] * 7 // 8 + dots[x] % 9 for x in range(side)))
+            return png(side, side, b"".join(rows))
+
+        whole, shown = spotted(960), spotted(240)
+        self.assertEqual(self.largest(whole, shown), 0)
+        self.assertEqual(self.largest(whole[:len(whole) * 97 // 100], shown), 1)
 
     def test_a_drawing_beats_its_pictures(self):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>'
@@ -4186,6 +4285,273 @@ class InternetArchive(unittest.TestCase):
 FETCH = save.fetch_pictures
 
 
+class Fetched:
+    """Grabs from a web of these files, where curl is a stand-in: {link: bytes, or a list of what comes each time}."""
+
+    def grab(self, link, files, mode="url", config=AS_IT_CAME, kind="", length=True):
+        """kind: what the server says that it is, when Grabbit asks. length: whether it says how long the file is."""
+        self.asked = []
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+        def run(cmd, tmp, deadline):
+            links = [a for before, a in zip([""] + cmd, cmd) if a.startswith("https://") and before != "-e"]
+            self.asked += links
+            for x, target in zip(links, [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-o"]):
+                data = files.get(x)
+                if data := data.pop(0) if isinstance(data, list) else data:
+                    target.write_bytes(data)
+                    Path(tmp, "answer").write_text("HTTP/2 200\n" + f"content-length: {len(data)}\n" * length)
+            return 0 if all(x in files for x in links) else 22, deadline, "" if links and links[-1] in files else "curl: (22) error: 404"
+
+        with mock.patch.multiple(save, ROOT=self.root, load_config=config, run_download=run, is_local=lambda host: False, ONLY_SOUND=False,
+                                 content_type=lambda *a: kind, ytdlp_command=lambda: ["yt-dlp"]):
+            return save.main(mode, (link + "#grabbit-from=https%3A%2F%2Fexample.com%2Fp").encode())
+
+    def names(self, answer):
+        """The endings of what was saved, and that nothing else was left."""
+        saved = [Path(f) for f in answer["files"]]
+        self.assertEqual(sorted(p for p in self.root.rglob("*") if p.is_file()), sorted(saved))
+        return [p.suffix for p in saved]
+
+
+def a_tiff(*facts):
+    """A TIFF of one grey dot. facts: more of what it says about itself, by number."""
+    said = sorted([(256, 1), (257, 1), (258, 8), (259, 1), (262, 1), (273, 0), (279, 1), *((fact, 1) for fact in facts)])
+    return b"II*\0\x08\0\0\0" + struct.pack("<H", len(said)) + b"".join(struct.pack("<HHII", fact, 4, 1, value) for fact, value in said) + bytes(5)
+
+
+class ToWorkIn(Fetched, unittest.TestCase):
+    """PSD, raw pictures, PDF and the like: kept exactly as they come, when the file itself is what someone points at."""
+    PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\n" + b"2 0 obj<<>>endobj\n" * 30 + b"startxref\n0\n%%EOF\n"
+    FILES = {"psd": b"8BPS\0\1" + bytes(6) + b"\0\3\0\0\0\1\0\0\0\1\0\x08\0\3" + bytes(40), "psb": b"8BPS\0\2" + bytes(6) + b"\0\3\0\0\0\1\0\0\0\1\0\x08\0\3" + bytes(40),
+             "jp2": b"\0\0\0\x0cjP  \r\n\x87\n\0\0\0\x14ftypjp2 \0\0\0\0jp2 " + bytes(40), "exr": b"v/1\1\2\0\0\0channels\0chlist\0" + bytes(40),
+             "tga": bytes([0, 0, 2]) + bytes(9) + b"\4\0\4\0\x18\0" + bytes(48), "dng": a_tiff(50706), "pdf": PDF, "ai": PDF,
+             "eps": b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\nshowpage\n%%EOF\n"}
+
+    def test_the_file_itself(self):
+        for config in (AS_IT_CAME, lambda: {}):  # Also when pictures are converted, and what is known about them is written in them.
+            for kind, data in self.FILES.items():
+                with self.subTest(kind):
+                    answer = self.grab(f"https://example.com/work.{kind}", {f"https://example.com/work.{kind}": data}, config=config, kind="application/octet-stream")
+                    self.assertEqual((answer["message"].partition(" to ")[0], self.names(answer)), ("Saved 1 from example.com", ["." + kind]))
+                    self.assertEqual(Path(answer["files"][0]).read_bytes(), data)
+
+    def test_an_ordinary_tiff_is_no_raw_picture(self):
+        answer = self.grab("https://example.com/a.tif", {"https://example.com/a.tif": a_tiff()})
+        self.assertEqual(self.names(answer), [".tif"])
+        with tempfile.TemporaryDirectory() as tmp:  # Hardly begun, or with its facts nowhere.
+            for data in (b"II*\0", b"MM\0*\0\0", b"II*\0\xff\xff\xff\xff", b"II*\0\x08\0\0\0\xff\xff"):
+                Path(tmp, "a").write_bytes(data)
+                self.assertFalse(save.is_dng(Path(tmp, "a")), data)
+
+    def test_which_folder(self):
+        for name, folder in (("a.psd", "pictures"), ("a.DNG", "pictures"), ("a.exr", "pictures"), ("a.pdf", "graphics"), ("a.ai", "graphics"), ("a.eps", "graphics"), ("a.svg", "graphics")):
+            self.assertEqual(save.kind_of(name), folder, name)
+
+    def test_a_page_with_such_a_name(self):
+        """character.ai is a company, and a site can show a PDF on a page of its own."""
+        page = b"<!doctype html><title>Log in</title><p>Not without a login"
+        for name in ("ai", "pdf", "eps", "psd"):
+            link = f"https://example.com/character.{name}"
+            for kind in ("text/html", "application/pdf"):  # Honest or not.
+                with self.subTest(name=name, kind=kind):
+                    answer = self.grab(link, {link: page}, kind=kind)
+                    self.assertEqual((answer["ok"], self.names(answer)), (False, []))
+
+    def test_what_is_not_what_it_says(self):
+        """`file` takes nearly anything for a TGA."""
+        for data in (bytes([0, 0, 2]) + bytes(9) + b"\0\x04\0\x04\x18\0" + bytes(99), bytes(200), b"\0\0\2\0" + bytes(range(60)), b"PK\3\4" + bytes(60)):
+            link = "https://example.com/a.tga"
+            answer = self.grab(link, {link: data})
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "filetype", []), data[:20])
+
+    def test_the_small_picture_on_the_page_is_not_the_file(self):
+        """It's what someone gets who doesn't look twice: a JPEG, and "Saved"."""
+        link, shown = "https://example.com/work.psd", "https://example.com/small.jpg"
+        for kind in ("psd", "pdf"):
+            link = f"https://example.com/work.{kind}"
+            answer = self.grab(link, {shown: drawing(240, 160)}, kind="application/pdf")
+            self.assertFalse(answer["ok"])
+        post = save.generic(link + "#grabbit-from=https%3A%2F%2Fexample.com%2Fp&grabbit-image=" + urllib.parse.quote(shown, safe=""), "application/pdf")
+        self.assertNotIn(shown, save.for_browser(post, link))
+
+    def test_a_guess_that_gives_what_a_picture_was_made_from(self):
+        """A page of a PDF as a picture: the guess for a larger one can lead to all of the PDF."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, data in self.FILES.items():
+            (Path(folder.name) / "download").write_bytes(data)
+            save.name_by_type(Path(folder.name))
+            self.assertEqual(list(Path(folder.name).iterdir()), [], name)
+
+
+class OtherSounds(Fetched, unittest.TestCase):
+    """The kinds of sound that macOS, Windows and music programs have for themselves."""
+    MIDI = b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0"
+    TONE = ["-f", "lavfi", "-i", "sine=d=1"]
+    COMMON = staticmethod(lambda: {"details": False})  # Common formats, as when nothing is set.
+    ORIGINAL = staticmethod(lambda: {"details": False, "quality": "original"})
+
+    def made(self, ending, *how, apple=None):
+        """apple: a kind of sound for its own afconvert, which knows more of them than the ffmpeg in Grabbit."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "a" + ending)
+            if apple:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *self.TONE, "-ar", "48000", tmp + "/b.wav"], check=True)
+                subprocess.run(["/usr/bin/afconvert", "-f", "caff", "-d", apple, tmp + "/b.wav", str(path)], check=True)
+                return path.read_bytes()
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *how, str(path)], check=True)
+            return path.read_bytes()
+
+    def test_midi_is_a_sound(self):
+        for config in (self.ORIGINAL, self.COMMON):
+            for name in ("a.mid", "a.midi", "a"):
+                with self.subTest(name):
+                    link = "https://example.com/" + name
+                    answer = self.grab(link, {link: self.MIDI}, config=config, kind="audio/midi")
+                    self.assertEqual((self.names(answer), Path(answer["files"][0]).read_bytes()), ([".mid"], self.MIDI))
+                    self.assertEqual(save.kind_of(answer["files"][0]), "sounds")
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_caf(self):
+        """What is in it stays as it was, in a file that Premiere can open too."""
+        for apple, ending, codec in (("LEI16", ".wav", "pcm_s16le"), ("BEI24", ".wav", "pcm_s24le"), ("LEF32", ".wav", "pcm_s24le"),
+                                     ("aac", ".m4a", "aac"), ("alac", ".m4a", "alac"), ("opus", ".m4a", "aac")):
+            with self.subTest(apple):
+                link, data = "https://example.com/a.caf", self.made(".caf", apple=apple)
+                self.assertEqual(self.names(self.grab(link, {link: data}, config=self.ORIGINAL)), [".caf"])
+                answer = self.grab(link, {link: data}, config=self.COMMON)
+                self.assertEqual((self.names(answer), save.sound_in(answer["files"][0])[0], save.kind_of(answer["files"][0])), ([ending], codec, "sounds"))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_wma_is_no_film(self):
+        """Both start the same, and `file` calls them the same."""
+        sound = lambda film: b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\0\xaa\0\x62\xce\x6c" + bytes(40) + (save.ASF_FILM if film else b"") + save.ASF_SOUND + bytes(99)
+        for film, ending, kind in ((False, ".wma", "sounds"), (True, ".wmv", "videos")):
+            link = "https://example.com/a" + ending
+            answer = self.grab(link, {link: sound(film)}, config=self.ORIGINAL)
+            self.assertEqual((self.names(answer), save.kind_of(answer["files"][0])), ([ending], kind))
+        self.assertEqual(save.other_sound(Path("a.wma")), ".m4a")
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_mp3_in_an_mp4(self):
+        """QuickTime opens it and is silent."""
+        link, data = "https://example.com/a.mp4", self.made(".mp4", *self.TONE, "-c:a", "libmp3lame")
+        answer = self.grab(link, {link: data}, config=self.COMMON)
+        self.assertEqual((self.names(answer), save.sound_in(answer["files"][0])[0]), ([".mp3"], "mp3"))
+        film = self.made(".mp4", "-f", "lavfi", "-i", "testsrc=s=64x64:d=1", *self.TONE, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "libmp3lame")
+        self.assertEqual(self.names(self.grab(link, {link: film}, config=self.COMMON)), [".mp4"])
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_webm_without_a_picture_is_among_the_sounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, how, kind in (("a.webm", [], "sounds"), ("b.webm", ["-f", "lavfi", "-i", "testsrc=s=64x64:d=1"], "videos")):
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *self.TONE, *how, "-shortest", tmp + "/" + name], check=True)
+                self.assertEqual(save.kind_of(Path(tmp, name)), kind)
+
+
+def grain(seed=1):
+    """A PNG with something else in every dot, so that half of the file is half of the picture."""
+    return png(240, 160, b"".join(b"\0" + hashlib.shake_128(bytes([seed, y])).digest(240) for y in range(160)))
+
+
+class StopsEarly(Fetched, unittest.TestCase):
+    """A server that doesn't say how long a file is, and stops in the middle of it. Nobody hears about that from curl."""
+    LINK = "https://example.com/a"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files, folder = {".png": grain(), ".svg": b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h9v9z"/><g><path d="M1 1h2v2z"/></g></svg>\n',
+                             ".pdf": ToWorkIn.PDF}, tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        Path(folder.name, "a.png").write_bytes(cls.files[".png"])
+        for ending, how in ((".jpg", []), (".gif", []), (".webp", None), (".mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]), (".mov", ["-c:v", "libx264", "-pix_fmt", "yuv420p"]),
+                            (".fast.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]), (".webm", []), (".mkv", ["-c:v", "libx264"]), (".wav", None), (".avi", ["-c:v", "libx264"])):
+            path = Path(folder.name, "a" + ending)
+            if how is not None and save.tool("ffmpeg"):
+                source = ["-i", folder.name + "/a.png"] if ending in (".jpg", ".gif") else ["-f", "lavfi", "-i", "testsrc=s=320x240:d=2"]
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *source, *how, str(path)], check=True)
+                cls.files[ending] = path.read_bytes()
+        cls.files[".wav"] = b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt \x10\0\0\0\1\0\1\0\x40\x1f\0\0\x80\x3e\0\0\2\0\x10\0data" + (4000).to_bytes(4, "little") + bytes(range(250)) * 16
+
+    def early(self, data):
+        path = self.enterContext(tempfile.TemporaryDirectory()) + "/a"
+        Path(path).write_bytes(data)
+        return save.stops_early(Path(path))
+
+    def test_whole_and_cut(self):
+        for ending, data in self.files.items():
+            with self.subTest(ending):
+                self.assertFalse(self.early(data))
+                for part in (.3, .5, .97):
+                    self.assertTrue(self.early(data[:int(len(data) * part)]), part)
+
+    def test_what_is_whole_all_the_same(self):
+        """Programs and cameras leave things out, or add some. A file that opens must not be called half."""
+        png, svg, wav = self.files[".png"], self.files[".svg"], self.files[".wav"]
+        whole = {"more after a PNG": png + bytes(50), "words after a drawing": svg + b"<!-- Made in Inkscape -->\n", "a drawing with a mistake": b'<svg xmlns="http://www.w3.org/2000/svg"><g></p></svg>',
+                 "a drawing in one tag": b'<svg xmlns="http://www.w3.org/2000/svg"/>', "a sound from a program that didn't know how long": wav[:4] + b"\xff" * 4 + wav[8:],
+                 "a sound whose length counts the start too": wav[:4] + len(wav).to_bytes(4, "little") + wav[8:]}
+        if save.tool("ffmpeg"):
+            whole |= {"a JPEG without its end": self.files[".jpg"].removesuffix(b"\xff\xd9"), "more after a JPEG": self.files[".jpg"] + bytes(500), "a GIF without its end": self.files[".gif"].removesuffix(b";"),
+                      "a film with something after it": self.files[".mp4"] + bytes(300)}
+        for what, data in whole.items():
+            self.assertFalse(self.early(data), what)
+
+    def test_asked_once_more(self):
+        """The next answer is often all of it."""
+        link, data = self.LINK + ".png", self.files[".png"]
+        answer = self.grab(link, {link: [data[:900], data]}, length=False)
+        self.assertEqual((answer["message"].partition(" to ")[0], answer["reason"], Path(answer["files"][0]).read_bytes()), ("Saved 1 from example.com", None, data))
+        self.assertEqual((self.names(answer), self.asked), ([".png"], [link, link]))
+        # Not when the server said how long it is: then it's the file itself that is like that.
+        self.grab(link, {link: data[:900]})
+        self.assertEqual(self.asked, [link])
+        self.grab(link, {link: data}, length=False)
+        self.assertEqual(self.asked, [link])
+
+    def test_the_part_that_came_is_not_called_all_of_it(self):
+        link, data = self.LINK + ".png", self.files[".png"]
+        answer = self.grab(link, {link: data[:len(data) // 2]}, length=False)
+        self.assertEqual((answer["ok"], answer["reason"], "stops in the middle" in answer["message"], self.names(answer)), (True, "partial", True, [".png"]))
+        for ending, much in ((".png", 60), (".svg", 80)):  # Nothing to see in it.
+            answer = self.grab(self.LINK + ending, {self.LINK + ending: self.files[ending][:much]}, length=False)
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_film_without_its_index_is_no_film(self):
+        """It comes last in many, and half of such a film can't be opened."""
+        data = self.files[".mp4"]
+        for ending, half in (("mp4", data[:len(data) // 2]), ("mov", self.files[".mov"][:-1500])):
+            link = f"{self.LINK}.{ending}"
+            answer = self.grab(link, {link: half}, length=False)
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "network", []))
+        link = self.LINK + ".mp4"
+        answer = self.grab(link, {link: self.files[".fast.mp4"][:-2000]}, length=False)
+        self.assertEqual((answer["reason"], self.names(answer)), ("partial", [".mp4"]))
+
+    def test_a_post_where_one_picture_stops(self):
+        """Not kept, so that the next grab gets all of it."""
+        whole, folder = grain(), self.enterContext(tempfile.TemporaryDirectory())
+        post = save.parse("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v")
+
+        def grab(second):
+            def run(cmd, tmp, deadline):
+                (Path(tmp) / "g").mkdir()
+                for name, data in ("1.png", whole), ("2.png", second), ("3.png", grain(3)):
+                    (Path(tmp) / "g" / name).write_bytes(data)
+                return 0, deadline, ""
+
+            with mock.patch.multiple(save, ROOT=Path(folder), load_config=AS_IT_CAME, run_download=run, build_commands=lambda *a: ([(["gallery-dl"], "g")], [])):
+                return save.download(post)
+
+        answer = grab(grain(2)[:20_000])
+        self.assertEqual((answer["ok"], answer["reason"], len(answer["files"])), (True, "partial", 2), answer)
+        self.assertEqual(sorted(Path(f).read_bytes() for f in grab(grain(2))["files"]), sorted((whole, grain(2), grain(3))))
+
+
 class WholePage(Drives, unittest.TestCase):
     """Save All Pictures, with a stand-in for curl's part."""
 
@@ -4458,6 +4824,22 @@ class WholePage(Drives, unittest.TestCase):
         for data in (b"", b"[]", b"https://example.com/a.png", b'{"page": "x"}'):
             self.assertEqual(save.main("page", data)["reason"], "invalid")
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_file_to_work_in_is_no_picture_of_the_page(self):
+        """The small picture that leads to it is. A page can have a PDF behind every drawing."""
+        small, other = "https://example.com/small.png", "https://example.com/other.png"
+        self.files = {small: self.picture(b"a"), "https://example.com/work.psd": ToWorkIn.FILES["psd"], other: ToWorkIn.FILES["pdf"],
+                      "https://example.com/psd.png": ToWorkIn.FILES["psd"], "https://example.com/work.pdf": ToWorkIn.FILES["pdf"]}
+        with mock.patch.object(save, "load_config", AS_IT_CAME):
+            out = self.grab("https://example.com/work.psd#" + small, "https://example.com/work.pdf#" + small, other, "https://example.com/psd.png")
+        self.assertEqual(([Path(f).read_bytes() for f in out["files"]], out["reason"]), ([self.files[small]], "partial"), out)
+
+    def test_a_picture_that_stops_in_the_middle(self):
+        links = [f"https://example.com/{n}.png" for n in range(3)]
+        self.files = {link: grain(n) for n, link in enumerate(links)}
+        self.files[links[1]] = self.files[links[1]][:20_000]
+        out = self.grab(*links)
+        self.assertEqual((len(out["files"]), out["reason"], out["message"][-24:]), (3, "partial", ". 1 stops in the middle."))
 
     def test_a_link_never_becomes_a_whole_page(self):
         asked = json.dumps({"page": "https://example.com", "title": "", "links": ["https://example.com/a.png"] * 2})
