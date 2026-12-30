@@ -4438,6 +4438,7 @@ def download(post):
     existing, converted, still = convert_waiting(existing, config)
     notes = {p: note(p, "-p") for p in existing}
     alone = {p: note(p, "-p", name=ALONE) for p in existing}  # Those that were saved one by one.
+    placed = {number_of(p): p for p in existing if alone[p]}  # Only these are known to have the number they have in the post.
     inside = [p for p in existing if ROOT in p.parents]
     if not inside or any(notes[p] for p in inside):  # The rest is in the save folder of another project, or didn't all come.
         for p in (p for p in existing if p not in inside):
@@ -4457,8 +4458,7 @@ def download(post):
         called = lambda names: [p for p, own in alone.items() if set(names) & set((own or "").split())]
         if there := called(names_in([one["shown"]]) if one["shown"] else ()):
             return already(there)
-        # Only these are known to have the number they have in the post.
-        numbered = {number_of(p): p for p in existing if whole or alone[p]}
+        numbered = {number_of(p): p for p in existing} if whole else placed
         one = post["one"] = {**one, "sound": bool(post.get("only_sound")), "here": sorted(numbered)}
     elif whole:
         return already(existing)
@@ -4691,7 +4691,7 @@ def download(post):
                     for i, p in enumerate(files, 1):
                         numbers[p] = (picked["number"] if picked else int(p.stem) if sub == "p" and not only_sound
                                       else place(p)[0] if code and place(p)[0] < math.inf else i)
-                taken = {number_of(p) for p in existing if alone[p]} if sure and not picked else ()
+                taken = placed if sure and not picked else ()
                 if picked and (there := [p for p in existing if notes[p] == prints[files[0]]]):
                     return already(there)
                 files = [p for p in files if prints[p] not in notes.values() and numbers.get(p) not in taken]

@@ -1298,6 +1298,20 @@ class SortedIntoFolders(unittest.TestCase):
         self.assertEqual((whole["ok"], whole["reason"], len(whole["files"])), (True, None, 3))
         self.assertEqual(self.tree(), [self.named("Pictures/", 1, "jpg"), self.named("Videos/", 2, "mp4"), self.named("Videos/", 3, "mp4")])
 
+    def test_the_rest_comes_with_the_films_in_a_folder_of_their_own(self):
+        """The films are numbered as they came, and what has that number in the post was taken for one of them."""
+        own, other = self.top / "Films", self.top / "Other"
+        own.mkdir(), other.mkdir()
+        self.config["sortFolders"] = {"videos": str(own)}
+        names = "1.jpg", "2.jpg", "3.mp4", "4.jpg"
+        self.assertEqual(self.grab("1.jpg", "3.mp4", count=4, code=4)["reason"], "partial")
+        whole = self.grab(*names, count=4)
+        self.assertEqual((whole["message"], len(whole["files"])), ("Saved 4 from Instagram to Grabs/Pictures and Films", 4))
+        self.assertEqual({Path(f).read_bytes()[-5:] for f in whole["files"]}, {name.encode() for name in names})
+        # In another project, where only the film is here already.
+        with mock.patch.object(save, "ROOT", other):
+            self.assertEqual({Path(f).read_bytes()[-5:] for f in self.grab(*names, count=4)["files"]}, {name.encode() for name in names})
+
     def test_a_folder_of_ones_own(self):
         own = self.top / "Films"
         own.mkdir()
