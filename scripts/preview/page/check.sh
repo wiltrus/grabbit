@@ -24,7 +24,7 @@ CFFIXED_USER_HOME=$W/grabbit-hylla-home HOME=$W/grabbit-hylla-home ./page-check 
 # Each has a home folder, a browser and a site of its own, so they can go at the same time.
 typeset -A runs
 start() {  # <name> <extension> <part> [what else]
-    node scripts/preview/page/browser.mjs "$PWD/build/obj/page-check" "$PWD/build/obj/page/host" "$PWD/build/obj/page/$2" "${@:3}" > "build/obj/page/$1 $3.txt" 2>&1 &
+    node "$HERE/scripts/preview/page/browser.mjs" "$W/page-check" "$W/host" "$W/$2" "${@:3}" > "$W/$1 $3.txt" 2>&1 &
     runs+=("$1 $3" $!)
 }
 finish() {
