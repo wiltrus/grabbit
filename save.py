@@ -4667,6 +4667,31 @@ def put_together(folder, err):
     return GAP in err and "Postprocessing" not in err and all(re.fullmatch(r"\d+\.\w+", x) for x in names) and names != []
 
 
+# In a film from a list of pieces, the sound can begin a little before the picture. QuickTime then opens it in black, and so
+# does Finder. When it's this long before, in seconds, it's more than how the pieces were cut.
+HEARD_FIRST = .2
+
+
+def put_right(path):
+    """What yt-dlp made, as an mp4 should be: called sound when there is no picture in it, and with a picture from the start.
+    Nothing is made anew, and what is left of the sound comes at the same time as before."""
+    if path.suffix.lower() != ".mp4":
+        return path
+    if only_heard(path):
+        return path.rename(path.with_suffix(".m4a"))
+    late = re.search(r": Video: [^\n]*, start (\d+\.\d+)", probe(path))
+    if not late or not 0 < float(late[1]) <= HEARD_FIRST or no_room(path):
+        return path
+    fresh = path.with_name("." + path.name)
+    # A hair earlier: the number is rounded, and the first picture must not be left out.
+    run = subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", "-xerror", "-ss", f"{float(late[1]) - .000001:.6f}", "-i", str(path), "-map", "0",
+                          "-c", "copy", "-strict", "unofficial", "-movflags", "+faststart", str(fresh)], capture_output=True)
+    if run.returncode:
+        fresh.unlink(missing_ok=True)
+        return path
+    return fresh.replace(path)
+
+
 # What a server sends when it has no film: a page, or a few words for a program. Not everything `file` doesn't know:
 # it calls films from some cameras application/octet-stream.
 NO_FILM = re.compile(r"text/.+|application/(?:json|xml|pdf|zip|gzip)|inode/x-empty")
@@ -5018,6 +5043,8 @@ def download(post):
                 errors.append("Found only sound")
                 shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
                 continue
+            if sub == "v" and not only_sound and tool("ffmpeg"):
+                files = [put_right(p) for p in files]
             if sub == "v" and not code and not files:
                 # yt-dlp is happy with sound, and with a page that has no video in it.
                 others = [p for p in (Path(tmp) / "v").glob(SHOWN) if p.is_file() and p.stat().st_size]

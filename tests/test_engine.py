@@ -3086,6 +3086,43 @@ class WhatCame(unittest.TestCase):
             answer = save.save_handed("data:audio/wav," + urllib.parse.quote(sound.getvalue()))
             self.assertEqual((answer["ok"], [Path(f).read_bytes() for f in answer["files"]]), (True, [sound.getvalue()]), answer)
 
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_list_with_only_sound_becomes_a_sound(self):
+        """yt-dlp calls what it puts together an mp4 either way."""
+        tone, picture = ["-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"], ["-f", "lavfi", "-i", "testsrc=s=64x64:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        for how, ending in ((tone, ".m4a"), (tone[:4] + picture[:4] + tone[4:] + picture[4:], ".mp4")):
+            with self.subTest(ending), tempfile.TemporaryDirectory() as tmp:
+                saved, = self.grab(tmp, {"00001.mp4": how}, link="https://radio.example/live.m3u8" + self.PAGE)["files"]
+                self.assertEqual((Path(saved).suffix, save.kind_of(saved)), (ending, "sounds" if ending == ".m4a" else "videos"))
+
+    @unittest.skipUnless(save.tool("ffmpeg"), "needs ffmpeg")
+    def test_a_film_that_starts_with_sound_alone(self):
+        """Some lists have a few hundredths of sound before the first picture. QuickTime opens those in black."""
+        def about(path):
+            """When the first picture and the first sound come, how many pictures there are, and what is in them."""
+            run = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-copyts", "-i", str(path), "-map", "0:v", "-map", "0:a", "-c", "copy", "-f", "framemd5", "-"],
+                                 capture_output=True, text=True, check=True).stdout
+            scale = [eval(x) for x in re.findall(r"#tb \d: (\S+)", run)]
+            rows = [line.split(",") for line in run.splitlines() if line[:1] in "01"]
+            first = lambda n: next(int(r[2]) * scale[n] for r in rows if int(r[0]) == n and int(r[2]) >= 0)
+            return first(0), first(1), [r[5].strip() for r in rows if r[0] == "0"]
+
+        for late, changed in ((.04, True), (.12, True), (0, False), (1.5, False)):
+            with self.subTest(late=late), tempfile.TemporaryDirectory() as tmp:
+                path, other = Path(tmp, "a.mp4"), Path(tmp, "b.mp4")
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-itsoffset", str(late), "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2:r=48000",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True)
+                shutil.copy(path, other)
+                self.assertEqual(save.put_right(path), path)
+                if not changed:
+                    self.assertEqual(path.read_bytes(), other.read_bytes())
+                    continue
+                (picture, _, pictures), (before, _, all_of_them) = about(path), about(other)
+                self.assertAlmostEqual(before, late, delta=.002)
+                self.assertAlmostEqual(picture, 0, delta=.001)
+                self.assertEqual(pictures, all_of_them)
+                self.assertEqual([p.name for p in sorted(Path(tmp).iterdir())], ["a.mp4", "b.mp4"])
+
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
         with tempfile.TemporaryDirectory() as tmp:
