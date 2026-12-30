@@ -17,6 +17,8 @@ struct Grab: Codable, Hashable {
     /// When the haul it belongs to began, and which of the files came in that one, if not all of them.
     var haul: Date?
     var came: [String]?
+    /// When someone asked for it. The one that was asked for first can be done last.
+    var asked: Date?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
     static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
@@ -124,6 +126,7 @@ final class History {
                 asked: Date? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
         var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
+        grab.asked = asked
         grab.haul = isAfterPause(asked ?? date) ? date : grabs[0].haul ?? grabs[0].date
         var came = Set(picked ?? files)
         let paths = Set(files)
@@ -154,11 +157,12 @@ final class History {
     /// Whether what is asked for now begins a new haul. A download that took long counts from when it was done.
     func isAfterPause(_ asked: Date) -> Bool { grabs.first.map { asked.timeIntervalSince($0.date) > History.pause } ?? true }
 
-    /// The files of all grabs since the last pause, in the order they came.
+    /// The files of all grabs since the last pause, in the order they were asked for.
     var haul: [URL] {
         guard let last = grabs.first else { return [] }
         var seen: Set<String> = []
-        return grabs.filter { $0.id == last.id || $0.haul != nil && $0.haul == last.haul }.reversed().flatMap { $0.came ?? $0.files }
+        return grabs.filter { $0.id == last.id || $0.haul != nil && $0.haul == last.haul }.reversed()
+            .sorted { ($0.asked ?? $0.date) < ($1.asked ?? $1.date) }.flatMap { $0.came ?? $0.files }
             .filter { seen.insert($0).inserted }.map { URL(fileURLWithPath: $0, isDirectory: false) }
     }
 

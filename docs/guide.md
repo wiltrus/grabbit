@@ -75,7 +75,7 @@ A badge on the rabbit fills up while a video downloads, and turns into a check m
 
 Grabbed five pictures in a row? Press **⌃⌥C**, and all of them are copied. Paste with **⌘V** where you want them, like in a chat, a mail or a folder in Finder.
 
-- You get everything since the last time ten minutes went by without a grab, in the order it came.
+- You get everything since the last time ten minutes went by without a grab, in the order you took it.
 - Nothing shows but a check mark on the rabbit. An exclamation mark means that not all of it was there, because something was moved, deleted or still on its way. The top of the rabbit's menu says what.
 - The files stay in your folder, and you can paste as many times as you like. It works the next day too, until you grab something new.
 
