@@ -1059,7 +1059,11 @@ const pick = asked => {
             }
             for (const e of [box, ...box.querySelectorAll("*")].slice(0, 3000)) {
                 if (/^(?:AUDIO|SOURCE|A)$/.test(e.tagName) && SOUND_FILE.test((e.src || e.href || "").split("?")[0])) add(e.src || e.href)
-                for (const { value } of e.attributes) if (value.length < 1000 && SOUND_LINK.test(value)) add(value)
+                for (const { value } of e.attributes) {
+                    if (value.length < 1000 && SOUND_LINK.test(value)) add(value)
+                    // What the page has written down for its own player.
+                    if (/^\s*[[{]/.test(value) && value.length < 5000) for (const [, link] of value.replace(/\\\//g, "/").matchAll(/"(https:[^"]+)"/g)) if (SOUND_LINK.test(link)) add(link)
+                }
                 const sound = e.tagName === "A" && known.get(e.pathname)
                 if (sound) add(sound.link, sound.name)
             }

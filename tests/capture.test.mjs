@@ -966,6 +966,16 @@ test("Any site: the sound of the small box around the pointer, and what it is ca
     assert.equal(page.at("list"), "")
 })
 
+test("Any site: a sound in what the page has written down for its player", () => {
+    // Free Music Archive.
+    const track = (id, file) => `<div id=${id} data-track-info='{"title":"Song ${id}","playbackUrl":"https:\\/\\/example.com\\/track\\/${id}\\/stream","fileUrl":"https:\\/\\/files.example.com\\/${file}"}'><button id=play-${id} title="Play"><svg id=arrow-${id}><path d="M0 0h9"></path></svg></button><a id=name-${id} href="/${id}">Song ${id}</a></div>`
+    const page = placed(track("one", "a1.mp3") + track("two", "b2.mp3") + track("film", "c3.mp4"),
+        { one: [0, 0, 800, 64], "play-one": [10, 10, 32, 32], "arrow-one": [10, 10, 32, 32], two: [0, 70, 800, 64], "play-two": [10, 80, 32, 32], film: [0, 140, 800, 64], "name-film": [60, 150, 90, 20] })
+    for (const id of ["one", "play-one", "arrow-one", "name-one"]) assert.equal(page.at(id), "https://files.example.com/a1.mp3" + FROM + "&grabbit-name=Song%20one", id)
+    assert.equal(page.at("play-two"), "https://files.example.com/b2.mp3" + FROM + "&grabbit-name=Song%20two")
+    assert.equal(page.at("name-film"), "")
+})
+
 test("Any site: the page about one sound, pointed at in its player", () => {
     const html = `<div class=waveformBox><canvas id=wave></canvas></div><article><p id=text>About it</p></article>
         <script type="application/ld+json">{"@type": "AudioObject", "name": "Whoosh", "contentUrl": "https://cdn.example.net/a.mp3"}</script>`
