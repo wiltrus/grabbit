@@ -3122,6 +3122,25 @@ class ToolUpdate(unittest.TestCase):
         self.assertEqual(self.installed[1], ["yt-dlp-ejs==0.9.1"])
         self.assertFalse((self.support / "vendor/old").exists())
 
+    def test_what_the_app_has_as_new_takes_no_space(self):
+        app = self.support / "app"
+        app.mkdir()
+        shutil.copy(ROOT / "guard.py", app)
+        def pip(cmd, **kw):
+            done = self.pip(cmd, **kw)
+            if "pip" in cmd:
+                for package in ("yt_dlp", "gallery_dl"):
+                    (Path(cmd[cmd.index("--target") + 1]) / package / "version.py").write_text("__version__ = '2027.1.2'")
+            return done
+        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"gallery_dl"}),
+                               ({"yt_dlp": "2026.12.12", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"})):
+            for package, version in versions.items():
+                (app / "vendor" / package).mkdir(parents=True, exist_ok=True)
+                (app / "vendor" / package / "version.py").write_text(f"__version__ = '{version}'")
+            with self.subTest(versions), mock.patch.object(save, "HERE", app), mock.patch.object(subprocess, "run", pip):
+                self.assertTrue(save.update()["ok"])
+                self.assertEqual({x.name for x in (self.support / "vendor").iterdir()} & {"yt_dlp", "gallery_dl"}, left)
+
     def test_settings_of_ones_own_for_pip_do_not_stop_it(self):
         """require-virtualenv = true is common, and would stop every update without a word."""
         def pip(cmd, env=None, **kw):
