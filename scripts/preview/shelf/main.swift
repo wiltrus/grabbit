@@ -419,6 +419,7 @@ func checkAll() {
     check(window.title == "This page", "a page without a name or an address")
     open(many(4), nil)
     check(grid.tiles.values.allSatisfy(\.isGone) && shelf.lookButton.isHidden && shelf.saveButton.title == "Save All 4", "without a page to ask, they have their names")
+    check(shelf.told.stringValue == "Reload Grabbit’s extension to see them" && shelf.told.toolTip != nil, "and it says what to do about that")
     press(.back)
     check(answers.count == 1 && answers[0]?.count == 4, "and can be saved")
     open(many(1))

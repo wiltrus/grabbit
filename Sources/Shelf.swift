@@ -121,7 +121,10 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
         let title = page.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         window?.title = title.isEmpty ? host : title
         window?.subtitle = (title.isEmpty ? "" : host + "  ·  ") + (all.count == 1 ? "It goes" : "They go") + " in a new folder in \(folder)"
-        told.stringValue = source == nil ? "Only their names can be shown here" : ""
+        // An extension from before 1.0 doesn't say whether there is more. Aside always does.
+        let old = source == nil && page.more == nil
+        told.stringValue = source != nil ? "" : old ? "Reload Grabbit’s extension to see them" : "Only their names can be shown here"
+        told.toolTip = old ? "Click the round arrow on Grabbit on the browser’s extensions page." : nil
         smallButton.state = .off
         place()
         grid = ShelfGrid(copies: ShelfCopies(source))
