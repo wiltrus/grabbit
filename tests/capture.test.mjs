@@ -1027,6 +1027,27 @@ test("Any site: a picture in a drawing goes along, also one that only the browse
     for (const other of ["", "https://example.com/a.svg", "data:image/png;base64,QUJD"]) assert.equal(await grabbitWhole(other, read), other)
 })
 
+test("Any site: an icon that is cut out of a colour (mask)", () => {
+    const icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path fill="#000" d="M2 2h9"/><path fill="none" stroke="black" d="M3 3h9"/></svg>`, link = "https://example.com/i/house.svg"
+    const css = (url, more = "") => `mask-image:url("${url}");mask-repeat:no-repeat;mask-size:contain;background-color:rgb(192, 32, 128);background-image:none;${more}`.replaceAll('"', "&quot;")
+    const box = (style, more = "", tag = "div") => `<${tag} id=x data-box="0 0 48 32" data-css="${style}" ${more}></${tag}>`
+    for (const [html, files] of [[box(css(link)), { [link]: icon }], [box(css("data:image/svg+xml," + encodeURIComponent(icon))), {}], [box(css("data:image/svg+xml;base64," + btoa(icon))), {}],
+        [`<div id=x data-box="0 0 90 90" data-css-before="content:'';width:48px;height:32px;${css(link)}"></div>`, { [link]: icon }]]) {
+        const { svg } = styledIn(html, "#x", files)
+        assert.match(svg, /<path fill="rgb\(192, 32, 128\)"/, html)
+        assert.match(svg, /<path fill="none" stroke="rgb\(192, 32, 128\)"/)
+        assert.match(svg, /viewBox="0 0 24 24"/)
+        assert.match(svg, / width="48" height="32"/)
+    }
+    // The page may not read it. Then it's the file, in its own colour.
+    assert.equal(styledIn(box(css(link))).link.split("#")[0], link)
+    assert.equal(styledIn(box(css("https://cdn.example.net/a.png"))).link.split("#")[0], "https://cdn.example.net/a.png")
+    // A picture with a soft edge, one in a pattern, and one too small aren't icons.
+    for (const other of [css(link).replace("background-image:none", "background-image:url(/photo.jpg)"), css(link).replace("no-repeat", "repeat").replace("contain", "auto"), css(link).replace("rgb(192, 32, 128)", "rgba(0, 0, 0, 0)")]) {
+        assert.doesNotMatch(styledIn(box(other), "#x", { [link]: icon }).link, /^data:/)
+    }
+})
+
 test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
     const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
     for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)

@@ -722,6 +722,49 @@ const pick = asked => {
             return text.length < MOST_DRAWN ? "data:image/svg+xml;charset=utf-8," + text + from : ""
         }
 
+        // An icon that is only a hole in a shade (mask), with the element's own colour behind it. The shape is a file, or
+        // written into the style sheet. It can also be on the empty box before or after what is in the element.
+        function cutOut(element) {
+            const view = document.defaultView
+            if (!view?.getComputedStyle || !element.getBoundingClientRect || element.closest("svg")) return ""
+            for (const name of [null, "::before", "::after"]) {
+                const style = view.getComputedStyle(element, name), image = style.maskImage || style.webkitMaskImage || ""
+                const [, , url] = /^url\(\s*(['"]?)(.*)\1\s*\)$/.exec(image) || []
+                if (!url || (name && /^(?:none|normal)?$/.test(style.content)) || style.backgroundImage !== "none") continue
+                if (/^(?:transparent|rgba\(.*, 0\))$/.test(style.backgroundColor)) continue
+                if (!fills({ backgroundRepeat: style.maskRepeat || style.webkitMaskRepeat, backgroundSize: style.maskSize || style.webkitMaskSize })) continue
+                const r = element.getBoundingClientRect(), width = name ? parseFloat(style.width) : r.width, height = name ? parseFloat(style.height) : r.height
+                if (!(Math.max(width, height) >= DRAWING && width * height * 2 < view.innerWidth * view.innerHeight)) continue
+                const link = url.replace(/\\(["'\\])/g, "$1"), drawn = shaded(link, style.backgroundColor, width, height)
+                if (drawn || !/^data:/.test(link)) return drawn || asPicture(withPage(link))
+            }
+            return ""
+        }
+        function shaded(link, colour, width, height) {
+            let text = ""
+            if (/^data:image\/svg/i.test(link)) {
+                text = link.slice(link.indexOf(",") + 1)
+                try { text = /^[^,]*;base64,/i.test(link) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) { /* It is as it stands. */ }
+            } else if (/\.svg(?:$|[?#])/i.test(link)) {
+                if (task?.live) return "data:image/svg+xml," + from
+                text = fileText(new URL(link, address).href)
+            }
+            const svg = asSvg(text)
+            if (!svg) return ""
+            const paint = text => text.replace(/\b(fill|stroke)\s*:\s*(?!none|url|transparent)[^;}]+/gi, "$1:" + colour)
+            for (const e of [harmless(svg), ...svg.querySelectorAll("*")]) {
+                if (e.closest("mask, filter")) continue
+                for (const name of ["fill", "stroke"]) if (e.hasAttribute(name) && !/^\s*(?:none|url|transparent|inherit)/i.test(e.getAttribute(name))) e.setAttribute(name, colour)
+                if (e.hasAttribute("style")) e.setAttribute("style", paint(e.getAttribute("style")))
+                if (e.localName === "style") e.textContent = paint(e.textContent)
+            }
+            if (!svg.hasAttribute("fill")) svg.setAttribute("fill", colour)
+            svg.setAttribute("color", colour)
+            if (!svg.hasAttribute("viewBox") && parseFloat(svg.getAttribute("width"))) svg.setAttribute("viewBox", `0 0 ${parseFloat(svg.getAttribute("width"))} ${parseFloat(svg.getAttribute("height"))}`)
+            svg.setAttribute("width", +width.toFixed(2)); svg.setAttribute("height", +height.toFixed(2))
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new document.defaultView.XMLSerializer().serializeToString(svg)) + from
+        }
+
         // A srcset is "a.jpg 640w, b.jpg 2x". A link may hold commas itself, so it runs to a space.
         function candidates(srcset) {
             const found = []
@@ -1504,7 +1547,8 @@ const pick = asked => {
 
         // The drawing under the pointer, or the only one in the link or button that is.
         function drawingAt(element) {
-            if (element.closest("svg")) return drawing(element)
+            const own = element.closest("svg") ? drawing(element) : cutOut(element)
+            if (own || element.closest("svg")) return own
             const inside = element.querySelectorAll("svg")
             return inside.length === 1 && !element.querySelector("img, video, iframe") && around(element, 1).length
                 && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
@@ -1622,6 +1666,8 @@ const pick = asked => {
                 const own = soundAt(element) || drawing(element)
                 if (own) return own
             }
+            const cut = pageAllowed && !element.closest("button, [role=button]") && cutOut(element)
+            if (cut && !isSign(element, element, pageAllowed)) return take(element, cut)
             const open = pageAllowed && inGallery(element), large = open && fromMedia(open, pageAllowed)
             if (large) return take(open, large)
             // 4. A background picture on the element or a parent.
