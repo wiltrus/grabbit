@@ -344,6 +344,7 @@ SHOWN_PICTURE = "&grabbit-image="
 IN_FRAME = "&grabbit-frame"  # What the pointer was on is in a frame, and this is that one's page.
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
+AS_SHOWN = "&grabbit-shown"  # Not a file from the site: what the screen showed.
 # Save Video Frame: how far into the video it is. For a broadcast, the time of the day.
 MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked|auto|late=\d+\.\d))*)")
 # Some servers refuse downloads that don't look like they come from a browser.
@@ -6054,7 +6055,11 @@ def save_handed(link):
         if mime_type(file) not in EXTENSIONS:
             reason, message = explain(["Found another kind of file" if data else "Unsupported URL"], [])
             return result(False, message, reason=reason)
-        return download_alone({**post, "methods": ["handed"], "handed": str(file)})
+        out = download_alone({**post, "methods": ["handed"], "handed": str(file)})
+    # A map, a 3D view or a canvas that nobody can read: cut out of a picture of the page. See asShown() in capture.js.
+    if AS_SHOWN in after and out["ok"] and not out["message"].startswith("Already in"):
+        out["message"] = out["message"].rstrip(".") + ". It's the picture as the page shows it."
+    return out
 
 
 def clock(seconds, units=False):

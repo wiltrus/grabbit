@@ -2965,6 +2965,16 @@ for player in eval(sys.argv[1]):
             if save.picture_sizes([picture]):  # From macOS 14.
                 self.assertIn(save.everyday_pictures([picture])[picture].suffix, (".jpg", ".png"))
 
+    def test_what_is_taken_as_it_shows_says_so(self):
+        """A map, a 3D view or a canvas that nobody can read is a picture of the screen, and not a file from the site."""
+        link = "data:image/png;base64," + base64.b64encode(drawing(64, 64)).decode() + "#grabbit-from=https%3A%2F%2Fexample.com%2Fmap"
+        for more, says in (("&grabbit-shown", True), ("", False)):
+            with self.subTest(more), tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", AS_IT_CAME):
+                answer = save.save_handed(link + more)
+                self.assertTrue(answer["ok"], answer["message"])
+                self.assertEqual(answer["message"].endswith(". It's the picture as the page shows it."), says, answer["message"])
+                self.assertNotIn("It's the picture", save.save_handed(link + more)["message"])  # Already there.
+
     @unittest.skipUnless(Path("/usr/bin/xattr").exists(), "needs macOS")
     def test_what_is_written_about_a_file_can_be_read_again(self):
         with tempfile.TemporaryDirectory() as folder:
