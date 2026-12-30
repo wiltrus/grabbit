@@ -2133,6 +2133,15 @@ test("what is taken as it shows: what lies on it, and all from other pages, is o
     assert.deepEqual([sight(), by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), scope.grabbitBack], [["", "", "", "", "0.8", "", "", ""], "opacity: 0.8;", null, undefined])
 })
 
+test("what is taken as it shows: one inside a web component doesn't take the page out of sight", async () => {
+    const { window } = new JSDOM("<div id=host></div><div id=cookies>OK</div>"), { document } = window, by = id => document.getElementById(id)
+    by("host").attachShadow({ mode: "open" }).innerHTML = "<canvas></canvas>"
+    document.elementsFromPoint = () => [by("cookies"), by("host"), document.body, document.documentElement]
+    const { grabbitReady } = readyIn({ grabbitShot: { element: by("host").shadowRoot.firstChild, box: () => boxed(0, 0, 400, 300) } }, window)
+    await grabbitReady()
+    assert.deepEqual([by("cookies"), by("host"), document.body].map(e => e.style.opacity), ["0", "", ""])
+})
+
 test("what is taken as it shows: which frame it is in, when several have the same size", async () => {
     const { window } = new JSDOM(`<iframe id=a></iframe><div id=cut style="overflow-x: hidden"><iframe id=b></iframe></div>`), { document } = window, by = id => document.getElementById(id)
     by("a").getBoundingClientRect = () => boxed(0, 0, 300, 200); by("b").getBoundingClientRect = () => boxed(0, 300, 300, 200); by("cut").getBoundingClientRect = () => boxed(0, 300, 300, 120)

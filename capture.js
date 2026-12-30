@@ -3189,7 +3189,7 @@ async function grabbitFonts(link, get) {
 // sight first, and so do the buttons on it, and all that comes from another page: nobody asked for that. Gives where it is in
 // the window. Runs in the page or frame it is on, and then in those around it, where it is the frame.
 async function grabbitReady(around) {
-    const { element, box } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
+    const { element, box } = globalThis.grabbitShot || {}, hidden = new Map()
     if (!element?.isConnected || (around && globalThis.grabbitBack)) return null
     globalThis.grabbitBack?.()  // What is out of sight for another one would stay there.
     for (const e of document.querySelectorAll("div[data-grabbit-flash]")) e.remove()
@@ -3203,7 +3203,8 @@ async function grabbitReady(around) {
     const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
     let home = element
     while (element.localName === "canvas" && outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
-    const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
+    const part = e => home.contains(e) || home.getRootNode().host?.contains(e), own = new Set()
+    for (let e = element; e; e = outOf(e)) own.add(e)  // All that it is in, also out of web components.
     const hide = e => { if (!hidden.has(e) && hidden.size < 200) hidden.set(e, ["opacity", "transition"].map(name => [name, e.style.getPropertyValue(name), e.style.getPropertyPriority(name)])) }
     for (const e of new Set([document, home.getRootNode()].flatMap(all => [...all.querySelectorAll("iframe, object, embed")]))) {
         const r = e.getBoundingClientRect()
@@ -3214,9 +3215,9 @@ async function grabbitReady(around) {
     for (const e of home.querySelectorAll("button, [role=button], input, select, .leaflet-control, .ol-control, .maplibregl-ctrl, .mapboxgl-ctrl, .gm-svpc")) if (!e.matches(stays) && !e.querySelector("canvas")) hide(e)
     for (let n = 0; n < 280; n++) {
         for (let on of document.elementsFromPoint(left + width * (n % 20 + 0.5) / 20, top + height * (Math.floor(n / 20) + 0.5) / 14)) {
-            if (on === element || on.contains(element)) break
+            if (own.has(on)) break
             if (part(on)) continue
-            while (outOf(on) && !outOf(on).contains(element) && outOf(on) !== root) on = outOf(on)
+            while (outOf(on) && !own.has(outOf(on))) on = outOf(on)
             hide(on)
         }
     }
