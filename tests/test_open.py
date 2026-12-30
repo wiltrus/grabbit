@@ -80,5 +80,57 @@ class LinkedIn(unittest.TestCase):
             self.assertEqual(save.known_about(post, "/nowhere", "p", [Path("a.jpg")], "NASA")[Path("a.jpg")]["credit"], credit)
 
 
+class Podcasts(unittest.TestCase):
+    PAGE = '<link rel="alternate" type="application/rss+xml" href="https://feeds.example.com/a.xml">'
+    ITEM = "<item><title><![CDATA[{0} & more]]></title><link>https://www.example.com/{0}</link><pubDate>{1}</pubDate><enclosure url=\"{2}\" type=\"audio/mpeg\"/></item>"
+
+    def feed(self, *items, about="https://example.com/show/"):
+        return f'<rss xmlns:itunes="x"><channel><title>A</title><link>{about}</link>' + "".join(self.ITEM.format(*x) for x in items) + "</channel></rss>"
+
+    def named(self, url, feed, page=PAGE):
+        with mock.patch.object(save, "read_page", return_value=feed), mock.patch.object(save, "is_local", lambda host: host.startswith("192.")):
+            return save.episode_named_by(page, url)
+
+    TWO = (("old", "Mon, 01 Dec 2025 10:00:00 GMT", "https://cdn.example.com/old.mp3?a=1&amp;b=2"),
+           ("new", "Wed, 30 Dec 2026 10:00:00 +0100", "http://cdn.example.com/new.mp3"))
+
+    def test_the_newest_for_the_show_and_the_right_one_for_an_episode(self):
+        show = "https://www.example.com/show"
+        self.assertEqual(self.named(show, self.feed(*self.TWO)), "https://cdn.example.com/new.mp3#grabbit-from=" + quote(show, safe="")
+                         + "&grabbit-name=new%20%26%20more&grabbit-latest")
+        self.assertEqual(self.named("https://example.com/old/?x=1", self.feed(*self.TWO)), "https://cdn.example.com/old.mp3?a=1&b=2#grabbit-from="
+                         + quote("https://example.com/old/?x=1", safe="") + "&grabbit-name=old%20%26%20more")
+        self.assertIn("new.mp3", self.named("https://example.com/", self.feed(*self.TWO, about="x")))
+
+    def test_never_the_sound_of_another_page(self):
+        self.assertEqual(self.named("https://example.com/about", self.feed(*self.TWO)), "")
+        self.assertEqual(self.named("https://example.com/show", self.feed(*self.TWO).replace("itunes", "x")), "")  # The news of a site.
+        self.assertEqual(self.named("https://example.com/show", self.feed(("a", "", "https://192.168.1.1/a.mp3"))), "")
+        self.assertEqual(self.named("https://example.com/show", self.feed()), "")
+        self.assertEqual(self.named("https://example.com/show", self.feed(*self.TWO), self.PAGE.replace("https://feeds.example.com", "https://192.168.1.1")), "")
+
+    def test_apple_podcasts(self):
+        show, link = "https://podcasts.apple.com/no/podcast/the-daily/id1200361736", "https://podcasts.apple.com/no/podcast/x/id1200361736?i={}&uo=4"
+        found = json.dumps({"results": [{"kind": "podcast", "releaseDate": "2027"}, *(
+            {"kind": "podcast-episode", "releaseDate": f"2026-12-{n}T11:00:00Z", "trackViewUrl": link.format(n)} for n in (28, 30, 29))]})
+        with mock.patch.object(save, "read_page", return_value=found) as read:
+            self.assertEqual(save.newest_episode(show), link.format(30))
+            self.assertIn("id=1200361736&country=no&", read.call_args[0][0])
+        with mock.patch.object(save, "read_page", side_effect=AssertionError("must not ask")):
+            for other in (show + "?i=1", "https://podcasts.apple.com/no/charts", "https://example.com/podcast/id1"):
+                self.assertEqual(save.newest_episode(other), "")
+        for nothing in ("", "[]", '{"results": []}'):
+            with mock.patch.object(save, "read_page", return_value=nothing):
+                self.assertEqual(save.newest_episode(show), "")
+
+    def test_it_says_that_it_is_the_newest(self):
+        with mock.patch.object(save, "newest_episode", return_value="https://podcasts.apple.com/us/podcast/id12?i=345"), \
+                mock.patch.object(save, "download", side_effect=lambda post: save.result(True, "Saved 1 from Apple Podcasts to Sounds")) as got:
+            out = save.save_post("https://podcasts.apple.com/us/podcast/a-show/id12")
+            self.assertEqual((out["message"], out["reason"]), ("Saved 1 from Apple Podcasts to Sounds. This is the newest episode.", "first"))
+            self.assertEqual(got.call_args[0][0]["key"], "ApplePodcasts_345")
+            self.assertNotIn("newest", save.save_post("https://podcasts.apple.com/us/podcast/a-show/id12?i=345")["message"])
+
+
 if __name__ == "__main__":
     unittest.main()
