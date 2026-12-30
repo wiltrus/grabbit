@@ -33,7 +33,8 @@ enum Fake {
     }
     static func app(_ pid: pid_t) -> String? { windows[Int(pid) - 90000].app }
     @discardableResult static func monitor(matching: NSEvent.EventTypeMask, handler: (NSEvent) -> Void) -> Any? { nil }
-    static func nothing() {}
+    static var draws = 0
+    static func nothing() { draws += 1 }
 }
 
 guard SignedCenter.keyFile.path.contains("signed-home") else { print("FAIL needs a home folder of its own"); exit(1) }
@@ -93,6 +94,18 @@ func letGo(taken: Bool) {
     Fake.drag?.draggingSession(nil, endedAt: Fake.mouse, operation: taken ? .move : [])
     Fake.drag = nil
 }
+
+// The first thing someone new sees. The pointer can stay on the rabbit for as long as they like.
+let grip = item.button!.subviews.first { "\(type(of: $0))".contains("Grip") }!
+let moved = NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+grip.mouseEntered(with: moved)
+wait(0.3)
+Fake.draws = 0
+wait(0.5)
+check(pull.clock != nil && Fake.draws < 6, "«Pull me down» isn't drawn again and again while it stands still: \(Fake.draws)")
+grip.mouseExited(with: moved)
+wait(0.4) { pull.clock == nil }
+check(pull.clock == nil, "and goes as soon as the pointer leaves")
 
 // The link comes at once, and the picture of it a little later: the browser has to make one first.
 Fake.windows = [(0, chrome, CGRect(x: 100, y: 100, width: 600, height: 600))]

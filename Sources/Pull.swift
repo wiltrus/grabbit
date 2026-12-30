@@ -180,7 +180,7 @@ final class Pull: NSObject, NSDraggingSource {
         guard let screen = screen(at: NSPoint(x: frame.midX, y: frame.midY)) else { return }
         heist.tip(text, icon: middle(near: nil), bar: screen.bar)
         hintUntil = text == nil ? 0 : CACurrentMediaTime() + seconds
-        if text != nil { run() }
+        if text != nil || clock != nil { run() }
     }
     private var hintUntil = 0.0
 
@@ -188,7 +188,7 @@ final class Pull: NSObject, NSDraggingSource {
 
     /// Runs from the icon is pressed until there is nothing left to see.
     private func run() {
-        guard clock == nil else { return }
+        guard clock == nil else { clock?.fireDate = Date(); return }
         if heist.stages.isEmpty {
             let picture = Bundle.main.image(forResource: "Rabbit")?.representations.first?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             heist.stages = NSScreen.screens.map { Stage(screen: $0, rabbit: picture) }
@@ -252,7 +252,11 @@ final class Pull: NSObject, NSDraggingSource {
         }
         if hintUntil > 0, now > hintUntil { hint(nil) }
         if now - drawn > 0.025 { draw() }
-        if phase == .idle, heist.done { rest() }
+        if phase == .idle, heist.done { return rest() }
+        // Words can stay for as long as the pointer does. A look now and then is enough for them.
+        let still = phase == .idle && heist.still
+        if still { clock?.fireDate = Date().addingTimeInterval(0.25) }
+        if #available(macOS 14, *) { (screenClock as? CADisplayLink)?.isPaused = still }
     }
 
     // MARK: Out of the menu bar

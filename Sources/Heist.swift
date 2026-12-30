@@ -29,6 +29,8 @@ final class Heist {
     var landed: (Bool) -> Void = { _ in }
     /// Nothing is left to draw.
     private(set) var done = true
+    /// Only words that stand still.
+    private(set) var still = false
     /// One for each screen.
     var stages: [Stage] = []
 
@@ -155,7 +157,9 @@ final class Heist {
             now.fading = now.fading.map { $0 + seconds }
             hole = now.fading ?? 0 > 0.35 ? nil : now
         }
-        done = act == .home && night == 0 && lights.isEmpty && hole == nil && hint.amount == 0 && !hint.on
+        let empty = act == .home && night == 0 && lights.isEmpty && hole == nil
+        done = empty && hint.amount == 0 && !hint.on
+        still = empty && hint.amount == 1 && hint.on
     }
 
     private func play(_ seconds: Double) {
