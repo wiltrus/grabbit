@@ -3598,6 +3598,23 @@ class SaidAboutFiles(unittest.TestCase):
             known = save.known_about(post, tmp, "g", [path], "NASA")[path]
         self.assertEqual(known, {"caption": "Earth", "credit": "@NASA / X", "page": "https://x.com/NASA/status/1"})
 
+    def test_the_song_of_a_pin_is_no_video_and_gives_no_name(self):
+        """gallery-dl calls everything after the song by the name of the song."""
+        post = save.parse("https://www.pinterest.com/pin/5/")
+        song = {"title": "Summer nights", "audio_url": "https://a.example/a.mp3"}
+        for first, given, expected in (({"title": "Nine cakes"}, {}, "Nine cakes"), (None, {"grid_title": "Cakes"}, "Cakes"), (None, {}, None)):
+            with self.subTest(expected), tempfile.TemporaryDirectory() as tmp:
+                told = ([("1.mp4", first)] if first else []) + [("2.mp3", song), ("3.mp4", {**song, **given}), ("4.mp4", {**song, **given})]
+                for name, meta in told:
+                    Path(tmp, name + ".json").write_text(json.dumps(meta))
+                known = save.known_about(post, tmp, "g", [Path(tmp, name) for name, _ in told], None)
+                self.assertEqual([known[Path(tmp, name)].get("title") for name, _ in told], ([expected] if first else []) + ["Summer nights"] + [expected] * 2)
+
+    def test_how_many_sounds(self):
+        for total, songs, said in ((8, 0, "the sound of 8 videos"), (9, 1, "the sound of 8 videos and the song"), (2, 1, "the sound of the video and the song"),
+                                   (5, 2, "the sound of 3 videos and 2 songs"), (3, 3, "3 sounds")):
+            self.assertEqual(save.sounds_of(total, songs), said)
+
     def test_a_video_from_another_site_is_credited_there(self):
         for link, credit, told in (("https://www.youtube.com/watch?v=jNQXAC9IVRw", "@jawed / YouTube", "@jawed / YouTube"),
                                    ("https://bsky.app/profile/a.com/post/3n5e5ipzppv2v", "@jawed / Bluesky", None)):

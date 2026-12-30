@@ -2418,6 +2418,15 @@ def sound_in(path):
     return m and (m[1], 1 if re.search(r"\bmono\b", m[2]) else 2 if re.search(r"\bstereo\b|\b2 channels", m[2]) else 6)
 
 
+def sounds_of(total, songs):
+    """What to say was saved of a post with several sounds. songs: how many weren't in a video, but came by themselves."""
+    films = total - songs
+    if not films:
+        return f"{songs} sounds"
+    return ("the sound of " + ("the video" if films == 1 else f"{films} videos")
+            + (" and " + ("the song" if songs == 1 else f"{songs} songs") if songs else ""))
+
+
 def just_sound(path, folder, number):
     """The sound of a video, in a file of its own. As it came when QuickTime and Premiere can open that, and in stereo."""
     codec, channels = sound_in(path)
@@ -3088,11 +3097,18 @@ def known_about(post, tmp, sub, files, account):
     elif sub == "p":
         with contextlib.suppress(OSError):
             lines = [(Path(tmp) / WORDS_FILE).read_text()]
+    own = None
     for i, path in enumerate(files):
         meta = {}
         with contextlib.suppress(OSError, ValueError, IndexError):
             meta = json.loads(path.with_name(path.name + ".json").read_text(errors="replace") if sub == "g"
                               else lines[i if len(lines) == len(files) else -1])
+        if sub == "g" and isinstance(meta, dict):
+            # After the song in a pin, gallery-dl calls all the rest by the name of the song.
+            if "audio_url" not in meta:
+                own = meta.get("title") if own is None else own
+            elif path.suffix.lower() not in SOUND:
+                meta["title"] = own if own is not None else meta.get("grid_title")
         meta = from_downloader(meta) if isinstance(meta, dict) else {}
         known[path] = {**meta, **said, "page": page_to_name(post["source"])}
     return known
@@ -5175,7 +5191,7 @@ def download(post):
                 first = place_on_page(tmp, "" if only_sound else "sound" if kind_of(saved[0]) == "sounds" else "video") if sub == "v" else ""
                 if sub == "v" and facebook and links["v"].endswith(MORE_FILMS):
                     first = " This is the first of several videos in the post."
-                count = total if not only_sound else "the sound" if total == 1 else f"the sound of {total} videos"
+                count = total if not only_sound else "the sound" if total == 1 else sounds_of(total, sum(p.suffix.lower() in SOUND for p in files) if sub == "g" else 0)
                 return result(True, f"Saved {count} from {name} to {folder_name(existing + saved)}{kept or first and '.'}{first}",
                               existing + saved, reason="first" if first else "original" if left else None,
                               account=account, credit=credit, **about)
