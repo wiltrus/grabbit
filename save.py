@@ -518,10 +518,10 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
                   "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
-                  "dynamic-media-cdn.tripadvisor.com", "m.itsnicethat.com"}
+                  "dynamic-media-cdn.tripadvisor.com"}
 # … and those that send a small one then.
 LARGEST_BY_QUERY = {"images.squarespace-cdn.com": "format=original", "ems.dimu.org": "dimension=1200x1200",  # DigitaltMuseum.
-                    "next-media.elkjop.com": "w=3840&q=75"}
+                    "next-media.elkjop.com": "w=3840&q=75", "m.itsnicethat.com": "class=w1920"}
 # Hosts that write the size into the path instead: host, what to look for, and what gives the original
 # or the largest size, best first. One that starts with "//" is on another host, and one that ends with "?" keeps the query.
 SIZED_BY_PATH = [

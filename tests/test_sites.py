@@ -1013,7 +1013,9 @@ class MoreSites(unittest.TestCase):
         figure = "springer-static/image/art%3A10.1038%2Fs41586-021-03819-2/MediaObjects/41586_2021_3819_Fig1_HTML.png"
         self.assertEqual(save.larger("https://media.springernature.com/lw685/" + figure + "?as=webp"), ["https://media.springernature.com/full/" + figure])
         self.assertEqual(save.larger("https://media.springernature.com/full/" + figure), [])
-        self.assertEqual(save.larger("https://m.itsnicethat.com/original_images/a.jpg?class=w828"), ["https://m.itsnicethat.com/original_images/a.jpg"])
+        # It's Nice That stops at 1600 when it isn't asked for a size, and at 1920 when it is.
+        for asked in ("?class=w828", "?class=w1920", ""):
+            self.assertEqual(save.larger("https://m.itsnicethat.com/original_images/a.jpg" + asked), ["https://m.itsnicethat.com/original_images/a.jpg?class=w1920"])
 
     def test_larger_older_uses_of_type(self):
         for size in ("thumb/69b56dd3/1", "thumb/69b56dd3/@2x", "upto-700xauto/69b56dd3/1"):
