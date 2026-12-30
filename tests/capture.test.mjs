@@ -1411,8 +1411,9 @@ test("The whole page: a picture that waits for the pointer over another one isn'
 })
 
 // A page with videos. Each says in data-* what the browser would know about it.
-function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
+function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/", look } = {}) {
     const { window } = new JSDOM(html, { url }), painted = []
+    if (look) window.Element.prototype.checkVisibility = function () { return look(this) }
     for (const e of window.document.querySelectorAll("[data-box]")) {
         const [left, top, width, height] = e.dataset.box.split(" ").map(Number)
         e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })
@@ -1478,6 +1479,15 @@ test("Save Video Frame: what the video under the pointer shows, at the size it p
     // Off unless the app asks for it, and then only once in the file.
     assert.equal(script.split("/*MOMENT*/false").length, 2)
     assert.equal(videoFrame(url, film, "#film")[0].includes("&grabbit-at="), false)
+})
+
+test("Save Video Frame: a player that paints its video on a canvas, and keeps the video itself out of sight", () => {
+    const url = "https://example.com/films", take = { moment: "take" }
+    const player = canvas => `<div><video id=film src='blob:https://example.com/1' data-box='0 0 400 700'></video><span>${canvas}</span></div>`
+    const shows = canvas => videoFrame(url, player(canvas).replace("<video", "<video data-hidden"), "#film", take, { look: e => e.dataset.hidden === undefined })[1][0]
+    assert.equal(shows("<canvas data-box='0 0 400 700'></canvas>"), "film")
+    // Nothing painted there, or something else.
+    for (const canvas of ["", "<canvas data-box='0 0 90 90'></canvas>", "<canvas data-hidden data-box='0 0 400 700'></canvas>"]) assert.equal(shows(canvas), undefined, canvas)
 })
 
 test("Save Video Frame: the post it is from, a broadcast, a locked video and a video from another site", () => {

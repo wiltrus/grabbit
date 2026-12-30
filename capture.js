@@ -477,10 +477,18 @@ const pick = asked => {
         }
 
         function isShowing(e) {
-            if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+            if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return isPainted(e)
             // Some leave a thousandth of it, so that the browser gets it ready.
-            for (let a = e; a && e.checkVisibility; a = parentOf(a)) if (+a.ownerDocument.defaultView.getComputedStyle(a).opacity < 0.05) return false
+            for (let a = e; a && e.checkVisibility; a = parentOf(a)) if (+a.ownerDocument.defaultView.getComputedStyle(a).opacity < 0.05) return isPainted(e)
             return true
+        }
+
+        // A player can paint its video on a <canvas> in the same place, sharper, and keep the video itself out of sight, like TikTok.
+        function isPainted(video) {
+            if (video.tagName !== "VIDEO" || !video.videoWidth) return false
+            const box = video.getBoundingClientRect(), near = (a, b) => Math.abs(a - b) < 9
+            const same = r => near(r.left, box.left) && near(r.top, box.top) && near(r.right, box.right) && near(r.bottom, box.bottom)
+            return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
         }
 
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
