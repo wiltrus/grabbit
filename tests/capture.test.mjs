@@ -2094,30 +2094,57 @@ test("Any site: a map is all of it that shows, and a photo on it is a photo", ()
     }
 })
 
-test("what is taken as it shows: where in the window it is, and what lies on it is back afterwards", async () => {
-    const say = "; return { grabbitPlaced, grabbitReady, grabbitDone }", code = script.split("// <inside>")[1].split("// </inside>")[0]
-    const { grabbitPlaced } = new Function(code + say)()
-    const top = { depth: 0, inner: [1000, 800], view: [1000, 0, 0, 1], frame: [200, 100, 1, 400, 300] }
-    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0, inner: [1000, 800] }, [top]), [0.1, 0.05, 0.5, 0.4])
-    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, [top, null]), [0.2, 0.1, 0.4, 0.3])
-    // Pinched to twice the size, and moved.
-    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0, inner: [1000, 800] }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
-    // The frame the pointer is in is another one than the one that answered, or it doesn't answer.
-    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1, inner: [300, 200] }, [top]), null)
-    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1, inner: [400, 300] }, []), null)
+const shotCode = script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitPlaced, grabbitReady, grabbitWhere, grabbitDone }"
+const boxed = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
+const readyIn = (scope, window, size = [500, 900]) => new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", "getComputedStyle", "addEventListener", "removeEventListener", "parent", shotCode)(
+    scope, { get parent() { return this } }, window.document, ...size, done => setTimeout(done, 1), window.getComputedStyle, (...a) => window.addEventListener(...a), (...a) => window.removeEventListener(...a), null)
 
-    const dom = new JSDOM(`<div id=map><img id=tile><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div>`), { window } = dom, { document } = window, by = id => document.getElementById(id)
-    const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height })
-    by("map").getBoundingClientRect = () => box(0, 0, 600, 400)
+test("what is taken as it shows: where in the window it is", () => {
+    const { grabbitPlaced } = new Function(shotCode)()
+    const top = { depth: 0, view: [1000, 0, 0, 1], frame: [200, 100, 1] }, whole = { depth: 0, box: [200, 100, 400, 300] }
+    assert.deepEqual(grabbitPlaced({ box: [100, 50, 500, 400], depth: 0 }, [{ ...top, frame: null }]), [0.1, 0.05, 0.5, 0.4])
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, [top, null], [whole, null]), [0.2, 0.1, 0.4, 0.3])
+    // The page cuts the frame off, and shows something else below.
+    assert.deepEqual(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, [top], [{ depth: 0, box: [200, 100, 400, 150] }]), [0.2, 0.1, 0.4, 0.15])
+    // Pinched to twice the size, and moved.
+    assert.deepEqual(grabbitPlaced({ box: [300, 200, 100, 100], depth: 0 }, [{ ...top, view: [1000, 250, 150, 2] }]), [0.1, 0.1, 0.2, 0.2])
+    // The page around it doesn't know the frame, doesn't show it, or doesn't answer.
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1 }, [{ ...top, frame: undefined }], [whole]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 300, 200], depth: 1 }, [top], [null]), null)
+    assert.equal(grabbitPlaced({ box: [0, 0, 400, 300], depth: 1 }, []), null)
+})
+
+test("what is taken as it shows: what lies on it, and all from other pages, is out of sight and then back", async () => {
+    const { window } = new JSDOM(`<div id=map><img id=tile><iframe id=pop></iframe><button id=zoom style="opacity: 0.8">+</button><i id=pin role=button class=leaflet-marker-icon></i></div><div id=cookies>OK</div><iframe id=clear></iframe><iframe id=far></iframe>`), { document } = window, by = id => document.getElementById(id)
+    by("map").getBoundingClientRect = () => boxed(0, 0, 600, 400)
+    for (const [id, box] of [["pop", [10, 10, 100, 100]], ["clear", [200, 10, 100, 100]], ["far", [0, 600, 100, 100]]]) by(id).getBoundingClientRect = () => boxed(...box)
     document.elementsFromPoint = () => [by("cookies"), by("zoom"), by("tile"), by("map"), document.body]
-    let rung = 0
-    const scope = { grabbitShot: { element: by("map"), box: () => box(-50, 0, 600, 400), flash: () => rung++ } }
-    const { grabbitReady, grabbitDone } = new Function("globalThis", "window", "document", "innerWidth", "innerHeight", "requestAnimationFrame", code + say)(scope, { get parent() { return this } }, document, 500, 900, done => setTimeout(done, 1))
+    let left = -50
+    const shot = { element: by("map"), box: () => boxed(left, 0, 600, 400) }, scope = { grabbitShot: shot }, { grabbitReady, grabbitDone } = readyIn(scope, window)
+    const all = ["map", "tile", "pin", "far", "zoom", "cookies", "pop", "clear"], sight = () => all.map(id => by(id).style.opacity)
     const { box: at, depth } = await grabbitReady()
-    assert.deepEqual([at, depth, rung], [[0, 0, 500, 400], 0, 0])
-    assert.deepEqual(["map", "tile", "pin", "zoom", "cookies"].map(id => by(id).style.opacity), ["", "", "", "0", "0"])
-    grabbitDone(); grabbitDone()
-    assert.deepEqual([by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), rung, scope.grabbitShot], ["opacity: 0.8;", null, 1, undefined])
+    assert.deepEqual([at, depth], [[0, 0, 500, 400], 0])
+    assert.deepEqual(sight(), ["", "", "", "", "0", "0", "0", "0"])
+    // Asked for once more before the first one was done, and by someone who never came back.
+    await grabbitReady()
+    assert.equal(await grabbitReady(true), null)
+    left = 20
+    assert.deepEqual([grabbitDone(), grabbitDone()], [[20, 0, 480, 400], null])  // It has moved, and that is told.
+    assert.deepEqual([sight(), by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), scope.grabbitBack], [["", "", "", "", "0.8", "", "", ""], "opacity: 0.8;", null, undefined])
+})
+
+test("what is taken as it shows: which frame it is in, when several have the same size", async () => {
+    const { window } = new JSDOM(`<iframe id=a></iframe><div id=cut style="overflow-x: hidden"><iframe id=b></iframe></div>`), { document } = window, by = id => document.getElementById(id)
+    by("a").getBoundingClientRect = () => boxed(0, 0, 300, 200); by("b").getBoundingClientRect = () => boxed(0, 300, 300, 200); by("cut").getBoundingClientRect = () => boxed(0, 300, 300, 120)
+    const scope = {}, { grabbitWhere } = readyIn(scope, window), heard = []
+    window.addEventListener("message", e => heard.push(e.data))
+    const asked = grabbitWhere("0.5"), call = data => window.dispatchEvent(new window.MessageEvent("message", { data, source: by("b").contentWindow }))
+    call("0.4"); call("0.5")
+    assert.deepEqual((await asked).frame, [0, 300, 1])
+    assert.deepEqual([scope.grabbitShot.element, scope.grabbitShot.box()], [by("b"), { left: 0, top: 300, right: 300, bottom: 420 }])
+    assert.deepEqual(heard, ["0.4"])  // The page doesn't get to hear it.
+    assert.equal((await grabbitWhere("0.6")).frame, undefined)
+    assert.equal(scope.grabbitShot, undefined)
 })
 
 test("Any site: words, a chart or an empty place far from the only video there don't take it", () => {

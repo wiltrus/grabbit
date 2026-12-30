@@ -3186,11 +3186,18 @@ async function grabbitFonts(link, get) {
     return all.join("")
 }
 // What is taken as it shows, because nobody can read it: see asShown(). What lies over it and isn't a part of it goes out of
-// sight first, and so do the buttons on it. Gives where it is in the window. Runs in the page or frame it is on.
-async function grabbitReady() {
-    const { element, box, flash } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
-    if (!element?.isConnected) return null
-    const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0), width = Math.min(r.right, innerWidth) - left, height = Math.min(r.bottom, innerHeight) - top
+// sight first, and so do the buttons on it, and all that comes from another page: nobody asked for that. Gives where it is in
+// the window. Runs in the page or frame it is on, and then in those around it, where it is the frame.
+async function grabbitReady(around) {
+    const { element, box } = globalThis.grabbitShot || {}, hidden = new Map(), root = document.documentElement
+    if (!element?.isConnected || (around && globalThis.grabbitBack)) return null
+    globalThis.grabbitBack?.()  // What is out of sight for another one would stay there.
+    for (const e of document.querySelectorAll("div[data-grabbit-flash]")) e.remove()
+    const place = () => {
+        const r = box(), left = Math.max(r.left, 0), top = Math.max(r.top, 0)
+        return [left, top, Math.min(r.right, innerWidth) - left, Math.min(r.bottom, innerHeight) - top]
+    }
+    const at = place(), [left, top, width, height] = at
     if (width < 24 || height < 24) return null
     // Names and pins on a canvas can be beside it in the page, in a box of the same size. A map has its own inside.
     const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height }, outOf = e => e.parentElement || e.getRootNode().host
@@ -3198,6 +3205,10 @@ async function grabbitReady() {
     while (element.localName === "canvas" && outOf(home) && outOf(home) !== document.body && area(outOf(home)) < area(element) * 1.3) home = outOf(home)
     const part = e => home.contains(e) || home.getRootNode().host?.contains(e)
     const hide = e => { if (!hidden.has(e) && hidden.size < 200) hidden.set(e, ["opacity", "transition"].map(name => [name, e.style.getPropertyValue(name), e.style.getPropertyPriority(name)])) }
+    for (const e of new Set([document, home.getRootNode()].flatMap(all => [...all.querySelectorAll("iframe, object, embed")]))) {
+        const r = e.getBoundingClientRect()
+        if (e !== element && r.right > left && r.bottom > top && r.left < left + width && r.top < top + height) hide(e)
+    }
     // The buttons on it, but not who made the map, how far a kilometre is, or a pin that can be pressed.
     const stays = "[class*=attribution], [class*=attrib], [class*=scale], [class*=marker i], .gm-style [role=button]"
     for (const e of home.querySelectorAll("button, [role=button], input, select, .leaflet-control, .ol-control, .maplibregl-ctrl, .mapboxgl-ctrl, .gm-svpc")) if (!e.matches(stays) && !e.querySelector("canvas")) hide(e)
@@ -3210,40 +3221,67 @@ async function grabbitReady() {
         }
     }
     for (const e of hidden.keys()) { e.style.setProperty("transition", "none", "important"); e.style.setProperty("opacity", "0", "important") }
-    const back = globalThis.grabbitShot = () => {
+    const back = globalThis.grabbitBack = () => {
         clearTimeout(late)
         for (const [e, all] of hidden) { for (const one of all) e.style.setProperty(...one); if (!e.getAttribute("style")) e.removeAttribute("style") }
-        delete globalThis.grabbitShot
-        flash()
+        delete globalThis.grabbitBack
+        return element.isConnected ? place() : null
     }
     const late = setTimeout(back, 3000)  // Whatever happens to the one who asked.
     if (hidden.size) await new Promise(done => { setTimeout(done, 200); requestAnimationFrame(() => requestAnimationFrame(done)) })
     let depth = 0
     for (let w = window; w !== w.parent; w = w.parent) depth++
-    return { box: [left, top, width, height], depth, inner: [innerWidth, innerHeight] }
+    return { box: at, depth, inner: [innerWidth, innerHeight] }
 }
-function grabbitDone() { if (typeof globalThis.grabbitShot === "function") globalThis.grabbitShot() }
-// The way to it from the window: where in this page the frame with the pointer begins, how much larger it shows, and how large it is inside.
-function grabbitWhere() {
-    const at = globalThis.grabbitAt, { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}
-    let depth = 0, on = at ? document.elementFromPoint(at.x, at.y) : [...document.querySelectorAll(":hover:not(x-none)")].pop()
+// All is back in sight. Gives where it is now: one that has moved meanwhile isn't what the picture shows.
+function grabbitDone() { return globalThis.grabbitBack?.() ?? null }
+// The way to it from the window. Runs in all the frames at once: the one that has it calls to the one around it, and that one
+// calls further out. There is nobody to wait for without a call. Only so it is known which frame it is: several can have the same size, and the browser doesn't always
+// tell a page that the pointer is in a frame from another site.
+async function grabbitWhere(call) {
+    const { offsetLeft = 0, offsetTop = 0, scale = 1 } = globalThis.visualViewport || {}, found = e => [...e.querySelectorAll("iframe, object")]
+    const inShadows = root => [...root.querySelectorAll("*")].flatMap(e => e.shadowRoot ? [...found(e.shadowRoot), ...inShadows(e.shadowRoot)] : [])
+    let depth = 0, frame = null
     for (let w = window; w !== w.parent; w = w.parent) depth++
-    for (let inner; (inner = on?.shadowRoot && (at ? on.shadowRoot.elementFromPoint(at.x, at.y) : [...on.shadowRoot.querySelectorAll(":hover")].pop())) && inner !== on;) on = inner
-    const frame = on?.localName === "iframe" ? on : null, r = frame?.getBoundingClientRect(), style = frame && getComputedStyle(frame), size = r?.width / frame?.offsetWidth || 1
-    const pads = frame && ["Left", "Top", "Right", "Bottom"].map(side => parseFloat(style["padding" + side]) || 0)
-    return { depth, inner: [innerWidth, innerHeight], view: [innerWidth, offsetLeft, offsetTop, scale],
-        frame: frame && [r.left + (frame.clientLeft + pads[0]) * size, r.top + (frame.clientTop + pads[1]) * size, size, frame.clientWidth - pads[0] - pads[2], frame.clientHeight - pads[1] - pads[3]] }
+    const hear = event => {
+        if (event.data !== call) return
+        event.stopImmediatePropagation()
+        const from = e => e.contentWindow === event.source
+        frame ||= found(document).find(from) || inShadows(document).find(from) || null
+    }
+    addEventListener("message", hear, true)
+    for (let n = 0; n < 8 && call; n++) {
+        if (depth && (frame || globalThis.grabbitBack)) parent.postMessage(call, "*")
+        await new Promise(done => setTimeout(done, 30))
+    }
+    removeEventListener("message", hear, true)
+    const page = { depth, view: [innerWidth, offsetLeft, offsetTop, scale] }
+    if (!frame) {
+        if (!globalThis.grabbitBack) delete globalThis.grabbitShot  // Of another time.
+        return page
+    }
+    const box = () => {
+        const { left, top, right, bottom } = frame.getBoundingClientRect(), r = { left, top, right, bottom }
+        for (let e = frame.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+            if (!/hidden|clip|auto|scroll/.test(getComputedStyle(e).overflowX)) continue
+            const own = e.getBoundingClientRect()
+            Object.assign(r, { left: Math.max(r.left, own.left), top: Math.max(r.top, own.top), right: Math.min(r.right, own.right), bottom: Math.min(r.bottom, own.bottom) })
+        }
+        return r
+    }
+    globalThis.grabbitShot = { element: frame, box }
+    const r = frame.getBoundingClientRect(), style = getComputedStyle(frame), size = (frame.offsetWidth && r.width / frame.offsetWidth) || 1, pad = side => parseFloat(style["padding" + side]) || 0
+    return { ...page, frame: [r.left + (frame.clientLeft + pad("Left")) * size, r.top + (frame.clientTop + pad("Top")) * size, size] }
 }
-// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't say.
-function grabbitPlaced({ box: [left, top, width, height], depth, inner }, pages) {
+// The same place in the window, out of all the frames it is in, as parts of the window's width. null when one of them doesn't
+// say. around: what grabbitReady() said in each of those.
+function grabbitPlaced({ box: [left, top, width, height], depth }, pages, around = []) {
     while (depth-- > 0) {
-        const frame = pages.find(page => page?.depth === depth && page.frame && [0, 1].every(n => Math.abs(page.frame[3 + n] - inner[n]) < 3))?.frame
-        if (!frame) return null
-        const [x, y, size] = frame;
-        [left, top, width, height] = [x + left * size, y + top * size, width * size, height * size]
-        if (left < 0) { width += left; left = 0 }
-        if (top < 0) { height += top; top = 0 }
-        inner = pages.find(page => page?.depth === depth && page.frame === frame).inner
+        const frame = pages.find(page => page?.depth === depth && page.frame)?.frame, shown = around.find(one => one?.depth === depth)?.box
+        if (!frame || !shown) return null
+        const [x, y, size] = frame, right = Math.min(x + (left + width) * size, shown[0] + shown[2]), bottom = Math.min(y + (top + height) * size, shown[1] + shown[3]);
+        [left, top] = [Math.max(x + left * size, shown[0]), Math.max(y + top * size, shown[1])];
+        [width, height] = [right - left, bottom - top]
     }
     const [wide, x, y, scale] = pages.find(page => page?.depth === 0)?.view || []
     return wide && width > 24 && height > 24 ? [left - x, top - y, width, height].map(n => n * scale / wide) : null
@@ -3293,9 +3331,10 @@ const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at
 // What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
 const shot = async (tab, link) => {
     if (typeof link !== "string" || !link.startsWith("data:image/png,#")) return link
-    const frames = [tab, ...tab.frames().slice(1, 60)], ask = act => Promise.all(frames.map(f => Promise.race([f.evaluate(act), sleep(800)]).catch(() => null)))
+    const frames = [tab, ...tab.frames().slice(1, 60)], ask = (act, one) => Promise.all(frames.map(f => Promise.race([f.evaluate(act, one), sleep(800)]).catch(() => null)))
     try {
-        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere) : [], part = ready && grabbitPlaced(ready, pages)
+        const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere, ready.depth ? String(Math.random()) : "") : []
+        const part = ready && grabbitPlaced(ready, pages, ready.depth ? await ask(grabbitReady, true) : [])
         const [x, y, width, height] = part ? part.map(n => n * pages[0].view[0]) : []
         const picture = part && await Promise.race([tab.screenshot({ type: "png", clip: { x, y, width, height } }), sleep(3000)])
         return picture ? "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") : ""
