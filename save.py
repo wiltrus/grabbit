@@ -2783,6 +2783,8 @@ def site_cookies(path, urls, browser):
 def file_command(link, referer, target):
     # The browser can fetch what is on a page in it, so then there is no use in waiting long for an answer.
     limits = ["--connect-timeout", "8", "--speed-limit", "1", "--speed-time", "10"] if referer else []
+    if on_wikimedia(link):  # After a few originals in a row it asks for a break, of one or ten seconds. The next link is a smaller copy.
+        limits += ["--retry", "2", "--retry-max-time", "12"]
     return ["/usr/bin/curl", "-q", "-fsSL", "--max-filesize", "2G"] + limits + as_browser(referer, link) + ["-o", str(target), link]
 
 
@@ -5004,7 +5006,7 @@ def save_page(data):
             for number, (links, path, print_) in enumerate(new, max(numbers, default=0) + 1):
                 # In the order of the page, and with the name the site gave it.
                 own = unquote(urlsplit(links[-1]).path).rsplit("/", 1)[-1]
-                own = account_tag(re.sub(r"^\d+px-|(?:\.(?:jpe?g|png|webp|gif|avif))+$", "", own, flags=re.I))
+                own = account_tag(re.sub(r"^\d+px-|(?:\.(?:jpe?g|png|webp|gif|avif|svg))+$", "", own, flags=re.I))
                 target = dest / ("_".join(filter(None, (f"{number:03}", own))) + path.suffix)
                 if fingerprint(path) != print_:
                     note(path, "-w", print_, name=ORIGINAL)

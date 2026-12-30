@@ -3192,6 +3192,8 @@ class Wikimedia(unittest.TestCase):
         for link, browser in ((wiki, False), ("https://no.wikipedia.org/wiki/Oslo", False), (other, True), ("https://wikimedia.org.example.com/a.jpg", True)):
             self.assertEqual(named(save.file_command(link, None, "x")), browser, link)
             self.assertEqual(named(save.versions_command([link, link], None, "x")), browser, link)
+            # When it asks for a break, the original is worth the wait.
+            self.assertEqual("--retry" in save.file_command(link, None, "x"), not browser, link)
         self.assertTrue(named(save.versions_command([wiki, other], None, "x")))
         ran = []
         def run(cmd, tmp, out, errors):
@@ -3435,6 +3437,9 @@ class WholePage(unittest.TestCase):
         out = self.grab(a, b, c)
         self.assertIn("Saved 1 more picture from", out["message"])
         self.assertEqual([Path(f).name for f in out["files"]], ["001_a.png", "002_b.png", "003_c.png"])
+        d = "https://example.com/d.svg"
+        self.files[d] = b'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><path d="M0 0h90v90z"/></svg>'
+        self.assertEqual(Path(self.grab(a, b, c, d)["files"][-1]).name, "004_d.svg")
         # Another page of the same name gets its own folder.
         out = self.grab(a, page="https://www.example.com/other")
         self.assertEqual(Path(out["files"][0]).parent.name, folder + "_2")
