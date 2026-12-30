@@ -3136,8 +3136,10 @@ async function grabbitFonts(link, get) {
         return Promise.race([work, new Promise(done => { timer = setTimeout(done, until - Date.now()) })]).finally(() => clearTimeout(timer))
     }
     const inSheet = async (address, more) => {
-        const css = text(await get(address, "css")).replace(/\/\*.*?\*\//gs, "")
-        for (const [, block] of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+        // Cut up, and not searched for from each place it could begin: a file made to be slow would stop all of Grabbit here.
+        const css = text(await get(address, "css")).split("/*").map((part, n) => n ? part.slice((part.indexOf("*/") + 1 || part.length) + 1) : part).join("")
+        for (const part of css.split(/@font-face\s*\{/i).slice(1)) {
+            const block = part.slice(0, part.indexOf("}") + 1 || part.length).replace("}", "")
             const of = name => new RegExp("(?:^|[;\\s])" + name + "\\s*:\\s*((?:url\\([^)]*\\)|[^;])+)", "gi")
             const [family, weight, slant, range, src] = ["font-family", "font-weight", "font-style", "unicode-range", "src"].map(name => [...block.matchAll(of(name))].pop()?.[1].trim() || "")
             faces.push([family.replace(/["']/g, "").toLowerCase(), weight, slant, range, src, address])
@@ -3147,10 +3149,14 @@ async function grabbitFonts(link, get) {
     }
     await soon(Promise.all(sheets.map(address => inSheet(address, true).catch(() => {}))))
 
-    const has = (range, letter) => !range || range.split(",").some(part => {
-        const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-")
-        return letter >= parseInt(from.replace(/\?/g, "0"), 16) && letter <= parseInt(to.replace(/\?/g, "F"), 16)
-    })
+    // Read once: a Japanese font is in hundreds of files, with a hundred ranges each.
+    const read = new Map(), has = (range, letter) => {
+        if (range && !read.has(range)) read.set(range, range.split(",").map(part => {
+            const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-")
+            return [parseInt(from.replace(/\?/g, "0"), 16), parseInt(to.replace(/\?/g, "F"), 16)]
+        }))
+        return !range || read.get(range).some(([from, to]) => letter >= from && letter <= to)
+    }
     // As the browser chooses: the slant first, then the nearest weight, a heavier one for heavy words and a lighter one for light.
     const far = ([, weight, slant], wanted, leans) => {
         const [least, most = least] = (weight || "400").replace("normal", "400").replace("bold", "700").split(" ").map(Number)
@@ -3158,7 +3164,8 @@ async function grabbitFonts(link, get) {
         const wrong = wanted > 500 ? off < 0 : wanted < 400 ? off > 0 : off > 0 ? wanted + off > 500 && 2 : off < 0
         return (/italic|oblique/.test(slant) === leans ? 0 : 10000) + wrong * 1000 + Math.abs(off)
     }
-    const chosen = new Set()
+    // A chart can have a thousand words, and nearly all of them look the same.
+    const chosen = new Set(), looks = new Map()
     for (const [families, weight, slant, said] of words) {
         let letters = [...new Set(said + said.toUpperCase() + said.toLowerCase())].map(letter => letter.codePointAt())
         for (const family of families) {
