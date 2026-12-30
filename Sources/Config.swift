@@ -7,7 +7,30 @@ struct Shortcut: Equatable {
     var modifiers: UInt32  // Carbon flags: cmdKey, shiftKey, optionKey, controlKey
     var label: String
 
-    static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), label: "S")
+    /// The key that types an S, since that is what people are told to press. On a few keyboards, like Dvorak, it's another one.
+    static let standard = Shortcut(keyCode: UInt32(key(for: "S") ?? kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), label: "S")
+
+    static var layout: TISInputSource? { TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() }
+
+    static func key(for letter: String, on layout: TISInputSource? = layout) -> Int? {
+        ([kVK_ANSI_S] + Array(0..<50)).first { name(of: $0, on: layout) == letter }
+    }
+
+    /// What it says on a key, read from the keyboard layout. NSEvent's charactersIgnoringModifiers can return a control
+    /// character (or a different letter) when Control is held, so we ask the layout directly with no modifiers.
+    static func name(of key: Int, on layout: TISInputSource? = layout) -> String? {
+        guard let layout, let raw = TISGetInputSourceProperty(layout, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = unsafeBitCast(CFDataGetBytePtr(unsafeBitCast(raw, to: CFData.self)), to: UnsafePointer<UCKeyboardLayout>.self)
+        var deadKeys: UInt32 = 0
+        var chars = [UniChar](repeating: 0, count: 4)
+        var length = 0
+        let status = UCKeyTranslate(data, UInt16(key), UInt16(kUCKeyActionDisplay), 0,
+                                    UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                    &deadKeys, chars.count, &length, &chars)
+        guard status == noErr, length > 0 else { return nil }
+        let text = String(utf16CodeUnits: chars, count: length).uppercased()
+        return text.unicodeScalars.allSatisfy { $0.value >= 0x20 } ? text : nil
+    }
 
     /// The same with another key held down, for the picture a video shows: ⌃⌥⇧S. At least three of them,
     /// and ⌃ among them, since the apps use the others: ⌥⇧⌘S is Save for Web. nil when all four are in use already.

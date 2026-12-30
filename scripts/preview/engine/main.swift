@@ -282,6 +282,14 @@ let sounds = held.map { $0.forSound?.display ?? "none" }
 check(sounds == ["⌃⌥⌘S", "⌃⌥⇧⌘S", "⌃⌥⇧⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "⌃⌥⌘S", "none", "none"], "the shortcut for a video's sound: \(sounds)")
 check(held.allSatisfy { $0.forSound == nil || $0.forSound != $0.withOneMore && $0.forSound != $0 }, "every shortcut does one thing")
 
+// S is what people are told to press, wherever it is on their keyboard.
+let places = ["US", "Norwegian", "French", "German", "Dvorak", "Colemak", "Turkish"].map { name -> Int in
+    let all = TISCreateInputSourceList([kTISPropertyInputSourceID: "com.apple.keylayout." + name] as CFDictionary, true)?.takeRetainedValue() as? [TISInputSource]
+    return all?.first.flatMap { Shortcut.key(for: "S", on: $0) } ?? -1
+}
+check(places == [1, 1, 1, 1, 41, 2, 46], "the key with an S: \(places)")
+check(Shortcut.key(for: "S", on: nil) == nil && Shortcut.name(of: Int(Shortcut.standard.keyCode)) ?? "S" == "S", "the shortcut is the key it says")
+
 // A failure leads to the page the file was on, not to the file that said no.
 let behind = ["https://cdn.example.com/a.jpg#grabbit-from=https%3A%2F%2Fexample.com%2Fpost%3Fid%3D1&grabbit-frame", "https://example.com/post"].map { pageBehind($0) }
 check(behind == ["https://example.com/post?id=1", "https://example.com/post"] && pageBehind(nil) == nil, "Open Post opens the page: \(behind)")
