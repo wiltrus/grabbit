@@ -1675,6 +1675,8 @@ const pick = asked => {
             }
             // One that has a larger one of its own to show later is another picture, like the one a shop shows under the pointer.
             const onlyCopy = img => waits(img) && !later(img) && bestImage(img).split("#")[0] === withPage(img.currentSrc || img.src).split("#")[0]
+            // It didn't come, and doesn't show. Pages count visits with those.
+            const nothing = e => e.complete && e.currentSrc && !e.naturalWidth && !e.getBoundingClientRect().width && !later(e)
             const coversAll = ({ backgroundSize, width, height }) => /cover/.test(backgroundSize)
                 && ![width, height].some(side => /px$/.test(side) && parseFloat(side) > 0 && parseFloat(side) < LEAST)
             const look = root => {
@@ -1682,7 +1684,7 @@ const pick = asked => {
                     const within = shadowOf(e)
                     if (within) look(within)
                     if (e.tagName === "IMG") {
-                        if (onlyCopy(e)) continue
+                        if (onlyCopy(e) || nothing(e)) continue
                         const anchor = mediaLink(e.closest("a[href]")?.href)
                         const full = anchor && media(anchor) === "image" ? anchor : ""
                         // A small one in a link to the file itself is a thumbnail, not an icon.
