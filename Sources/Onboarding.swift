@@ -35,7 +35,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     /// The user has been on the step with "Start Grabbit when I log in", so its check mark counts.
     private var askedAboutLogin = false
     /// How long after the first grab the check mark counts. The Mac's own note about it would cover the rabbit before.
-    var loginWait: TimeInterval = 20
+    var loginWait: TimeInterval = 6
     private var settling: Timer?
     /// Grabbit is quitting, or the Mac is shutting down. That closes the window too, but nobody is done with it.
     var quitting = false
