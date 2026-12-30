@@ -133,7 +133,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - DRM-protected video and some streamed video can't be saved.
 - Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
-- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page. What you take there is listed in **History** like everything else, but **Use login** isn't used, so the site doesn't learn who you are from Grabbit. In Aside, private windows are out of reach.
+- Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page. What you take there is listed in **History** like everything else, but **Use login** isn't used, so the site doesn't learn who you are from Grabbit. In Safari, or without the extension, Grabbit can't tell that a window is private, so turn off **Use login** first if that matters. In Aside, private windows are out of reach.
 - Each profile in Chrome has its own extensions. For another one, open `chrome://extensions` there, turn on **Developer mode** and drag in the folder from **Settings…** → **Set Up…**.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px wide).
