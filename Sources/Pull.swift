@@ -62,6 +62,9 @@ final class Pull: NSObject, NSDraggingSource {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    /// The rabbit is out of the menu bar, or on its way.
+    var isAway: Bool { phase != .idle || heist.act != .home }
+
     /// The one that was pressed there. They are all as far from the right.
     private func frame(near point: NSPoint?) -> NSRect {
         var frame = frame

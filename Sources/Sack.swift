@@ -9,10 +9,14 @@ import Quartz
 final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     /// Where the rabbit is in the menu bar, in screen coordinates. nil when it isn't on any screen.
     private let icon: () -> NSRect?
-    init(under icon: @escaping () -> NSRect?) { self.icon = icon }
+    /// The rabbit is out itself, or its menu is open. Until it's back, the sack is out of sight.
+    private let waits: () -> Bool
+    init(under icon: @escaping () -> NSRect?, waits: @escaping () -> Bool) { (self.icon, self.waits) = (icon, waits) }
 
     /// Whether it can be seen.
     private(set) var isOut = false
+    /// There is something in it, or someone looks at what was. Not the time for Grabbit to restart.
+    var isInUse: Bool { clock != nil || looking }
 
     /// The files of each grab, the first grab first.
     private var grabs: [[URL]] = []
@@ -29,7 +33,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     private static let stay = 6.0, linger = 2.0
     /// How long the hand is behind the eye.
     private static let moment = 0.35
-    private var until = 0.0
+    private var until = 0.0, waitedAt = -1.0
     /// Where the pointer was when the sack came. One that just lies there isn't pointing at it.
     private var resting: NSPoint?
     private var overSince: Double?, overAt = 0.0, cameAt = 0.0
@@ -46,6 +50,25 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         guard !files.isEmpty, spot() != nil else { return false }
         // The same file again is only moved to the top.
         grabs = grabs.map { $0.filter { !files.contains($0) } }.filter { !$0.isEmpty } + [files]
+        if clock == nil {
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
+            // Also while a menu is open or something is dragged.
+            RunLoop.main.add(timer, forMode: .common)
+            clock = timer
+        }
+        if !mustWait() { hang() }
+        return true
+    }
+
+    /// The rabbit sits down before the sack comes, and its menu opens a moment after the press.
+    private func mustWait() -> Bool {
+        let now = CACurrentMediaTime()
+        if waits() { waitedAt = now }
+        return now - waitedAt < 0.2
+    }
+
+    /// Where everyone sees it, with what is in it now.
+    private func hang() {
         let now = CACurrentMediaTime(), came = !isOut
         earlier.removeAll { came || now - $0.until > Sack.moment }
         if !came { earlier.append((now, view.pictures.map { ($0, panel.convertToScreen(view.convert(view.box(of: $0) ?? .zero, to: nil))) })) }
@@ -56,15 +79,16 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         refresh(added: true)
         if came { view.come() }
         panel.orderFrontRegardless()
-        guard clock == nil else { return true }
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
-        // Also while a menu is open or something is dragged.
-        RunLoop.main.add(timer, forMode: .common)
-        clock = timer
-        return true
     }
 
-    /// Away at once: the rabbit is being pulled down, or its menu opens.
+    /// Out of the way at once: the rabbit is pressed. It takes what is in the sack along, and hangs it up again when it's back.
+    func hide() {
+        guard isOut else { return }
+        (isOut, waitedAt) = (false, CACurrentMediaTime())
+        vanish()
+    }
+
+    /// Emptied, and gone at once.
     func putAway() {
         stop()
         vanish()
@@ -145,6 +169,12 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
     // MARK: The clock
 
     private func tick() {
+        if panel.canLead, !looking { lookedEnough() }
+        guard isOut else {
+            if mustWait() { return }
+            grabs = grabs.map { $0.filter(Sack.exists) }.filter { !$0.isEmpty }
+            return grabs.isEmpty ? stop() : hang()
+        }
         let now = CACurrentMediaTime(), was = view.open
         look(at: NSEvent.mouseLocation)
         // Someone on the way past doesn't open it, and what is pressed stays where it is.
@@ -155,7 +185,6 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
             if view.open { sort() }
             if isOut { refresh() }
         } else if overSince == nil, pressed == nil, spot().map({ $0.at != hangs }) == true { refresh() }  // The icon has moved.
-        if panel.canLead, !looking { lookedEnough() }
         if overSince != nil || !dragged.isEmpty || menuIsOpen || looking { until = max(until, now + Sack.linger) }
         if now > until { leave() }
     }

@@ -95,12 +95,13 @@ wait(0.02)
 letGo(taken: true)
 wait(1) { links == 1 }
 check(links == 1 && pull.heist.act == .stealing, "let go on a picture, it's taken")
+check(pull.isAway, "and the sack waits until the rabbit is home with it")
 wait(0.15)
 loot()
 wait(0.15)
 check(pull.heist.carries, "and the rabbit runs off with the picture, also when that comes after the link")
 wait(5) { pull.clock == nil }
-check(pull.clock == nil && pull.heist.act == .home, "nothing runs when it's home")
+check(pull.clock == nil && pull.heist.act == .home && !pull.isAway, "nothing runs when it's home")
 
 // An app can have a window over everything that can't be seen. The page under it is asked all the same.
 Fake.windows.insert((3, "com.example.draws", CGRect(x: 0, y: 0, width: 1500, height: 1000)), at: 0)

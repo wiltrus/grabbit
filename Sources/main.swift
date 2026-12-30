@@ -794,12 +794,20 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
         }
     }
 
+    /// The rabbit's own menu is open.
+    private(set) var isOpen = false
+
     func menuWillOpen(_ opened: NSMenu) {
-        if opened === statusLine.menu { topLine.opened() }
+        guard opened === statusLine.menu else { return }
+        topLine.opened()
+        isOpen = true
+        sack.putAway()
     }
 
     func menuDidClose(_ closed: NSMenu) {
-        if closed === statusLine.menu, topLine.closed() { clearStatus() }
+        guard closed === statusLine.menu else { return }
+        isOpen = false
+        if topLine.closed() { clearStatus() }
     }
 }
 let submenus = SubmenuFiller()
@@ -908,8 +916,8 @@ pull.answered = { browser, outcome in
 }
 pull.lost = actions.droppedOutside
 // What was just taken, under the rabbit it was handed to.
-let sack = Sack { pull.frame.isEmpty ? nil : pull.frame }
-pull.pressed = { sack.putAway() }
+let sack = Sack(under: { pull.frame.isEmpty ? nil : pull.frame }, waits: { pull.isAway || submenus.isOpen })
+pull.pressed = { sack.hide() }
 // The question sounds like more than it is, and is about nothing else.
 BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
 // The welcome window says it itself while it's open.

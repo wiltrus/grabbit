@@ -107,12 +107,15 @@ let film = work.appendingPathComponent("clip.mp4"), sound = work.appendingPathCo
 // MARK: The hand
 
 var rabbit: NSRect? = NSRect(x: 1000, y: 944, width: 30, height: 38)
-var sack = Sack { rabbit }
+/// The rabbit is pulled out, or its menu is open.
+var away = false
+var sack = Sack(under: { rabbit }, waits: { away })
 func fresh() {
+    away = false
     sack.putAway()
     (Fake.mouse, Fake.buttons, Fake.drag, Fake.opened, Fake.shown) = (NSPoint(x: 300, y: 300), 0, [], [], false)
     (rabbit, FakeScreen.screens, FakeScreen.front) = (NSRect(x: 1000, y: 944, width: 30, height: 38), [FakeScreen(NSRect(x: 0, y: 0, width: 1512, height: 982), bar: 38, notch: 38)], 0)
-    sack = Sack { rabbit }
+    sack = Sack(under: { rabbit }, waits: { away })
 }
 /// Lets the sack's own clock run for this long.
 func pass(_ seconds: Double) {
@@ -313,6 +316,53 @@ sack.putAway()
 letGo(taken: true)
 check(!sack.isOut, "a drag that ends after the sack was put away is nothing to it")
 
+// The rabbit comes for more.
+fresh()
+sack.add([ten[0]])
+pass(1)
+sack.hide()
+away = true
+check(!sack.isOut && !Fake.shown, "when the rabbit is pulled out, nothing hangs in its way")
+pass(20)
+check(sack.add([ten[1]]) && !Fake.shown, "nor when something else is done meanwhile")
+check(sack.isInUse, "but Grabbit doesn't restart with that in it")
+away = false
+pass(0.1)
+check(!Fake.shown, "the rabbit sits down first")
+pass(0.3)
+check(sack.isOut && Fake.shown && sack.pile == [ten[1], ten[0]], "and then the sack is there again, with both: \(sack.pile.count)")
+pass(5)
+check(sack.isOut, "for as long as a new one")
+pass(1.5)
+wait(5) { !Fake.shown }
+check(!Fake.shown && !sack.isInUse, "and then it leaves")
+sack.add([ten[0]])
+sack.hide()
+away = true
+pass(0.5)
+sack.putAway()
+sack.add([ten[1]])
+away = false
+pass(0.5)
+check(sack.pile == [ten[1]], "after the menu, there is only what came since")
+sack.hide()
+let short = picture("short.jpg", 90, 60, 0.7)
+away = true
+sack.putAway()
+sack.add([short])
+try! FileManager.default.removeItem(at: short)
+away = false
+pass(0.5)
+check(!Fake.shown && !sack.isInUse, "and with that deleted meanwhile, there's no sack")
+sack.add([ten[0]])
+pass(0.5)
+sack.quickLook([ten[0]])
+sack.putAway()
+check(sack.isInUse, "nor does Grabbit restart under someone who looks at a film from it")
+Fake.quickLook!.isVisible = false
+pass(0.1)
+check(!sack.isInUse, "but it can when that's closed")
+
 // Files that go away.
 fresh()
 let doomed = [picture("a.jpg", 90, 60, 0.1), picture("b.jpg", 90, 60, 0.4)]
@@ -386,7 +436,7 @@ for (name, screens, front, icon, top) in [
     ("no rabbit, and another screen in use", [FakeScreen(main, bar: 38, notch: 38), FakeScreen(NSRect(x: 1512, y: 0, width: 1920, height: 1080))], 1, nil, 1056),
 ] as [(String, [FakeScreen], Int, NSRect?, CGFloat)] {
     (FakeScreen.screens, FakeScreen.front, rabbit) = (screens, front, icon)
-    sack = Sack { rabbit }
+    sack = Sack(under: { rabbit }, waits: { away })
     for (count, open) in [(1, false), (10, false), (2, true), (4, true), (100, true)] {
         sack.putAway()
         (Fake.mouse, Fake.shown) = (NSPoint(x: -9999, y: -9999), false)
