@@ -5,7 +5,7 @@
 // GRABBIT-SEEN:{page, seen} when there is nothing to take, for Grabbit's log on this Mac. See Sources/Misses.swift.
 // The link is https, or data: for what has no address on the web: a drawing that is part of the page, or a
 // picture that only this page has.
-// For Save All Pictures on Page, Grabbit turns on WHOLE PAGE below. Then it prints
+// For Save All Pictures, Grabbit turns on WHOLE PAGE below. Then it prints
 // GRABBIT-PAGE:{page, title, links} instead, and never a GRABBIT: line.
 // For Save Video Frame, it turns on MOMENT. Then the line is the picture a video shows right now, as a data: link,
 // or the video's file and how far into it the picture is, when only Grabbit can read that file.
@@ -47,7 +47,7 @@ const pick = asked => {
 
     // <core>
     // tests/capture.test.mjs runs everything between the core markers.
-    // task is only for the commands apart from the shortcut. true is Save All Pictures on Page: then the answer is
+    // task is only for the commands apart from the shortcut. true is Save All Pictures: then the answer is
     // {title, links} for every picture, and the pointer doesn't matter. {shelf} is the same for the window to pick from:
     // it remembers those that were given before, and only new ones are. {moment} is Save Video Frame, see moment().
     // {at} is where the rabbit was let go, and with {live} it's still on its way: see follow(). With {one}, what the
@@ -2327,7 +2327,7 @@ const pick = asked => {
     // </follow>
 
     // <shelf>
-    // Save All Pictures on Page: the window to pick from is open, and this stays in the page until it's closed. The answer
+    // Save All Pictures: the window to pick from is open, and this stays in the page until it's closed. The answer
     // is {title, links, sizes, more}: what resolve() gives, the width and height of each (0, 0 when that isn't sure), and
     // whether there is more further down. After that Grabbit asks for small copies, and for the rest of the page. tell gets
     // {small: [[link, the copy as data:, or "" for one that can't be shown]]}, {fetch: {link, src, loaded}} for one that the
@@ -2595,7 +2595,7 @@ function grabbitShowing(frames) {
     const found = frames.map((video, at) => ({ ...video, at })).filter(video => video.size)
     return found.sort((a, b) => b.over - a.over || (a.over && b.depth - a.depth) || b.size - a.size)[0]?.at ?? -1
 }
-// Save All Pictures on Page: whether the browser may fetch a small copy that the page can't read, with the login it has. The
+// Save All Pictures: whether the browser may fetch a small copy that the page can't read, with the login it has. The
 // page says where it is, and has no business on the local network. Neither has Grabbit, see guard.py.
 function grabbitMayFetch(link) {
     try {

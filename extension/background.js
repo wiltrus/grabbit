@@ -489,7 +489,7 @@ function leave(old) {
     }
 }
 
-// Save All Pictures on Page in Grabbit's menu. Its own question and its own answer, apart from the
+// Save All Pictures in Grabbit's menu. Its own question and its own answer, apart from the
 // shortcut's. Only ever for the window in front, since no pointer says which page was meant.
 async function pictures(id) {
     const reply = { type: "pictures", id, focused: false, page: "", title: "", links: [], error: "" }

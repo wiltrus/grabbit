@@ -58,12 +58,24 @@ enum Menus {
         item.keyEquivalentModifierMask = shortcut?.flags ?? []
     }
 
-    static func fillHelp(_ menu: NSMenu, target: AnyObject, news: Selector, guide: Selector, bug: Selector, idea: Selector) {
+    /// Gives back Check for Updates, which tells how it goes.
+    static func fillHelp(_ menu: NSMenu, target: AnyObject, news: Selector, guide: Selector, bug: Selector, idea: Selector, update: Selector) -> NSMenuItem {
         menu.addItem(withTitle: "Grabbit " + UpdateFiles.current, action: nil, keyEquivalent: "").isEnabled = false
         menu.addItem(.separator())
         for (title, action) in [("What’s New…", news), ("Grabbit Guide", guide), ("Report a Bug…", bug), ("Suggest an Idea…", idea)] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = target
         }
+        menu.addItem(.separator())
+        return menu.addItem(withTitle: "Check for Updates…", action: update, keyEquivalent: "")
+    }
+
+    /// A word over the items it goes with. macOS 13 has no headings, so there it's a line that can't be clicked.
+    static func heading(_ title: String) -> NSMenuItem {
+        if #available(macOS 14, *) { return .sectionHeader(title: title) }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold)])
+        item.isEnabled = false
+        return item
     }
 
     static func wrapped(_ message: String, font: NSFont, width: CGFloat) -> [String] {

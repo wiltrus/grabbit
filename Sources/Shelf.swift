@@ -62,7 +62,7 @@ extension ShelfPicture {
     }
 }
 
-/// Save All Pictures on Page: every picture on the page, standing on shelves, to pick from before anything is saved. With none
+/// Save All Pictures: every picture on the page, standing on shelves, to pick from before anything is saved. With none
 /// picked, Return saves them all. A click picks a picture or puts it back. From the keyboard: arrows move, Space picks, ⌘A picks
 /// all, and Escape puts them back, or closes when there are none.
 final class ShelfWindow: NSObject, NSWindowDelegate {

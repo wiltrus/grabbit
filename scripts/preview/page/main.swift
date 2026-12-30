@@ -1,5 +1,5 @@
 // The app's side of the window to pick pictures from, without the window. Asks the browser that is in front for the
-// pictures on its page, as Save All Pictures on Page does, and then does what is asked on a line of its own: pictures [the
+// pictures on its page, as Save All Pictures does, and then does what is asked on a line of its own: pictures [the
 // browser], or aside [the folder with its tool and capture.js], then small [how many] [from], scroll [seconds, then it's
 // stopped], close. Tells what it got as JSON. Used by browser.mjs. With "itself" it only checks its own part.
 //

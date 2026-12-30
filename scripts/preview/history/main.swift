@@ -427,7 +427,7 @@ do {
     first?.performClick(nil)
     second?.performClick(nil)
     check(config.momentShortcut && !config.soundShortcut && Hotkey.moment.held == more && Hotkey.sound.held == nil, "and the other one")
-    check(!News.all.contains { $0.text.contains("⌘") } && News.all.contains { $0.text.contains("Save Sound Only") }, "and then the news names the menu instead")
+    check(!News.all.contains { $0.text.contains("⌘") } && News.all.contains { $0.text.contains("Save Sound") }, "and then the news names the menu instead")
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F19), modifiers: UInt32(cmdKey), label: "F19")
     settings.onChange()
     settings.refresh()
@@ -941,7 +941,7 @@ do {
         config.shortcut = Shortcut(keyCode: UInt32(kVK_ANSI_G), modifiers: UInt32(controlKey | optionKey), label: "G")
         check(told().contains("press ⌃⌥⌘G."), "the news has the keys someone chose")
         config.soundShortcut = false
-        check(told().contains("Save Sound Only") && !told().contains("⌘"), "and the menu when they are turned off")
+        check(told().contains("Save Sound") && !told().contains("⌘"), "and the menu when they are turned off")
         (config.shortcut, config.soundShortcut) = (usual, true)
     }
     let shelf = NewsWindow.shared
@@ -1078,8 +1078,8 @@ let recent = NSMenu()
 Menus.fillRecent(recent, grabs: Array(history.grabs.prefix(5)), target: target,
                  reveal: #selector(Target.reveal), showAll: #selector(Target.all))
 let help = NSMenu(title: "Help")
-Menus.fillHelp(help, target: target, news: #selector(Target.open), guide: #selector(Target.open), bug: #selector(Target.open), idea: #selector(Target.open))
-check(help.items.first?.isEnabled == false && help.items.dropFirst(2).allSatisfy { $0.action != nil && $0.target != nil }, "everything under Help but the version can be clicked")
+Menus.fillHelp(help, target: target, news: #selector(Target.open), guide: #selector(Target.open), bug: #selector(Target.open), idea: #selector(Target.open), update: #selector(Target.open)).target = target
+check(help.items.first?.isEnabled == false && help.items.dropFirst(2).allSatisfy { $0.isSeparatorItem || $0.action != nil && $0.target != nil }, "everything under Help but the version can be clicked")
 /// About how a menu looks. macOS draws the real one, and only on screen.
 func draw(_ menu: NSMenu, _ name: String) {
     for dark in [false, true] {
@@ -1117,7 +1117,7 @@ func draw(_ menu: NSMenu, _ name: String) {
 }
 draw(help, "menu-help")
 let videos = NSMenu()
-for (title, keys) in [("Save Video Frame", Shortcut.standard.withOneMore), ("Save Sound Only", nil)] {
+for (title, keys) in [("Video Frame", Shortcut.standard.withOneMore), ("Sound", nil)] {
     Menus.setKeys(videos.addItem(withTitle: title, action: #selector(Target.open), keyEquivalent: ""), keys)
 }
 draw(videos, "menu-sound-shortcut-off")

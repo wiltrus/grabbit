@@ -62,7 +62,7 @@ var status: String?
 /// An app update in progress goes first, and what was there comes back after it.
 func refreshStatus() { Menus.setStatus(statusLine, updateProgress ?? status ?? idleTitle()) }
 
-func idleTitle() -> String { "Point at a picture or video and press \(Config.shared.shortcut.display)" }
+func idleTitle() -> String { "Point and press \(Config.shared.shortcut.display)" }
 
 // The rabbit from the app icon, in its own black and white, so it matches the logo.
 let rabbit = MenuBarRabbit(button: item.button, rabbit: NSImage(named: "MenuBarIcon")
@@ -220,7 +220,7 @@ class Actions: NSObject {
         case all = "shortcut"
         /// Save Video Frame: only the picture that the video shows right now.
         case moment = "video frame"
-        /// Save Sound Only. The browser is asked the same as for the video, and save.py leaves out the picture.
+        /// Save Sound. The browser is asked the same as for the video, and save.py leaves out the picture.
         case sound = "sound"
 
         /// What save.py is asked to do with the link.
@@ -446,7 +446,7 @@ class Actions: NSObject {
 
     // MARK: All pictures on the page
 
-    /// The menu's Save All Pictures on Page. Never reached from the shortcut, and never downloads
+    /// The menu's Save All Pictures. Never reached from the shortcut, and never downloads
     /// anything before the user has seen how many there are and said yes.
     @objc func savePage() {
         if shelf.isOpen { return shelf.comeForward() }  // It can be behind the browser.
@@ -770,11 +770,22 @@ func add(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem 
 }
 let cancelItem = add("Cancel Download", #selector(Actions.cancel), key: ".")
 cancelItem.isHidden = true
+/// Only here when there is something to update to. Looking for it is under Help.
+let updateItem = menu.addItem(withTitle: "", action: #selector(Updater.performUpdate), keyEquivalent: "")
+updateItem.isHidden = true
 menu.addItem(.separator())
-_ = add("Save from Clipboard", #selector(Actions.save))
-let momentItem = add("Save Video Frame", #selector(Actions.saveMoment))
-let soundItem = add("Save Sound Only", #selector(Actions.saveSound))
-_ = add("Save All Pictures on Page…", #selector(Actions.savePage))
+menu.addItem(Menus.heading("Save"))
+/// One of the ways to save, under the heading.
+func addWay(_ title: String, _ symbol: String, _ selector: Selector) -> NSMenuItem {
+    let entry = add(title, selector)
+    entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    return entry
+}
+_ = addWay("All Pictures…", "square.grid.2x2", #selector(Actions.savePage))
+let momentItem = addWay("Video Frame", "film", #selector(Actions.saveMoment))
+let soundItem = addWay("Sound", "waveform", #selector(Actions.saveSound))
+_ = addWay("From Clipboard", "doc.on.clipboard", #selector(Actions.save))
+menu.addItem(.separator())
 
 /// When macOS says no to one of them, or it's turned off, the menu is still there, without the keys.
 func registerOthers() {
@@ -827,13 +838,12 @@ addSubmenu(submenus.recent)
 addSubmenu(submenus.saveTo)
 menu.addItem(.separator())
 _ = add("Settings…", #selector(Actions.openSettings), key: ",")
-let updateItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(Updater.performUpdate), keyEquivalent: "")
 let helpMenu = NSMenu(title: "Help")
-Menus.fillHelp(helpMenu, target: actions, news: #selector(Actions.showNews), guide: #selector(Actions.openGuide),
-               bug: #selector(Actions.reportBug), idea: #selector(Actions.suggestIdea))
+let checkItem = Menus.fillHelp(helpMenu, target: actions, news: #selector(Actions.showNews), guide: #selector(Actions.openGuide),
+               bug: #selector(Actions.reportBug), idea: #selector(Actions.suggestIdea),
+                               update: #selector(Updater.performUpdate))
 addSubmenu(helpMenu)
-menu.addItem(.separator())
-_ = add("Quit Grabbit", #selector(Actions.quit), key: "q")
+_ = add("Quit", #selector(Actions.quit), key: "q")
 refreshStatus()
 
 // MARK: Settings window wiring
@@ -883,10 +893,12 @@ if Runtime.bundled, UserDefaults.standard.string(forKey: "lastRunVersion") != Up
 }
 DispatchQueue.main.async {
     updateItem.target = Updater.shared
+    checkItem.target = Updater.shared
     settings.appUpdateButton.target = Updater.shared
     settings.appUpdateButton.action = #selector(Updater.performUpdate)
     Updater.shared.changed = { title, progress in
-        updateItem.title = progress ?? title + "…"
+        for item in [updateItem, checkItem] { item.title = progress ?? title + "…" }
+        updateItem.isHidden = Updater.shared.release == nil || progress != nil
         settings.appUpdateButton.title = progress ?? title
         settings.appUpdateButton.isEnabled = progress == nil
         if updateProgress != progress {

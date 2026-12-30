@@ -385,7 +385,7 @@ enum BrowserBridge {
     }
     enum PageOutcome { case page(Page), unreadable, hidden, noAnswer, busy }
 
-    /// Asks the browser in front for every picture on its page, for Save All Pictures on Page. Apart from
+    /// Asks the browser in front for every picture on its page, for Save All Pictures. Apart from
     /// grab() on purpose: the shortcut must never get more than what the pointer is on.
     static func pictures(from bundleID: String, done: @escaping (PageOutcome) -> Void) {
         observe()

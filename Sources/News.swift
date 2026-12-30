@@ -16,7 +16,7 @@ struct News {
         News(version: "1.0.0", title: "A sack for the loot",
              text: "What you grab hangs under the rabbit for a few seconds.\nDrag it straight into what you’re working on.", film: "sack", still: 3.5),
         News(version: "1.0.0", title: "Pick from the shelf",
-             text: "Choose “Save All Pictures on Page” in the menu,\nand take only the ones you want.", film: "shelf", still: 2.75),
+             text: "Choose “Save All Pictures” in the menu,\nand take only the ones you want.", film: "shelf", still: 2.75),
         News(version: "1.0.0", title: "A place for everything",
              text: "Turn on “Sort into folders” in Settings. Pictures,\nvideos, sounds and graphics get a folder each.", film: "folders", still: 1.74),
         News(version: "0.10.0", title: "All in one trip",
@@ -36,7 +36,7 @@ struct News {
     /// The keys follow the shortcut someone chose, and can be turned off.
     private static var sound: String {
         let config = Config.shared
-        guard config.soundShortcut, let keys = config.shortcut.forSound else { return "Open a video and choose Save Sound Only in the menu." }
+        guard config.soundShortcut, let keys = config.shortcut.forSound else { return "Open a video and choose Save Sound in the menu." }
         return "Point at a video and press \(keys.display)."
     }
 

@@ -50,13 +50,13 @@ Does another app use the same keys? Turn them off in **Settings…**. The choice
 
 ## Only the sound of a video
 
-Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound Only** works too. These keys can also be turned off in **Settings…**.
+Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound** works too. These keys can also be turned off in **Settings…**.
 
 The sound is exactly as the site has it when that is AAC or MP3, which opens everywhere. Surround sound becomes stereo. Anything else becomes AAC, or WAV when nothing was compressed. The file name has the title, or the start of the caption when there is none, and ends in `_Sound_01`: `2026-12-28_Me_at_the_zoo_YT_jNQXAC9IVRw_Sound_01.m4a`. So you can save the video as well.
 
 ## All pictures on a page
 
-Rabbit → **Save All Pictures on Page…**. The pictures stand on shelves in a window, and nothing is saved yet. A size shows when the browser knows it for sure. Press Return to take them all, or click the ones you want. ⇧-click takes a row of them, and you can drag a frame around some. **Hide small** leaves out the little ones. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
+Rabbit → **Save All Pictures…**. The pictures stand on shelves in a window, and nothing is saved yet. A size shows when the browser knows it for sure. Press Return to take them all, or click the ones you want. ⇧-click takes a row of them, and you can drag a frame around some. **Hide small** leaves out the little ones. They go in a folder of their own, in the order of the page. Do it again on the same page the same day, and only new ones are added.
 
 Long pages load more pictures on the way down. Press **Look for More**, and the rabbit goes through the page for you. Let the page show meanwhile, beside the window or behind it. It stops at 500 pictures, after a minute and a half, or when you press **Stop** or scroll the page yourself. The page goes back to where you were, unless you scrolled it.
 
@@ -87,7 +87,7 @@ With the sack out, a notification comes only when a grab took more than 20 secon
 
 - **Recent** in the menu shows the last five. **Show All in History** shows the last 500 grabs, newest first. Search by site, account, photographer or file name.
 - Drag a thumbnail into Finder, Premiere or Photoshop. Right-click to show the file in Finder, open the post or copy a credit line (*Photo: @fjordfilm / Instagram*, or *Photo: Kari Nordmann / NTB* when the page says).
-- Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files, and in the M4A from **Save Sound Only**.
+- Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files, and in the M4A from **Save Sound**.
 - **Save To** in the menu switches between folders, for example one per project.
 - **Sort into folders** in **Settings…** puts pictures, videos, sounds and graphics in a folder each: **Pictures**, **Videos**, **Sounds** and **Graphics**, which is for SVG files. You find them in the folder you save to, so with one folder per project, each project gets its own four. A post with both pictures and videos ends up in two of them, with the same name and numbers. All pictures from one page stay together, in their own folder inside **Pictures**.
 - In History: arrows move, Return opens, Space shows Quick Look, Delete removes from the history (never the file, ⌘Z undoes it), ⌘F searches.
@@ -102,13 +102,13 @@ With the sack out, a notification comes only when a grab took more than 20 secon
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
 
-What the browser extension finds goes to Grabbit and stays on your Mac, though another program there could be made to listen in. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound Only** or **Save All Pictures on Page…**, never otherwise. Some sites only give a picture or a video to your own browser. Then it gets the one you pointed at, logged in as you are there, and passes it on. It does so with **Use login** off too.
+What the browser extension finds goes to Grabbit and stays on your Mac, though another program there could be made to listen in. It reads a page when you press a shortcut, pull the rabbit down, or choose **Save Video Frame**, **Save Sound** or **Save All Pictures…**, never otherwise. Some sites only give a picture or a video to your own browser. Then it gets the one you pointed at, logged in as you are there, and passes it on. It does so with **Use login** off too.
 
 ## Settings
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound Only** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off one of the two, or both. The keys are free for other apps right away, and the menu still has the choice.
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Sort into folders:** see [Find your files](#find-your-files). Off by default, and only for what you grab from then on. Grabbit never moves a file you have. **Folders** gives a kind a folder of your own instead, like one for all your videos, whatever **Save To** says. If that folder isn't there, because the drive was taken out, the files go in the folder you save to.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
@@ -121,7 +121,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - **Notify me when a grab finishes or fails:** on by default. A grab that lands in [the sack](#the-sack) gives one only if it took a while, or there is something you should know. With it off, the rabbit still shows how it went.
 - **Start Grabbit when I log in:** the welcome asks about this too.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
-- **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. **Check for Updates** and **Update** do it right away.
+- **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. Rabbit → **Help** → **Check for Updates…** does it right away.
 - **Update Grabbit automatically:** a new version is put in place by itself, a day after it came out and while you’re away from your Mac. It never interrupts a download, doesn’t use a connection your Mac knows is your phone’s, and takes only a Grabbit signed by the same people. If the new one doesn’t start, or stops right away, you get the old one back. If you’re never away, you’re told about it after a few days. Turned off, or with Grabbit in Downloads, in Documents or on the desktop, you get a notification instead.
 
 ## Limits

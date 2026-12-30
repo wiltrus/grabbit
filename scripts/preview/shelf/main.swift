@@ -1,4 +1,4 @@
-// Checks and draws the window for Save All Pictures on Page, with a made-up page. Built and run by scripts/check-shelf.sh, with
+// Checks and draws the window for Save All Pictures, with a made-up page. Built and run by scripts/check-shelf.sh, with
 // CFFIXED_USER_HOME set to an empty folder. Never shows a window.
 //
 //   shelf-check check | draw <output folder>

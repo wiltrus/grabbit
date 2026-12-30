@@ -103,7 +103,7 @@ def root_folder():
 
 
 ROOT = root_folder()
-# Save Sound Only: the sound of a video, and not the picture. Set by main().
+# Save Sound: the sound of a video, and not the picture. Set by main().
 ONLY_SOUND = False
 
 
@@ -1495,7 +1495,7 @@ FILMS = "bv*[ext!~='^(?:mpd|m3u8)$']+ba/b[ext!~='^(?:mpd|m3u8)$']"
 # The Internet Archive and a few others offer a film from before mp4 next to a newer one.
 NEWER = "[ext!~='^(?:mpd|m3u8|avi|ogv|flv|f4v|wmv|asf|mpe?g|m2v|vob|3gp|rm|rmvb|divx)$']"
 NEWER_FILMS = f"bv*{NEWER}+ba/b{NEWER}/{FILMS}"
-# For Save Sound Only. AAC in stereo needs no conversion. YouTube also has surround sound, with a higher bitrate, so that
+# For Save Sound. AAC in stereo needs no conversion. YouTube also has surround sound, with a higher bitrate, so that
 # would win otherwise. Sites that only have both in one file give the video, and the sound is taken out of it. The last
 # one is for a video without sound: a small file, to see that it has none.
 SOUND_FORMATS = ("ba[acodec^=mp4a][audio_channels<=?2]/ba[audio_channels<=?2]/ba/"
@@ -5350,7 +5350,7 @@ def page_folder(page, title, host, home):
 
 
 def save_page(data, drive=None):
-    """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures on Page:
+    """Every picture on a page, in a folder of its own. Only for the menu's Save All Pictures:
     main() gets here by the mode "page" alone, never by a link. drive: where they go, when that is another drive than
     the save folder is on. It's an error when there isn't room for them all there."""
     global furthest

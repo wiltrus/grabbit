@@ -3444,7 +3444,7 @@ class SaidAboutFiles(unittest.TestCase):
 
 
 class OnlySound(unittest.TestCase):
-    """Save Sound Only: the sound of a video, and never the picture."""
+    """Save Sound: the sound of a video, and never the picture."""
     POST = b"https://www.youtube.com/watch?v=jNQXAC9IVRw"
 
     def commands(self, link, **more):
@@ -4056,7 +4056,7 @@ FETCH = save.fetch_pictures
 
 
 class WholePage(Drives, unittest.TestCase):
-    """Save All Pictures on Page, with a stand-in for curl's part."""
+    """Save All Pictures, with a stand-in for curl's part."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

@@ -42,7 +42,7 @@ def core():
             "if (tell) (globalThis.browser ?? globalThis.chrome).runtime.sendMessage({ tell, answer }).catch(() => {})\n"
             "return answer\n}\n"
             + part(text, "inside")
-            # Save All Pictures on Page. A function of its own, so the shortcut can never end up here.
+            # Save All Pictures. A function of its own, so the shortcut can never end up here.
             + "function grabbitPictures(SITES, id) {\n" + part(text, "core") + part(text, "shelf")
             + "const ext = globalThis.browser ?? globalThis.chrome\n"
             # The extension was loaded again, and this one hears nothing any more. So the page is let go of.

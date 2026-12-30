@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Checks the window for Save All Pictures on Page with a made-up page: mouse, keys, the number on the button against what is sent,
+# Checks the window for Save All Pictures with a made-up page: mouse, keys, the number on the button against what is sent,
 # more pictures on the way, 500 of them, and every way to close it. Then draws it in each state, light and dark, into
 # build/previews/. Shows nothing on screen, and has an empty home folder of its own.
 #
