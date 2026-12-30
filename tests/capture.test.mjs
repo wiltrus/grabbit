@@ -2008,6 +2008,33 @@ test("Not a cookie box: an app, a side column or a shopping cart that stays wher
     assert.equal(at(`<iframe id="x" title="FastCMP" name="fast-cmp-iframe"></iframe>`), asks)
 })
 
+test("Any site: a strip that is laid side by side behind everything isn't a picture", async () => {
+    const tile = "https://example.com/bg.gif", at = async (size, css, live) => {
+        const { window } = new JSDOM(`<div id=x style="background-image:url(/bg.gif);${css}"><p>Words</p></div>`, { url: PAGE }), x = window.document.getElementById("x"), asked = []
+        x.getBoundingClientRect = () => ({ left: 0, top: 0, width: 700, height: 400, right: 700, bottom: 400 })
+        window.Image = class { set src(link) { asked.push(link); [this.naturalWidth, this.naturalHeight] = size || []; setTimeout(() => size ? this.onload() : this.onerror?.(), 1) } }
+        const { resolve, whenRead } = inCore(), look = () => resolve(sites, window.location, window.document, x, live)
+        if (live) { look(); await new Promise(done => setTimeout(done, 5)); return look().link.split("#")[0] }
+        return [(await whenRead(look)).split("#")[0], asked.length]
+    }
+    assert.deepEqual(await at([1, 27], "background-repeat:repeat"), ["", 1])
+    assert.deepEqual(await at([900, 60], "background-repeat:repeat-y"), ["", 1])
+    assert.equal(await at([1, 27], "background-repeat:repeat", { live: true }), "")
+    assert.deepEqual(await at(null, "background-repeat:repeat-y;background-size:100% 9px"), ["", 0])
+    // Many never say that a photo isn't to be repeated. One that nobody can size up is taken as before.
+    assert.deepEqual(await at([1600, 900], "background-repeat:repeat"), [tile, 1])
+    assert.deepEqual(await at(null, "background-repeat:repeat"), [tile, 1])
+    for (const css of ["background-repeat:no-repeat", "background-repeat:repeat;background-size:cover", "background-repeat:repeat;background-size:700px 400px"]) assert.deepEqual(await at([1, 27], css), [tile, 0])
+})
+
+test("Any site: an icon below the buttons to copy it", () => {
+    const icon = `<svg id=icon viewBox="0 0 24 24"><path d="M1 1h9v9z"/></svg>`, boxes = { card: [0, 0, 130, 136], icon: [53, 56, 24, 24], menu: [0, 0, 130, 136], copy: [4, 4, 122, 62] }
+    const page = (inside, over = "<div id=copy role=menuitem>Copy SVG</div>") => layered(`<div id=card><button>${inside}</button><div id=menu>${over}</div></div>`, boxes)
+    for (const id of ["menu", "copy"]) assert.match(page(icon).at(id), /^data:image\/svg/)
+    assert.equal(page(icon, "<p id=copy>Words</p>").at("menu"), "")  // Words on a decoration.
+    assert.equal(page("<i id=icon></i>").at("menu"), "")
+})
+
 test("Any site: what nobody can read is taken as it shows, and a 3D view right after the page has painted it", () => {
     const from = FROM
     const canvas = ({ deep = false, locked = false, dots = [7, 7], size = [640, 400] } = {}) => {

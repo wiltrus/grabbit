@@ -301,7 +301,7 @@ const pick = asked => {
 
         // A drawing is as sharp at any size, so a small one is worth having too.
         const DRAWING = 24
-        // grabbit-host takes a message of 1 MB at most.
+        // All the links of a page go in one message.
         const MOST = 900000
         const MOST_DRAWN = 20e6
 
@@ -309,7 +309,7 @@ const pick = asked => {
         // in it only keeps the place for another picture.
         function svgData(url) {
             const m = /^data:image\/svg\+xml([;,][^,]*)/i.exec(url || "")
-            if (!m || url.length >= MOST) return ""
+            if (!m || url.length >= MOST_DRAWN) return ""
             let text = url.slice(url.indexOf(",") + 1)
             try { text = /;base64/i.test(m[1]) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) {}
             return DRAWS.test(text) ? url.replace(/#/g, "%23") + from : ""
@@ -1274,9 +1274,27 @@ const pick = asked => {
             const style = styleOf(element)
             const image = () => /url\(/.test(style?.backgroundImage) ? style.backgroundImage : onEmpty(element) || ""
             const found = tooSmall(element) ? "" : drawnOn(element, style) || inStyle(image())
+            if (found && isTiled(element, style, found)) return ""
             if (!found || !isPlay(element, found)) return found
             arrow = arrow || found
             return ""
+        }
+
+        // Old pages lay a strip of a few dots side by side behind everything. How large it is, only the picture itself knows.
+        function isTiled(element, style, found) {
+            const { backgroundRepeat = "", backgroundSize = "" } = style || {}, link = found.split("#")[0], r = element.getBoundingClientRect()
+            if (!/^repeat/.test(backgroundRepeat)) return false
+            if (/^\S+(?: \S+)?$/.test(backgroundSize) && backgroundSize.includes("px")) return backgroundSize.split(" ").some((side, n) => /px$/.test(side) && parseFloat(side) < 64 && parseFloat(side) * 1.5 < [r.width, r.height][n])
+            if (task === true || task?.shelf || !/^https:/.test(link) || !/^(?:auto(?: auto)?)?$/.test(backgroundSize)) return false
+            // Nobody waits while the rabbit moves. It is known the next time.
+            if (task?.live && !read.has(link)) {
+                const picture = new document.defaultView.Image()
+                read.set(link, "")
+                picture.onload = () => read.set(link, [picture.naturalWidth, picture.naturalHeight])
+                picture.src = link
+            }
+            const [width, height] = filesOf([link], "size")[0] || []
+            return Math.min(width, height) < 64 && (width * 1.5 < r.width || height * 1.5 < r.height)
         }
 
         // Whether the background is drawn in its own size, or much smaller than the element. In a link over all of a picture
@@ -1733,6 +1751,13 @@ const pick = asked => {
             return logo && !more && isSilent(logo) ? take(logo, logo.tagName === "IMG" ? bestImage(logo) : drawing(logo)) : ""
         }
 
+        // The only drawing in the middle of a small card, below a layer with buttons to copy it. Pages with icons have those.
+        function belowButtons(element) {
+            const card = around(element, 3).find(e => { const { width, height } = e.getBoundingClientRect(); return Math.min(width, height) >= 64 && Math.max(width, height) <= 400 && e.querySelector("button, [role=button], [role=menuitem]") })
+            const found = card ? [...new Set(stack(...middle(card.getBoundingClientRect())).map(e => e.closest("svg")).filter(e => e && !card.contains(e)))] : []
+            return found.length === 1 && !tooSmall(found[0], DRAWING) && isShowing(found[0]) ? take(found[0], drawing(found[0])) : ""
+        }
+
         // A picture search shows small copies of pictures on other sites, and knows where each of them is: Google in
         // the link it puts under the pointer, Bing next to the picture, DuckDuckGo in the address when one is open.
         const SEARCH = /(?:^|\.)(google|bing|duckduckgo)\.[a-z.]{2,6}$/i.exec(location.hostname)?.[1].toLowerCase()
@@ -1878,7 +1903,7 @@ const pick = asked => {
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) || belowButtons(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
@@ -2233,6 +2258,13 @@ const pick = asked => {
                 e.view.requestAnimationFrame(look)
             }).then(found => { have(e.unread[0], found); return whenRead(find, now, end) })
             return Promise.all(e.unread.map(link => new Promise(done => {
+                if (e.kind === "size") {
+                    const picture = new e.view.Image()
+                    setTimeout(done, end - Date.now())
+                    picture.onload = () => done(have(link, [picture.naturalWidth, picture.naturalHeight]))
+                    picture.onerror = () => done(have(link))
+                    return void (picture.src = link)
+                }
                 const request = new e.view.XMLHttpRequest(), left = setTimeout(() => request.abort(), end - Date.now())
                 request.onloadend = () => {
                     clearTimeout(left)
