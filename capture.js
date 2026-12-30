@@ -1675,6 +1675,12 @@ const pick = asked => {
             }
             // One that has a larger one of its own to show later is another picture, like the one a shop shows under the pointer.
             const onlyCopy = img => waits(img) && !later(img) && bestImage(img).split("#")[0] === withPage(img.currentSrc || img.src).split("#")[0]
+            // The name of the site, or a line between two things: no higher than a line or two of text. One that hasn't come yet
+            // can be that low as well, for as long as it takes.
+            const isLow = img => {
+                const { width, height } = img.getBoundingClientRect(), side = Math.min(width, height)
+                return side > 0 && side < 40 && img.naturalWidth > 0 && !later(img)
+            }
             // It didn't come, and doesn't show. Pages count visits with those.
             const nothing = e => e.complete && e.currentSrc && !e.naturalWidth && !e.getBoundingClientRect().width && !later(e)
             const coversAll = ({ backgroundSize, width, height }) => /cover/.test(backgroundSize)
@@ -1690,6 +1696,7 @@ const pick = asked => {
                         // A small one in a link to the file itself is a thumbnail, not an icon.
                         // Before it is put in, a lazy one can be a dot.
                         if (tooSmall(e, full ? 40 : LEAST) && !(later(e) && tooSmall(e, 3))) continue
+                        if (!full && isLow(e)) continue
                         const picture = bestImage(e)
                         // The large set of links wins, unless all there is, is the empty one.
                         const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture

@@ -94,6 +94,17 @@ test("the links are the same as without the window", async () => {
     }
 })
 
+test("the name of the site, and a line across it, aren't among its pictures", async () => {
+    const page = open(`<img src="/name.svg"><img src="/line.png"><img src="/wide.jpg"><img src="/waits.jpg"><a href="/whole.jpg"><img src="/thumb.jpg"></a><img src="/empty.gif" data-src="/later.jpg">`)
+    const boxes = [[160, 32], [900, 4], [900, 120], [600, 1], [100, 36], [600, 2]]
+    for (const [n, img] of [...page.window.document.images].entries()) {
+        const [width, height] = boxes[n]
+        img.getBoundingClientRect = () => ({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0 })
+        if (n !== 3) loaded(img, ...n === 5 ? [1, 1] : boxes[n])
+    }
+    assert.deepEqual(files(plain((await page.ask()).links)), ["wide.jpg", "waits.jpg", "whole.jpg", "later.jpg"])
+})
+
 test("asked twice, because the page was slow, it's the same list", async () => {
     const page = open("<img src='/a.jpg' width=300>"), first = await page.ask(), shelf = page.shelf()
     assert.deepEqual([plain(await page.ask()), page.shelf() === shelf], [plain(first), true])
