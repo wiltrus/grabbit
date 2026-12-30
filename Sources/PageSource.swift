@@ -5,11 +5,11 @@ import AppKit
 /// is what answers there. It hears a word, and for small which ones: small, browse, stop, leave.
 final class PageSource: ShelfSource {
     private let say: (_ what: String, _ entries: [String]) -> Void
-    /// How long the browser may be quiet when something was asked for. One that has quit says nothing.
+    /// How many seconds the browser may be quiet when something was asked for. Those the Mac sleeps don't count.
     private let patience: Double
     private var known: Set<String>, waiting: [String: [(String, CGImage?) -> Void]] = [:]
     private var found: (([ShelfPicture]) -> Void)?, done: ((ShelfEnd) -> Void)?
-    private var closed = false, watching = false, heardAt = 0.0
+    private var closed = false, watching = false, quiet = 0.0
     private let darkroom = DispatchQueue(label: "grabbit-shelf", qos: .userInitiated)
     private(set) var canScroll: Bool
     /// The line to the browser, for as long as this is here.
@@ -52,7 +52,7 @@ final class PageSource: ShelfSource {
     deinit { if !closed { say("leave", []) } }
 
     private func ask(_ what: String, _ entries: [String] = []) {
-        heardAt = SignedCenter.now
+        quiet = 0
         say(what, entries)
         watch()
     }
@@ -60,11 +60,13 @@ final class PageSource: ShelfSource {
     private func watch() {
         guard !watching else { return }
         watching = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(1, patience)) { [weak self] in
+        let pause = min(1, patience / 2)
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self else { return }
             self.watching = false
             guard self.waits else { return }
-            if SignedCenter.now - self.heardAt > self.patience { self.gone() } else { self.watch() }
+            self.quiet += pause
+            if self.quiet > self.patience { self.gone() } else { self.watch() }
         }
     }
 
@@ -83,7 +85,7 @@ final class PageSource: ShelfSource {
 
     private func hear(_ told: [String: Any], _ copies: [(String, CGImage?)]) {
         guard !closed else { return }
-        heardAt = SignedCenter.now
+        quiet = 0
         for (entry, picture) in copies { waiting.removeValue(forKey: entry)?.forEach { $0(entry, picture) } }
         if let links = told["links"] as? [String] {
             let new = ShelfPicture.list(links, told["sizes"] as? [[Int]] ?? []).filter { known.insert($0.entry).inserted }

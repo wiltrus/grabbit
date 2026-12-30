@@ -50,6 +50,16 @@ func checkItself() {
     wait(1.2)
     check(got.last == "3-" && !source.canScroll, "a browser that says nothing any more isn't waited for")
 
+    // A Mac that slept. The browser is there, but hasn't got round to it yet.
+    let busy = PageSource(new.pictures, more: true, patience: 0.4) { _, _ in }
+    busy.small(["https://a/3"], each: each)
+    wait(0.1)
+    Thread.sleep(forTimeInterval: 1)
+    wait(0.05)
+    busy.hear(Data(#"{"small":[["https://a/3","\#(dot)"]]}"#.utf8))
+    wait(0.1)
+    check(got.last == "31" && busy.canScroll, "it's only given up on when it was quiet for that long: \(got.last ?? "")")
+
     let page = PageSource(new.pictures, more: true, patience: 0.4) { what, _ in said.append(what) }
     let tells = { (text: String) in page.hear(Data(text.utf8)); wait(0.1) }
     var why: [ShelfEnd] = []
