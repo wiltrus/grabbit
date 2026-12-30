@@ -877,12 +877,20 @@ const pick = asked => {
             const player = e => !(size(e).height > most) && /player|playback|play-?button|video/i.test([e.tagName, e.id, e.getAttribute("class"), e.getAttribute("aria-label")].join(" "))
             const small = still && size(taken || element).width
             if (!own || !(shows(own) || !(small && small < 200) && around(element, 8).some(player))) return ""
+            // The photo of an article can be named as the still of a video in the text. That video has its own player, somewhere else.
+            const post = leadsTo(own.embedUrl, SITES), plain = link => withPage(link).split(/[?#]/)[0], here = size(taken || element)
+            const elsewhere = [...document.querySelectorAll("iframe, video, video source")].some(e => {
+                const src = addressOf(e) || e.getAttribute("data-src"), r = size(e.closest("video") || e), [x, y] = middle(r)
+                return (post ? leadsTo(src, SITES) === post : plain(src) && [own.embedUrl, own.contentUrl].map(plain).includes(plain(src)))
+                    && r.width > 100 && r.height > 60 && (Math.abs(x - middle(here)[0]) > here.width / 2 || Math.abs(y - middle(here)[1]) > here.height / 2)
+            })
+            if (elsewhere) return ""
             const picture = still ? "&grabbit-image=" + encodeURIComponent(still.split("#")[0]) : ""
             const file = withPage(own.contentUrl)
             if (file && isFile(file, FILM_FILE)) return file + picture
             const time = /^P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(own.duration) || []
             const seconds = (+time[1] || 0) * 3600 + (+time[2] || 0) * 60 + (+time[3] || 0)
-            return leadsTo(own.embedUrl, SITES) ? leadsTo(own.embedUrl, SITES) + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
+            return post ? post + from : page + streams(null, seconds).replace("&grabbit-more", "") + picture
         }
 
         // YouTube's own still of a video, on another site.
