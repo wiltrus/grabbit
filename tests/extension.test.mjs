@@ -97,8 +97,12 @@ test("the extension reads itself again when the app asks", () => {
 test("someone who comes back to the browser doesn't wait for the next try", () => {
     const chrome = fakeBrowser(), { connectNative } = chrome.api.runtime
     chrome.api.runtime.connectNative = () => { throw new Error("Specified native messaging host not found.") }
-    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout, setTimeout() {}, GRABBIT_CODE: "1", importScripts() {} })
+    const tries = new Set(), wait = (f) => { const one = { f }; tries.add(one); return one }
+    vm.runInNewContext(readFileSync(join(out, "background.js"), "utf8"), { chrome: chrome.api, clearTimeout: (one) => tries.delete(one), setTimeout: wait, GRABBIT_CODE: "1", importScripts() {} })
     assert.equal(chrome.sent.length, 0)
+    // Grabbit may be gone for good, and then this would never sleep again.
+    for (let n = 0; n < 5; n++) chrome.focus[0](n)
+    assert.equal(tries.size, 1)
     chrome.api.runtime.connectNative = connectNative
     chrome.focus[0](1)
     chrome.focus[0](-1)

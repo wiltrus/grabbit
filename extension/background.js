@@ -62,8 +62,11 @@ async function renew(wanted = ext.runtime.getManifest().version) {
     } catch {}
 }
 
+// Never more than one of these. Something else may have tried in the meantime.
+let nextTry = 0
 function retryLater() {
-    setTimeout(connect, retryDelay)
+    clearTimeout(nextTry)
+    nextTry = setTimeout(connect, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 60000)
 }
 
