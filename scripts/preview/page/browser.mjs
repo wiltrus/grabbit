@@ -348,7 +348,8 @@ async function withWindow(tab, list, endings) {
         check(!now.looking && /^Found \d+ more$/.test(now.told) && kept(now) && (now.look === "Look for More") === goesOn && took < (goesOn ? 20000 : 4000), what + ": it ends, and nothing that was picked is lost", shows(now) + ` after ${took} ms`)
         if (typeof after === "function") await after()
         await sleep(300)
-        const place = await browser.run(tab, "scrollY")
+        let place
+        for (let n = 0; n < 50 && ((place = await browser.run(tab, "scrollY")) > 0) !== Boolean(back); n++) await sleep(100)
         check((place > 0) === Boolean(back), what + ": the page is where it should be", place)
         await ask("shut")
         if (/extension/.test(what)) await sleep(1500)
@@ -456,6 +457,11 @@ try {
     await withWindow(tab, list, half === "4")
     } else {
     let down
+    const looks = async () => {
+        const found = await list()
+        if (!found.canScroll) check(false, "the page is read, and goes on further down", found)
+        tell("scroll")
+    }
     await browser.go(tab, at("shop", "/forever"))
     await list(); down = await ask("scroll 3")
     const some = down.all.length
@@ -476,14 +482,14 @@ try {
     await ask("close")
 
     await browser.go(tab, at("shop", "/forever"))
-    await list(); tell("scroll"); await sleep(1500)
+    await looks(); await sleep(1500)
     await browser.run(tab, "history.pushState(null, '', '/elsewhere')")
     down = await Promise.race([hear(), sleep(5000)])
     check(down?.canScroll !== undefined && await browser.run(tab, "scrollY") > 0, "a page that makes itself into another one", down)
     await ask("close")
 
     await browser.go(tab, at("shop", "/forever"))
-    await list(); tell("scroll"); await sleep(1500)
+    await looks(); await sleep(1500)
     const another = await browser.open(at("shop", "/inside"))
     await Promise.race([hear(), sleep(8000)])
     await browser.show(tab); await sleep(300); tell("scroll"); await sleep(800); await browser.shut(tab)
@@ -495,7 +501,7 @@ try {
     check(first.canScroll && same(numbers(down.all), upTo(24)) && await browser.run(tab, "document.getElementById('main').scrollTop") === 0, "a page where only a part of it moves", [first.canScroll, numbers(down.all || [])])
     await ask("close")
     await browser.go(tab, at("shop", "/forever"))
-    await list(); tell("scroll"); await sleep(1200); await ask("close"); await sleep(900)
+    await looks(); await sleep(1200); await ask("close"); await sleep(900)
     const rest = await browser.run(tab, "scrollY"); await sleep(900)
     check(rest === await browser.run(tab, "scrollY") && heard.length === 0, "all of it stops when the window is closed", [rest, heard])
     }

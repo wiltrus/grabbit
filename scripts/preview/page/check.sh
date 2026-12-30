@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Checks the window to pick pictures from, from the page to the app, in Chrome and the way Aside does it. The last two parts have
-# the real window over the page. Nothing shows. Takes most of a minute. Firefox too, when its program is given:
+# the real window over the page. Nothing shows. Takes a minute or so. Firefox too, when its program is given:
 #   scripts/preview/page/check.sh [/Applications/Firefox.app/Contents/MacOS/firefox …]
 set -euo pipefail
 setopt extendedglob
@@ -27,18 +27,26 @@ start() {  # <name> <extension> <part> [what else]
     node scripts/preview/page/browser.mjs "$PWD/build/obj/page-check" "$PWD/build/obj/page/host" "$PWD/build/obj/page/$2" "${@:3}" > "build/obj/page/$1 $3.txt" 2>&1 &
     runs+=("$1 $3" $!)
 }
-number=0
-for half in 1 2 3 4; do
-    start Chrome chrome $half
-    start Aside chrome $half aside
+finish() {
+    for name in ${(ko)runs}; do
+        wait $runs[$name] || RIGHT=1
+        print -r -- "$name"
+        cat "$W/$name.txt"
+    done
+    runs=()
+}
+# Eight at a time is more than a Mac with other things to do has room for.
+for halves in "1 2" "3 4"; do
+    for half in ${=halves}; do
+        start Chrome chrome $half
+        start Aside chrome $half aside
+    done
+    finish
 done
+number=0
 for one in "$@"; do
     number=$((number + 1))
     for half in 1 2; do start "Firefox $number" firefox $half "$one"; done
 done
-for name in ${(ko)runs}; do
-    wait $runs[$name] || RIGHT=1
-    print -r -- "$name"
-    cat "$W/$name.txt"
-done
+finish
 exit $RIGHT
