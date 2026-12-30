@@ -200,9 +200,11 @@ const pick = asked => {
 
         // Any other site: the picture or video under the pointer. Never just the page, unless a
         // video plays there, so Grabbit doesn't save junk.
-        const PICTURE_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)$/i
+        const PICTURE_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)$/i
         const FILM_FILE = /\.(?:mp4|mov|webm|m4v|ogv|avi|wmv|flv|3gp|mpe?g)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        // Hardly any browser plays these, but Grabbit can save them.
+        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i
         const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         // A frame can be without an address of its own (srcdoc, blob:, about:blank). Then it is that of the page that made it.
@@ -280,7 +282,7 @@ const pick = asked => {
         function mediaLink(href) {
             const found = withPage(href)
             if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
-            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE) ? found : ""
+            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
@@ -296,6 +298,7 @@ const pick = asked => {
         const DRAWING = 24
         // grabbit-host takes a message of 1 MB at most.
         const MOST = 900000
+        const MOST_DRAWN = 20e6
 
         // A picture written into the page as data:image/svg+xml instead of a link to a file. One with nothing
         // in it only keeps the place for another picture.
@@ -477,11 +480,115 @@ const pick = asked => {
         }
 
         function isShowing(e) {
-            if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false
+            if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return isPainted(e)
             // Some leave a thousandth of it, so that the browser gets it ready.
-            for (let a = e; a && e.checkVisibility; a = parentOf(a)) if (+a.ownerDocument.defaultView.getComputedStyle(a).opacity < 0.05) return false
+            for (let a = e; a && e.checkVisibility; a = parentOf(a)) if (+a.ownerDocument.defaultView.getComputedStyle(a).opacity < 0.05) return isPainted(e)
             return true
         }
+
+        // A player can paint its video on a <canvas> in the same place, sharper, and keep the video itself out of sight, like TikTok.
+        function isPainted(video) {
+            if (video.tagName !== "VIDEO" || !video.videoWidth) return false
+            const box = video.getBoundingClientRect(), near = (a, b) => Math.abs(a - b) < 9
+            const same = r => near(r.left, box.left) && near(r.top, box.top) && near(r.right, box.right) && near(r.bottom, box.bottom)
+            return box.width > 1 && [...(video.parentElement?.querySelectorAll("canvas") || [])].some(e => same(e.getBoundingClientRect()) && isShowing(e))
+        }
+
+        const read = new Map()
+        // A text file of the site's own. The browser nearly always has it already. "" when it can't be read.
+        function fileText(link) {
+            if (!read.has(link)) {
+                let text = ""
+                try {
+                    const request = new document.defaultView.XMLHttpRequest()
+                    request.open("GET", link, false)
+                    request.send()
+                    if (request.status === 200) text = request.responseText
+                } catch (e) { /* Another site that doesn't let the page read it. */ }
+                read.set(link, text)
+            }
+            return read.get(link)
+        }
+        // Nothing may run when the file is opened, or when a part of another file is put in the page.
+        function harmless(root) {
+            for (const e of root.querySelectorAll("script, iframe")) e.remove()
+            for (const e of [root, ...root.querySelectorAll("*")]) {
+                for (const a of [...e.attributes]) if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
+            }
+            return root
+        }
+        const asSvg = text => {
+            const root = /<svg/i.test(text) && new document.defaultView.DOMParser().parseFromString(text, "image/svg+xml").documentElement
+            return root && root.localName === "svg" && !root.querySelector("parsererror") ? root : null
+        }
+
+        // Another file with icons in it, that a drawing takes one from. That one is put in the page for a moment, out of
+        // sight, since only then the browser tells how it looks.
+        function iconFile(link) {
+            const root = asSvg(fileText(link)), host = root && document.createElement("div")
+            if (!root) return null
+            host.style.setProperty("display", "none", "important")
+            const inside = host.attachShadow({ mode: "open" }), base = document.createElementNS(SVG, "svg"), had = new Map()
+            for (const e of root.querySelectorAll("style")) inside.append(document.importNode(e, true))
+            inside.append(base)
+            document.documentElement.append(host)
+            const get = name => {
+                if (!had.has(name)) {
+                    const e = root.ownerDocument.getElementById(name), own = e && harmless(document.importNode(e, true))
+                    if (own) base.append(own)
+                    had.set(name, own)
+                }
+                return had.get(name)
+            }
+            return { get, done: () => host.remove() }
+        }
+
+        // What moves, turns and sizes a part of a drawing, as one matrix. In a style sheet it goes around a point of its
+        // own, and a file can't say which.
+        function movedBy(e, style) {
+            const { transform, translate, rotate, scale } = style, set = value => value && value !== "none"
+            if (![transform, translate, rotate, scale].some(set) || /Gradient$|^pattern$/.test(e.localName) || [...e.children].some(c => c.localName === "animateTransform" && c.getAttribute("additive") === "sum")) return ""
+            const numbers = text => (text.match(/-?[\d.]+(?:e[-+]?\d+)?/gi) || []).map(Number)
+            const times = ([a, b, c, d, e, f], [g, h, i, j, k, l]) => [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f]
+            const given = numbers(set(transform) ? transform.replace(/^matrix(?:3d)?/, "") : "")
+            const own = given.length === 16 ? [0, 1, 4, 5, 12, 13].map(i => given[i]) : given.length === 6 ? given : [1, 0, 0, 1, 0, 0]
+            let box = null
+            try { box = /^(?:fill|content|stroke|border)-box$/.test(style.transformBox) && e.getBBox() } catch (error) { /* It isn't shown. */ }
+            const view = e.ownerSVGElement?.viewBox?.baseVal
+            box ||= { x: 0, y: 0, width: view?.width || e.ownerSVGElement?.clientWidth || 0, height: view?.height || e.ownerSVGElement?.clientHeight || 0 }
+            const place = text => (text || "").split(" ").map((part, i) => (parseFloat(part) || 0) * (/%$/.test(part) ? (i ? box.height : box.width) / 100 : 1))
+            const [left = 0, top = 0] = place(style.transformOrigin), x = box.x + left, y = box.y + top
+            const [right = 0, down = 0] = set(translate) ? place(translate) : [], turn = (/^(-?[\d.]+)deg$/.exec(rotate)?.[1] || 0) * Math.PI / 180
+            const [wide = 1, high = wide] = set(scale) ? numbers(scale) : []
+            const all = [[1, 0, 0, 1, x + right, y + down], [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), 0, 0], [wide, 0, 0, high, 0, 0], own, [1, 0, 0, 1, -x, -y]].reduce(times)
+            // The same as the drawing itself says, or nothing at all.
+            let said = [1, 0, 0, 1, 0, 0]
+            const list = e.transform?.baseVal
+            for (let i = 0; i < (list?.numberOfItems || 0); i++) { const { a, b, c, d, e, f } = list.getItem(i).matrix; said = times(said, [a, b, c, d, e, f]) }
+            // One that is sized to nothing lies under another that is just like it, as in a row of stars.
+            if (e.hasAttribute("transform") && (!list || Math.abs(all[0] * all[3] - all[1] * all[2]) < 1e-6) || all.some(n => !Number.isFinite(n)) || all.every((n, i) => Math.abs(n - said[i]) < 0.002 * Math.max(1, Math.abs(n)))) return ""
+            return "matrix(" + all.map(n => +n.toFixed(5)).join(" ") + ")"
+        }
+
+        // The shape itself can also be in the style sheet.
+        const BOX = ["x", "y", "width", "height"], SHAPE = { circle: ["cx", "cy", "r"], ellipse: ["cx", "cy", "rx", "ry"], rect: [...BOX, "rx", "ry"], image: BOX, foreignObject: BOX }
+        function shape(e, to, style) {
+            if (e.localName === "path") {
+                const [, d] = !e.getAttribute("d") && /^path\("(.*)"\)$/.exec(style.getPropertyValue("d")) || []
+                return d && to.setAttribute("d", d)
+            }
+            const names = SHAPE[e.localName]
+            if (!names || [...e.children].some(c => c.localName === "animate")) return
+            for (const name of names) {
+                const value = style.getPropertyValue(name), said = e[name]?.baseVal?.value
+                if (/px$/.test(value) ? Math.abs(parseFloat(value) - (said ?? (parseFloat(e.getAttribute(name)) || 0))) > 0.01 : /%$/.test(value) && value !== e.getAttribute(name)) to.setAttribute(name, value.replace("px", ""))
+            }
+        }
+
+        // Words and boxes of the page inside a drawing.
+        const BOXED = ["display", "position", "top", "left", "box-sizing", "width", "height", "margin", "padding", "border", "border-radius", "background-color", "opacity",
+            "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "letter-spacing", "text-align", "text-transform", "white-space", "overflow",
+            "flex-direction", "align-items", "justify-content", "gap", "transform"]
 
         // A drawing that is part of the page, like most logos, as a file of its own. What the page's style
         // sheet says about it is written into it, and what it borrows from elsewhere in the page (<use>,
@@ -491,6 +598,10 @@ const pick = asked => {
             let root = element.closest("svg")
             while (root?.parentElement?.closest("svg")) root = root.parentElement.closest("svg")
             if (!root || !view || tooSmall(root, DRAWING)) return ""
+            const files = []
+            try { return drawn(root, view, files) } finally { for (const file of files) file?.done() }
+        }
+        function drawn(root, view, files) {
             const INHERITED = ["fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap",
                 "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "color",
                 "clip-rule", "visibility", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor",
@@ -512,6 +623,10 @@ const pick = asked => {
             // above: the style it inherits from. use: it is shown by a <use>, and takes the colour of that instead.
             const dress = (e, to, above, use, whole) => {
                 const style = view.getComputedStyle(e), colour = style.getPropertyValue("color")
+                if (e.namespaceURI !== SVG) {
+                    to.setAttribute("style", BOXED.map(name => name + ":" + style.getPropertyValue(name)).join(";"))
+                    return to.removeAttribute("class")
+                }
                 const set = (name, value) => { if (value) to.setAttribute(name, local(value)) }
                 for (const name of INHERITED) {
                     const value = style.getPropertyValue(name)
@@ -526,8 +641,8 @@ const pick = asked => {
                         const value = style.getPropertyValue(name)
                         if (name === "display" ? value === "none" : value !== OWN[name]) set(name, value)
                     }
-                    const moved = style.getPropertyValue("transform")
-                    if (moved && moved !== "none" && !to.hasAttribute("transform") && /^matrix\(/.test(moved)) set("transform", moved)
+                    set("transform", movedBy(e, style))
+                    shape(e, to, style)
                 }
                 to.removeAttribute("style")
                 to.removeAttribute("class")
@@ -543,6 +658,12 @@ const pick = asked => {
             if (width && height) { copy.setAttribute("width", +width.toFixed(2)); copy.setAttribute("height", +height.toFixed(2)) }
             // What it points to outside itself, and what that points to.
             const shown = new Set()  // Through a <use>.
+            const links = [], markOf = link => {
+                if (new URL(link).origin !== location.origin) return null
+                if (!links.includes(link)) { links.push(link); files.push(iconFile(link)) }
+                const at = links.indexOf(link)
+                return files[at] ? "file" + at + "-" : null
+            }
             const missing = () => {
                 const names = new Set()
                 for (const e of [copy, ...copy.querySelectorAll("*")]) {
@@ -550,9 +671,12 @@ const pick = asked => {
                         for (const m of a.value.matchAll(/url\(\s*["']?#([^"')]+)/g)) names.add(m[1])
                         if (a.localName !== "href" || /^(?:a|image)$/i.test(e.localName) || !a.value) continue
                         const [file, name] = a.value.split("#")
-                        if (file && new URL(file, address).href !== page) return null
-                        if (name) { names.add(name); a.value = "#" + name }
-                        if (name && e.localName === "use") shown.add(name)
+                        const from = file && new URL(file, address).href
+                        // An icon can have the name of something in the page, so it gets another one.
+                        const mark = from && from !== page ? markOf(from) : ""
+                        if (mark === null) return null
+                        if (name) { names.add(mark + name); a.value = "#" + mark + name }
+                        if (name && e.localName === "use") shown.add(mark + name)
                     }
                 }
                 const have = new Set([...copy.querySelectorAll("[id]")].map(e => e.id))
@@ -563,7 +687,8 @@ const pick = asked => {
                 if (!names) return ""
                 let added = false
                 for (const name of names) {
-                    const other = (root.getRootNode().getElementById?.(name)) || document.getElementById(name)
+                    const [, at, bare] = /^(?:file(\d+)-)?(.*)$/s.exec(name), file = at && files[at]
+                    const other = file ? file.get(bare) : root.getRootNode().getElementById?.(name) || document.getElementById(name)
                     if (!other || other.contains(root)) continue
                     let defs = [...copy.children].find(e => e.localName === "defs" && e.hasAttribute("data-borrowed"))
                     if (!defs) {
@@ -574,25 +699,70 @@ const pick = asked => {
                     const borrowed = other.cloneNode(true), use = shown.has(name)
                     const from = [other, ...other.querySelectorAll("*")], to = [borrowed, ...borrowed.querySelectorAll("*")]
                     from.forEach((e, i) => dress(e, to[i], i || use ? view.getComputedStyle(e.parentElement || e) : null, use, true))
+                    for (const e of file ? to : []) for (const a of e.attributes) {
+                        a.value = a.name === "id" ? "file" + at + "-" + a.value : a.localName === "href" ? a.value.replace(/^#/, "#file" + at + "-") : a.value.replace(/url\((["']?)#/g, "url($1#file" + at + "-")
+                    }
                     defs.append(borrowed)
                     added = true
                 }
                 if (!added) break
             }
-            // Nothing in it may run when the file is opened.
-            for (const e of copy.querySelectorAll("script, style, iframe")) e.remove()
-            for (const e of [copy, ...copy.querySelectorAll("*")]) {
-                for (const a of [...e.attributes]) {
-                    if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) e.removeAttributeNode(a)
-                }
-                if (e.localName === "image") {
-                    const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
-                    if (href && !/^data:/i.test(href)) e.setAttribute("href", new URL(href, location.href).href)
-                }
+            harmless(copy)
+            for (const e of copy.querySelectorAll("style")) e.remove()
+            // A picture in it goes along. One from another site can't be read here, see grabbitWhole().
+            for (const e of copy.querySelectorAll("image")) {
+                const href = e.getAttribute("href") || e.getAttributeNS(XLINK, "href")
+                if (!href || /^data:/i.test(href)) continue
+                const link = new URL(href, address)
+                e.removeAttributeNS(XLINK, "href")
+                e.setAttribute("href", (link.origin === location.origin && !task?.live && bytesOf(link.href)) || link.href)
             }
             if (!copy.querySelector("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) return ""
             const text = encodeURIComponent(new view.XMLSerializer().serializeToString(copy))
-            return text.length < MOST ? "data:image/svg+xml;charset=utf-8," + text + from : ""
+            return text.length < MOST_DRAWN ? "data:image/svg+xml;charset=utf-8," + text + from : ""
+        }
+
+        // An icon that is only a hole in a shade (mask), with the element's own colour behind it. The shape is a file, or
+        // written into the style sheet. It can also be on the empty box before or after what is in the element.
+        function cutOut(element) {
+            const view = document.defaultView
+            if (!view?.getComputedStyle || !element.getBoundingClientRect || element.closest("svg")) return ""
+            for (const name of [null, "::before", "::after"]) {
+                const style = view.getComputedStyle(element, name), image = style.maskImage || style.webkitMaskImage || ""
+                const [, , url] = /^url\(\s*(['"]?)(.*)\1\s*\)$/.exec(image) || []
+                if (!url || (name && /^(?:none|normal)?$/.test(style.content)) || style.backgroundImage !== "none") continue
+                if (/^(?:transparent|rgba\(.*, 0\))$/.test(style.backgroundColor)) continue
+                if (!fills({ backgroundRepeat: style.maskRepeat || style.webkitMaskRepeat, backgroundSize: style.maskSize || style.webkitMaskSize })) continue
+                const r = element.getBoundingClientRect(), width = name ? parseFloat(style.width) : r.width, height = name ? parseFloat(style.height) : r.height
+                if (!(Math.max(width, height) >= DRAWING && width * height * 2 < view.innerWidth * view.innerHeight)) continue
+                const link = url.replace(/\\(["'\\])/g, "$1"), drawn = shaded(link, style.backgroundColor, width, height)
+                if (drawn || !/^data:/.test(link)) return drawn || asPicture(withPage(link))
+            }
+            return ""
+        }
+        function shaded(link, colour, width, height) {
+            let text = ""
+            if (/^data:image\/svg/i.test(link)) {
+                text = link.slice(link.indexOf(",") + 1)
+                try { text = /^[^,]*;base64,/i.test(link) ? atob(decodeURIComponent(text)) : decodeURIComponent(text) } catch (e) { /* It is as it stands. */ }
+            } else if (/\.svg(?:$|[?#])/i.test(link)) {
+                if (task?.live) return "data:image/svg+xml," + from
+                text = fileText(new URL(link, address).href)
+            }
+            const svg = asSvg(text)
+            if (!svg) return ""
+            const paint = text => text.replace(/\b(fill|stroke)\s*:\s*(?!none|url|transparent)[^;}]+/gi, "$1:" + colour)
+            for (const e of [harmless(svg), ...svg.querySelectorAll("*")]) {
+                if (e.closest("mask, filter")) continue
+                for (const name of ["fill", "stroke"]) if (e.hasAttribute(name) && !/^\s*(?:none|url|transparent|inherit)/i.test(e.getAttribute(name))) e.setAttribute(name, colour)
+                if (e.hasAttribute("style")) e.setAttribute("style", paint(e.getAttribute("style")))
+                if (e.localName === "style") e.textContent = paint(e.textContent)
+            }
+            if (!svg.hasAttribute("fill")) svg.setAttribute("fill", colour)
+            svg.setAttribute("color", colour)
+            if (!svg.hasAttribute("viewBox") && parseFloat(svg.getAttribute("width"))) svg.setAttribute("viewBox", `0 0 ${parseFloat(svg.getAttribute("width"))} ${parseFloat(svg.getAttribute("height"))}`)
+            svg.setAttribute("width", +width.toFixed(2)); svg.setAttribute("height", +height.toFixed(2))
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new document.defaultView.XMLSerializer().serializeToString(svg)) + from
         }
 
         // A srcset is "a.jpg 640w, b.jpg 2x". A link may hold commas itself, so it runs to a space.
@@ -1406,7 +1576,8 @@ const pick = asked => {
 
         // The drawing under the pointer, or the only one in the link or button that is.
         function drawingAt(element) {
-            if (element.closest("svg")) return drawing(element)
+            const own = element.closest("svg") ? drawing(element) : cutOut(element)
+            if (own || element.closest("svg")) return own
             const inside = element.querySelectorAll("svg")
             return inside.length === 1 && !element.querySelector("img, video, iframe") && around(element, 1).length
                 && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
@@ -1487,7 +1658,7 @@ const pick = asked => {
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
             const link = mediaLink(anchor?.href)
-            if (link && isFile(link, FILM_FILE)) return link  // Never its still.
+            if (link && isFile(link, FILM_FILE, LINKED_FILE)) return link  // Never its still.
             if (link) {
                 const inside = anchor.querySelectorAll("img")
                 const shown = element.closest("img") || (inside.length === 1 ? inside[0] : null)
@@ -1514,7 +1685,7 @@ const pick = asked => {
             if (element.tagName === "IFRAME" && element.getAttribute("src") !== "") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
-            const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")
+            const sound = withPage(heard) || (pageAllowed && /^(?:blob:|data:audio\/)/i.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")
             if (sound) return sound
             // A logo or an illustration. One in a button is rather a sign on top of something else, like the
             // arrow on a video, so that waits until nothing else was found. On sites Grabbit knows, drawings are
@@ -1524,6 +1695,8 @@ const pick = asked => {
                 const own = soundAt(element) || drawing(element)
                 if (own) return own
             }
+            const cut = pageAllowed && !element.closest("button, [role=button]") && cutOut(element)
+            if (cut && !isSign(element, element, pageAllowed)) return take(element, cut)
             const open = pageAllowed && inGallery(element), large = open && fromMedia(open, pageAllowed)
             if (large) return take(open, large)
             // 4. A background picture on the element or a parent.
@@ -2642,7 +2815,7 @@ const pick = asked => {
     // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
     // when there is no video there.
     const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
     const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
     const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
     return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
@@ -2684,6 +2857,21 @@ function grabbitMayFetch(link) {
         return protocol === "https:" && /\.[^.]*[a-z][^.]*\.?$/i.test(hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp|private|home\.arpa)\.?$/i.test(hostname)
     } catch (e) { return false }
 }
+// A drawing with pictures from other sites in it. The page can't read those, and a file shows nothing from elsewhere, so
+// they are put in here. read gives one as data:, or nothing.
+async function grabbitWhole(link, read) {
+    if (typeof link !== "string" || !/^data:image\/svg\+xml;charset=utf-8,.*%3Cimage/s.test(link)) return link
+    const [file, ...about] = link.split("#"), parts = file.split(/(%3Cimage%20.*?%3E)/s), had = new Map()
+    await Promise.all(parts.map(async (part, n) => {
+        const [, src] = n % 2 && /href%3D%22(https%3A%2F%2F.+?)%22/.exec(part) || []
+        if (!src || (!had.has(src) && had.size > 9)) return
+        const address = decodeURIComponent(src).replace(/&amp;/g, "&")
+        if (!had.has(src)) had.set(src, grabbitMayFetch(address) ? read(address).catch(() => "") : "")
+        const picture = await had.get(src)
+        if (/^data:image\//.test(picture || "")) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+    }))
+    return [parts.join(""), ...about].join("#")
+}
 // There was nothing to take. What the pointer was on, or (put) the place where the rabbit was let go, in the names the
 // page has for it and never its words. Only for Grabbit's log on this Mac. Runs in the page.
 function grabbitSeen(put) {
@@ -2721,7 +2909,11 @@ function grabbitAlone(SITES, where, moment) {
 // </inside>
 
 // The link for what the pointer is on, or for the place where the rabbit was let go.
-const find = async (tab, at) => {
+const find = async (tab, at) => grabbitWhole(await point(tab, at), async src => {
+    const answer = await fetch(src, { credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
+    return answer.ok && /^image\//.test(type) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
+})
+const point = async (tab, at) => {
     let link = await tab.evaluate(pick, { at })
     if (typeof link !== "string" || link.startsWith("PAGE:") || (link && !link.includes("&grabbit-frame"))) return link
     try {

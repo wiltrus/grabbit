@@ -950,6 +950,128 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
     assert.doesNotMatch(svg, /var\(/)
 })
 
+// The same, in a browser that knows more of CSS than jsdom does: data-css has what the style sheet gives an element, and
+// files what the page may read.
+function styledIn(html, selector = "#x", files = {}, url = "https://example.com/about") {
+    const dom = new JSDOM(html, { url }), { window } = dom, { document } = window, own = window.getComputedStyle.bind(window), asked = []
+    window.XMLHttpRequest = class {
+        open(_, link) { this.link = link; asked.push(link) }
+        send() { if (!(this.link in files)) throw new Error("Not for the page"); this.status = 200; this.responseText = files[this.link] }
+    }
+    window.getComputedStyle = (e, part) => {
+        const css = Object.fromEntries((e.getAttribute?.("data-css" + (part || "").replace("::", "-")) || "").split(/;(?=[\w-]+:|$)/).filter(Boolean).map(one => [one.slice(0, one.indexOf(":")).trim(), one.slice(one.indexOf(":") + 1).trim()]))
+        const camel = name => name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), known = Object.fromEntries(Object.entries(css).map(([k, v]) => [camel(k), v])), real = own(e)
+        return new Proxy(real, { get: (_, name) => name === "getPropertyValue" ? n => css[n] ?? real.getPropertyValue(n) : name in known ? known[name] : typeof real[name] === "function" ? real[name].bind(real) : real[name] })
+    }
+    for (const e of document.querySelectorAll("[data-box]")) {
+        const [left, top, width, height] = e.getAttribute("data-box").split(" ").map(Number)
+        e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top })
+        e.getBBox = () => ({ x: left, y: top, width, height })
+    }
+    const link = resolve(sites, window.location, document, document.querySelector(selector))
+    return { link, asked, document, svg: link.startsWith("data:image/svg+xml;charset=utf-8,") ? decodeURIComponent(link.split("#")[0].split(",")[1]) : "" }
+}
+
+test("Any site: a part of a drawing that the style sheet turns or moves stays where it is", () => {
+    const at = css => /<rect[^>]*?(?: transform="([^"]*)")?[^>]*>/.exec(styledIn(`<svg id=x width="80" height="80" viewBox="0 0 80 80"><rect data-box="10 20 40 20" data-css="${css}" x="10" y="20" width="40" height="20"/></svg>`).svg.replace(/<rect([^>]*?)( transform="[^"]*")([^>]*)>/, "<rect$2$1$3>"))[1]
+    const turned = "transform:matrix(0, 1, -1, 0, 0, 0)"
+    // Around its own middle, around a point in the drawing, and around the corner of it.
+    assert.equal(at(turned + ";transform-box:fill-box;transform-origin:20px 10px"), "matrix(0 1 -1 0 60 0)")
+    assert.equal(at(turned + ";transform-box:view-box;transform-origin:50% 50%"), "matrix(0 1 -1 0 80 0)")
+    assert.equal(at(turned + ";transform-origin:0px 0px"), "matrix(0 1 -1 0 0 0)")
+    assert.equal(at("translate:5px 6px;rotate:none;scale:2;transform-origin:0px 0px"), "matrix(2 0 0 2 5 6)")
+    assert.equal(at("transform:none"), undefined)
+    // One that moves as the pointer comes, like a logo, is where it was then.
+    const moves = more => styledIn(`<svg id=x width="80" height="80"><rect data-css="transform:matrix(1, 0, 0, 1, 3, -3);transform-origin:0px 0px" width="4"><animateTransform attributeName="transform" ${more}/></rect></svg>`).svg
+    assert.match(moves(""), /<rect[^>]+transform="matrix\(1 0 0 1 3 -3\)"/)
+    assert.doesNotMatch(moves('additive="sum"'), /<rect[^>]+transform=/)
+    // Sized to nothing, over one that is just like it. An empty file is no use.
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><rect transform="scale(2)" data-css="transform:matrix(0, 0, 0, 0, 0, 0)" width="4"/></svg>`)
+    assert.match(svg, /<rect transform="scale\(2\)"/)
+    assert.equal(at("transform:matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 0, 1);transform-origin:0px 0px"), "matrix(1 0 0 1 7 8)")
+})
+
+test("Any site: a part of a drawing that has its shape from the style sheet", () => {
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><circle data-css="cx:12px;cy:40px;r:9.5px"/><rect width="5" height="5" data-css="x:0px;width:5px;height:60%;rx:auto"/>
+        <path data-css='d:path("M 0 0 H 9")'/><path d="M1 1h1" data-css='d:path("M 1 1 H 2")'/></svg>`)
+    assert.match(svg, /<circle[^>]+cx="12" cy="40" r="9.5"/)
+    assert.match(svg, /<rect[^>]+width="5" height="60%"/)
+    assert.doesNotMatch(svg, /rx=| x="0"/)
+    assert.match(svg, /<path[^>]+d="M 0 0 H 9"/)
+    assert.match(svg, /<path[^>]*? d="M1 1h1"/)
+})
+
+test("Any site: an icon from a file of its own on the same site", () => {
+    const icons = "https://example.com/icons.svg", file = `<svg xmlns="http://www.w3.org/2000/svg"><linearGradient id="g"><stop offset="1"/></linearGradient>
+        <symbol id="x" viewBox="0 0 24 24"><path class="k" data-css="fill:rgb(1, 2, 3)" onclick="go()" d="M2 2h9"/><circle r="3" data-css='fill:url("#g")'/><use href="#part"/><script>go()</script></symbol><symbol id="part"><rect width="4" height="4"/></symbol><symbol id="other"><text>B</text></symbol></svg>`
+    const html = `<svg id=x width="80" height="80"><use href="/icons.svg#x"/></svg><svg id=y width="80" height="80"><use href="https://cdn.example.net/icons.svg#x"/></svg>`
+    const { svg, asked, document } = styledIn(html, "#x", { [icons]: file })
+    assert.deepEqual(asked, [icons])
+    // It has the name of the drawing itself here.
+    assert.match(svg, /<use href="#file0-x"/)
+    assert.match(svg, /<symbol[^>]*id="file0-x"[^>]*viewBox="0 0 24 24"/)
+    assert.match(svg, /<path[^>]+d="M2 2h9"[^>]*fill="rgb\(1, 2, 3\)"/)
+    assert.match(svg, /url\(#file0-g\)/)
+    for (const id of ["file0-g", "file0-part"]) assert.ok(svg.includes(`id="${id}"`), id + " in " + svg)
+    assert.doesNotMatch(svg, /script|onclick|class=|<text/)
+    // Nothing of it is left in the page.
+    assert.equal(document.querySelectorAll("div").length, 0)
+    // One on another site isn't asked for, and one that can't be read or has no such icon gives nothing.
+    const away = styledIn(html, "#y", { [icons]: file })
+    assert.deepEqual([away.link, away.asked], ["", []])
+    assert.equal(styledIn(html, "#x").link, "")
+    assert.equal(styledIn(html, "#x", { [icons]: "<!doctype html><title>404</title>" }).link, "")
+})
+
+test("Any site: words of the page inside a drawing keep how they look", () => {
+    const { svg } = styledIn(`<svg id=x width="80" height="80"><foreignObject width="80" height="80"><div xmlns="http://www.w3.org/1999/xhtml" class="note" data-css="background-color:rgb(255, 204, 0);font-size:30px">Hello</div></foreignObject><rect width="1"/></svg>`)
+    assert.match(svg, /<div[^>]+style="[^"]*background-color:rgb\(255, 204, 0\)[^"]*font-size:30px/)
+    assert.doesNotMatch(svg, /class=/)
+})
+
+test("Any site: a picture in a drawing goes along, also one that only the browser can read", async () => {
+    const { grabbitWhole } = new Function(script.split("// <inside>")[1].split("// </inside>")[0] + "; return { grabbitWhole }")()
+    const away = "https://cdn.example.net/a.jpg?b=1&c=2", asked = []
+    const { link, svg } = styledIn(`<svg id=x width="80" height="80"><image href="${away}" width="9"/><image href="${away}"/><image href="https://192.168.1.1/a.png"/><image href="https://gone.example.net/a.png"/><circle r="4"/></svg>`)
+    assert.ok(svg.includes(away.replace("&", "&amp;")))
+    const read = async src => { asked.push(src); if (src === away) return "data:image/png;base64,QUJD"; throw new Error("Gone") }
+    const whole = decodeURIComponent((await grabbitWhole(link, read)).split("#")[0])
+    assert.deepEqual(asked, [away, "https://gone.example.net/a.png"])
+    assert.equal(whole.split('href="data:image/png;base64,QUJD"').length, 3)
+    assert.ok(whole.includes("https://192.168.1.1/a.png") && whole.includes("https://gone.example.net/a.png") && whole.includes('<circle'))
+    assert.equal((await grabbitWhole(link, read)).split("#")[1], link.split("#")[1])
+    for (const other of ["", "https://example.com/a.svg", "data:image/png;base64,QUJD"]) assert.equal(await grabbitWhole(other, read), other)
+})
+
+test("Any site: an icon that is cut out of a colour (mask)", () => {
+    const icon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path fill="#000" d="M2 2h9"/><path fill="none" stroke="black" d="M3 3h9"/></svg>`, link = "https://example.com/i/house.svg"
+    const css = (url, more = "") => `mask-image:url("${url}");mask-repeat:no-repeat;mask-size:contain;background-color:rgb(192, 32, 128);background-image:none;${more}`.replaceAll('"', "&quot;")
+    const box = (style, more = "", tag = "div") => `<${tag} id=x data-box="0 0 48 32" data-css="${style}" ${more}></${tag}>`
+    for (const [html, files] of [[box(css(link)), { [link]: icon }], [box(css("data:image/svg+xml," + encodeURIComponent(icon))), {}], [box(css("data:image/svg+xml;base64," + btoa(icon))), {}],
+        [`<div id=x data-box="0 0 90 90" data-css-before="content:'';width:48px;height:32px;${css(link)}"></div>`, { [link]: icon }]]) {
+        const { svg } = styledIn(html, "#x", files)
+        assert.match(svg, /<path fill="rgb\(192, 32, 128\)"/, html)
+        assert.match(svg, /<path fill="none" stroke="rgb\(192, 32, 128\)"/)
+        assert.match(svg, /viewBox="0 0 24 24"/)
+        assert.match(svg, / width="48" height="32"/)
+    }
+    // The page may not read it. Then it's the file, in its own colour.
+    assert.equal(styledIn(box(css(link))).link.split("#")[0], link)
+    assert.equal(styledIn(box(css("https://cdn.example.net/a.png"))).link.split("#")[0], "https://cdn.example.net/a.png")
+    // A picture with a soft edge, one in a pattern, and one too small aren't icons.
+    for (const other of [css(link).replace("background-image:none", "background-image:url(/photo.jpg)"), css(link).replace("no-repeat", "repeat").replace("contain", "auto"), css(link).replace("rgb(192, 32, 128)", "rgba(0, 0, 0, 0)")]) {
+        assert.doesNotMatch(styledIn(box(other), "#x", { [link]: icon }).link, /^data:/)
+    }
+})
+
+test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
+    const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
+    for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)
+    for (const tag of ["object data", "embed src"]) assert.equal(run(page, `<${tag}="/f/scan.bmp" id=x>`, "#x"), "https://example.com/f/scan.bmp" + from)
+    for (const name of ["song.mid", "sound.caf", "text.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    assert.match(run(page, `<audio id=x controls src="data:audio/wav;base64,UklGRg=="></audio>`, "#x"), /^data:audio\/wav;base64,UklGRg==#/)
+})
+
 test("Any site: the tracks a page lists among its own elements, by the row, the player or the wave under the pointer", () => {
     const at = "https://archive.org/details/album", files = "https://archive.org/download/album/"
     const track = (name, file) => `<div itemprop="hasPart" itemscope itemtype="http://schema.org/AudioObject"><meta itemprop="name" content="${name}">
@@ -1443,8 +1565,9 @@ test("The whole page: a picture that waits for the pointer over another one isn'
 })
 
 // A page with videos. Each says in data-* what the browser would know about it.
-function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/" } = {}) {
+function videoFrame(url, html, pointed, task, { dots = [1, 2], read = () => ({ data: { buffer: new Uint32Array(dots).buffer } }), png = "data:image/png;base64,iVBO", jpeg = "data:image/jpeg;base64,/9j/", look } = {}) {
     const { window } = new JSDOM(html, { url }), painted = []
+    if (look) window.Element.prototype.checkVisibility = function () { return look(this) }
     for (const e of window.document.querySelectorAll("[data-box]")) {
         const [left, top, width, height] = e.dataset.box.split(" ").map(Number)
         e.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })
@@ -1510,6 +1633,15 @@ test("Save Video Frame: what the video under the pointer shows, at the size it p
     // Off unless the app asks for it, and then only once in the file.
     assert.equal(script.split("/*MOMENT*/false").length, 2)
     assert.equal(videoFrame(url, film, "#film")[0].includes("&grabbit-at="), false)
+})
+
+test("Save Video Frame: a player that paints its video on a canvas, and keeps the video itself out of sight", () => {
+    const url = "https://example.com/films", take = { moment: "take" }
+    const player = canvas => `<div><video id=film src='blob:https://example.com/1' data-box='0 0 400 700'></video><span>${canvas}</span></div>`
+    const shows = canvas => videoFrame(url, player(canvas).replace("<video", "<video data-hidden"), "#film", take, { look: e => e.dataset.hidden === undefined })[1][0]
+    assert.equal(shows("<canvas data-box='0 0 400 700'></canvas>"), "film")
+    // Nothing painted there, or something else.
+    for (const canvas of ["", "<canvas data-box='0 0 90 90'></canvas>", "<canvas data-hidden data-box='0 0 400 700'></canvas>"]) assert.equal(shows(canvas), undefined, canvas)
 })
 
 test("Save Video Frame: the post it is from, a broadcast, a locked video and a video from another site", () => {
