@@ -44,6 +44,7 @@
   {"site": "Wistia", "kind": "video", "url": "https://fast.wistia.net/embed/iframe/e4a27b971d"},
   {"site": "Internet Archive page", "kind": "sound", "url": "https://archive.org/details/testmp3testfile"},
   {"site": "SoundCloud", "kind": "sound", "url": "https://soundcloud.com/forss/flickermood"},
+  {"site": "BBC Sounds", "kind": "sound", "url": "https://www.bbc.co.uk/sounds/play/p0ptdf2t"},
   {"site": "Apple Podcasts", "kind": "sound", "url": "https://podcasts.apple.com/us/podcast/id1262594123?i=1000805713141"},
   {"site": "Bandcamp", "kind": "sound", "url": "https://youtube-dl.bandcamp.com/track/youtube-dl-test-song"},
   {"site": "Ogg", "kind": "sound", "url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg"},
