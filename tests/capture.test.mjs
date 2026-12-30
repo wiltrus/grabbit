@@ -339,6 +339,19 @@ test("Any site: the small picture of a card, through the link over all of it, wh
     assert.equal(page.at("all"), "https://example.com/photo.jpg" + FROM)
 })
 
+test("Any site: a card with a large drawing and a small picture gives nothing, and not the face", () => {
+    // The chart is what the card is about, and can't be reached through the link. A logo in a line of text is no such thing.
+    const page = placed(`<div id=card><div><svg id=chart><path d="M0 0h9"/></svg>Name<img id=face src="/face.jpg"></div><a id=over href="/story/1"></a></div>
+        <div id=map><div><canvas id=drawn></canvas>Name<img id=who src="/who.jpg"></div><a id=all href="/story/2"></a></div>
+        <div id=teaser><div><svg id=logo><path d="M0 0h9"/></svg>Title<img id=small src="/small.jpg"></div><a id=link href="/story/3"></a></div>`,
+        { card: [0, 0, 300, 300], chart: [0, 0, 300, 200], face: [10, 210, 64, 64], over: [0, 0, 300, 300],
+          map: [0, 310, 300, 300], drawn: [0, 310, 300, 200], who: [10, 520, 64, 64], all: [0, 310, 300, 300],
+          teaser: [0, 620, 300, 100], logo: [10, 630, 120, 20], small: [200, 630, 80, 80], link: [0, 620, 300, 100] })
+    assert.equal(page.at("over"), "")
+    assert.equal(page.at("all"), "")
+    assert.equal(page.at("link"), "https://example.com/small.jpg" + FROM)
+})
+
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
     const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
         <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,

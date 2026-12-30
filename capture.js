@@ -1287,6 +1287,8 @@ const pick = asked => {
                 }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
                 if (!inside.length) continue
                 const [{ e, r }, next] = inside
+                // A chart or a map that is larger than it is what the card is about.
+                if (least < LEAST && [...parent.querySelectorAll("svg, canvas")].some(on => size(on) > size(e) && !tooSmall(on, LEAST) && isShowing(on) && !isCutOff(on))) return null
                 const apart = next && (Math.abs(next.r.left - r.left) > r.width / 2 || Math.abs(next.r.top - r.top) > r.height / 2)
                 return apart && next.r.width * next.r.height * 2 > r.width * r.height ? null : e
             }
