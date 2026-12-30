@@ -413,7 +413,7 @@ class Actions: NSObject {
                 tip: "Grabbit can't see this window. Click me to read why.")
         case .needsExtension:
             Misses.note(pulled ? "rabbit" : part.rawValue, "no extension", app: name)
-            show("\(name) needs the Grabbit extension first.", .note("!"), seen: true)  // The window below says so.
+            show("\(name) needs the Grabbit extension first.", .note("!"), seen: true)  // So does the window that opens.
             Onboarding.shared.setUp(bundleID)
         case .noAnswer:
             let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
