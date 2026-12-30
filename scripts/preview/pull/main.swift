@@ -43,6 +43,8 @@ let chrome = "com.google.Chrome", item = FakeItem()
 let icon = MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20)))
 let pull = Pull(item: item, menu: NSMenu(), icon: icon,
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
+// Nothing else that an update waits for is going on.
+let actions = (jobs: [Int](), capturing: false, asking: false), updatingTools = 0, sack = (isInUse: false, isOut: false)
 var links = 0, lost = 0, asked = 0, id = "", awake = true, outcomes: [String] = [], isOpen = true
 pull.answered = { _, outcome in
     outcomes.append("\(outcome)")
@@ -96,6 +98,7 @@ func letGo(taken: Bool) {
 Fake.windows = [(0, chrome, CGRect(x: 100, y: 100, width: 600, height: 600))]
 pullDown(to: 400, 450)
 check(asked == 1, "the browser is asked what the rabbit is over")
+check(busy(), "an update someone asked for waits while the rabbit is out")
 sight(400, 450, dropped: true)
 wait(0.02)
 letGo(taken: true)
@@ -107,7 +110,7 @@ loot()
 wait(0.15)
 check(pull.heist.carries, "and the rabbit runs off with the picture, also when that comes after the link")
 wait(5) { pull.clock == nil }
-check(pull.clock == nil && pull.heist.act == .home && !pull.isAway, "nothing runs when it's home")
+check(pull.clock == nil && pull.heist.act == .home && !pull.isAway && !busy(), "nothing runs when it's home")
 
 // An app can have a window over everything that can't be seen. The page under it is asked all the same.
 Fake.windows.insert((3, "com.example.draws", CGRect(x: 0, y: 0, width: 1500, height: 1000)), at: 0)
