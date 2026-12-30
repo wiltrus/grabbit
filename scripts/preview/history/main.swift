@@ -309,6 +309,13 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
+let quiet = "If it’s in the sack: only when it took a while."
+check(shows(quiet, in: settings.window!.contentView), "Settings says that the sack takes the place of most notifications")
+Config.shared.sack = false
+settings.refresh()
+check(!shows(quiet, in: settings.window!.contentView), "but not when the sack is off")
+Config.shared.sack = true
+settings.refresh()
 settings.room = 2000  // This Mac's own screen can be too small for all of it.
 settings.refresh()
 let whole = settings.window!.contentView!.frame.height

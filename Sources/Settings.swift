@@ -363,9 +363,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private func showNotifyNote() {
         notificationsBlocked { [weak self] blocked in
             guard let self else { return }
-            let show = blocked && Config.shared.notifications
-            self.notifyNote.stringValue = show ? "Turned off for Grabbit in System Settings." : ""
-            self.notifyNote.isHidden = !show
+            let on = Config.shared.notifications, show = blocked && on
+            self.notifyNote.stringValue = show ? "Turned off for Grabbit in System Settings."
+                : on && Config.shared.sack ? "If it’s in the sack: only when it took a while." : ""
+            self.notifyNote.isHidden = self.notifyNote.stringValue.isEmpty
             self.notifyButton.isHidden = !show
             self.fit()
         }
@@ -527,6 +528,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     @objc private func sackChanged() {
         Config.shared.sack = sackSwitch.state == .on
         Config.shared.save()
+        showNotifyNote()
     }
 
     @objc private func countChanged() {
