@@ -4240,15 +4240,15 @@ class WholePage(Drives, unittest.TestCase):
             self.assertRegex(out["message"], "^Already in .* There wasn't room on the disk to convert everything.")
         old = (Path(out["files"][0]), save.fingerprint(folder / "a.avif"))
         out = self.grab(a, b)
-        self.assertEqual((names(out), out["reason"], [Path(f).name for f in out["new"]]), (["001_a.jpg", "002_b.png"], None, ["001_a.jpg"]))
+        self.assertEqual((names(out), out["reason"], [Path(f).name for f in out["picked"]]), (["001_a.jpg", "002_b.png"], None, ["001_a.jpg", "002_b.png"]))
         self.assertIn("Converted 1 picture in ", out["message"])
         self.assertEqual((old[0].exists(), save.mime_type(Path(out["files"][0]))), (False, "image/jpeg"))
         self.assertEqual(save.note(Path(out["files"][0]), "-p", name=save.ORIGINAL), old[1])
         # It is known by what it was, also when there is more on the page.
         self.assertEqual(self.grab(a, b)["reason"], "already")
         self.files[c] = self.picture(b"c")
-        out = self.grab(a, b, c)
-        self.assertEqual((names(out), [Path(f).name for f in out["new"]]), (["001_a.jpg", "002_b.png", "003_c.png"], ["003_c.png"]))
+        out = self.grab(a, c)
+        self.assertEqual((names(out), [Path(f).name for f in out["picked"]]), (["001_a.jpg", "002_b.png", "003_c.png"], ["001_a.jpg", "003_c.png"]))
 
     def test_a_camera_among_them_does_not_hold_up_the_rest(self):
         """It sends one picture after the other for as long as someone looks. After three hours, nothing was saved."""
@@ -4299,7 +4299,12 @@ class WholePage(Drives, unittest.TestCase):
         out = self.grab(a, b, c)
         self.assertIn("Saved 1 more picture from", out["message"])
         self.assertEqual([Path(f).name for f in out["files"]], ["001_a.png", "002_b.png", "003_c.png"])
-        self.assertEqual(out["new"], out["files"][2:])  # That is what the one that copies takes.
+        self.assertEqual(out["picked"], out["files"])
+        # The one that copies takes those that were picked, wherever they were already, and not all from that page.
+        for some, reason in (((c, a), "already"), ((b,), "already")):
+            again = self.grab(*some)
+            self.assertEqual((again["reason"], len(again["files"])), (reason, 3))
+            self.assertEqual([Path(f).name[4:] for f in again["picked"]], [Path(x).name for x in some])
         d = "https://example.com/d.svg"
         self.files[d] = b'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><path d="M0 0h90v90z"/></svg>'
         self.assertEqual(Path(self.grab(a, b, c, d)["files"][-1]).name, "004_d.svg")

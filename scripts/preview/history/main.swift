@@ -156,7 +156,7 @@ let before = history.grabs.count
 var scanned = false
 history.prune { scanned = true }
 while !scanned { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-let pruned = "Pruning kept \(history.grabs.count) of \(before) grabs (the deleted file's grab goes, the missing drive's stays)."
+let pruned = "Pruning kept \(history.listed.count) of \(before) grabs (the deleted file's grab goes, the missing drive's stays)."
 let controller = HistoryWindow(history: history)
 controller.build()
 let window = controller.window!
@@ -431,7 +431,9 @@ do {
     clip.clearContents()
     check(copy([now.addingTimeInterval(1200)]).isEmpty && mark == .failed, "the first of a new haul is waited for, and the old one isn't copied instead")
     try? FileManager.default.removeItem(at: files[0])
-    check(copy() == ["æ ø.png", "three.mp4"] && mark == .note("!") && said == "Copied 2 of 3 files. 1 has been moved or deleted.", "and when one is gone: \(said)")
+    check(copy() == ["æ ø.png", "three.mp4"] && mark == .note("!") && said == "Copied 2 of 3 files. 1 can’t be found.", "and when one is gone: \(said)")
+    haul.record(files: ["/Volumes/Taken out/four.jpg"], page: nil, site: nil, account: nil, date: now)
+    check(copy().count == 2 && said == "Copied 2 of 4 files. 2 can’t be found.", "the same words for a drive that was taken out, where nothing is moved or deleted: \(said)")
     try? FileManager.default.removeItem(at: home)
     clip.clearContents()
     clip.setString("mine", forType: .string)

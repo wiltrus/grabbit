@@ -17,6 +17,10 @@ struct Grab: Codable, Hashable {
     /// When the haul it belongs to began, and which of the files came in that one, if not all of them.
     var haul: Date?
     var came: [String]?
+    /// When someone asked for it. The one that was asked for first can be done last.
+    var asked: Date?
+    /// Its files were moved or deleted. It's only kept for as long as it's in the last haul, which has to say so.
+    var gone: Bool?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
     static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
@@ -90,6 +94,8 @@ final class History {
 
     let file: URL
     private(set) var grabs: [Grab] = []
+    /// Those to show.
+    var listed: [Grab] { grabs.filter { $0.gone != true } }
 
     private var needsBackup = false
 
@@ -119,14 +125,14 @@ final class History {
     /// Adds a grab at the top. The same files again move their entry to the top instead. So do more
     /// files that include them, when the rest of a post came through later, and fewer, when some of
     /// them were deleted in Finder, also if those came again with other names.
-    /// new: those that weren't there before, when the files are more than that. asked: when someone asked for it.
-    func record(files: [String], new: [String]? = nil, page: String?, site: String?, account: String?, by: String? = nil,
+    /// picked: those someone took now, when the files are more than that. asked: when someone asked for it.
+    func record(files: [String], picked: [String]? = nil, page: String?, site: String?, account: String?, by: String? = nil,
                 asked: Date? = nil, date: Date = Date()) {
         guard !files.isEmpty else { return }
         var grab = Grab(id: UUID().uuidString, date: date, files: files, page: page, site: site, account: account, by: by)
+        grab.asked = asked
         grab.haul = isAfterPause(asked ?? date) ? date : grabs[0].haul ?? grabs[0].date
-        // A page that was saved before is here in full because someone asked for it again.
-        var came = Set(new.flatMap { $0.isEmpty ? nil : $0 } ?? files)
+        var came = Set(picked ?? files)
         let paths = Set(files)
         let samePost = { (old: Grab) in
             let others = old.files.filter { !paths.contains($0) }
@@ -155,11 +161,14 @@ final class History {
     /// Whether what is asked for now begins a new haul. A download that took long counts from when it was done.
     func isAfterPause(_ asked: Date) -> Bool { grabs.first.map { asked.timeIntervalSince($0.date) > History.pause } ?? true }
 
-    /// The files of all grabs since the last pause, in the order they came.
+    /// All grabs since the last pause.
+    private var lately: [Grab] { grabs.filter { $0.id == grabs[0].id || $0.haul != nil && $0.haul == grabs[0].haul } }
+
+    /// Their files, in the order they were asked for.
     var haul: [URL] {
-        guard let last = grabs.first else { return [] }
         var seen: Set<String> = []
-        return grabs.filter { $0.id == last.id || $0.haul != nil && $0.haul == last.haul }.reversed().flatMap { $0.came ?? $0.files }
+        return lately.reversed()
+            .sorted { ($0.asked ?? $0.date) < ($1.asked ?? $1.date) }.flatMap { $0.came ?? $0.files }
             .filter { seen.insert($0).inserted }.map { URL(fileURLWithPath: $0, isDirectory: false) }
     }
 
@@ -178,7 +187,7 @@ final class History {
         changed()
     }
 
-    /// Drops grabs whose files are all gone.
+    /// Drops grabs whose files are all gone. Without those of the last haul, an older one would be copied in its place.
     func prune(completion: @escaping () -> Void = {}) {
         // A scan of 500 grabs can involve thousands of files on a network drive.
         let snapshot = grabs
@@ -186,9 +195,10 @@ final class History {
             let missing = Set(snapshot.filter { $0.files.allSatisfy(History.isGone) })
             DispatchQueue.main.async {
                 // A grab saved again during the scan keeps its ID but has a new date.
-                let before = self.grabs.count
-                self.grabs.removeAll { missing.contains($0) }
-                if self.grabs.count != before { self.changed() }
+                let before = self.grabs, lately = Set(self.lately.map(\.id))
+                self.grabs.removeAll { missing.contains($0) && !lately.contains($0.id) }
+                for i in self.grabs.indices { self.grabs[i].gone = missing.contains(self.grabs[i]) ? true : nil }
+                if self.grabs != before { self.changed() }
                 completion()
             }
         }

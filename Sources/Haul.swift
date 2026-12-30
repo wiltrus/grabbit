@@ -12,13 +12,13 @@ enum Haul {
         let files = history.haul, before = pasteboard.changeCount
         guard !files.isEmpty else { return done("Nothing to copy yet. Grab something first.", .failed) }
         Disk.find(files) { found in
-            guard !found.isEmpty else { return done("Nothing to copy. The last files you grabbed have been moved or deleted.", .failed) }
+            guard !found.isEmpty else { return done("Nothing to copy. The last files you grabbed can’t be found.", .failed) }
             // Something else was copied while a slow drive made up its mind.
             guard pasteboard.changeCount == before else { return }
             pasteboard.clearContents()
             pasteboard.writeObjects(found as [NSURL])
             let gone = files.count - found.count, count = files.count == 1 ? "1 file" : "\(files.count) files"
-            let but = [gone == 0 ? nil : "\(gone) \(gone == 1 ? "has" : "have") been moved or deleted.",
+            let but = [gone == 0 ? nil : "\(gone) can’t be found.",
                        waiting.isEmpty ? nil : "\(waiting.count) more on the way."].compactMap { $0 }.joined(separator: " ")
             done("Copied " + (gone == 0 ? count : "\(found.count) of \(count)") + ". " + (but.isEmpty ? "Paste with ⌘V." : but),
                  but.isEmpty ? .note("✓") : .note("!"))

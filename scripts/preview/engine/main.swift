@@ -217,7 +217,7 @@ func checkStorage() throws {
     var scanned = false
     history.prune { scanned = true }
     wait(5) { scanned }
-    check(scanned && history.grabs.map(\.account) == ["a"], "only missing files are pruned")
+    check(scanned && history.listed.map(\.account) == ["a"], "only missing files are pruned")
 
     // The folder has another name now. The pictures of a whole page have one in it, and that one can be deleted.
     let moved = History(file: root.appendingPathComponent("moved.json"), grabs: [])
@@ -227,7 +227,7 @@ func checkStorage() throws {
     scanned = false
     moved.prune { scanned = true }
     wait(5) { scanned }
-    check(scanned && moved.grabs.map(\.account) == ["stays too", "stays"], "a folder with another name doesn't empty the history")
+    check(scanned && moved.listed.map(\.account) == ["stays too", "stays"], "a folder with another name doesn't empty the history")
 
     // The rest of a post that only partly came through replaces its entry, and leaves other posts.
     let posts = History(file: root.appendingPathComponent("posts.json"), grabs: [])
@@ -263,8 +263,8 @@ func checkStorage() throws {
     do {
         let file = root.appendingPathComponent("haul.json"), start = Date(timeIntervalSince1970: 1_800_000_000)
         var haul = History(file: file)
-        func grab(_ names: String..., new: [String]? = nil, asked: Double? = nil, at minute: Double) {
-            haul.record(files: names.map { "/y/" + $0 }, new: new?.map { "/y/" + $0 }, page: nil, site: nil, account: nil,
+        func grab(_ names: String..., picked: [String]? = nil, asked: Double? = nil, at minute: Double) {
+            haul.record(files: names.map { "/y/" + $0 }, picked: picked?.map { "/y/" + $0 }, page: nil, site: nil, account: nil,
                         asked: asked.map { start.addingTimeInterval($0 * 60) }, date: start.addingTimeInterval(minute * 60))
         }
         var names: String { haul.haul.map(\.lastPathComponent).joined(separator: " ") }
@@ -283,7 +283,10 @@ func checkStorage() throws {
         check(names == "2 3 4 5 6 7 1 8", "and goes on after it: \(names)")
         haul.remove(ids: [haul.grabs[1].id])
         check(names == "2 3 4 5 6 7 8", "what is taken out of the history isn't copied: \(names)")
+        grab("small", asked: 45.1, at: 45.2)
         grab("film", asked: 45, at: 70)
+        check(names == "2 3 4 5 6 7 8 film small" && History(file: file).haul == haul.haul, "the one that was asked for first comes first, also when it's done last: \(names)")
+        haul.remove(ids: [haul.grabs[1].id])
         check(names == "2 3 4 5 6 7 8 film", "a long download belongs to when it was asked for: \(names)")
         grab("9", at: 75)
         check(names.hasSuffix("film 9"), "and the pause is counted from when it was done: \(names)")
@@ -294,12 +297,26 @@ func checkStorage() throws {
         grab("b", at: 122)
         check(names == "c a b", "and then the next one of it: \(names)")
         grab("p1", "p2", "p3", at: 140)
-        grab("p1", "p2", "p3", "p4", new: ["p4"], at: 160)
-        check(names == "p4", "of a page from before, what is new: \(names)")
-        grab("p1", "p2", "p3", "p4", new: [], at: 180)
-        check(names == "p1 p2 p3 p4", "or all of it when nothing is: \(names)")
-        grab("p1", "p2", "p3", "p4", "p5", new: ["p5"], at: 181)
-        check(names == "p1 p2 p3 p4 p5", "and what comes a moment later is added: \(names)")
+        grab("p1", "p2", "p3", "p4", picked: ["p2", "p4"], at: 160)
+        check(names == "p2 p4", "of a page from before, those that were picked now: \(names)")
+        grab("p1", "p2", "p3", "p4", "p5", picked: ["p5"], at: 161)
+        check(names == "p2 p4 p5", "and what comes a moment later is added: \(names)")
+        grab("p1", "p2", "p3", "p4", "p5", picked: [], at: 180)
+        check(names.isEmpty, "and nothing when none of them came: \(names)")
+        // Moved to a project, and then someone opens the history.
+        let here = root.appendingPathComponent("moved to a project.jpg").path
+        haul = History(file: root.appendingPathComponent("haul-moved.json"), grabs: [])
+        haul.record(files: [root.path], page: nil, site: nil, account: nil, date: start)
+        haul.record(files: [here], page: nil, site: nil, account: nil, date: start.addingTimeInterval(3600))
+        var looked = false
+        haul.prune { looked = true }
+        wait(5) { looked }
+        check(haul.haul.map(\.path) == [here] && haul.listed.count == 1, "what is gone is still what was grabbed last, and an older haul isn't copied instead")
+        haul.record(files: [root.path + "/b"], page: nil, site: nil, account: nil, date: start.addingTimeInterval(7200))
+        looked = false
+        haul.prune { looked = true }
+        wait(5) { looked }
+        check(haul.grabs.count == 2, "it goes when there is a new haul")
         // History from before there was such a thing.
         try Data(#"[{"id":"1","date":"2026-12-29T10:01:00Z","files":["/y/x"]},{"id":"2","date":"2026-12-29T10:00:00Z","files":["/y/w"]}]"#.utf8).write(to: file)
         haul = History(file: file)

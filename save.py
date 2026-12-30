@@ -5434,16 +5434,16 @@ def save_page(data, drive=None):
         existing = sorted((p for folder in before for p in folder.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE), key=lambda p: p.name)
         config = load_config()
         existing, converted, still = convert_waiting(existing, config)
-        have, new = {fingerprint(p) for p in existing}, []
+        have, new, picked = {fingerprint(p): p for p in existing}, [], []
         if existing:
-            have.update(re.findall(r"\b[0-9a-f]{64}$", subprocess.run(["/usr/bin/xattr", "-p", ORIGINAL, *map(str, existing)], capture_output=True,
-                                                                     text=True, errors="replace").stdout, re.M))
+            have.update((print_, Path(p)) for p, print_ in re.findall(r"^(.+): ([0-9a-f]{64})$", subprocess.run(
+                ["/usr/bin/xattr", "-vp", ORIGINAL, *map(str, existing)], capture_output=True, encoding="utf-8", errors="surrogateescape").stdout, re.M))
         for i, path in sorted(arrived.items()):
             if path.name in small:
                 continue
-            print_ = fingerprint(path)
+            picked.append(print_ := fingerprint(path))
             if print_ not in have:
-                have.add(print_)
+                have[print_] = path
                 new.append((pictures[i], path, print_))
         if not new and not existing:
             if arrived:
@@ -5471,6 +5471,9 @@ def save_page(data, drive=None):
                     wait_for_room(path, known[path], config)
                 publish(path, target, page)
                 saved.append(target)
+                have[print_] = target
+    # For the one that copies the last grabs: those that were picked now, and not all that was saved from the page before.
+    picked = {"picked": list(dict.fromkeys(str(have[x]) for x in picked))}
     where = lambda files: " and ".join(f"{folder_name([folder])}/{folder.name}" for folder in dict.fromkeys(p.parent for p in files))
     lost = f" {missed} didn't come through." if missed else ""
     crowded = still or any(left.values())
@@ -5480,12 +5483,11 @@ def save_page(data, drive=None):
         lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
     reason = "partial" if missed else "original" if crowded else None
     if not saved and not converted:
-        return result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about)
+        return {**result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about), **picked}
     several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"
     text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where(saved)}" if saved
             else f"Converted {several(converted)} in {where(converted)}, now that there's room")
-    return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about),
-            "new": [str(p) for p in converted + saved]}  # For the one that copies the last grabs.
+    return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about), **picked}
 
 
 def save_handed(link):
