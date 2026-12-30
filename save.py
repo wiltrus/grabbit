@@ -22,7 +22,6 @@ import functools
 import hashlib
 import html
 import importlib.util
-import itertools
 import json
 import math
 import os
@@ -5126,32 +5125,32 @@ def too_small(paths):
     return {p.name for p, sides in picture_sizes(paths).items() if max(sides) < PICTURE_LEAST}
 
 
-def page_folder(page, title, host):
-    """The folder for a page's pictures, and whether it's new. The same page again the same day gets the same one, and
-    another page with the same name gets its own. It is made at once, since that page can be on its way too."""
+def page_folder(page, title, host, home):
+    """The folder for a page's pictures, whether it's new, and those that have some of them from before. The same page
+    again the same day gets the same one, and another page with the same name gets its own. It is made at once, since
+    that page can be on its way too."""
     name = "_".join(filter(None, (day(), account_tag(host), account_tag(title))))
-    named = lambda place: (place / (name if number == 1 else f"{name}_{number}") for number in range(1, 1000))
 
     def its_own(folder):
         raw = subprocess.run(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(folder)],
                              capture_output=True, text=True).stdout
         try:
-            return folder.is_dir() and plistlib.loads(bytes.fromhex(raw)) == [page]
+            return plistlib.loads(bytes.fromhex(raw)) == [page]
         except (ValueError, plistlib.InvalidFileException):
             return False
 
-    home = place_for("pictures")
-    for place in places():  # It can be from before the pictures got another folder.
-        if place != home and place.stat().st_dev == home.stat().st_dev and (folder := next(filter(its_own, itertools.takewhile(os.path.lexists, named(place))), None)):
-            return folder, False
-    for folder in named(home):
+    # It can be from before the pictures got another folder. That can be on another drive, and then new ones don't go there.
+    before = [folder for place in places() for folder in place.glob(f"{name}*") if folder.is_dir() and its_own(folder)]
+    for folder in before:
+        if folder.stat().st_dev == home.stat().st_dev:
+            return folder, False, before
+    for number in range(1, 1000):
+        folder = home / (name if number == 1 else f"{name}_{number}")
         with contextlib.suppress(FileExistsError):
             folder.mkdir()
             subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.metadata:kMDItemWhereFroms",
                             plistlib.dumps([page], fmt=plistlib.FMT_BINARY).hex(), str(folder)], capture_output=True)
-            return folder, True
-        if its_own(folder):
-            return folder, False
+            return folder, True, before
     raise OSError("too many folders")
 
 
@@ -5175,7 +5174,8 @@ def save_page(data):
     referer = page.split("#")[0] if re.fullmatch(r"https?://\S+", page) else None
     sweep()
     SUPPORT.mkdir(parents=True, exist_ok=True)
-    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=place_for("pictures"), prefix=".grabbit-") as tmp, \
+    home = place_for("pictures")
+    with only_one("grabs.lock", f"{ROOT}/page/{page}"), tempfile.TemporaryDirectory(dir=home, prefix=".grabbit-") as tmp, \
             contextlib.ExitStack() as after:
         arrived, errors = {}, []
         came, asked = larger_pictures(pictures, referer, tmp)
@@ -5196,12 +5196,13 @@ def save_page(data):
                     arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")
+        missed = len(pictures) - len(arrived)
         small = too_small([p for p in arrived.values() if p.suffix != ".svg"])
         with defer_stop():
-            dest, made = page_folder(page, title, host)
+            dest, made, before = page_folder(page, title, host, home)
             if made:  # Goes away again if nothing gets into it.
                 after.callback(lambda: os.path.lexists(dest) and not any(dest.iterdir()) and dest.rmdir())
-        existing = sorted(p for p in dest.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE)
+        existing = sorted((p for folder in before for p in folder.glob(SHOWN) if p.is_file() and p.suffix.lower() in GENERIC_IMAGE), key=lambda p: p.name)
         config = load_config()
         existing, converted, still = convert_waiting(existing, config)
         have, new = {fingerprint(p) for p in existing}, []
@@ -5215,7 +5216,6 @@ def save_page(data):
             if print_ not in have:
                 have.add(print_)
                 new.append((pictures[i], path, print_))
-        missed = len(pictures) - len(arrived)
         if not new and not existing:
             if arrived:
                 return result(False, "Found only icons on this page.", reason="unsupported", **about)
@@ -5242,7 +5242,7 @@ def save_page(data):
                     wait_for_room(path, known[path], config)
                 publish(path, target, page)
                 saved.append(target)
-    where = f"{folder_name([dest])}/{dest.name}"
+    where = lambda files: " and ".join(f"{folder_name([folder])}/{folder.name}" for folder in dict.fromkeys(p.parent for p in files))
     lost = f" {missed} didn't come through." if missed else ""
     crowded = still or any(left.values())
     if missed and (why := explain(errors, []))[0] in ("full", "ratelimit"):
@@ -5251,10 +5251,10 @@ def save_page(data):
         lost += " There wasn't room on the disk to convert everything. Free up some space, and save the page again."
     reason = "partial" if missed else "original" if crowded else None
     if not saved and not converted:
-        return result(True, f"Already in {where}.{lost}", existing, reason=reason or "already", **about)
+        return result(True, f"Already in {where(existing)}.{lost}", existing, reason=reason or "already", **about)
     several = lambda files, more="": f"{len(files)}{more} picture{'' if len(files) == 1 else 's'}"
-    text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where}" if saved
-            else f"Converted {several(converted)} in {where}, now that there's room")
+    text = (f"Saved {several(saved, ' more' if existing else '')} from {host} to {where(saved)}" if saved
+            else f"Converted {several(converted)} in {where(converted)}, now that there's room")
     return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about),
             "new": [str(p) for p in converted + saved]}  # For the sack.
 

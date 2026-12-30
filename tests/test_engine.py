@@ -1224,7 +1224,28 @@ class FolderName(unittest.TestCase):
                     self.assertEqual(save.folder_name(), name)
 
 
-class SortedIntoFolders(unittest.TestCase):
+class Drives:
+    def disk(self, name="disk", kind="MS-DOS"):
+        """A drive of its own, that nobody sees."""
+        at = self.top / name
+        at.mkdir()
+        run = lambda *command: subprocess.run(["/usr/bin/hdiutil", *command], capture_output=True)
+        run("create", "-size", "20m", "-fs", kind, "-volname", "GRABBIT", f"{at}.dmg")
+        if run("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(at), f"{at}.dmg").returncode:
+            self.skipTest("could not make a drive")
+        self.addCleanup(run, "detach", "-force", str(at))
+        return at
+
+    def fill(self, disk, left=0):
+        """Leaves this many bytes, or none."""
+        with contextlib.suppress(OSError), open(disk / "large", "wb", buffering=0) as file:
+            for size in (1 << 20, 512):
+                with contextlib.suppress(OSError):
+                    while not left or shutil.disk_usage(disk).free > left:
+                        file.write(bytes(size))
+
+
+class SortedIntoFolders(Drives, unittest.TestCase):
     """Settings can sort what is saved into Pictures, Videos, Sounds and Graphics, or into folders someone chose."""
 
     def setUp(self):
@@ -1399,25 +1420,6 @@ class SortedIntoFolders(unittest.TestCase):
                 self.assertEqual((first["message"], len(first["files"])), ("Saved 3 from Instagram to Grabs", 3))
                 self.assertEqual([Path(f).read_bytes()[-5:].decode() for f in first["files"]], list(names))
                 self.assertEqual(self.grab(*names, key=last[0])["message"], "Already in Grabs")
-
-    def disk(self, name="disk", kind="MS-DOS"):
-        """A drive of its own, that nobody sees."""
-        at = self.top / name
-        at.mkdir()
-        run = lambda *command: subprocess.run(["/usr/bin/hdiutil", *command], capture_output=True)
-        run("create", "-size", "20m", "-fs", kind, "-volname", "GRABBIT", f"{at}.dmg")
-        if run("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(at), f"{at}.dmg").returncode:
-            self.skipTest("could not make a drive")
-        self.addCleanup(run, "detach", "-force", str(at))
-        return at
-
-    def fill(self, disk, left=0):
-        """Leaves this many bytes, or none."""
-        with contextlib.suppress(OSError), open(disk / "large", "wb", buffering=0) as file:
-            for size in (1 << 20, 512):
-                with contextlib.suppress(OSError):
-                    while not left or shutil.disk_usage(disk).free > left:
-                        file.write(bytes(size))
 
     def test_two_names_for_the_same_folder(self):
         """Each file was found twice there, and a post with one left to fetch was said to be all here."""
@@ -3771,13 +3773,14 @@ class InternetArchive(unittest.TestCase):
 FETCH = save.fetch_pictures
 
 
-class WholePage(unittest.TestCase):
+class WholePage(Drives, unittest.TestCase):
     """Save All Pictures on Page, with a stand-in for curl's part."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name) / "Grabs"
+        self.top = Path(folder.name)
+        self.root = self.top / "Grabs"
         self.root.mkdir()
         self.files, self.asked = {}, []
         for name, value in (("ROOT", self.root), ("SUPPORT", Path(folder.name) / "support"), ("fetch_pictures", self.fetch),
@@ -3836,6 +3839,21 @@ class WholePage(unittest.TestCase):
             self.assertEqual((again["message"], again["files"]), (f"Already in Grabs/{name('Early')}.", early["files"]))
         with mock.patch.object(save, "load_config", lambda: {"sort": False, "sortedBefore": []}):
             self.assertEqual(self.grab(*links)["message"], f"Already in Grabs/Pictures/{name('Birds')}.")
+
+    def test_again_after_the_pictures_got_a_folder_on_another_drive(self):
+        links = [f"https://a.example.com/{n}.png" for n in range(3)]
+        self.files = {link: self.picture(link.encode()) for link in links}
+        disk, name = self.disk(kind="HFS+"), f"{save.day()}_example.com_Birds"
+        with mock.patch.object(save, "load_config", lambda: {"sort": True, "sortFolders": {"pictures": str(disk)}}):
+            first = self.grab(*links[:2])
+        with mock.patch.object(save, "load_config", lambda: {"sort": True, "sortedBefore": [str(disk)]}):
+            again = self.grab(*links[:2])
+            self.assertEqual((again["message"], again["files"]), (f"Already in disk/{name}.", first["files"]))
+            self.assertFalse((self.root / "Pictures" / name).exists())
+            # What is new goes where pictures go now.
+            more = self.grab(*links)
+            self.assertEqual((more["message"], len(more["files"])), (f"Saved 1 more picture from example.com to Grabs/Pictures/{name}", 3))
+            self.assertEqual(self.grab(*links)["message"], f"Already in disk/{name} and Grabs/Pictures/{name}.")
 
     def test_the_advice_is_for_a_page_and_not_for_a_post(self):
         links = [f"https://a.example.com/{n}.png" for n in range(3)]
