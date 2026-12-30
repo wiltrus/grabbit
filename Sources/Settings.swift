@@ -362,10 +362,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Back from System Settings, maybe with notifications turned on.
+    /// Back from System Settings, maybe with notifications turned on, or from Set Up, with a browser connected.
     func windowDidBecomeKey(_ notification: Notification) {
         showNotifyNote()
-        if oldBrowser != nil { showBrowsers() }
+        showBrowsers()
     }
 
     private func showNotifyNote() {

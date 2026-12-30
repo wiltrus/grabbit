@@ -436,6 +436,8 @@ const pick = asked => {
                 // A locked video (DRM) is only black.
                 if (video.mediaKeys && !painted(picture)) return page + from + at + LOCKED
                 const file = picture.toDataURL("image/png"), smaller = file.length < MOST_HANDED ? file : picture.toDataURL("image/jpeg", 0.95)
+                // YouTube has its still in front, not as a poster. Behind it, one that waits to be started is only black.
+                if (!video.currentTime && !video.played.length && !painted(picture)) return ""
                 // The player picks the quality, and more can be had by asking it.
                 return smaller + from + at + (/^blob:/.test(video.currentSrc) ? "&grabbit-auto" : "")
             } catch (e) {

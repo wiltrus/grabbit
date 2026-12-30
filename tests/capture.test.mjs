@@ -1394,6 +1394,10 @@ test("Save Video Frame: what the video under the pointer shows, at the size it p
     assert.equal(videoFrame(url, "<div class='html5-video-player ad-showing'>" + film + "</div>", "#film", take)[0], "")
     assert.equal(videoFrame("https://imasdk.googleapis.com/js/core/bridge.html", film, "#film", { moment: "look" })[0], null)
     assert.equal(which(film.replace(">", " data-at=0>")), "film", "the first picture of one without a still")
+    // YouTube's still lies in front. The video behind it is only black until it starts, and a film can also go black.
+    const black = { dots: [255, 255] }
+    assert.equal(videoFrame(url, film.replace(">", " data-at=0 data-held>"), "#film", take, black)[0], "")
+    assert.match(videoFrame(url, film, "#film", take, black)[0], /^data:image\/png/)
     // Too large for the app to be handed.
     assert.equal(videoFrame(url, film, "#film", take, { png: "data:image/png;base64," + "A".repeat(6e7) })[0].slice(0, 28), "data:image/jpeg;base64,/9j/#")
     // The page was busy when the shortcut was pressed, and the film has gone on. One that is held shows the same.
