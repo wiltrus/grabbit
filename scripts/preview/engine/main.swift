@@ -444,4 +444,11 @@ check(first && !second && complaints == 1, "settings that can't be saved are tol
 try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shut.path)
 try FileManager.default.removeItem(at: shut)
 
+// What the credit line calls each kind of file, and which ones are heard.
+for (name, kind, heard) in [("a.jpg", "Photo", false), ("a.PSD", "Photo", false), ("a.svg", "Illustration", false), ("a.ai", "Illustration", false), ("a.eps", "Illustration", false),
+                            ("a.pdf", "Document", false), ("a.mp4", "Video", false), ("a.mp3", "Sound", true), ("a.mid", "Sound", true), ("a.caf", "Sound", true), ("a.wma", "Sound", true)] {
+    let grab = Grab(id: "1", date: Date(), files: ["/" + name], page: nil, site: "example.com")
+    check(grab.credit == "\(kind): example.com" && grab.isSound == heard, "\(name) is credited as \(kind): \(grab.credit)")
+}
+
 exit(failures == 0 ? 0 : 1)

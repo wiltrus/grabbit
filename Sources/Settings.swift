@@ -479,7 +479,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let state = config.state(of: own), instead = "\(own.lastPathComponent). \(kind.folder) go to \(config.saveFolder.lastPathComponent) until "
             return state == .gone ? "Can’t find \(instead)it’s back." : state == .locked ? "Can’t save in \(instead)that’s allowed." : nil
         }.first : nil
-        sortNote.stringValue = wrong ?? "Pictures, videos, sounds and graphics (SVG). From the next grab on."
+        sortNote.stringValue = wrong ?? "Pictures, videos, sounds and graphics (SVG, AI, EPS, PDF). From the next grab on."
     }
 
     @objc private func sortChanged() {

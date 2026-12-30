@@ -23,7 +23,7 @@ struct Grab: Codable, Hashable {
     var gone: Bool?
 
     static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv"]
-    static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus"]
+    static let soundExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "ogg", "opus", "wma", "caf", "mid", "midi"]
 
     var urls: [URL] { files.map { URL(fileURLWithPath: $0, isDirectory: false) } }
     var existing: [URL] { urls.filter(Disk.has) }
@@ -58,7 +58,8 @@ struct Grab: Codable, Hashable {
         let kinds = urls.map { $0.pathExtension.lowercased() }
         let videos = kinds.filter(Grab.videoExtensions.contains).count
         let kind = kinds.allSatisfy(Grab.soundExtensions.contains) ? "Sound"
-            : kinds.allSatisfy { $0 == "svg" } ? "Illustration"
+            : kinds.allSatisfy(["svg", "ai", "eps"].contains) ? "Illustration"
+            : kinds.allSatisfy { $0 == "pdf" } ? "Document"
             : videos == 0 ? (files.count > 1 ? "Photos" : "Photo")
             : videos == files.count ? (files.count > 1 ? "Videos" : "Video") : "Photos and video"
         // "X (Twitter)" is credited as X.
