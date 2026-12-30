@@ -1748,6 +1748,15 @@ test("Any site: a card that is half out of a list that scrolls gives its own pic
     }
 })
 
+test("Any site: a slide that is there before its picture, in the carousels many sites use", () => {
+    for (const name of ["data-lazy", "data-lazy-src", "data-lazy-srcset", "data-flickity-lazyload", "data-flickity-lazyload-srcset", "data-splide-lazy"]) {
+        const page = placed(`<img id=x ${name}="/large.jpg"><img id=y ${name.replace("srcset", "src")}="true">`, { x: [0, 0, 600, 300], y: [0, 400, 600, 300] })
+        assert.deepEqual(["x", "y"].map(id => page.at(id).split("#")[0]), ["https://example.com/large.jpg", ""], name)
+        const { document, location } = page.dom.window, { links } = resolve(sites, location, document, null, true)
+        assert.deepEqual(links.map(link => link.split("#")[0]), ["https://example.com/large.jpg"], name)
+    }
+})
+
 test("Any site: the only picture in a row, under a clear layer that is much wider", () => {
     const at = (more, wide = 250, id = "layer") => layered(`<div id=row><img id=photo src="/photo.jpg"><div id=layer></div>${more}</div>`,
         { row: [0, 0, 1100, 280], photo: [0, 0, wide, wide], layer: [0, 0, 1100, 280], ...(/other/.test(more) && { other: [600, 0, 250, 250] }) }).at(id)

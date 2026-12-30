@@ -633,6 +633,11 @@ const pick = asked => {
         // An empty src is read as the address of the page. That isn't a picture, unless one is all there is on it.
         const isPage = url => withPage(url).split("#")[0] === page && !/^image\//.test(document.contentType || "") && !isFile(page, PICTURE_FILE)
 
+        // Where the scripts that load pictures late keep the address until then. Some only say "true" there.
+        const LAZY = ["data-src", "data-original", "data-lazy-src", "data-lazy", "data-flickity-lazyload", "data-flickity-lazyload-src", "data-splide-lazy"]
+        const SETS = ["srcset", "data-srcset", "data-lazy-srcset", "data-flickity-lazyload-srcset", "data-splide-lazy-srcset"]
+        const lazyOf = img => LAZY.map(name => img.getAttribute(name)).filter(url => /[/.]/.test(url || ""))
+
         // The largest version of a picture: the <source>s of its <picture>, its own srcset, then the
         // link the browser shows and the ones lazy-loading scripts keep.
         function bestImage(img) {
@@ -646,9 +651,9 @@ const pick = asked => {
             // Google's museums show a picture as square pieces. save.py finds all of it by the page.
             if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
-                .flatMap(e => [...candidates(e.getAttribute("srcset")), ...candidates(e.getAttribute("data-srcset"))])
+                .flatMap(e => SETS.flatMap(name => candidates(e.getAttribute(name))))
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
-            const plain = [shown[0], filled(img, img.getAttribute("data-src")), filled(img, img.getAttribute("data-original")), shown[1]]
+            const plain = [shown[0], ...lazyOf(img).map(url => filled(img, url)), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
             let best = null
             for (const c of [...sets, ...plain]) {
@@ -1675,7 +1680,7 @@ const pick = asked => {
                 const img = element?.tagName === "IMG" || !SEARCH ? element : element?.querySelector("img")
                 // A background that shows. The address in the style is a whole one, and in quotes.
                 if (img?.tagName !== "IMG") return { src: own, loaded: Boolean(img?.offsetWidth) && document.defaultView.getComputedStyle(img).backgroundImage.includes(`"${own}"`) }
-                const copies = ["srcset", "data-srcset"].flatMap(name => candidates(img.getAttribute(name))).filter(c => c.width).sort((a, b) => a.width - b.width)
+                const copies = SETS.flatMap(name => candidates(img.getAttribute(name))).filter(c => c.width).sort((a, b) => a.width - b.width)
                 const better = withPage(copies.find(c => c.width >= 320)?.url) || later(img, true)
                 // A few dots that keep the place are no use to look at. The browser says they're as many as the page promised.
                 const few = (copies.find(c => withPage(c.url).split("#")[0] === img.currentSrc)?.width ?? img.naturalWidth) < 200
@@ -1686,8 +1691,8 @@ const pick = asked => {
             // The picture a lazy page has yet to show, instead of the empty one in its place.
             const later = (img, small) => {
                 if (img.naturalWidth >= 64) return ""
-                const name = ["data-src", "data-original", "data-lazy-src", "data-lazy"].find(n => img.getAttribute(n))
-                return name ? withPage(filled(img, img.getAttribute(name), small)) : ""
+                const [url] = lazyOf(img)
+                return url ? withPage(filled(img, url, small)) : ""
             }
             // A copy of a few dots, stretched or hidden, that keeps the place for the only other picture in the same box.
             const waits = img => {
@@ -1724,7 +1729,7 @@ const pick = asked => {
                         if (!full && isLow(e)) continue
                         const picture = bestImage(e)
                         // The large set of links wins, unless all there is, is the empty one.
-                        const best = !e.getAttribute("srcset") && !e.getAttribute("data-srcset") && later(e) || picture
+                        const best = !SETS.some(name => e.getAttribute(name)) && later(e) || picture
                         if (best && !standsFor(e, best)) add(full || best, best, e)
                     } else if (!/^(?:SCRIPT|STYLE|HEAD|META|LINK|SOURCE|VIDEO|AUDIO|IFRAME)$/i.test(e.tagName) && e.namespaceURI !== SVG) {
                         // Behind a line of text it is an icon, however long the line.
