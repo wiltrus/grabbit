@@ -8,6 +8,7 @@
 // Writes welcome-*.png, screen-*.png, news-*.png, menubar-*.png, menu-*.png, history-*.png and settings-*.png in light and dark,
 // report-*.png, and menus.txt. Never shows a window.
 import AppKit
+import AVFoundation
 import Carbon
 
 let arguments = CommandLine.arguments
@@ -970,6 +971,26 @@ do {
     shelf.goNext()
     wait(0.2)
     check(shelf.window == nil, "the last button closes it")
+    // The film plays only while the window can be seen. What the window says about that is made up here.
+    var seen = false
+    let asked = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.occlusionState))!
+    let real = method_setImplementation(asked, imp_implementationWithBlock({ _ in seen ? NSWindow.OcclusionState.visible.rawValue : 0 } as @convention(block) (AnyObject) -> UInt))
+    func plays(in view: NSView) -> Bool {
+        view.layer?.sublayers?.contains { ($0 as? AVPlayerLayer)?.player.map { $0.rate > 0 } ?? false } == true || view.subviews.contains(where: plays)
+    }
+    func turn(_ on: Bool) -> Bool {
+        seen = on
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: shelf.window)
+        return plays(in: shelf.window!.contentView!)
+    }
+    shelf.still = false
+    shelf.prepare([News.all[0], News.all[1]])
+    let covered = plays(in: shelf.window!.contentView!), shown = turn(true)
+    shelf.goNext()
+    check(!covered && shown && plays(in: shelf.window!.contentView!) && !turn(false) && turn(true), "the film rests while its window can't be seen, also when it came that way")
+    shelf.window!.close()
+    wait(0.2)
+    method_setImplementation(asked, real)
 }
 
 // The menu-bar icon: every state on light, dark and coloured menu bars, then each frame of the
