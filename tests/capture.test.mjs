@@ -938,6 +938,14 @@ test("Any site: a drawing coloured by the style's variables has the colours it i
     assert.doesNotMatch(svg, /var\(/)
 })
 
+test("Any site: links to files that hardly any browser plays, and a sound in the link itself", () => {
+    const page = "https://example.com/a", from = "#grabbit-from=" + encodeURIComponent(page)
+    for (const name of ["film.mkv", "live.m3u8?a=1", "sound.wma", "scan.bmp", "icon.ico", "photo.jxl"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "https://example.com/f/" + name + from)
+    for (const tag of ["object data", "embed src"]) assert.equal(run(page, `<${tag}="/f/scan.bmp" id=x>`, "#x"), "https://example.com/f/scan.bmp" + from)
+    for (const name of ["song.mid", "sound.caf", "text.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
+    assert.match(run(page, `<audio id=x controls src="data:audio/wav;base64,UklGRg=="></audio>`, "#x"), /^data:audio\/wav;base64,UklGRg==#/)
+})
+
 test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {
     const page = "https://example.com/about", icon = `<svg id=x width="80" height="80"><path d="M0 0h9"/></svg>`
     assert.match(run(page, `<div><a href="/home">${icon}</a></div>`, "a"), /^data:/)

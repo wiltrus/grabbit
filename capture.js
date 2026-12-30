@@ -200,9 +200,11 @@ const pick = asked => {
 
         // Any other site: the picture or video under the pointer. Never just the page, unless a
         // video plays there, so Grabbit doesn't save junk.
-        const PICTURE_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)$/i
+        const PICTURE_FILE = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)$/i
         const FILM_FILE = /\.(?:mp4|mov|webm|m4v|ogv|avi|wmv|flv|3gp|mpe?g)$/i
         const SOUND_FILE = /\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i
+        // Hardly any browser plays these, but Grabbit can save them.
+        const LINKED_FILE = /\.(?:mkv|m3u8|wma)$/i
         const isFile = (link, ...kinds) => kinds.some(kind => kind.test(new URL(link).pathname))
         const SVG = "http://www.w3.org/2000/svg", XLINK = "http://www.w3.org/1999/xlink"
         // A frame can be without an address of its own (srcdoc, blob:, about:blank). Then it is that of the page that made it.
@@ -280,7 +282,7 @@ const pick = asked => {
         function mediaLink(href) {
             const found = withPage(href)
             if (found && isFile(found, SOUND_FILE) && pointed?.closest("img, picture, video")) return ""
-            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE) ? found : ""
+            return found && isFile(found, PICTURE_FILE, FILM_FILE, SOUND_FILE, LINKED_FILE) ? found : ""
         }
 
         // Icons and avatars. Without layout (and in tests) sizes are unknown, so only known sizes count.
@@ -1466,7 +1468,7 @@ const pick = asked => {
             // Or a page about it that is only named like a file, as on GitHub, so the picture goes along.
             const anchor = element.closest("a[href]")
             const link = mediaLink(anchor?.href)
-            if (link && isFile(link, FILM_FILE)) return link  // Never its still.
+            if (link && isFile(link, FILM_FILE, LINKED_FILE)) return link  // Never its still.
             if (link) {
                 const inside = anchor.querySelectorAll("img")
                 const shown = element.closest("img") || (inside.length === 1 ? inside[0] : null)
@@ -1493,7 +1495,7 @@ const pick = asked => {
             if (element.tagName === "IFRAME" && element.getAttribute("src") !== "") return fromFrame(element)
             const audio = element.closest("audio")
             const heard = audio?.currentSrc || audio?.src || audio?.querySelector("source[src]")?.src
-            const sound = withPage(heard) || (pageAllowed && /^blob:/.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")
+            const sound = withPage(heard) || (pageAllowed && /^(?:blob:|data:audio\/)/i.test(heard || "") ? task?.live ? page + from : handOver(heard) : "")
             if (sound) return sound
             // A logo or an illustration. One in a button is rather a sign on top of something else, like the
             // arrow on a video, so that waits until nothing else was found. On sites Grabbit knows, drawings are
@@ -2621,7 +2623,7 @@ const pick = asked => {
     // A player that hasn't started shows a picture. Then its own page is the better answer, and the picture goes along for
     // when there is no video there.
     const own = got ? got.own : playsHere(document, link), asks = /&grabbit-consent$/.test(link)
-    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
+    const picture = /^(?:data:image\/|https:[^?#]*\.(?:jpe?g|png|webp|gif|avif|heic|heif|tiff?|bmp|ico|jxl|svg)(?:\?[^#]*)?#)|&grabbit-picture/i.test(link)
     const still = outside && !own && (picture ? maybeStill(document, on, link) : link.startsWith(page + "#") && !/&grabbit-(?:length=|locked)/.test(link))
     const shown = !still ? "" : picture ? link.split("#")[0] : decodeURIComponent(/&grabbit-image=([^&]*)/.exec(link)?.[1] || "")
     return { depth, over: Boolean(hovered), link: still || asks ? "" : link, still: shown.startsWith("https:") ? shown : "",
