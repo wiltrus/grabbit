@@ -1059,7 +1059,11 @@ const pick = asked => {
             }
             for (const e of [box, ...box.querySelectorAll("*")].slice(0, 3000)) {
                 if (/^(?:AUDIO|SOURCE|A)$/.test(e.tagName) && SOUND_FILE.test((e.src || e.href || "").split("?")[0])) add(e.src || e.href)
-                for (const { value } of e.attributes) if (value.length < 1000 && SOUND_LINK.test(value)) add(value)
+                for (const { value } of e.attributes) {
+                    if (value.length < 1000 && SOUND_LINK.test(value)) add(value)
+                    // What the page has written down for its own player.
+                    if (/^\s*[[{]/.test(value) && value.length < 5000) for (const [, link] of value.replace(/\\\//g, "/").matchAll(/"(https:[^"]+)"/g)) if (SOUND_LINK.test(link)) add(link)
+                }
                 const sound = e.tagName === "A" && known.get(e.pathname)
                 if (sound) add(sound.link, sound.name)
             }
@@ -1146,6 +1150,10 @@ const pick = asked => {
             }
             return box
         }
+        function shownOf(e) {
+            const { left, top, right, bottom } = seen(e)
+            return { left, top, right, bottom, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) }
+        }
         function isCutOff(e) {
             const { left, top, right, bottom } = seen(e)
             return right - left < 2 || bottom - top < 2
@@ -1215,10 +1223,11 @@ const pick = asked => {
 
         // Whether that ::after is over all of the box, and not an underline or an arrow drawn the same way.
         function isStretched(link, box) {
-            const own = link.getBoundingClientRect()
-            return box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
-                const style = document.defaultView.getComputedStyle(link, pseudo)
-                return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
+            const own = link.getBoundingClientRect(), all = box.width * box.height, larger = all / (own.width * own.height)
+            return larger > 1.1 && ["::before", "::after"].some(pseudo => {
+                const style = document.defaultView.getComputedStyle(link, pseudo), part = parseFloat(style.width) * parseFloat(style.height) / all
+                // Words that are most of the card are a link almost as large. Then it has to be over all of it.
+                return style.position === "absolute" && (larger > 1.5 ? !(part < 0.5) : part > 0.9)
             })
         }
 
@@ -1269,15 +1278,17 @@ const pick = asked => {
                 && r.left > box.left - 1 && r.top > box.top - 1 && r.right < box.right + 1 && r.bottom < box.bottom + 1 ? e : null
         }
 
+        const overCard = element => element.closest("a[href]") || element.closest("button, [role=button]")
+
         // The picture of a card with a link stretched over all of it, text and price included: the only
         // large one in there. Several about as large are for the pointer to choose between, and it can't
         // through the link.
         function ofCard(element) {
             const view = document.defaultView
-            const link = element.closest?.("a[href]")
+            const link = element.closest && overCard(element)
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
             const empty = stretchedIn(link, element), box = empty || covers(link)
-            if (!(empty || isStretched(link, box)) && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
+            if (!(empty || isStretched(link, box)) && (!link.matches("a[href]") || link.textContent.trim() || link.querySelector("img, video, picture"))) return null
             // A small one, like the face of whoever wrote it, only when the card has no large one.
             for (const least of [LEAST, 64]) for (const parent of around(link, 12).slice(1)) {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
@@ -1287,6 +1298,8 @@ const pick = asked => {
                 }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
                 if (!inside.length) continue
                 const [{ e, r }, next] = inside
+                // A chart or a map that is larger than it is what the card is about.
+                if (least < LEAST && [...parent.querySelectorAll("svg, canvas")].some(on => size(on) > size(e) && !tooSmall(on, LEAST) && isShowing(on) && !isCutOff(on))) return null
                 const apart = next && (Math.abs(next.r.left - r.left) > r.width / 2 || Math.abs(next.r.top - r.top) > r.height / 2)
                 return apart && next.r.width * next.r.height * 2 > r.width * r.height ? null : e
             }
@@ -1299,7 +1312,7 @@ const pick = asked => {
             if (!document.defaultView?.getComputedStyle || !element.getBoundingClientRect) return ""
             const all = covers(element)
             // The picture can be the smaller half of a card, with the link's own words on it.
-            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(element.getBoundingClientRect(), element, most)
+            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(shownOf(element), element, most)
         }
         function backdropIn(box, element, most) {
             const view = document.defaultView
@@ -1368,6 +1381,17 @@ const pick = asked => {
             const inside = element.querySelectorAll("svg")
             return inside.length === 1 && !element.querySelector("img, video, iframe") && around(element, 1).length
                 && element.closest("a, button, [role=button], [role=img]") ? drawing(inside[0]) : ""
+        }
+
+        // The only logo in a small box, when it doesn't react to the pointer. What lies in a button there is that one's sign.
+        function silentIn(element) {
+            const { width, height } = element.getBoundingClientRect()
+            if (!width || Math.max(width, height) > 400) return ""
+            const [logo, more] = [...element.querySelectorAll("img, svg")].filter(e => {
+                const link = e.closest("a, button, [role=button]")
+                return !e.parentElement.closest("svg") && !tooSmall(e, 32) && isShowing(e) && !isCutOff(e) && (link === element || !element.contains(link))
+            })
+            return logo && !more && isSilent(logo) ? take(logo, logo.tagName === "IMG" ? bestImage(logo) : drawing(logo)) : ""
         }
 
         // A picture search shows small copies of pictures on other sites, and knows where each of them is: Google in
@@ -1505,11 +1529,11 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), only = card ? null : alone(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
+            const card = ofCard(element), only = card ? null : alone(element), over = overCard(element), all = card && (stretchedIn(over, element) || covers(over)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""
-            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) : "") || arrow
+            const found = wide || (card && take(card, fromMedia(card, pageAllowed))) || backdrop(element) || (only && take(only, fromMedia(only, pageAllowed))) || (pageAllowed ? drawingAt(element) || silentIn(element) : "") || arrow
             // 8. What is painted on a <canvas>: a chart, a map, a drawing.
             const layers = found || !pageAllowed ? [] : canvases(element)
             // The page can paint its own picture there, bent or moving, and keep the real one out of sight.
