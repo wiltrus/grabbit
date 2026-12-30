@@ -327,6 +327,20 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: the picture beside a title that is most of the card, through the link over all of it", () => {
+    // Le Monde: the words are a link of 236 dots in a card of 291, and its ::after is over all of the card.
+    const page = placed(`<div id=card style="position: relative"><h2><a id=link href="/story/2">Title</a></h2><img id=photo src="/photo.jpg"></div>
+        <div id=line style="position: relative"><a id=menu href="/menu">Menu</a><img id=logo src="/logo.jpg"></div>`,
+        { card: [0, 0, 291, 126], link: [0, 0, 236, 126], photo: [180, 0, 111, 74], line: [0, 200, 291, 126], menu: [0, 200, 236, 126], logo: [180, 200, 111, 74] })
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""', width: "291px", height: "126px" }
+        : pseudo === "::after" && e.id === "menu" ? { position: "absolute", content: '""', width: "236px", height: "80px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+    // Over most of the words, and not of the card.
+    assert.equal(page.at("menu"), "")
+})
+
 test("Any site: the small picture of a card, through the link over all of it, when it has no large one", () => {
     // A column with the face of whoever wrote it, as on The Guardian. An icon is still none, and a large picture goes first.
     const page = placed(`<div id=card><div><h3>Title</h3><img id=face src="/face.jpg"></div><a id=over href="/column/1"></a></div>

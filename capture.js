@@ -1215,10 +1215,11 @@ const pick = asked => {
 
         // Whether that ::after is over all of the box, and not an underline or an arrow drawn the same way.
         function isStretched(link, box) {
-            const own = link.getBoundingClientRect()
-            return box.width * box.height > own.width * own.height * 1.5 && ["::before", "::after"].some(pseudo => {
-                const style = document.defaultView.getComputedStyle(link, pseudo)
-                return style.position === "absolute" && !(parseFloat(style.width) * parseFloat(style.height) < box.width * box.height / 2)
+            const own = link.getBoundingClientRect(), all = box.width * box.height, larger = all / (own.width * own.height)
+            return larger > 1.1 && ["::before", "::after"].some(pseudo => {
+                const style = document.defaultView.getComputedStyle(link, pseudo), part = parseFloat(style.width) * parseFloat(style.height) / all
+                // Words that are most of the card are a link almost as large. Then it has to be over all of it.
+                return style.position === "absolute" && (larger > 1.5 ? !(part < 0.5) : part > 0.9)
             })
         }
 
