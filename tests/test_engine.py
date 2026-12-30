@@ -3131,6 +3131,7 @@ class ToolUpdate(unittest.TestCase):
         self.assertFalse((self.support / "vendor/old").exists())
 
     def test_what_the_app_has_as_new_takes_no_space(self):
+        """But gallery-dl leaves some films to the yt-dlp next to it, like those on Pinterest."""
         app = self.support / "app"
         app.mkdir()
         shutil.copy(ROOT / "guard.py", app)
@@ -3140,7 +3141,8 @@ class ToolUpdate(unittest.TestCase):
                 for package in ("yt_dlp", "gallery_dl"):
                     (Path(cmd[cmd.index("--target") + 1]) / package / "version.py").write_text("__version__ = '2027.1.2'")
             return done
-        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"gallery_dl"}),
+        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"}),
+                               ({"yt_dlp": "2026.12.12", "gallery_dl": "2027.1.3"}, {"yt_dlp"}),
                                ({"yt_dlp": "2026.12.12", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"})):
             for package, version in versions.items():
                 (app / "vendor" / package).mkdir(parents=True, exist_ok=True)
