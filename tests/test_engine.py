@@ -1230,7 +1230,7 @@ class SortedIntoFolders(unittest.TestCase):
         self.top = Path(temp.name)
         self.root = self.top / "Grabs"
         self.root.mkdir()
-        self.config = {**AS_IT_CAME(), "sort": True}
+        self.config = {**AS_IT_CAME(), "sort": True, "sortedBefore": []}
         for name, value in (("ROOT", self.root), ("SUPPORT", self.top / "support"), ("load_config", lambda: self.config),
                             ("day", lambda: "2026-12-30"), ("with_extras", lambda cmd, sub: cmd)):
             patch = mock.patch.object(save, name, value)
@@ -1378,6 +1378,30 @@ class SortedIntoFolders(unittest.TestCase):
         # One of the four can be locked too.
         (self.root / "Sounds").mkdir(mode=0o500)
         self.assertEqual(save.place_for("sounds"), self.root)
+
+    def test_found_where_it_went_before(self):
+        """After someone chose another folder of their own, went back to the save folder, or stopped sorting."""
+        one, two = self.top / "One", self.top / "Two"
+        one.mkdir(), two.mkdir()
+        self.config["sortFolders"] = {"videos": str(one)}
+        first = self.grab("1.mp4")
+        # As the app writes it.
+        for sort, own in ((True, {"videos": str(two)}), (True, {}), (False, {})):
+            self.config.update(sort=sort, sortFolders=own, sortedBefore=[str(one), "", 7, "x"])
+            again = self.grab("1.mp4")
+            self.assertEqual((again["message"], again["files"]), ("Already in One", first["files"]))
+        self.config.update(sort=False, sortFolders={"videos": str(one)}, sortedBefore=[])
+        self.assertEqual(self.grab("1.mp4")["message"], "Already in One")
+
+    def test_as_before_for_those_who_never_sort(self):
+        """Someone can have a folder named Videos in there, and have moved films to it."""
+        self.config["sort"] = False
+        del self.config["sortedBefore"]
+        first = Path(self.grab("1.mp4")["files"][0])
+        (self.root / "Videos").mkdir()
+        first.rename(self.root / "Videos" / first.name)
+        self.assertEqual(self.grab("1.mp4")["message"], "Saved 1 from Instagram to Grabs")
+        self.assertEqual(save.places(), [self.root])
 
     def test_a_copied_picture(self):
         out = save.save_image(b"\x89PNG data")
@@ -3694,7 +3718,8 @@ class WholePage(unittest.TestCase):
             # From before it was sorted.
             again = self.grab(*links[:1], page="https://www.example.com/early", title="Early")
             self.assertEqual((again["message"], again["files"]), (f"Already in Grabs/{name('Early')}.", early["files"]))
-        self.assertEqual(self.grab(*links)["message"], f"Already in Grabs/Pictures/{name('Birds')}.")
+        with mock.patch.object(save, "load_config", lambda: {"sort": False, "sortedBefore": []}):
+            self.assertEqual(self.grab(*links)["message"], f"Already in Grabs/Pictures/{name('Birds')}.")
 
     def test_the_advice_is_for_a_page_and_not_for_a_post(self):
         links = [f"https://a.example.com/{n}.png" for n in range(3)]

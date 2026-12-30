@@ -70,12 +70,19 @@ final class Config {
     var recentFolders: [URL] = []
     static let maxRecentFolders = 8
     /// Put what is saved in a folder for its kind, in the save folder.
-    var sort = false
+    var sort = false { didSet { if sort { sortedBefore = sortedBefore ?? [] } } }
     /// The kinds, as save.py calls them and as their folders are called.
     static let kinds = [(name: "pictures", folder: "Pictures"), (name: "videos", folder: "Videos"), (name: "sounds", folder: "Sounds"),
                         (name: "graphics", folder: "Graphics")]
     /// The folders someone chose instead, by kind. These are the same whatever Save To says.
-    var sortFolders: [String: URL] = [:]
+    var sortFolders: [String: URL] = [:] {
+        didSet {
+            let left = oldValue.values.filter { !sortFolders.values.contains($0) }
+            if !left.isEmpty { sortedBefore = Array((left + (sortedBefore ?? []).filter { !left.contains($0) }).prefix(Config.maxRecentFolders)) }
+        }
+    }
+    /// Those they had before, newest first. save.py looks there too, so nothing is saved twice. nil when nobody ever sorted.
+    private(set) var sortedBefore: [URL]?
     /// How save.py names files: "date" (2026-12-21_Instagram_C0ffee_01.jpg), "date-account"
     /// (2026-12-21_@natgeo_Instagram_C0ffee_01.jpg) or "account-date" (@natgeo_2026-12-21_…).
     var naming = "date"
@@ -105,10 +112,11 @@ final class Config {
     /// The folder to save to. Falls back to ~/Documents/Grabbit until one is chosen.
     var saveFolder: URL { folder ?? Config.defaultFolder }
 
-    /// Where new files of a kind go. A folder that isn't there now, like on a drive that was taken out, isn't used. As in save.py.
+    /// Where new files of a kind go. A folder that isn't there now, like on a drive that was taken out, or is locked, isn't
+    /// used. As in save.py.
     func folder(for kind: String) -> URL {
         guard sort, let name = Config.kinds.first(where: { $0.name == kind })?.folder else { return saveFolder }
-        if let own = sortFolders[kind], isThere(own) { return own }
+        if let own = sortFolders[kind], isThere(own), FileManager.default.isWritableFile(atPath: own.path) { return own }
         return saveFolder.appendingPathComponent(name, isDirectory: true)
     }
     func isThere(_ folder: URL) -> Bool {
@@ -144,6 +152,8 @@ final class Config {
         sort = json["sort"] as? Bool ?? sort
         sortFolders = (json["sortFolders"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }.filter { !$0.value.isEmpty }
             .mapValues { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+        sortedBefore = (json["sortedBefore"] as? [String])?.filter { !$0.isEmpty }.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? (sort ? [] : nil)
         recentFolders = (json["recentFolders"] as? [String] ?? []).filter { !$0.isEmpty }
             .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
         if let folder { remember(folder) }
@@ -198,6 +208,7 @@ final class Config {
         json["naming"] = naming
         json["sort"] = sort
         json["sortFolders"] = sortFolders.mapValues(\.path)
+        if let sortedBefore { json["sortedBefore"] = sortedBefore.map(\.path) }
         json["recentFolders"] = recentFolders.map(\.path)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {

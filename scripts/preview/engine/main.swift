@@ -323,6 +323,22 @@ let written = try JSONSerialization.jsonObject(with: Data(contentsOf: sorting)) 
 check(written["sort"] as? Bool == true && (written["sortFolders"] as? [String: String])?["graphics"] == "/tmp/Logos", "and written")
 try Data(#"{"sort": "yes", "sortFolders": ["/x"]}"#.utf8).write(to: sorting)
 check(!Config(file: sorting).sort && Config(file: sorting).sortFolders.isEmpty, "nonsense there sorts nothing")
+// The folders someone had before are kept, so save.py finds what is in them. Nothing is, for those who never sorted.
+try FileManager.default.removeItem(at: sorting)
+func before(_ change: (Config) -> Void) throws -> [String]? {
+    let config = Config(file: sorting)
+    change(config)
+    config.save()
+    return (try JSONSerialization.jsonObject(with: Data(contentsOf: sorting)) as! [String: Any])["sortedBefore"] as? [String]
+}
+do {
+    let one = URL(fileURLWithPath: "/tmp/One", isDirectory: true), two = URL(fileURLWithPath: "/tmp/Two", isDirectory: true)
+    let never = try before { _ in }, began = try before { $0.sort = true }, chose = try before { $0.sortFolders["videos"] = one }
+    let changed = try before { $0.sortFolders["videos"] = two }
+    let back = try before { $0.sortFolders["videos"] = one; $0.sortFolders["videos"] = nil }, ended = try before { $0.sort = false }
+    check(never == nil && began == [] && chose == [] && changed == ["/tmp/One"] && back == ["/tmp/One", "/tmp/Two"] && ended == back,
+          "the folders from before are kept: \([never, began, chose, changed, back, ended])")
+}
 try FileManager.default.removeItem(at: sorting)
 var complaints = 0
 let kept = Config(file: shut.appendingPathComponent("config.json"))

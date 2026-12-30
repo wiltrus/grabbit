@@ -131,19 +131,25 @@ def kind_of(path):
     return "graphics" if kind == ".svg" else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
 
 
+def as_folder(path):
+    return Path(os.path.expanduser(path)) if isinstance(path, str) and path.startswith(("/", "~")) else None
+
+
 def chosen_folders():
-    """The folders someone chose for a kind: {kind: folder}. None of them when nothing is sorted."""
-    config = load_config()
-    own = config.get("sortFolders") if config.get("sort") is True else None
-    return {kind: Path(os.path.expanduser(path)) for kind, path in own.items()
-            if kind in KINDS and isinstance(path, str) and path.startswith(("/", "~"))} if isinstance(own, dict) else {}
+    """The folders someone chose for a kind: {kind: folder}."""
+    own = load_config().get("sortFolders")
+    return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path))} if isinstance(own, dict) else {}
 
 
 def places():
-    """Every folder a file can be in from before: also the ones for each kind when nothing is sorted any more. Each of
-    them once: a link, or small letters for large ones, can lead to one that is there already."""
-    found = {}
-    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values()]:
+    """Every folder a file can be in from before, also when it's sorted another way now, or not any more. Each of them
+    once: a link, or small letters for large ones, can lead to one that is there already."""
+    config, found = load_config(), {}
+    before = config.get("sortedBefore")  # The app writes it the first time someone sorts.
+    if config.get("sort") is not True and not isinstance(before, list):
+        return [ROOT]
+    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values(),
+                   *filter(None, map(as_folder, before if isinstance(before, list) else []))]:
         with contextlib.suppress(OSError):  # Not there now, or in one that is locked.
             if folder.is_dir():
                 at = folder.stat()
