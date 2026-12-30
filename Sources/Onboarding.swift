@@ -48,6 +48,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private var startedAt = Date()
     private var observer: NSObjectProtocol?
     private var celebrated: Grab?
+    /// The page about the first grab says that it can be dragged from the sack. So that hangs there until the window is closed.
+    private var sack = false
+    var needsSack: Bool { window != nil && sack }
     /// What Grabbit said when not all of the first grab came the way it should.
     private var remark: String?
     private var poll: Timer?
@@ -128,7 +131,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         // Safari needs nothing, so without another browser there's nothing to ask about.
         steps = onlySetup ? [.browser] : browsers.isEmpty ? [.hello, .folder, .grab] : [.hello, .folder, .browser, .grab]
         index = 0
-        (celebrated, remark) = (nil, nil)
+        (celebrated, remark, sack) = (nil, nil, false)
         startedAt = Date()
         build()
         render()
@@ -285,8 +288,11 @@ final class Onboarding: NSObject, NSWindowDelegate {
         window.level = corner == nil ? .normal : .floating
         window.collectionBehavior = corner == nil ? [] : [.canJoinAllSpaces, .fullScreenAuxiliary]
         guard let corner, let area = area(window) else { return }
-        let origin = NSPoint(x: corner == .left ? area.minX + 20 : area.maxX - window.frame.width - 20,
-                             y: corner == .top ? area.maxY - window.frame.height - 12 : area.minY + 20)
+        // What is grabbed hangs in the sack under the rabbit, in front of everything. The window is below that, or on a low
+        // screen at the left, since the rabbit is at the right.
+        let room = corner == .top && Config.shared.sack, low = room && area.height < window.frame.height + 148
+        let origin = NSPoint(x: corner == .left || low ? area.minX + 20 : area.maxX - window.frame.width - 20,
+                             y: corner == .top ? area.maxY - window.frame.height - (room && !low ? 148 : 12) : area.minY + 20)
         guard window.isVisible else { window.setFrameOrigin(origin); return }
         if Motion.reduced { window.setFrameOrigin(origin); return }
         NSAnimationContext.runAnimationGroup { context in
@@ -553,18 +559,21 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func grabbed(_ grab: Grab) -> NSStackView {
         let picture = CaughtView()
+        picture.setAccessibilityLabel(grab.title)
+        let folder = grab.urls.first?.deletingLastPathComponent().lastPathComponent ?? "Grabbit"
+        picture.whole = remark == nil
+        let drag = "ou can drag it from the sack under the rabbit into another program."
+        let stack = column(remark == nil ? "Clean getaway!" : "Not bad for a first try!",
+                           remark.map { $0 + (sack ? "\nY" + drag : "") }
+                               ?? "It’s in the \(folder) folder" + (sack ? ", and y" + drag : ".") + "\nClick the rabbit and choose Recent to find it again.", [picture])
+        stack.setCustomSpacing(16, after: stack.arrangedSubviews[1])
         if let file = grab.existing.first {
-            let size = CGSize(width: 280, height: 118)
+            // Smaller below a long text, or it would come down among the buttons.
+            let size = CGSize(width: 280, height: min(118, 210 - stack.fittingSize.height + picture.fittingSize.height))
             Thumbnails.shared.load(file, size: size, scale: window?.backingScaleFactor ?? 2) { image in
                 picture.show(image, within: size)
             }
         }
-        picture.setAccessibilityLabel(grab.title)
-        let folder = grab.urls.first?.deletingLastPathComponent().lastPathComponent ?? "Grabbit"
-        picture.whole = remark == nil
-        let stack = column(remark == nil ? "Clean getaway!" : "Not bad for a first try!",
-                           remark ?? "It’s in the \(folder) folder.\nClick the rabbit and choose Recent to find it again.", [picture])
-        stack.setCustomSpacing(16, after: stack.arrangedSubviews[1])
         return stack
     }
 
@@ -576,6 +585,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         // the Mac says yes, but has already put its list away.
         settling = Timer.scheduledTimer(withTimeInterval: loginWait, repeats: false) { [weak self] _ in self?.settleLogin() }
         guard step == .grab else { return }
+        sack = Config.shared.sack
         render()
         Motion.enter(page, dy: Motion.reduced ? 0 : -10)
     }

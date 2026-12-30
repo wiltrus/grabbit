@@ -193,7 +193,7 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
             if view.open { sort() }
             if isOut { refresh() }
         } else if overSince == nil, pressed == nil, spot().map({ $0.at != hangs }) == true || saying() > slack { refresh() }  // The icon has moved.
-        if overSince != nil || !dragged.isEmpty || menuIsOpen || looking { until = max(until, now + Sack.linger) }
+        if overSince != nil || !dragged.isEmpty || menuIsOpen || looking || Onboarding.shared.needsSack { until = max(until, now + Sack.linger) }
         if now > until { leave() }
     }
 

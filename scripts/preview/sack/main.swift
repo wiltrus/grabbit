@@ -390,6 +390,24 @@ Fake.quickLook!.isVisible = false
 pass(0.1)
 check(!sack.isInUse, "but it can when that's closed")
 
+// The welcome shows the first grab, and says that it can be dragged from the sack.
+fresh()
+let welcome = Onboarding.shared, none = History(file: work.appendingPathComponent("first.json"), grabs: [])
+(welcome.browsersToSetUp, welcome.usual, welcome.area) = ({ [] }, { nil }, { _ in NSRect(x: 0, y: 70, width: 1512, height: 874) })
+welcome.prepare(history: none)
+for _ in 0..<2 { welcome.goNext() }
+sack.add([ten[0]])
+none.record(files: [ten[0].path], page: "https://example.com/post", site: "Example", account: nil)
+check(!sack.panel.frame.intersects(welcome.window!.frame), "the sack doesn't cover the welcome")
+pass(60)
+check(sack.isOut, "and hangs there as long as that tells about it")
+welcome.window?.close()
+wait(0.2)
+pass(1)
+let after = sack.isOut
+pass(1.5)
+check(after && !sack.isOut, "and a little while after")
+
 // The rabbit says something, in a bubble right under it.
 /// How far below the menu bar the cloth begins.
 func clothTop() -> CGFloat { rabbit!.minY - sack.panel.convertToScreen(sack.view.convert(sack.view.root.convert(sack.view.cloth.path!.boundingBox, to: sack.view.layer), to: nil)).maxY }

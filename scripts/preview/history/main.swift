@@ -635,12 +635,40 @@ check(welcome.steps[welcome.index] == .grab, "with the browser connected, Contin
 check(shows("Go to a page with a picture or video, point at it and press", in: welcome.window!.contentView) && !shows("control Safari", in: welcome.window!.contentView),
       "which starts with a page that has one")
 snap(welcome.window!, "welcome-4-grab")
+// What is grabbed hangs in a sack under the rabbit, in front of everything. It's 112 points wide with a rim, 8 more on each side,
+// and 141 high, and stays inside the screen. The rabbit is somewhere among the icons at the right of the menu bar.
+do {
+    let usual = area
+    var covered: [String] = []
+    for (width, height) in [(1024, 640), (1152, 720), (1280, 800), (1440, 900), (1512, 982), (1920, 1080), (2560, 1440)] {
+        for dock in [NSRect(x: 0, y: 75, width: width, height: height - 75 - 30), NSRect(x: 75, y: 0, width: width - 75, height: height - 30)] {
+            area = dock
+            welcome.goBack()
+            welcome.goNext()
+            for icon in stride(from: area.maxX - 16, to: area.maxX - 400, by: -16) {
+                let sack = NSRect(x: min(area.maxX - 108, icon) - 64, y: area.maxY - 141, width: 128, height: 141)
+                if sack.intersects(welcome.window!.frame) || welcome.window!.frame.maxY > area.maxY { covered.append("\(width)×\(height)"); break }
+            }
+        }
+    }
+    check(covered.isEmpty, "the first sack doesn't hang in front of the window \(covered)")
+    area = usual
+    welcome.goBack()
+    welcome.goNext()
+}
 welcome.status(Quips.say("nothing", "Point right at the picture or video."), .failed)
 snap(welcome.window!, "welcome-4-missed")
 first.record(files: [grabs[2].files[0]], page: grabs[2].page, site: grabs[2].site, account: grabs[2].account)
 wait(0.6)
 check(welcome.window?.level == .floating, "the last step stays above the browser")
 snap(welcome.window!, "welcome-5-caught")
+/// Whether all of the page is above the buttons.
+func fits() -> Bool {
+    welcome.window!.contentView!.layoutSubtreeIfNeeded()
+    return inside(welcome.window!.contentView!).compactMap { $0 as? NSStackView }.allSatisfy { $0.convert($0.bounds, to: nil).minY >= button("Done", in: welcome.window!.contentView)!.frame.maxY }
+}
+check(shows("It’s in the \(samples.lastPathComponent) folder, and you can drag it from the sack under the rabbit into another program.", in: welcome.window!.contentView), "it says that the first grab can be dragged out of the sack")
+check(fits(), "and there's room for that")
 first.record(files: [grabs[0].files[0]], page: grabs[0].page, site: grabs[0].site, account: grabs[0].account)
 welcome.goBack()
 press(53, "\u{1b}", in: welcome.window!)
@@ -677,6 +705,24 @@ first.record(files: [grabs[1].files[0]], page: grabs[1].page, site: grabs[1].sit
 wait(0.6)
 check(shows("Not bad for a first try!", in: welcome.window!.contentView) && shows("Saved 3 of 4", in: welcome.window!.contentView), "no cheering when some of the first grab is missing")
 snap(welcome.window!, "welcome-5-some")
+check(shows("Saved 3 of 4 from Instagram to Grabbit. Grab it again to try the rest.\nYou can drag it from the sack", in: welcome.window!.contentView) && fits(), "what came of it is in the sack too")
+welcome.window?.close()
+wait(0.2)
+welcome.prepare(history: first)
+for _ in 0..<2 { welcome.goNext() }
+welcome.status("Saved 3 of 5 from Instagram to Grabbit. There isn't room for this on the disk. Free up some space, or choose another folder under Save To in the menu bar.", .note("!"))
+first.record(files: [grabs[2].files[0]], page: grabs[2].page, site: grabs[2].site, account: grabs[2].account)
+wait(0.6)
+check(fits(), "also with the longest text there is")
+snap(welcome.window!, "welcome-5-long")
+Config.shared.sack = false
+welcome.window?.close()
+wait(0.2)
+welcome.prepare(history: first)
+for _ in 0..<2 { welcome.goNext() }
+first.record(files: [grabs[3].files[0]], page: grabs[3].page, site: grabs[3].site, account: grabs[3].account)
+check(!welcome.needsSack && shows("It’s in the \(samples.lastPathComponent) folder.\nClick", in: welcome.window!.contentView), "someone who has turned the sack off isn't told about it")
+Config.shared.sack = true
 welcome.window?.close()
 wait(0.2)
 // Quitting Grabbit and restarting the Mac close the window too. Nobody has said they're done then.
