@@ -1983,6 +1983,16 @@ def no_room(path):
     return not size + (5 << 20) <= room.free <= room.total
 
 
+# curl is told this too, but only counts what is sent. That can be packed, and take a thousand times as much room here.
+MOST_FILE, TOO_LARGE = 2 << 30, "Maximum file size exceeded"
+LEFT_FREE, FULL = 500 << 20, os.strerror(errno.ENOSPC)
+
+
+def fills_up(tmp, came):
+    """Whether what has come is about to fill the drive that macOS is on. It needs some room for itself, also to delete."""
+    return came > LEFT_FREE > shutil.disk_usage(tmp).free and os.stat(tmp).st_dev == os.stat(Path.home()).st_dev
+
+
 def last_answer(answer):
     """What the server that has the file said. The ones before it sent curl on."""
     return re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]
@@ -2072,14 +2082,19 @@ def run_download(cmd, tmp, deadline):
                     tell(PROGRESS, f"{value:.1f}")
 
         while True:
+            ended = proc.poll() is not None
             for inode, size in download_sizes(tmp):
                 if size > sizes.get(inode, 0):
                     sizes[inode] = size
                     deadline = time.monotonic() + idle
+                    if size > MOST_FILE and cmd[0] == "/usr/bin/curl":
+                        return 1, deadline, TOO_LARGE
+            if not ended and fills_up(tmp, sum(sizes.values())):
+                return 1, deadline, FULL
             progress()
             if working:
                 deadline = time.monotonic() + idle
-            if proc.poll() is not None:
+            if ended:
                 progress()
                 said = output()
                 if proc.returncode == CANT_WRITE and cmd[0] == "/usr/bin/curl" and not wrote_all(said, tmp):
@@ -4563,7 +4578,7 @@ def download(post):
                     if best != post["media"]:
                         commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
                     continue
-                if code and sub == "v" and "Postprocessing" in err and no_room(Path(tmp) / "v"):  # Nor for another try.
+                if err == FULL or code and sub == "v" and "Postprocessing" in err and no_room(Path(tmp) / "v"):  # Nor for another try.
                     return result(False, NO_ROOM, reason="full", **about)
                 if code and unasked(cmd):  # The next one says what is wrong.
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
@@ -5049,11 +5064,14 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
                 furthest = percent
                 tell(PROGRESS, str(percent))
             left = links.keys() - set(map(os.path.basename, lines))
-            if ended or left and all(from_camera(Path(tmp) / name) for name in left):
+            large = {name for name in links if (file := Path(tmp) / name).exists() and file.stat().st_size > MOST_FILE}
+            full = not ended and fills_up(tmp, sum(size for _, size in download_sizes(tmp)))
+            if ended or large or full or left and all(from_camera(Path(tmp) / name) for name in left):
                 break
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
-        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
+        came = [name for line in lines if line.startswith("0 ") and (name := os.path.basename(line[2:])) not in large]
+        said = re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:] + ("\n" + FULL if full else "\n" + TOO_LARGE if large else "")
         if any(line.startswith(f"{CANT_WRITE} ") for line in lines) and not wrote_all(said, tmp):
             said += "\n" + NOT_WRITTEN
     gave = {urlsplit(links[name]).hostname for name in came}

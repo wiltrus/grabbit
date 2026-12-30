@@ -690,6 +690,47 @@ class Results(unittest.TestCase):
                 self.assertIn(said, errors.getvalue())
                 self.assertEqual(save.explain([errors.getvalue()], [])[0], reason)
 
+    def test_a_small_file_that_unpacks_to_a_huge_one(self):
+        """curl's own limit is for what is sent."""
+        packed = gzip.compress(b"\xff\xd8\xff" + bytes(30_000_000))
+
+        class Packed(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = packed if self.path == "/large" else b"\xff\xd8\xffsmall"
+                self.send_response(200)
+                if body is packed:
+                    self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Packed)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"http://127.0.0.1:{server.server_port}/"
+        for most, reason in ((20_000_000, "toolarge"), (40_000_000, None)):
+            with self.subTest(most), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "WEB_ONLY", ["--globoff"]), \
+                    mock.patch.object(save, "MOST_FILE", most), mock.patch.object(save, "tell"):
+                code, _, err = save.run_download(save.file_command(link + "large", None, Path(tmp) / "a"), tmp, time.monotonic() + 9)
+                self.assertEqual((bool(code), code and save.explain([err], [])[0] or None), (bool(reason), reason))
+                came, err = save.fetch_pictures({"0": link + "large"}, None, tmp, 0, 1)
+                self.assertEqual((came, came == [] and save.explain([err], [])[0] or None), ([] if reason else ["0"], reason))
+
+    def test_the_drive_of_the_mac_never_gets_full(self):
+        """Nor from a video without an end. macOS needs some room, also to delete."""
+        room = save.shutil.disk_usage("/")
+        for free, home, full in ((19, None, True), (21, None, False), (19, "/dev", False)):  # That one is a drive of its own.
+            with self.subTest(free=free, home=home), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "LEFT_FREE", 20), \
+                    mock.patch.object(save.Path, "home", return_value=Path(home or tmp)), \
+                    mock.patch.object(save.shutil, "disk_usage", return_value=room._replace(free=free)):
+                film = f"printf 012345678901234567890123456789 > a; sleep {9 if full else .3}"
+                code, _, err = save.run_download(["/bin/sh", "-c", film], tmp, time.monotonic() + 9)
+                self.assertEqual((bool(code), save.explain([err], [])[0]), (full, "full" if full else "failed"))
+
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
         for script, reason in (("mkdir v; echo '%PDF-1.4' > v/1.pdf", "filetype"), ("mkdir v; echo hi > v/1.txt", "filetype"),
