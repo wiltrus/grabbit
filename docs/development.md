@@ -46,7 +46,7 @@ scripts/news.sh                              # the films in the window after an 
 
 ## Releases
 
-After an update, a small window shows what is new, once: a short film, a title and one sentence for each new thing, at most three. Add it to the top of the list in `Sources/News.swift`, with the version it comes in, and draw the film in `scripts/news/<name>/main.swift`, with what is in `scripts/news/Film.swift`. An update with nothing on the list only gets a notification, so leave fixes out. `scripts/release.sh` stops if the list has something for a later version, or if `extension/manifest.json` has another version than `VERSION`.
+After an update, a small window shows what is new, once: a short film, a title and one sentence for each new thing, at most three. Add it to the top of the list in `Sources/News.swift`, with the version it comes in, and draw the film in `scripts/news/<name>/main.swift`, with what is in `scripts/news/Film.swift`. The README and the text of a release show some of them as GIFs from `docs/images`, 720 pixels wide with 20 pictures a second. An update with nothing on the list only gets a notification, so leave fixes out. `scripts/release.sh` stops if the list has something for a later version, or if `extension/manifest.json` has another version than `VERSION`.
 
 `scripts/release.sh` builds one DMG per processor type into `build/`. With an Apple Developer ID it also signs and notarizes them (see `scripts/notarize.sh`). The disk image's window is made by `scripts/dmg/`: `background.html` is the picture and `layout.py` places the icons, so change the two together. It never publishes anything. The exact versions of the bundled tools, with checksums, are in `scripts/tools.json`.
 

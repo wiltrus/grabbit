@@ -21,7 +21,9 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 <p align="center"><img src="docs/images/pull.gif" width="640" alt="The rabbit is pulled down from the menu bar and let go on a picture. It runs off with it, and leaves a note that says IOU 1 picture"></p>
 
-**What you grab hangs in a sack under the rabbit** for a few seconds. Drag it straight into Premiere, Photoshop or a chat.
+**What you grab hangs in a sack under the rabbit** for a few seconds. Drag it straight into what you're working on. The file stays in your folder.
+
+<p align="center"><img src="docs/images/sack.gif" width="640" alt="Three pictures land in a black sack under the rabbit in the menu bar. One of them is dragged out and into a document"></p>
 
 ## What it takes
 
@@ -31,8 +33,10 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation. Or only the picture you point at, if you choose that in Settings.
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
 - **Only the sound of a video**, when you press ⌃⌥⌘S. The title is in the file name.
-- **All pictures on a page**, from the menu, or just the ones you pick.
+- **All pictures on a page**, or just the ones you pick. Choose **Save All Pictures on Page…** in the menu, and you see them first.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
+
+<p align="center"><img src="docs/images/shelf.gif" width="640" alt="The pictures of a web page stand on two shelves with their sizes. Three of them are clicked, the button says Save 3, and the rabbit runs off with them"></p>
 
 Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://codeberg.org/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.
 
@@ -79,6 +83,8 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 - DRM-protected video can't be saved, and live streams only when the broadcast is over.
 - Pictures and videos for sale are saved as you see them, with the watermark.
 - Some posts need you to be logged in, like photos on Instagram and posts on Reddit. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
+- In Safari you can't pull out one picture from a video or see all the pictures on a page. That needs one of the other browsers.
+- Grabbit updates itself, a day after a new version came out and while you're away from your Mac. Turn that off in Settings, and you get a notification instead.
 - The browser extension reads a page only when you ask it to take something, and tells nobody but Grabbit on your Mac. When a site turns Grabbit away, your browser gets the file instead, logged in as you are there.
 - Grabbit is for collecting references you're allowed to keep. Respect copyright and each site's terms, and don't republish other people's work without permission. You are responsible for what you download.
 
