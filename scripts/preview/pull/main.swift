@@ -99,6 +99,7 @@ func letGo(taken: Bool) {
 let grip = item.button!.subviews.first { "\(type(of: $0))".contains("Grip") }!
 let moved = NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
 grip.mouseEntered(with: moved)
+wait(5) { pull.clock != nil }  // A Mac with a lot to do takes its time.
 wait(0.3)
 Fake.draws = 0
 wait(0.5)
