@@ -114,6 +114,21 @@ test("Any site: a picture in a link named like a file goes along, in case the li
     assert.equal(run(PAGE, `<a href="/a.jpg"><img id=x src="/a.jpg"></a>`, "#x"), "https://example.com/a.jpg" + FROM)
 })
 
+test("Any site: an address with http on a secure page, where the browser uses https", () => {
+    const html = `<a href="http://example.com/full.jpg"><img id=x src="/small.jpg"></a>
+        <div id=y style="background-image: url(http://example.com/hero.jpg)"></div><video id=z src="http://example.com/film.mp4"></video>
+        <img id=v src="http://example.com:8080/other.jpg">`
+    assert.equal(run(PAGE, html, "#x"), "https://example.com/full.jpg" + FROM + "&grabbit-image=" + encodeURIComponent("https://example.com/small.jpg"))
+    assert.equal(run(PAGE, html, "#y"), "https://example.com/hero.jpg" + FROM)
+    assert.equal(run(PAGE, html, "#z"), "https://example.com/film.mp4" + FROM)
+    const set = host => `<img id=x src="/small.jpg" srcset="/small.jpg 600w, http://${host}/large.jpg 2400w">`
+    assert.equal(run(PAGE, set("example.com"), "#x"), "https://example.com/large.jpg" + FROM)
+    assert.equal(run(PAGE, set("old.example.net"), "#x"), "https://example.com/small.jpg" + FROM)
+    // Another port has no https to go to, and a page without it says nothing about the picture.
+    assert.equal(run(PAGE, html, "#v"), "")
+    assert.equal(run(PAGE.replace("https", "http"), html, "#y"), "")
+})
+
 test("Any site: a <picture> with sources, a lazy picture, and icons", () => {
     const picture = `<picture><source type="image/avif" srcset="/big.avif 2000w, /small.avif 400w">
         <img id=x src="/fallback.jpg"></picture>`
@@ -154,7 +169,7 @@ test("Any site: the other files of a video go along, so the best can be chosen",
     const file = (...names) => names.map(name => "&grabbit-file=" + encodeURIComponent("https://example.com/" + name)).join("")
     const html = `<video id=x data-src="/v-big.mp4"><source src="/v.webm"><source src="/v.mp4"><source data-src="/v.mp4"><source src="/v.m3u8">
         <source src="http://example.com/old.mp4"></video>`
-    assert.equal(run(PAGE, html, "#x"), "https://example.com/v.webm" + FROM + file("v-big.mp4", "v.mp4"))
+    assert.equal(run(PAGE, html, "#x"), "https://example.com/v.webm" + FROM + file("v-big.mp4", "v.mp4", "old.mp4"))
     // One that only has its address in a data attribute until it is needed.
     assert.equal(run(PAGE, `<video id=x><source data-src="/later.mp4"></video>`, "#x"), "https://example.com/later.mp4" + FROM)
     // Never more than a few.
@@ -310,6 +325,18 @@ test("Any site: the picture of a card that is mostly text, through the link over
     // Two as large: can't tell which one the pointer is on. And a line under a word in the menu covers nothing.
     assert.equal(page.at("over"), "")
     assert.equal(page.at("menu"), "")
+})
+
+test("Any site: the small picture of a card, through the link over all of it, when it has no large one", () => {
+    // A column with the face of whoever wrote it, as on The Guardian. An icon is still none, and a large picture goes first.
+    const page = placed(`<div id=card><div><h3>Title</h3><img id=face src="/face.jpg"></div><a id=over href="/column/1"></a></div>
+        <div id=row><div>Name<img id=icon src="/icon.png"></div><a id=line href="/row"></a></div>
+        <div id=both><div><div>Name<img id=who src="/who.jpg"></div><a id=all href="/story/4"></a></div><img id=photo src="/photo.jpg"></div>`,
+        { card: [0, 0, 300, 118], face: [192, 10, 98, 98], over: [0, 0, 300, 118], row: [0, 200, 300, 60], icon: [10, 210, 40, 40], line: [0, 200, 300, 60],
+          both: [0, 300, 300, 400], who: [10, 610, 64, 64], all: [0, 300, 300, 400], photo: [0, 300, 300, 200] })
+    assert.equal(page.at("over"), "https://example.com/face.jpg" + FROM)
+    assert.equal(page.at("line"), "")
+    assert.equal(page.at("all"), "https://example.com/photo.jpg" + FROM)
 })
 
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
@@ -1162,7 +1189,7 @@ test("The whole page: every picture once, at its largest, without icons, videos 
     const { title, links } = wholePage("https://example.com/birds", GALLERY)
     assert.equal(title, "Birds")
     assert.deepEqual([...links], ["a-2000.jpg", "full/b.jpg#https://example.com/thumb/b.jpg", "c.webp", "lazy.jpg",
-        "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p))
+        "lazy2.jpg", "still.jpg", "hero.jpg"].map(p => "https://example.com/" + p).concat("https://insecure.com/x.jpg"))
 })
 
 const GOOGLE = `<script>x=[1,[0,"aB_1-x",["https://encrypted-tbn0.gstatic.com/images?q\\u003dtbn:A\\u0026s",168,300],["https://a.example/one.jpg?w\\u003d9",1080,1920],null]]</script>

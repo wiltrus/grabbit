@@ -229,6 +229,8 @@ const pick = asked => {
             if (!href) return ""  // new URL(undefined) would make a link to "/undefined".
             let u
             try { u = new URL(href, address) } catch (e) { return "" }
+            // On a secure page the browser gets such pictures over https too. Old blogs are full of them.
+            if (/^https:/.test(address) && !u.port) u.href = u.href.replace(/^http:/, "https:")
             if (u.protocol !== "https:") return ""  // Also skips data: and blob: links.
             u.hash = ""
             return (u.hostname === "format.creatorcdn.com" && !task?.live ? largestOnFormat(u.href) : u.href) + from
@@ -652,6 +654,8 @@ const pick = asked => {
             if (location.hostname === "artsandculture.google.com" && /^blob:/.test(img.src)) return asPicture(withPage(page))
             const sets = [...sourcesOf(img), img]
                 .flatMap(e => SETS.flatMap(name => candidates(e.getAttribute(name))))
+                // The browser doesn't try https for one in a set, so only the page's own site is known to have it.
+                .filter(c => !/^http:/i.test(c.url) || c.url.split("/")[2] === location.host)
             const shown = isSpacer(img) ? [] : [img.currentSrc, img.src]
             const plain = [shown[0], ...lazyOf(img).map(url => filled(img, url)), shown[1]]
                 .map(url => ({ url, width: 0, density: 0 }))
@@ -1272,11 +1276,12 @@ const pick = asked => {
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
             const empty = stretchedIn(link, element), box = empty || covers(link)
             if (!(empty || isStretched(link, box)) && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
-            for (const parent of around(link, 12).slice(1)) {
+            // A small one, like the face of whoever wrote it, only when the card has no large one.
+            for (const least of [LEAST, 64]) for (const parent of around(link, 12).slice(1)) {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
                     const width = Math.min(r.left + r.width, box.left + box.width) - Math.max(r.left, box.left)
                     const height = Math.min(r.top + r.height, box.top + box.height) - Math.max(r.top, box.top)
-                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= 100 && isShowing(e) && !isCutOff(e)
+                    return width > 0 && height > 0 && width * height * 2 > r.width * r.height && Math.max(r.width, r.height) >= least && isShowing(e) && !isCutOff(e)
                 }).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height)
                 if (!inside.length) continue
                 const [{ e, r }, next] = inside
