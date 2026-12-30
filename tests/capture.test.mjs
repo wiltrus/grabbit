@@ -312,6 +312,18 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: the small picture of a card, through the link over all of it, when it has no large one", () => {
+    // A column with the face of whoever wrote it, as on The Guardian. An icon is still none, and a large picture goes first.
+    const page = placed(`<div id=card><div><h3>Title</h3><img id=face src="/face.jpg"></div><a id=over href="/column/1"></a></div>
+        <div id=row><div>Name<img id=icon src="/icon.png"></div><a id=line href="/row"></a></div>
+        <div id=both><div><div>Name<img id=who src="/who.jpg"></div><a id=all href="/story/4"></a></div><img id=photo src="/photo.jpg"></div>`,
+        { card: [0, 0, 300, 118], face: [192, 10, 98, 98], over: [0, 0, 300, 118], row: [0, 200, 300, 60], icon: [10, 210, 40, 40], line: [0, 200, 300, 60],
+          both: [0, 300, 300, 400], who: [10, 610, 64, 64], all: [0, 300, 300, 400], photo: [0, 300, 300, 200] })
+    assert.equal(page.at("over"), "https://example.com/face.jpg" + FROM)
+    assert.equal(page.at("line"), "")
+    assert.equal(page.at("all"), "https://example.com/photo.jpg" + FROM)
+})
+
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
     const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
         <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,
