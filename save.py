@@ -1074,13 +1074,14 @@ def vendor_with(package):
 
 
 def guarded(code):
-    """How yt-dlp and gallery-dl are started: the guard first, and then with what is in the folder that comes after."""
+    """How yt-dlp and gallery-dl are started: the guard first, and then with what is in the folder that comes after. What
+    isn't there comes from the app: an updated gallery-dl leaves videos to yt-dlp, which is only there when it's newer."""
     return f"""
 import sys
 space = {{"__name__": "grabbit_guard"}}
 exec(open({str(HERE / "guard.py")!r}, encoding="utf-8").read(), space)
 space["install"]()
-sys.path.insert(0, sys.argv.pop(1))
+sys.path[:0] = [sys.argv.pop(1), {str(HERE / "vendor")!r}]
 {code}"""
 
 
@@ -5745,11 +5746,10 @@ def update():
         reason, message = explain([errors], [])
         return result(False, "Update failed. " + (message if reason == "network" else "Try again later."),
                       reason="update")
-    # What the app has as new is never taken from here (see vendor_with), and all of it is 40 MB. gallery-dl leaves some
-    # films to the yt-dlp next to it, so that stays when gallery-dl does.
+    # What the app has as new is never taken from here (see vendor_with), and all of it is 40 MB.
     own = HERE / "vendor"
-    ytdlp, gallery = ((own / x).is_dir() and package_version(own, x) >= package_version(fresh, x) for x in ("yt_dlp", "gallery_dl"))
-    for x in list(fresh.iterdir()) if ytdlp and gallery else [fresh / "gallery_dl"] if gallery else []:
+    unused = [x for x in ("yt_dlp", "gallery_dl") if (own / x).is_dir() and package_version(own, x) >= package_version(fresh, x)]
+    for x in list(fresh.iterdir()) if len(unused) == 2 else [fresh / x for x in unused]:
         shutil.rmtree(x) if x.is_dir() else x.unlink()
     old = SUPPORT / "vendor.old"
     shutil.rmtree(old, ignore_errors=True)

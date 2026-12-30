@@ -3139,7 +3139,6 @@ class ToolUpdate(unittest.TestCase):
         self.assertFalse((self.support / "vendor/old").exists())
 
     def test_what_the_app_has_as_new_takes_no_space(self):
-        """But gallery-dl leaves some films to the yt-dlp next to it, like those on Pinterest."""
         app = self.support / "app"
         app.mkdir()
         shutil.copy(ROOT / "guard.py", app)
@@ -3149,8 +3148,7 @@ class ToolUpdate(unittest.TestCase):
                 for package in ("yt_dlp", "gallery_dl"):
                     (Path(cmd[cmd.index("--target") + 1]) / package / "version.py").write_text("__version__ = '2027.1.2'")
             return done
-        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"}),
-                               ({"yt_dlp": "2026.12.12", "gallery_dl": "2027.1.3"}, {"yt_dlp"}),
+        for versions, left in (({"yt_dlp": "2027.1.2", "gallery_dl": "2027.1.2"}, set()), ({"yt_dlp": "2027.1.3", "gallery_dl": "2026.1"}, {"gallery_dl"}),
                                ({"yt_dlp": "2026.12.12", "gallery_dl": "2026.1"}, {"yt_dlp", "gallery_dl"})):
             for package, version in versions.items():
                 (app / "vendor" / package).mkdir(parents=True, exist_ok=True)
@@ -3158,6 +3156,18 @@ class ToolUpdate(unittest.TestCase):
             with self.subTest(versions), mock.patch.object(save, "HERE", app), mock.patch.object(subprocess, "run", pip):
                 self.assertTrue(save.update()["ok"])
                 self.assertEqual({x.name for x in (self.support / "vendor").iterdir()} & {"yt_dlp", "gallery_dl"}, left)
+
+    def test_an_updated_gallery_dl_finds_the_yt_dlp_of_the_app(self):
+        """It leaves the videos of Reddit, X and Pinterest to yt-dlp, and update() keeps no copy of one the app has."""
+        app = self.support / "app"
+        for folder, package, code in ((app / "vendor", "yt_dlp", "who = 'the app'"), (app / "vendor", "gallery_dl", "who = 'the app'"),
+                                      (self.support / "vendor", "gallery_dl", "who = 'updated'\ndef main():\n    import yt_dlp\n    print(who, yt_dlp.who)")):
+            (folder / package).mkdir(parents=True)
+            (folder / package / "__init__.py").write_text(code)
+        shutil.copy(ROOT / "guard.py", app)
+        with mock.patch.object(save, "HERE", app):
+            run = subprocess.run([*save.package_in(self.support / "vendor", "gallery_dl"), "a"], capture_output=True, text=True)
+        self.assertEqual(run.stdout.strip(), "updated the app", run.stderr[-300:])
 
     def test_settings_of_ones_own_for_pip_do_not_stop_it(self):
         """require-virtualenv = true is common, and would stop every update without a word."""
