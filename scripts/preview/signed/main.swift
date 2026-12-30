@@ -165,6 +165,26 @@ say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused":
 wait(0.4)
 check(link == "https://example.com/2.jpg", "the shortcut works also when the key has been cleaned away")
 check(hidden, "and says that it was in a private window")
+// The site turned Grabbit away, and the browser has to fetch the file. Two profiles can both have found something for that
+// press, and one that hasn't got the file says so before the other has fetched it.
+for mine in [false, true] {
+    var grab = "", got: String?? = nil
+    asked = []
+    BrowserBridge.take(page, pull: "p") { if case .link(_, let one, _) = $0 { grab = one } }
+    wait(0.4)
+    let id = asked.first { $0["type"] as? String == "grab" }?["id"] as? String ?? ""
+    say(["type": "result", "id": id, "link": "https://example.com/2.jpg", "focused": true])
+    wait(0.4)
+    if !mine { grab = grab.replacingOccurrences(of: "\(host.processIdentifier)", with: "1") }
+    BrowserBridge.file(["https://example.com/2.jpg"], grab: grab) { got = $0 }
+    wait(0.4)
+    let question = asked.first { $0["type"] as? String == "file" }
+    check((question != nil) == mine && (!mine || question?["grab"] as? String == id), mine ? "the browser that found it is asked for the file" : "and no other one")
+    guard mine else { continue }
+    say(["type": "file", "id": question?["id"] ?? "", "link": "data:image/png;base64,AA"])
+    wait(0.4)
+    check(got == "data:image/png;base64,AA", "and hands it over")
+}
 let folder = SignedCenter.keyFile.deletingLastPathComponent()
 try! FileManager.default.removeItem(at: SignedCenter.keyFile)
 try! FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)

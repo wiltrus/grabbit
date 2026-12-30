@@ -10,7 +10,7 @@
 //                                                                        error "busy": the page didn't answer in time
 //   app  → host → extension   "no.wiltrus.grabbit.askMoment" {id}       what does the video under it show right now?
 //                                                                        The answer is a result, as for grab.
-//   app  → host → extension   "no.wiltrus.grabbit.askFile" {id, grab, links}  the site turned Grabbit away, so
+//   app  → host → extension   "no.wiltrus.grabbit.askFile" {id, host, grab, links}  the site turned Grabbit away, so
 //                                                                        fetch the file that grab was about
 //   extension → host → app    "no.wiltrus.grabbit.file" {id, link}
 //   app  → host → extension   "no.wiltrus.grabbit.askPictures" {id}     which pictures does the page have?
@@ -174,6 +174,8 @@ center.addObserver(forName: .init("no.wiltrus.grabbit.askMoment"), object: nil, 
 }
 center.addObserver(forName: .init("no.wiltrus.grabbit.askFile"), object: nil, queue: .main) { note in
     let info = note.userInfo ?? [:]
+    // Zero from an app that doesn't know who found it, and nothing from one before 1.0.
+    if let host = info["host"] as? Int, host != 0, host != Int(getpid()) { return }
     send(["type": "file", "id": info["id"] as? String ?? "", "grab": info["grab"] as? String ?? "",
           "links": info["links"] as? [String] ?? []])
 }

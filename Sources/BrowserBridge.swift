@@ -93,7 +93,8 @@ enum BrowserBridge {
     static let itself = "data:"
 
     enum Outcome {
-        /// The post under the pointer, and which question that answered, for file(). hidden: it was in a private window.
+        /// The post under the pointer, and which question that answered and the grabbit-host it came from, for file().
+        /// hidden: it was in a private window.
         case link(String, grab: String, hidden: Bool = false)
         /// Only the address of the page in front. Grabbit couldn't see what the pointer was on.
         case page(String)
@@ -208,7 +209,7 @@ enum BrowserBridge {
             let error = info["error"] as? String ?? ""
             if error == working { waiting[id]?.working = true; return }
             let outcome: Outcome, hidden = info["hidden"] as? Bool ?? false
-            if let link = link(in: info) { outcome = found(link, grab: id, hidden: hidden) }
+            if let link = link(in: info) { outcome = found(link, grab: id + "@\(info["host"] as? Int ?? 0)", hidden: hidden) }
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
@@ -332,7 +333,7 @@ enum BrowserBridge {
     /// to fetch it: the first of the links that is a file. Calls back on the main queue with the file as a data:
     /// link, or nil.
     static func file(_ links: [String], grab: String, done: @escaping (String?) -> Void) {
-        let id = UUID().uuidString
+        let id = UUID().uuidString, from = grab.split(separator: "@").map(String.init)
         var token: NSObjectProtocol?
         func finish(_ file: String?) {
             guard let observer = token else { return }
@@ -344,8 +345,8 @@ enum BrowserBridge {
             guard note.userInfo?["id"] as? String == id else { return }
             finish(link(in: note.userInfo ?? [:]).flatMap { $0.hasPrefix(itself) ? $0 : nil })
         }
-        center.postNotificationName(.init("no.wiltrus.grabbit.askFile"), object: nil,
-                                    userInfo: ["id": id, "grab": grab, "links": links], deliverImmediately: true)
+        // Only the one that found it. Another profile may have found something else, and would say no at once.
+        post("askFile", ["id": id, "grab": from.first ?? "", "host": from.last.flatMap { Int($0) } ?? 0, "links": links])
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { finish(nil) }
     }
 
