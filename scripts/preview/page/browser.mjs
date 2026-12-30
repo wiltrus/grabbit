@@ -300,6 +300,23 @@ async function withWindow(tab, list) {
         await ask("shut")
     }
 
+    // With nothing found on the way, it has to say why, and not that this was all.
+    now = await start("/forever")
+    const other = await browser.open(at("shop", "/short"))
+    await ask("look")
+    now = await until(now => !now.looking, 9000)
+    check(now.look === "Look for More" && now.told === "Let the page show behind this window", "a page that is hidden", shows(now))
+    await browser.shut(other); await browser.show(tab); await sleep(300)
+    await ask("look")
+    now = await until(now => now.pictures > 16)
+    check(now.pictures > 16, "and when it's in sight again, it goes on", shows(now))
+    await ask("shut")
+    now = await start("/forever")
+    await browser.go(tab, at("shop", "/other"))
+    await ask("look")
+    now = await until(now => !now.looking, 9000)
+    check(!now.look && now.told === "The page isn’t open any more", "a page that was left before that", shows(now))
+    await ask("shut")
     now = await start("/inside")
     await ask("look")
     now = await until(now => !now.looking, 20000)

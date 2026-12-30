@@ -2278,7 +2278,8 @@ const pick = asked => {
     // is {title, links, sizes, more}: what resolve() gives, the width and height of each (0, 0 when that isn't sure), and
     // whether there is more further down. After that Grabbit asks for small copies, and for the rest of the page. tell gets
     // {small: [[link, the copy as data:, or "" for one that can't be shown]]}, {fetch: {link, src, loaded}} for one that the
-    // page can't read itself (see file()), {links, sizes} for new ones on the way down, and {end, more} when that is over.
+    // page can't read itself (see file()), {links, sizes} for new ones on the way down, and {end, more} when that is over, with
+    // hidden when the page doesn't show, and left when it has made itself into another one.
     // Nothing is clicked on, and nothing is changed in the page. Only its place is, for as long as the rabbit goes down.
     async function shelf(SITES, id, tell) {
         if (id && globalThis.grabbitShelf?.id === id) return grabbitShelf.page  // Asked twice, because the page was slow.
@@ -2436,7 +2437,7 @@ const pick = asked => {
                 if (mark?.isConnected) move(way.scrollTop + mark.getBoundingClientRect().top - top)
             }
             going = null
-            const end = { end: true, more: still < STILL && more() }
+            const end = { end: true, more: still < STILL && more(), ...(document.hidden && { hidden: true }) }
             tell(end)
             return end
         }

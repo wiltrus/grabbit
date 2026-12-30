@@ -12,7 +12,6 @@ setbuf(stdout, nil)
 func tell(_ what: [String: Any]) { print(String(decoding: try! JSONSerialization.data(withJSONObject: what, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)) }
 
 NSApplication.shared.setActivationPolicy(.prohibited)
-Rabbit.logo = { NSImage(contentsOfFile: "assets/appicon-1024.png") }
 BrowserBridge.center.renewKey()
 var page: BrowserBridge.Page?, all: [ShelfPicture] = [], began = Date()
 let ms = { Int(Date().timeIntervalSince(began) * 1000) }
@@ -53,18 +52,25 @@ func checkItself() {
 
     let page = PageSource(new.pictures, more: true, patience: 0.4) { what, _ in said.append(what) }
     let tells = { (text: String) in page.hear(Data(text.utf8)); wait(0.1) }
+    var why: [ShelfEnd] = []
     (said, got) = ([], [])
-    page.scroll(found: { got += $0.map { $0.entry.suffix(1) + "\($0.width ?? 0)" } }, done: { ends += 1 })
+    page.scroll(found: { got += $0.map { $0.entry.suffix(1) + "\($0.width ?? 0)" } }, done: { why.append($0); ends += 1 })
     tells(#"[{"links":["https://a/3","https://a/4"],"sizes":[[0,0],[90,60]]},{"links":["https://a/4","https://a/5"],"sizes":[[90,60],[0,0]]}]"#)
     page.stopScrolling()
     check(got == ["490", "50"] && ends == 0, "only new pictures on the way down")
     tells(#"{"end":true,"more":true}"#)
     check(ends == 1 && page.canScroll && said == ["browse", "stop"], "and it can go on another time")
-    page.scroll(found: { _ in got.append("late") }, done: { ends += 1 })
+    for told in [#"{"end":true,"more":true,"hidden":true}"#, #"{"end":true,"more":false,"hidden":true}"#, #"{"end":true,"more":false,"left":true}"#, #"{"gone":true}"#] {
+        page.scroll(found: { _ in }, done: { why.append($0) })
+        tells(told)
+    }
+    check(why == [.stopped, .hidden, .bottom, .gone, .gone] && !page.canScroll, "it says why it came back: \(why)")
+    said = []
+    page.scroll(found: { _ in got.append("late") }, done: { _ in ends += 1 })
     page.small(["https://a/1"], each: each)
     page.close(); page.close()
     tells(#"{"links":["https://a/6"],"sizes":[[0,0]],"small":[["https://a/1","\#(dot)"]],"end":true}"#)
-    check(got.count == 2 && ends == 1 && said.suffix(3) == ["browse", "small", "leave"], "nothing comes after the window is closed")
+    check(got.count == 2 && ends == 1 && said == ["browse", "small", "leave"], "nothing comes after the window is closed")
     exit(right ? 0 : 1)
 }
 
@@ -162,7 +168,7 @@ func ask(_ words: [String]) {
         source.scroll(found: { new in
             steps.append([ms(), new.count])
             all += new
-        }, done: { tell(["scroll": steps, "all": sized(all), "canScroll": source.canScroll, "ms": ms()]) })
+        }, done: { _ in tell(["scroll": steps, "all": sized(all), "canScroll": source.canScroll, "ms": ms()]) })
         if words.count > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(words[1])!) { source.stopScrolling() } }
     case "close":
         page?.source?.close()

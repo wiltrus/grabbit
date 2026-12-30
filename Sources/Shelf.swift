@@ -15,11 +15,31 @@ protocol ShelfSource: AnyObject {
     /// Whether the page can be scrolled from here.
     var canScroll: Bool { get }
     /// The rabbit goes through the whole page, for those that load more on the way down. found: new pictures only, in the order
-    /// the page has them. done: at the end, or when it's stopped, or when nothing more comes.
-    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping () -> Void)
+    /// the page has them.
+    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping (ShelfEnd) -> Void)
     func stopScrolling()
     /// The window is closed. Nothing more is wanted.
     func close()
+}
+
+/// Why the rabbit comes back from the page.
+enum ShelfEnd {
+    case bottom
+    /// It was told to, or someone scrolled the page, or it has been at it for long.
+    case stopped
+    /// Another tab is in front, or this window covers all of the page. Then a browser shows nothing new there.
+    case hidden
+    case gone
+
+    /// When it found nothing.
+    var says: String {
+        switch self {
+        case .bottom: return "That’s all of them"
+        case .stopped: return "No more so far"
+        case .hidden: return "Let the page show behind this window"
+        case .gone: return "The page isn’t open any more"
+        }
+    }
 }
 
 extension ShelfPicture {
@@ -67,7 +87,7 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
     private var all: [ShelfPicture] = [], known = Set<String>()
     /// The rabbit is on its way down the page, and how many new pictures it has found there.
     private(set) var looking = false
-    private var more = 0, stopped = false, seenAll = false
+    private var more = 0, stopped = false
 
     override init() {
         super.init()
@@ -94,7 +114,7 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
     func prepare(_ page: BrowserBridge.Page, from source: ShelfSource?, folder: String, done: @escaping ([String]?) -> Void) {
         answer(nil)
         (self.source, self.done) = (source, done)
-        (all, known, looking, seenAll) = ([], [], false, false)
+        (all, known, looking) = ([], [], false)
         for picture in page.pictures where known.insert(picture.entry).inserted { all.append(picture) }
         if window == nil { build() }
         let host = URL(string: page.address)?.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "This page"
@@ -189,7 +209,7 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
         // Only where it makes a difference.
         smallButton.isHidden = small == 0 || small == all.count
         grid.show(smallButton.state == .on && !smallButton.isHidden ? all.filter { !$0.isSmall } : all)
-        lookButton.isHidden = source?.canScroll != true || seenAll
+        lookButton.isHidden = source?.canScroll != true
         lookButton.title = looking ? "Stop" : "Look for More"
         lookButton.isEnabled = !(looking && stopped)
         count()
@@ -234,12 +254,11 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
             told.stringValue = "Looking… \(more) more"
             rabbit.move(to: rabbit.peek == 0.68 ? 0.63 : 0.68, pop: true)
             refill()
-        } done: { [weak self, weak source] in
+        } done: { [weak self, weak source] end in
             guard let self, let source, self.source === source, looking else { return }
             looking = false
-            seenAll = more == 0 && !stopped
             rabbit.move(to: ShelfWindow.idle)
-            told.stringValue = more > 0 ? "Found \(more) more" : stopped ? "" : "That’s all of them"
+            told.stringValue = more > 0 ? "Found \(more) more" : stopped && end == .stopped ? "" : end.says
             if !told.stringValue.isEmpty { SettingsWindow.shared.announce(told.stringValue) }
             grid.copies.askAgain()
             refill()

@@ -69,7 +69,7 @@ final class Page: ShelfSource {
     var canScroll = true, way = Way.now
     private(set) var asked: [String] = [], closed = 0, stops = 0, scrolls = 0
     private(set) var held: [() -> Void] = []
-    private var found: (([ShelfPicture]) -> Void)?, done: (() -> Void)?
+    private var found: (([ShelfPicture]) -> Void)?, done: ((ShelfEnd) -> Void)?
     var image: (String) -> CGImage? = { entry in
         let size = entry.split(separator: "/").last!.split(separator: ".")[0].split(separator: "-").map(String.init)
         guard size.count > 2, let number = Int(size[0]), let w = Double(size[1]), let h = Double(size[2]) else { return nil }
@@ -90,13 +90,16 @@ final class Page: ShelfSource {
         held = []
         all.forEach { $0() }
     }
-    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping () -> Void) {
+    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping (ShelfEnd) -> Void) {
         scrolls += 1
         (self.found, self.done) = (found, done)
     }
     func find(_ pictures: [ShelfPicture]) { found?(pictures) }
-    func end() { done?() }
-    func stopScrolling() { stops += 1; done?() }
+    func end(_ why: ShelfEnd = .bottom) {
+        canScroll = why == .stopped || why == .hidden
+        done?(why)
+    }
+    func stopScrolling() { stops += 1; done?(.stopped) }
     func close() { closed += 1 }
 }
 
@@ -303,6 +306,15 @@ func checkAll() {
         check(shelf.lookButton.isHidden && shelf.told.stringValue == "That’s all of them", "and when there is no more, it says so and is done")
         shelf.save()
         check(answers.count == 1 && answers[0]?.count == 72, "all are sent: \(answers.map { $0?.count ?? 0 })")
+    }
+    // It comes back with nothing. Only at the bottom that means that there is no more.
+    for (why, says) in [(ShelfEnd.bottom, "That’s all of them"), (.gone, "The page isn’t open any more"), (.hidden, "Let the page show behind this window"), (.stopped, "No more so far")] {
+        let page = open(many(9))!
+        shelf.look(); page.end(why)
+        check(shelf.told.stringValue == says && shelf.lookButton.isHidden != page.canScroll, "\(why): \(shelf.told.stringValue)")
+        guard page.canScroll else { continue }
+        shelf.look(); shelf.look()
+        check(shelf.told.stringValue == "" && !shelf.lookButton.isHidden, "and someone who stops it knows that")
     }
     let few = open(many(2))!
     let large = grid.plan.slots[0].box.width

@@ -8,7 +8,7 @@ final class PageSource: ShelfSource {
     /// How long the browser may be quiet when something was asked for. One that has quit says nothing.
     private let patience: Double
     private var known: Set<String>, waiting: [String: [(String, CGImage?) -> Void]] = [:]
-    private var found: (([ShelfPicture]) -> Void)?, done: (() -> Void)?
+    private var found: (([ShelfPicture]) -> Void)?, done: ((ShelfEnd) -> Void)?
     private var closed = false, watching = false, heardAt = 0.0
     private let darkroom = DispatchQueue(label: "grabbit-shelf", qos: .userInitiated)
     private(set) var canScroll: Bool
@@ -34,7 +34,7 @@ final class PageSource: ShelfSource {
         if !new.isEmpty { ask("small", new) }
     }
 
-    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping () -> Void) {
+    func scroll(found: @escaping ([ShelfPicture]) -> Void, done: @escaping (ShelfEnd) -> Void) {
         guard !closed, self.done == nil else { return }
         (self.found, self.done) = (found, done)
         ask("browse")
@@ -89,7 +89,10 @@ final class PageSource: ShelfSource {
             let new = ShelfPicture.list(links, told["sizes"] as? [[Int]] ?? []).filter { known.insert($0.entry).inserted }
             if !new.isEmpty { found?(new) }
         }
-        if told["gone"] != nil { gone() } else if told["end"] != nil { ended(more: told["more"] as? Bool ?? false) }
+        if told["gone"] != nil { gone() } else if told["end"] != nil {
+            canScroll = told["more"] as? Bool ?? false
+            ended(told["left"] != nil ? .gone : !canScroll ? .bottom : told["hidden"] != nil ? .hidden : .stopped)
+        }
     }
 
     /// Someone closed the page or went on to another one, or the browser has quit.
@@ -98,14 +101,14 @@ final class PageSource: ShelfSource {
         let left = waiting
         waiting = [:]
         for (entry, each) in left { each.forEach { $0(entry, nil) } }
-        ended(more: false)
+        canScroll = false
+        ended(.gone)
     }
 
-    private func ended(more: Bool) {
-        canScroll = more
+    private func ended(_ why: ShelfEnd) {
         let done = done
         (found, self.done) = (nil, nil)
-        done?()
+        done?(why)
     }
 
     /// The browser has made it small already. In Aside, one that the page may not read comes as it is.
