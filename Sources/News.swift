@@ -13,6 +13,10 @@ struct News {
 
     /// The newest first. Only what someone would want to try. An update without any of it gets a notification.
     static var all: [News] { [
+        News(version: "1.0.0", title: "A sack for the loot",
+             text: "What you grab hangs under the rabbit for a few seconds.\nDrag it straight into what you’re working on.", film: "sack", still: 3.5),
+        News(version: "1.0.0", title: "Pick from the shelf",
+             text: "Choose “Save All Pictures on Page” in the menu,\nand take only the ones you want.", film: "shelf", still: 2.75),
         News(version: "0.10.0", title: "All in one trip",
              text: "The pictures of a post come at the same time now,\nand most videos are ready a good deal sooner.", film: "trip", still: 1.38),
         News(version: "0.10.0", title: "Only the sound",

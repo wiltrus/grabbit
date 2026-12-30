@@ -387,7 +387,8 @@ final class SackView: NSView {
     /// How wide it is when it isn't open, and the room around it for the rim.
     static let rest: CGFloat = 112, margin: CGFloat = 8, tagged: CGFloat = 100
     private static let ink = CGColor(gray: 0.067, alpha: 1), white = CGColor(gray: 1, alpha: 1)
-    private static let tie: CGFloat = 26, middle: CGFloat = 83, large = CGSize(width: 88, height: 70), small = CGSize(width: 53, height: 40)
+    static let tie: CGFloat = 26, middle: CGFloat = 83
+    private static let large = CGSize(width: 88, height: 70), small = CGSize(width: 53, height: 40)
     private static let step = CGSize(width: 58, height: 45), under: CGFloat = 125
 
     private unowned let sack: Sack
@@ -473,7 +474,7 @@ final class SackView: NSView {
         path.closeSubpath()
         return path
     }()
-    private static let folds: CGPath = {
+    static let folds: CGPath = {
         let path = CGMutablePath(), y = tie
         for (x, end) in [(-8, -11), (7, 10)] as [(CGFloat, CGFloat)] {
             path.move(to: CGPoint(x: x, y: y - 5))
@@ -482,7 +483,7 @@ final class SackView: NSView {
         return path
     }()
     /// The ends of the cord. The tag hangs in one of them.
-    private static let ends: CGPath = {
+    static let ends: CGPath = {
         let path = CGMutablePath(), knot = CGPoint(x: 9, y: tie + 1)
         path.move(to: knot)
         path.addQuadCurve(to: CGPoint(x: 26, y: tie + 8), control: CGPoint(x: 19, y: tie - 2))
@@ -492,7 +493,7 @@ final class SackView: NSView {
     }()
 
     /// From the neck, over the shoulders and down. The same curves whatever the size, so one can turn into another.
-    private static func cloth(_ sides: (left: CGFloat, right: CGFloat), _ low: CGFloat) -> CGPath {
+    static func cloth(_ sides: (left: CGFloat, right: CGFloat), _ low: CGFloat) -> CGPath {
         let path = CGMutablePath(), y = tie, more = max(0, low - 133), widest = y + 48 + min(more, 62), shoulder = y + 8 + min(more, 62) * 0.35
         path.move(to: CGPoint(x: -9, y: y))
         path.addLine(to: CGPoint(x: 9, y: y))
@@ -662,7 +663,7 @@ final class SackView: NSView {
     }
 
     /// A print with a white edge. Until its picture is there, it has a sign of what it is.
-    private static func paper(_ picture: NSImage?, _ size: CGSize, edge: CGFloat, symbol: String?, text: String?) -> NSImage {
+    static func paper(_ picture: NSImage?, _ size: CGSize, edge: CGFloat, symbol: String?, text: String?) -> NSImage {
         NSImage(size: NSSize(width: size.width + 2 * edge, height: size.height + 2 * edge), flipped: false) { bounds in
             func sign(_ name: String, _ points: CGFloat, _ colour: NSColor) -> NSImage? {
                 NSImage(systemSymbolName: name, accessibilityDescription: nil)?
@@ -699,7 +700,7 @@ final class SackView: NSView {
     }
 
     /// The label on the cord, with how many there are.
-    private static func ticket(_ text: String) -> NSImage {
+    static func ticket(_ text: String) -> NSImage {
         let words = NSAttributedString(string: text, attributes: [.font: Look.rounded(13, .heavy), .foregroundColor: NSColor(white: 0.067, alpha: 1)])
         let wide = ceil(words.size().width) + 25, high: CGFloat = 23
         return NSImage(size: NSSize(width: wide, height: high), flipped: false) { bounds in
