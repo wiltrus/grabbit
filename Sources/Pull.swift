@@ -549,6 +549,7 @@ final class Pull: NSObject, NSDraggingSource {
                 release?.asked = true
                 lookout.place(it.at, in: window, dots: NSScreen.screens.first { NSScreen.place($0.frame).contains(it.at) }?.backingScaleFactor ?? 2)
             }
+            if long > 0.3, !BrowserBridge.runs(app) { return empty { [answered] in answered(app, .closed(tab: false)) } }
             if silent.contains(app), !telling.contains(where: { $0.browser == app }) { return empty { [answered] in answered(app, .noAnswer) } }
             let theirs = knows.filter { $0.key.browser == app }, there = theirs.first { $0.value }?.key
             // Nobody may read the page there. Another window can be in the very same place, so what counts is the page that

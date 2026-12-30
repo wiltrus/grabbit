@@ -411,6 +411,10 @@ class Actions: NSObject {
         case .hidden:
             fail("hidden window", Quips.say("unreadable", BrowserBridge.hiddenWindow(aside: aside)),
                 tip: "Grabbit can't see this window. Click me to read why.")
+        case .closed(let tab):
+            let what = tab ? "The tab" : name
+            fail("closed", Quips.say("missing", "\(what) was closed before Grabbit got it. Open it again, and try once more."),
+                tip: "\(what) was closed too soon.")
         case .needsExtension:
             Misses.note(pulled ? "rabbit" : part.rawValue, "no extension", app: name)
             show("\(name) needs the Grabbit extension first.", .note("!"), seen: true)  // So does the window that opens.

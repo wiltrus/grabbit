@@ -178,16 +178,24 @@ final class Lookout {
 
     /// The link for what it was let go on.
     func take(_ page: Page, most: Double = 10, done: @escaping (BrowserBridge.Outcome) -> Void) {
-        guard page.browser == Lookout.aside else { return BrowserBridge.take(page, pull: id, done: done) }
         var answered = false
         let answer = { (outcome: BrowserBridge.Outcome) in
             guard !answered else { return }
             answered = true
             done(outcome)
         }
+        // One that quits says nothing, and there's nothing more to wait for.
+        func look() {
+            guard !answered else { return }
+            guard BrowserBridge.runs(page.browser) else { return answer(.closed(tab: false)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: look)
+        }
+        if BrowserBridge.runs(page.browser) { DispatchQueue.main.async(execute: look) }
+        guard page.browser == Lookout.aside else { return BrowserBridge.take(page, pull: id, done: answer) }
         guard line != nil else { return answer(.noAnswer) }
         questions.append(("await grab(\(page.tab))", { [weak self] lines in
-            guard let lines else { return answer(.noAnswer) }
+            // An Aside that quits says that it didn't work, a moment before it's gone.
+            guard let lines else { return DispatchQueue.main.asyncAfter(deadline: .now() + 1) { answer(.noAnswer) } }
             guard let (link, length, about) = self?.link(in: lines) else { return answer(.busy(nil)) }
             // Everything but the first part takes its time when it's the file itself.
             self?.rest(of: link, length) {

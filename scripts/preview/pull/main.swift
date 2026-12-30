@@ -43,8 +43,12 @@ let chrome = "com.google.Chrome", item = FakeItem()
 let icon = MenuBarRabbit(button: item.button, rabbit: NSImage(size: NSSize(width: 20, height: 20)))
 let pull = Pull(item: item, menu: NSMenu(), icon: icon,
                 aside: URL(fileURLWithPath: "/none")) { _ in nil }
-var links = 0, lost = 0, asked = 0, id = "", awake = true
-pull.answered = { _, outcome in if case .link = outcome { links += 1 } }
+var links = 0, lost = 0, asked = 0, id = "", awake = true, outcomes: [String] = [], isOpen = true
+pull.answered = { _, outcome in
+    outcomes.append("\(outcome)")
+    if case .link = outcome { links += 1 }
+}
+BrowserBridge.runs = { _ in isOpen }
 pull.lost = { _ in lost += 1 }
 
 // MARK: The browser
@@ -57,10 +61,12 @@ func sight(_ x: Double, _ y: Double, dropped: Bool) {
     tell("sight", ["id": id, "sight": String(decoding: try! JSONSerialization.data(withJSONObject: told), as: UTF8.self)])
 }
 func hello() { tell("pong", ["extension": UpdateFiles.current]) }
+/// What the browser does when it's asked for the link.
+var grabbed = { (id: Any) in tell("result", ["id": id, "link": "https://example.com/one.jpg", "focused": true]) }
 var tokens = [
     BrowserBridge.listen("askPull") { if awake { asked += 1; id = $0["id"] as? String ?? "" } },
     BrowserBridge.listen("ping") { _ in if awake { hello() } },
-    BrowserBridge.listen("grab") { tell("result", ["id": $0["id"]!, "link": "https://example.com/one.jpg", "focused": true]) },
+    BrowserBridge.listen("grab") { grabbed($0["id"]!) },
 ]
 let photo = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 60, pixelsHigh: 50, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
@@ -139,6 +145,73 @@ wait(1)
 check(asked == 1, "it's asked once")
 letGo(taken: false)
 wait(5) { pull.clock == nil }
+
+// It's let go, and the tab is closed before the page has given the link. Or the whole browser, which says nothing. Then
+// that is what's said, and nobody waits for a page that is gone.
+var questions = 0
+grabbed = {
+    questions += 1
+    if isOpen { tell("result", ["id": $0, "error": "closed", "focused": true]) }
+}
+for (what, seen, still) in [("the tab", true, true), ("the browser", true, false), ("the browser that hasn't said anything yet", false, false)] {
+    (outcomes, questions, asked) = ([], 0, 0)
+    pullDown(to: 400, 450)
+    wait(1) { asked > 0 }
+    if seen { sight(400, 450, dropped: true) }
+    wait(0.02)
+    let began = Date()
+    letGo(taken: true)
+    (isOpen, awake) = (still, still)
+    wait(8) { !outcomes.isEmpty }
+    let took = Date().timeIntervalSince(began)
+    check(outcomes == ["closed(tab: \(still))"], "\(what) was closed: \(outcomes)")
+    check(questions == (seen ? 1 : 0) && took < (seen ? 1 : 2), "and that is said \(seen ? "at once" : "when the rabbit is home"): \(took)")
+    wait(5) { pull.clock == nil }
+    (isOpen, awake) = (true, true)
+    hello()
+}
+// One that quits a moment later, and one that isn't among the open programs, as when it shows no window: nobody knows about that.
+grabbed = { _ in }
+for (after, left, most) in [(0.5, true, 1.5), (0, false, 7)] {
+    var outcome = ""
+    let began = Date(), lookout = Lookout(aside: URL(fileURLWithPath: "/none")) { _ in nil }
+    isOpen = left
+    lookout.take(Lookout.Page(browser: chrome, host: 1, tab: 7)) { outcome = "\($0)" }
+    DispatchQueue.main.asyncAfter(deadline: .now() + after) { isOpen = false }
+    wait(8) { !outcome.isEmpty }
+    let took = Date().timeIntervalSince(began)
+    check(left ? outcome == "closed(tab: false)" && took < most : !outcome.hasPrefix("closed") && took > 5, "\(left ? "it quits while it looks" : "without a sign of it, it isn't called closed"): \(outcome) \(took)")
+}
+// Aside is asked through its own tool, which says that it didn't work when Aside is on its way out.
+let tool = FileManager.default.temporaryDirectory.appendingPathComponent("aside-\(getpid())")
+try! Data("""
+    #!/usr/bin/python3 -u
+    import json, sys, time
+    for line in sys.stdin:
+        asked = json.loads(line)
+        code = asked["params"].get("arguments", {}).get("code", "") if "id" in asked else None
+        if code is None: continue
+        if "hear" in code: time.sleep(0.05)
+        print(json.dumps({"id": asked["id"], "result": {"isError": "grab" in code, "content": [{"type": "text", "text": "GRABBIT-WATCHING"}]}}), flush=True)
+    """.utf8).write(to: tool)
+chmod(tool.path, 0o700)
+Fake.windows = [(0, Lookout.aside, CGRect(x: 100, y: 100, width: 600, height: 600))]
+for quits in [true, false] {
+    isOpen = true
+    var outcome = ""
+    let lookout = Lookout(aside: tool) { _ in "watch" }
+    lookout.begin()
+    wait(1)
+    let began = Date()
+    lookout.take(Lookout.Page(browser: Lookout.aside, host: 0, tab: 0)) { outcome = "\($0)" }
+    if quits { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { isOpen = false } }
+    wait(4) { !outcome.isEmpty }
+    check(outcome == (quits ? "closed(tab: false)" : "noAnswer") && Date().timeIntervalSince(began) < 1.6, quits ? "Aside was closed: \(outcome)" : "and one that is still there didn't answer: \(outcome)")
+    lookout.end()
+}
+wait(1.2)
+try? FileManager.default.removeItem(at: tool)
+isOpen = true
 tokens.removeAll()
 
 // Something was saved while the rabbit was away, and the pointer is back for more before it stands still.

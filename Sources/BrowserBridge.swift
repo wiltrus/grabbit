@@ -18,6 +18,8 @@ enum BrowserBridge {
     private static let notInFront = "not-in-front"
     /// What it answers when the page didn't answer it in time.
     private static let busy = "busy"
+    /// The tab the rabbit was let go in has been closed.
+    private static let closed = "closed"
     /// The window with the keyboard is there, and its answer comes later.
     private static let working = "working"
 
@@ -109,6 +111,8 @@ enum BrowserBridge {
         case noAnswer
         /// The extension is there, but the page didn't answer it in time. The page's address, if it said.
         case busy(String?)
+        /// The tab where the rabbit was let go is gone, or the whole browser is.
+        case closed(tab: Bool)
         /// No extension in this browser, and the user hasn't been offered to add it from here before.
         case needsExtension
     }
@@ -199,6 +203,7 @@ enum BrowserBridge {
             // The extension is there but may not read pages. Same as no extension: set it up.
             else if error == noAccess { outcome = .noAnswer; there[asked.browser] = nil }
             else if error == notInFront { outcome = .hidden }
+            else if error == closed { outcome = .closed(tab: true) }
             else if error == busy {
                 // The address is no help when what a video shows was asked for.
                 outcome = .busy((info["page"] as? String).flatMap { !asked.moment && $0.hasPrefix("https://") ? $0 : nil })
@@ -301,6 +306,9 @@ enum BrowserBridge {
             }
         }
     }
+
+    /// Whether a browser is open. Something else in the tests.
+    static var runs: (String) -> Bool = { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
 
     /// Asks for what the rabbit was let go on, in that page. See Lookout.
     static func take(_ page: Lookout.Page, pull: String, done: @escaping (Outcome) -> Void) {

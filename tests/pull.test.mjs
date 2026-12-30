@@ -482,7 +482,7 @@ function browser() {
             getManifest: () => ({ version: "1" }), onStartup: events(), onInstalled: events(), onMessage: events(), reload() {} },
         permissions: { contains: async () => state.access },
         action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
-        tabs: { onActivated: events(), onUpdated: events(), get: async id => tabs[id],
+        tabs: { onActivated: events(), onUpdated: events(), get: async id => { if (!tabs[id]) throw new Error("No tab with id: " + id); return tabs[id] },
             query: async ({ active, windowId }) => Object.values(tabs).filter(tab => (!active || tab.active) && (windowId ?? tab.windowId) === tab.windowId) },
         windows: { get: async id => windows[id], getLastFocused: async () => { if (!state.last) throw new Error("Invalid window"); return { id: state.last, focused: true } } },
         scripting: { executeScript: async ({ target, func, args, world }) => {
@@ -678,6 +678,29 @@ test("the link is for the page and the place where it was let go", async () => {
         assert.deepEqual([sent.at(-1).id, sent.at(-1).error, sent.at(-1).focused], ["p", "not-in-front", false])
     }
     assert.equal(ran.length, 0)
+})
+
+test("a tab that is closed before or while its page is asked is said to be closed", async () => {
+    const { api, tabs, sent, state, ask } = browser(), run = api.scripting.executeScript, said = () => sent.at(-1).error
+    api.scripting.executeScript = async () => { delete tabs[11]; throw new Error("Frame with ID 0 was removed.") }
+    await ask({ type: "grab", id: "g", pull: "a", tab: 11 })
+    assert.equal(said(), "closed")
+    api.scripting.executeScript = run
+    await ask({ type: "grab", id: "h", pull: "a", tab: 11 })
+    assert.equal(said(), "closed")
+    // Also without access to websites. One that is still open says what is wrong there.
+    state.access = false
+    await ask({ type: "grab", id: "i", pull: "a", tab: 11 })
+    assert.equal(said(), "closed")
+    state.closed.add(21)
+    await ask({ type: "grab", id: "j", pull: "a", tab: 21 })
+    assert.equal(said(), "no-host-permission")
+    state.access = true
+    await ask({ type: "grab", id: "k", pull: "a", tab: 21 })
+    assert.equal(said(), "Cannot access a chrome:// URL")
+    // The shortcut says what it always has.
+    await ask({ type: "grab", id: "l" })
+    assert.equal(said(), "Cannot access a chrome:// URL")
 })
 
 test("the player is asked about the thing that was let go on, wherever that is now", async () => {

@@ -22,6 +22,8 @@ const NOT_IN_FRONT = "not-in-front"
 const BUSY = "busy"
 // This is the window with the keyboard, and it is looking. Another profile may have answered already that it isn't there.
 const WORKING = "working"
+// The rabbit was let go in a tab that has been closed since.
+const CLOSED = "closed"
 let port = null
 let retryDelay = 1000
 let state = { connected: false, error: "Connecting to Grabbit…" }
@@ -248,7 +250,8 @@ async function onHostMessage(message) {
     } catch (e) {
         // Pages like chrome://, about: and the extension stores can't be read by any extension.
         // Without access to websites, no page can.
-        reply.error = (await hasAccess()) ? String(e.message || e) : NO_ACCESS
+        const gone = pulled && !await ext.tabs.get(message.tab).catch(() => null)
+        reply.error = gone ? CLOSED : (await hasAccess()) ? String(e.message || e) : NO_ACCESS
     }
     port?.postMessage(reply)
 }
