@@ -690,6 +690,47 @@ class Results(unittest.TestCase):
                 self.assertIn(said, errors.getvalue())
                 self.assertEqual(save.explain([errors.getvalue()], [])[0], reason)
 
+    def test_a_small_file_that_unpacks_to_a_huge_one(self):
+        """curl's own limit is for what is sent."""
+        packed = gzip.compress(b"\xff\xd8\xff" + bytes(30_000_000))
+
+        class Packed(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = packed if self.path == "/large" else b"\xff\xd8\xffsmall"
+                self.send_response(200)
+                if body is packed:
+                    self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Packed)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"http://127.0.0.1:{server.server_port}/"
+        for most, reason in ((20_000_000, "toolarge"), (40_000_000, None)):
+            with self.subTest(most), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "WEB_ONLY", ["--globoff"]), \
+                    mock.patch.object(save, "MOST_FILE", most), mock.patch.object(save, "tell"):
+                code, _, err = save.run_download(save.file_command(link + "large", None, Path(tmp) / "a"), tmp, time.monotonic() + 9)
+                self.assertEqual((bool(code), code and save.explain([err], [])[0] or None), (bool(reason), reason))
+                came, err = save.fetch_pictures({"0": link + "large"}, None, tmp, 0, 1)
+                self.assertEqual((came, came == [] and save.explain([err], [])[0] or None), ([] if reason else ["0"], reason))
+
+    def test_the_drive_of_the_mac_never_gets_full(self):
+        """Nor from a video without an end. macOS needs some room, also to delete."""
+        room = save.shutil.disk_usage("/")
+        for free, home, full in ((19, None, True), (21, None, False), (19, "/dev", False)):  # That one is a drive of its own.
+            with self.subTest(free=free, home=home), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "LEFT_FREE", 20), \
+                    mock.patch.object(save.Path, "home", return_value=Path(home or tmp)), \
+                    mock.patch.object(save.shutil, "disk_usage", return_value=room._replace(free=free)):
+                film = f"printf 012345678901234567890123456789 > a; sleep {9 if full else .3}"
+                code, _, err = save.run_download(["/bin/sh", "-c", film], tmp, time.monotonic() + 9)
+                self.assertEqual((bool(code), save.explain([err], [])[0]), (full, "full" if full else "failed"))
+
     def test_another_kind_of_file_and_empty_pages_say_so(self):
         post = save.generic("https://example.com/page")
         for script, reason in (("mkdir v; echo '%PDF-1.4' > v/1.pdf", "filetype"), ("mkdir v; echo hi > v/1.txt", "filetype"),
@@ -1137,7 +1178,7 @@ class Streams(unittest.TestCase):
         self.assertEqual(save.shown_streams(link), (["https://c.example/a.m3u8?x=1&y=2"], 0))
         self.assertEqual(named('<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"></iframe>'),
                          "https://www.youtube.com/embed/dQw4w9WgXcQ" + self.FROM)
-        self.assertEqual(named('<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</script>'),
+        self.assertEqual(named('<SCRIPT type="application/ld+json">{"@type":"VideoObject","contentUrl":"/film.mp4"}</SCRIPT>'),
                          "https://example.com/film.mp4" + self.FROM)
         # Two players: nobody knows which. And a loose file could be anything.
         self.assertEqual(named('https://www.youtube.com/embed/dQw4w9WgXcQ https://www.youtube.com/embed/aaaaaaaaaaa'), "")
@@ -1177,15 +1218,38 @@ class Streams(unittest.TestCase):
 
 
 class OddPlaylists(unittest.TestCase):
+    @contextlib.contextmanager
+    def at_once(self, name):
+        """Fails after a few seconds. What is tried here used to go on for hours."""
+        def late(*_):
+            raise AssertionError("still at it")
+        with self.subTest(name):
+            before = signal.signal(signal.SIGALRM, late)
+            signal.alarm(4)
+            try:
+                yield
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, before)
+
     def test_a_line_that_goes_on_and_on_is_read_at_once(self):
         """Written to keep Grabbit busy, or by accident: each "# " used to double the time."""
-        long = "# " * 60
-        start = time.monotonic()
-        for text in (f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{long}", f"#EXTM3U\n#EXTINF:9,\n{long}\n#EXT-X-ENDLIST"):
-            with mock.patch.object(save, "read_playlists", lambda links, referer: {x: text for x in links}), \
+        long, many = "# " * 60, 50_000
+        for text in (f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{long}", f"#EXTM3U\n#EXTINF:9,\n{long}\n#EXT-X-ENDLIST", "<MPD " * many,
+                     "#EXTM3U\n" + "#EXT-X-STREAM-INF:\n" * many, "#EXTM3U\n#EXTINF:9,\n" + "#EXTINF:0,\n" * many + "#EXT-X-ENDLIST"):
+            with self.at_once(text[:40]), mock.patch.object(save, "read_playlists", lambda links, referer: {x: text for x in links}), \
                     mock.patch.object(save, "fetch_all", lambda links, referer: {}):
                 save.matching_streams(["https://a.example/1.m3u8"], 9, "https://a.example/", tempfile.gettempdir())
-        self.assertLess(time.monotonic() - start, 1)
+
+    def test_a_page_that_never_ends_a_tag_is_read_at_once(self):
+        for tag in ("<meta ", '<meta name="og:image" ', "<script ", '<script type="application/json">', "<"):
+            text = tag * 30_000
+            with self.at_once(tag), tempfile.NamedTemporaryFile("w") as page:
+                page.write(text)
+                page.flush()
+                self.assertIsNone(save.page_picture(page.name, "https://a.example/"))
+                self.assertEqual(save.named_in_page(text, "https://a.example/"), "")
+                save.from_downloader({"title": text})
 
     def test_the_first_list_is_found_past_the_remarks(self):
         asked = []
@@ -2928,7 +2992,11 @@ class SaidAboutFiles(unittest.TestCase):
 
     def test_the_page_without_what_is_personal(self):
         for page, named in (("https://ola:hei@example.com/a?id=4&utm_source=x&fbclid=1&access_token=2#top", "https://example.com/a?id=4"),
-                            ("https://example.com/a?sig=1&token=2", "https://example.com/a"), ("file:///Users/ola/a.html", ""), (None, "")):
+                            ("https://example.com/a?sig=1&token=2", "https://example.com/a"), ("file:///Users/ola/a.html", ""), (None, ""),
+                            ("https://example.com/a;jsessionid=1F?PHPSESSID=1&id=4&x-api-key=2&rlkey=3&X-Amz-Security-Token=4", "https://example.com/a?id=4"),
+                            ("https://example.com/a?id=4;user[passwd]=1&next=%2Fb%3Faccess-token%3D2", "https://example.com/a?id=4"),
+                            ("https://example.com/a;b?v=dQw4w9WgXcQ&passage=1&zipcode=2&viewkey=3",) * 2,
+                            ("https://example.com/a?sid=1;q=b;c&d=&&e;ref=2", "https://example.com/a?q=b;c&d=&&e")):
             self.assertEqual(save.page_to_name(page), named)
 
     def written(self, name, data):
@@ -3025,6 +3093,16 @@ class SaidAboutFiles(unittest.TestCase):
             broken.write_bytes(b"RIFF\x20\0\0\0WEBPVP8 " + bytes(30))
             self.assertEqual(save.everyday_pictures([moving, broken]), {})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["a.webp", "b.webp"])
+
+    @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
+    def test_a_small_file_with_a_huge_picture_stays(self):
+        """One colour, 16000 × 16000 of it. macOS doesn't open it when the file is even smaller."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "a.webp")
+            path.write_bytes(b"RIFF\x1a\x4e\0\0WEBPVP8L\x0e\x4e\0\0" + bytes.fromhex("2f7ffe9f0fa84791ebd1ff02") + bytes(19970))
+            if not save.picture_sizes([path]):
+                self.skipTest("this Mac can't open it")
+            self.assertEqual(save.everyday_pictures([path]), {})
 
     def test_a_picture_without_loss_and_with_a_colour_profile(self):
         """The profile comes before what says how it was made. Lossless WebP becomes PNG, also with one."""
@@ -3837,6 +3915,14 @@ class WholePage(unittest.TestCase):
             came, _ = FETCH({"0": "https://a.example.com/1.jpg", "1": "https://b.example.com/live.mjpg"}, None, tmp, 0, 2)
         self.assertEqual(came, ["0"])
         self.assertLess(time.monotonic() - began, 5)
+
+    def test_the_folder_does_not_look_like_a_program(self):
+        """Finder takes one that ends in .app for a program that is broken, as the address of many sites does."""
+        link = "https://a.example.com/1.png"
+        self.files = {link: self.picture(b"1")}
+        for page, title, name in (("https://birds.vercel.app/", "", "birds.vercel_app"), ("https://birds.vercel.app/a", "\u9ce5", "birds.vercel_app_2"),
+                                  ("https://www.example.com/", "Birds.photoslibrary", "example.com_Birds_photoslibrary")):
+            self.assertEqual(Path(self.grab(link, page=page, title=title)["files"][0]).parent.name, f"{save.day()}_{name}")
 
     def test_no_empty_folder_is_left(self):
         self.files = {"https://a.example.com/dot.png": self.picture(b"1", width=8)}

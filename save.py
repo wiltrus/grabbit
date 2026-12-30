@@ -921,10 +921,11 @@ def archived(link, compatible):
 
 
 # A page's own picture, for links that lead to a page about a picture rather than to the file,
-# like Wikimedia's File: pages. Most sites name it for link previews.
+# like Wikimedia's File: pages. Most sites name it for link previews. No tag goes on into the next one, or for long:
+# a page with a hundred thousand of them that never end took hours.
 PAGE_PICTURE = re.compile(
-    r"""<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*?content=["']([^"']+)"""
-    r"""|<meta[^>]+content=["']([^"']+)["'][^>]*?(?:property|name)=["'](?:og:image|twitter:image)["']""", re.I)
+    r"""<meta[^<>]{1,2000}(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^<>]{0,2000}?content=["']([^"']+)"""
+    r"""|<meta[^<>]{1,2000}content=["']([^"']+)["'][^<>]{0,2000}?(?:property|name)=["'](?:og:image|twitter:image)["']""", re.I)
 
 
 def page_picture(path, base):
@@ -1983,6 +1984,16 @@ def no_room(path):
     return not size + (5 << 20) <= room.free <= room.total
 
 
+# curl is told this too, but only counts what is sent. That can be packed, and take a thousand times as much room here.
+MOST_FILE, TOO_LARGE = 2 << 30, "Maximum file size exceeded"
+LEFT_FREE, FULL = 500 << 20, os.strerror(errno.ENOSPC)
+
+
+def fills_up(tmp, came):
+    """Whether what has come is about to fill the drive that macOS is on. It needs some room for itself, also to delete."""
+    return came > LEFT_FREE > shutil.disk_usage(tmp).free and os.stat(tmp).st_dev == os.stat(Path.home()).st_dev
+
+
 def last_answer(answer):
     """What the server that has the file said. The ones before it sent curl on."""
     return re.split(r"\r?\n\r?\n", answer.read_text(errors="replace").strip())[-1]
@@ -2072,14 +2083,19 @@ def run_download(cmd, tmp, deadline):
                     tell(PROGRESS, f"{value:.1f}")
 
         while True:
+            ended = proc.poll() is not None
             for inode, size in download_sizes(tmp):
                 if size > sizes.get(inode, 0):
                     sizes[inode] = size
                     deadline = time.monotonic() + idle
+                    if size > MOST_FILE and cmd[0] == "/usr/bin/curl":
+                        return 1, deadline, TOO_LARGE
+            if not ended and fills_up(tmp, sum(sizes.values())):
+                return 1, deadline, FULL
             progress()
             if working:
                 deadline = time.monotonic() + idle
-            if proc.poll() is not None:
+            if ended:
                 progress()
                 said = output()
                 if proc.returncode == CANT_WRITE and cmd[0] == "/usr/bin/curl" and not wrote_all(said, tmp):
@@ -2637,6 +2653,9 @@ def everyday_pictures(paths):
     """JPEG or PNG copies of those that are WebP or AVIF: {path: the copy}. PNG for what can be seen through, and for
     what came without loss. An animation stays as it is."""
     paths, copies = [p for p in paths if p.suffix.lower() in WEB_PICTURES and not moves(p)], {}
+    # So does one that is huge. A small file can be made to take many gigabytes to open, and there are eight at a time.
+    sizes = picture_sizes(paths)
+    paths = [p for p in paths if math.prod(sizes.get(p, [])) < 150e6]
     clear = set()
     for start in range(0, len(paths), 50):
         text = subprocess.run(["/usr/bin/sips", "-g", "hasAlpha", *map(str, paths[start:start + 50])], capture_output=True, text=True, errors="replace").stdout
@@ -2751,8 +2770,10 @@ def convert_there(place, files, config):
     return [new.get(p, p) for p in files], list(new.values()), still
 
 
-# What a link says that nobody else needs: where you came from, and keys that let you in.
-TRACKING = re.compile(r"(?:utm_\w+|fbclid|gclid|igsh\w*|mc_[ce]id|ref|ref_src|at_\w+|xtor|\w*token\w*|\w*session\w*|sid|auth\w*|key|api_?key|code|password|pwd|email|state)", re.I)
+# What a link says that nobody else needs: who you are, where you came from, and keys that let you in.
+TRACKING = re.compile(r"utm_\w+|\w*clk?id|igsh\w*|si|mc_[ce]id|mkt_tok|_hs\w+|_g[al]|ref|ref_src|at_\w+|xtor|sid|auth\w*|invit\w*|code|pwd|otp|ticket|email|state"
+                      r"|\w*(?:token|session|sessid|secret|credential|signature|jwt|nonce|share)\w*|\w*pass(?:w\w*|code|key)?"
+                      r"|(?:x_)?(?:api|access|private|resource|rl)?_?key", re.I)
 
 
 def page_to_name(page):
@@ -2760,13 +2781,17 @@ def page_to_name(page):
     if not re.fullmatch(r"https?://\S+", page or ""):
         return ""
     u = urlsplit(page)
-    keep = [part for part in u.query.split("&") if part and not TRACKING.fullmatch(name := unquote(part.partition("=")[0])) and name.lower() not in SIGNATURES]
-    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}" + ("?" + "&".join(keep) if keep else "")
+    personal = lambda name: name.lower() in SIGNATURES or TRACKING.fullmatch(re.sub(r"\W+", "_", name))
+    # Also when it is in a link inside this one.
+    keep = "".join(part for part in re.findall("[^&;]*[&;]?", u.query) if not any(
+        personal(inner.partition("=")[0]) for inner in re.split("[?&;]", unquote(unquote(part))))).rstrip("&;")
+    path = re.sub(r"(?i);\w{0,9}sessionid=[^/;]*", "", u.path)
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{path}" + ("?" + keep if keep else "")
 
 
 def from_downloader(meta):
     """What a downloader knows about a post, in the words used here."""
-    text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
+    text = lambda *names: next((t for n in names if (t := one_line(re.sub(r"<[^<>]+>", " ", meta[n]) if isinstance(meta.get(n), str) else ""))), "")
     # Only Bluesky has "text", which is the post. The description there is what a picture shows, for those who can't see it.
     title, caption = text("title"), text("text", "description", "content", "caption", "closeup_description", "selftext", "body")
     who = text("uploader", "channel")
@@ -3198,15 +3223,20 @@ def playlist_length(text):
         return sum(map(float, re.findall(r"#EXTINF:\s*(\d+(?:\.\d+)?)", text))) if "#EXT-X-ENDLIST" in text else 0
     if "<MPD" not in text or is_live(text):
         return 0
-    lasts = (re.search(r"""<MPD[^>]*\smediaPresentationDuration=["']([^"']+)""", text)
-             or re.search(r"""<Period[^>]*\sduration=["']([^"']+)""", text))
+    lasts = (re.search(r"""<MPD[^<>]*\smediaPresentationDuration=["']([^"']+)""", text)
+             or re.search(r"""<Period[^<>]*\sduration=["']([^"']+)""", text))
     parts = lasts and re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", lasts[1])
     return sum(float(n or 0) * size for n, size in zip(parts.groups(), (86400, 3600, 60, 1))) if parts else 0
 
 
 def is_live(text):
     """Whether a playlist is a broadcast that is still going on."""
-    return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^>]*\stype=["']dynamic""", text))
+    return ("#EXTINF" in text and "#EXT-X-ENDLIST" not in text) or bool(re.search(r"""<MPD[^<>]*\stype=["']dynamic""", text))
+
+
+def first_link(text, after):
+    """The first link in a playlist after a line that starts like this. Remarks and blank lines can come between."""
+    return re.search(r"^[^\S\n]*([^#\s]\S*)", text.partition(after)[2].partition("\n")[2], re.M)
 
 
 MOST_TEXT = 64 << 20  # The most Grabbit reads of a page or a list. curl's limit is for what is sent, and that can be packed.
@@ -3246,7 +3276,7 @@ def join_parts(texts, referer, folder):
     first = {}
     for link, text in texts.items():
         start = re.search(r"""#EXT-X-MAP:[^\n]*URI="([^"]+)""", text)
-        piece = re.search(r"#EXTINF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
+        piece = first_link(text, "#EXTINF")
         if piece and "#EXT-X-KEY" not in text:
             first[link] = [full_link(m[1], link) for m in (start, piece) if m]
     pieces = fetch_all(list(dict.fromkeys(x for links in first.values() for x in links)), referer)
@@ -3290,7 +3320,7 @@ def matching_streams(links, length, referer, folder):
     first = {}  # A list of playlists says nothing about length, so the first one in it is read.
     for link, text in texts.items():
         if "#EXT-X-STREAM-INF" in text:
-            inside = re.search(r"#EXT-X-STREAM-INF[^\n]*\n\s*(?:#[^\n]*\n\s*)*([^#\s]\S*)", text)
+            inside = first_link(text, "#EXT-X-STREAM-INF")
             if inside:
                 first[link] = full_link(inside[1], link)
     more = read_playlists(sorted(set(first.values()) - set(texts)), referer)
@@ -3319,7 +3349,7 @@ def named_in_page(text, url):
     # What the page itself tells other sites is its video.
     told = [item["contentUrl"] for item in walk(page_json(text)) if str(item.get("@type")) == "VideoObject"
             and isinstance(item.get("contentUrl"), str)]
-    told += [m[2] for tag in re.findall(r"<meta\b[^>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
+    told += [m[2] for tag in re.findall(r"<meta\b[^<>]*>", text) if re.search(r"""["']og:video(?::secure_url|:url)?["']""", tag)
              for m in [re.search(r"""content=(["'])(.*?)\1""", tag)] if m]
     told = list(filter(None, dict.fromkeys(full_link(html.unescape(x), url) for x in told)))
     lists = re.findall(r"https://[^\s\"'<>\\]{1,2000}?\.(?:m3u8|mpd)(?![\w/])[^\s\"'<>\\]*", plain)
@@ -3392,7 +3422,7 @@ PAGE_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.3
 # Threads only puts the post into the page when the request looks like a browser opening it.
 PAGE_HEADERS = ["-H", "Accept: text/html,application/xhtml+xml", "-H", "Accept-Language: en-US,en;q=0.9",
                 "-H", "Sec-Fetch-Mode: navigate", "-H", "Sec-Fetch-Dest: document"]
-SCRIPT_JSON = re.compile(r"""<script[^>]*type=["']application/(?:ld\+)?json["'][^>]*>(.*?)</script>""", re.S | re.I)
+SCRIPT_JSON = re.compile(r"""<script[^<>]{0,2000}type=["']application/(?:ld\+)?json["'][^<>]{0,2000}>(.*?)</script>""", re.S | re.I)
 
 
 def page_as_it_comes(cmd, found):
@@ -3417,7 +3447,7 @@ def page_as_it_comes(cmd, found):
 def page_json(text, must_contain=""):
     """The JSON blocks of a page (<script type="application/json"> and ld+json), parsed."""
     found = []
-    for m in SCRIPT_JSON.finditer(text):
+    for m in SCRIPT_JSON.finditer(text[:text.lower().rfind("</script>") + 9]):
         if must_contain and must_contain not in m[1]:
             continue
         try:
@@ -4563,7 +4593,7 @@ def download(post):
                     if best != post["media"]:
                         commands.insert(at + 1, (file_command(best, post.get("referer"), Path(tmp) / "f" / "download"), "f"))
                     continue
-                if code and sub == "v" and "Postprocessing" in err and no_room(Path(tmp) / "v"):  # Nor for another try.
+                if err == FULL or code and sub == "v" and "Postprocessing" in err and no_room(Path(tmp) / "v"):  # Nor for another try.
                     return result(False, NO_ROOM, reason="full", **about)
                 if code and unasked(cmd):  # The next one says what is wrong.
                     shutil.rmtree(Path(tmp) / "v", ignore_errors=True)
@@ -5049,11 +5079,14 @@ def fetch_pictures(links, referer, tmp, before, total, again=False):
                 furthest = percent
                 tell(PROGRESS, str(percent))
             left = links.keys() - set(map(os.path.basename, lines))
-            if ended or left and all(from_camera(Path(tmp) / name) for name in left):
+            large = {name for name in links if (file := Path(tmp) / name).exists() and file.stat().st_size > MOST_FILE}
+            full = not ended and fills_up(tmp, sum(size for _, size in download_sizes(tmp)))
+            if ended or large or full or left and all(from_camera(Path(tmp) / name) for name in left):
                 break
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=0.2)
-        came, said = [os.path.basename(line[2:]) for line in lines if line.startswith("0 ")], re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:]
+        came = [name for line in lines if line.startswith("0 ") and (name := os.path.basename(line[2:])) not in large]
+        said = re.sub(r"(?m)^\d+ /.*\n", "", said)[-4000:] + ("\n" + FULL if full else "\n" + TOO_LARGE if large else "")
         if any(line.startswith(f"{CANT_WRITE} ") for line in lines) and not wrote_all(said, tmp):
             said += "\n" + NOT_WRITTEN
     gave = {urlsplit(links[name]).hostname for name in came}
@@ -5119,7 +5152,8 @@ def too_small(paths):
 def page_folder(page, title, host):
     """The folder for a page's pictures, and whether it's new. The same page again the same day gets the same one, and
     another page with the same name gets its own. It is made at once, since that page can be on its way too."""
-    name = "_".join(filter(None, (day(), account_tag(host), account_tag(title))))
+    # Finder takes a folder that ends in .app for a broken program, and the site or the title can.
+    name = re.sub(r"\.([^\W_]+)$", r"_\1", "_".join(filter(None, (day(), account_tag(host), account_tag(title)))))
     named = lambda place: (place / (name if number == 1 else f"{name}_{number}") for number in range(1, 1000))
 
     def its_own(folder):

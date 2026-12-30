@@ -87,7 +87,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 - Some posts need you to be logged in, like photos on Instagram and posts on Reddit. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
 - In Safari you can't pull out one picture from a video or see all the pictures on a page. That needs one of the other browsers.
 - Grabbit updates itself, a day after a new version came out and while you're away from your Mac. Turn that off in Settings, and you get a notification instead.
-- The browser extension reads a page only when you ask it to take something, and tells nobody but Grabbit on your Mac. When a site turns Grabbit away, your browser gets the file instead, logged in as you are there.
+- The browser extension reads a page only when you ask it to take something, and what it finds stays on your Mac. When a site turns Grabbit away, your browser gets the file instead, logged in as you are there.
 - Grabbit is for collecting references you're allowed to keep. Respect copyright and each site's terms, and don't republish other people's work without permission. You are responsible for what you download.
 
 Something wrong, or an idea? Click the rabbit → **Help** → **Report a Bug…** or **Suggest an Idea…**.

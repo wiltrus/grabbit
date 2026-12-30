@@ -346,6 +346,16 @@ def hurried_slow(c):
     yield "and is forgotten when it does", c.wait(updated) and not c.kept("updateAttempts")
 
 
+def by_hand(c):
+    yield "one that can't be replaced is told so, and gets the disk to do it with", c.wait(lambda c: "asks Grabbit can't write to its folder." in c.log and "opens Grabbit-1.1-" in c.log)
+    yield "and goes on", c.version == "1.0" and c.running and not c.rests
+
+
+def not_by_hand(c):
+    """macOS doesn't warn about what Grabbit has fetched."""
+    yield "nor is the disk of someone else opened for them", c.wait(lambda c: "asks Couldn't update Grabbit." in c.log) and "opens" not in c.log
+
+
 def unreadable(c):
     yield from by_itself(c)
     time.sleep(3)
@@ -378,6 +388,8 @@ CASES = [
     (dict(name="moved", files=["at-the-mac"]), moved),
     (dict(name="slow", folder="på plass", new={"slow": 13}), slow),
     (dict(name="not theirs", locked=True), told),
+    (dict(name="by hand", locked=True, plan={"hurry": True}), by_hand),
+    (dict(name="by hand but not ours", signer="theirs", locked=True, plan={"hurry": True}), not_by_hand),
     (dict(name="hurry", files=["at-the-mac"], plan={"hurry": True}), hurried),
     (dict(name="hurry and slow", files=["at-the-mac"], plan={"hurry": True}, new={"slow": 5}), hurried_slow),
     # ps writes some characters as something else, whatever the language.

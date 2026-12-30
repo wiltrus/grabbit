@@ -27,6 +27,17 @@ func there(_ name: String) -> Bool { FileManager.default.fileExists(atPath: plac
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
+// What would be shown is only noted.
+func instead(of name: String, in type: AnyClass, _ block: Any) {
+    method_setImplementation(class_getInstanceMethod(type, NSSelectorFromString(name))!, imp_implementationWithBlock(block))
+}
+let answers: @convention(block) (NSAlert) -> Int = { note("asks " + $0.messageText); return NSApplication.ModalResponse.alertFirstButtonReturn.rawValue }
+let opens: @convention(block) (NSWorkspace, URL) -> Bool = {
+    note("opens " + $1.lastPathComponent)
+    return (try? FileManager.default.removeItem(at: $1.deletingLastPathComponent())) != nil
+}
+instead(of: "runModal", in: NSAlert.self, answers)
+instead(of: "openURL:", in: NSWorkspace.self, opens)
 UpdateFiles.api = URL(string: plan["github"] as! String + "latest")!
 UpdateFiles.downloads = URL(string: plan["github"] as! String + "download/")!
 note("started")
