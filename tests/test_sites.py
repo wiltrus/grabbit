@@ -1025,11 +1025,9 @@ class MoreSites(unittest.TestCase):
 
     def test_larger_smugmug(self):
         photo = "https://photos.smugmug.com/Weddings/A-B/i-9f2JVVS/1/MjfL42Fj/"
-        # The photographer decides how large one can be had. The server says no to the rest.
-        self.assertEqual(save.larger(photo + "X3/A%20%233-L-X3.jpg"),
-                         [f"{photo}{size}/A%20%233-L-{size}.jpg" for size in ("O", "5K", "4K", "X5", "X4")])
-        self.assertEqual(save.larger(photo + "M/a-M.jpg")[0], photo + "O/a-O.jpg")
-        self.assertEqual(save.larger(photo + "M/a-M.jpg")[-1], photo + "L/a-L.jpg")
+        # The photographer decides how large one can be had. Asked for the original, the server sends that one.
+        self.assertEqual(save.larger(photo + "X3/A%20%233-L-X3.jpg"), [photo + "O/A%20%233-L-O.jpg"])
+        self.assertEqual(save.larger(photo + "M/a-M.jpg"), [photo + "O/a-O.jpg"])
         self.assertEqual(save.larger(photo + "O/a-O.jpg"), [])
 
     def test_larger_cargo(self):

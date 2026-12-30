@@ -617,8 +617,7 @@ SIZED_BY_PATH = [
     (r"assets\.mubicdn\.net", r"^(/images/film/\d+/image)-w\d+\w*(\.\w+)$", r"\1-original\2"),
     (r"assets\.fontsinuse\.com", r"^(/static/use-media-items/\d+/\d+)/(?!full)[\w-]+/(\w+)/(?:@\dx/)?", r"\1/full-1000x1000/\2/"),
     (r"assets\.fontsinuse\.com", r"^(/use-media/\d+)/(?!full)[\w-]+/(\w+)/[^/]+/(?=\w+/)", r"\1/full-1000x1000/\2/@2x/"),  # Older ones.
-    (r"photos\.smugmug\.com", r"/([0-9A-Z]\w?)/([^/]+)-\1(\.\w+)$",  # The photographer decides which of them there are.
-     *(rf"/{size}/\2-{size}\3" for size in ("O", "5K", "4K", "X5", "X4", "X3", "X2", "XL", "L"))),
+    (r"photos\.smugmug\.com", r"/([0-9A-Z]\w?)/([^/]+)-\1(\.\w+)$", r"/O/\2-O\3"),  # Sends on to the largest the photographer allows.
     (r"freight\.cargo\.site", r"^/(?:[whq]/\d+/)+(?=i/)", "/t/original/"),
     (r"media\.creativeboom\.com", r"^(/[0-9a-f-]{36})/conversions/(\w+)-\w+\.\w+$", r"\1/\2.jpg", r"\1/\2.png", r"\1/conversions/\2-large.webp"),
     (r"media\.springernature\.com", r"^/(?!full/)\w+/(?=springer-static/)", "/full/"),  # Also Nature and BMC.
