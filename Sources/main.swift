@@ -83,6 +83,7 @@ func showProgress() {
     status = message
     refreshStatus()
     item.button?.toolTip = message
+    item.button?.setAccessibilityValue(message)
     Onboarding.shared.status(message)
 }
 
@@ -113,11 +114,16 @@ func show(_ message: String, _ mark: MenuBarRabbit.Mark, keep: Bool = false, see
     }
     // Long enough to open the menu and read why it didn't work.
     DispatchQueue.main.asyncAfter(deadline: .now() + (mark == .failed ? 10 : 5)) {
-        if topLine.said == id && actions.jobs.isEmpty {
-            rabbit.show(.none)
-            if topLine.timeUp(id, keep: keep || mark == .failed) { clearStatus() }
-        }
+        guard topLine.said == id else { return }
+        if actions.jobs.isEmpty { rabbit.show(.none) }
+        if topLine.timeUp(id, keep: keep || mark == .failed) { moveOn() }
     }
+}
+
+/// What was said has been there for long enough. Now it's about what is on its way again, if anything is. A film that is
+/// converted says so only once, and that can take minutes.
+func moveOn() {
+    if actions.jobs.isEmpty { clearStatus() } else { showProgress() }
 }
 
 func clearStatus() {
@@ -820,7 +826,7 @@ final class SubmenuFiller: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ closed: NSMenu) {
-        if closed === statusLine.menu, topLine.closed() { clearStatus() }
+        if closed === statusLine.menu, topLine.closed() { moveOn() }
     }
 }
 let submenus = SubmenuFiller()
