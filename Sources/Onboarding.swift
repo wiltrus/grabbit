@@ -590,9 +590,12 @@ final class Onboarding: NSObject, NSWindowDelegate {
         Motion.enter(page, dy: Motion.reduced ? 0 : -10)
     }
 
+    /// Whether the window says this itself. It does on the last page, until something is grabbed.
+    func says(_ message: String) -> Bool { window != nil && step == .grab && hint.stringValue == message }
+
     /// What Grabbit is doing, or why a grab didn't work, while the last step waits for one.
     func status(_ message: String, _ mark: MenuBarRabbit.Mark = .none) {
-        guard window != nil, celebrated == nil else { return }
+        guard window != nil, celebrated == nil else { return hint.stringValue = "" }
         remark = mark == .note("!") ? message : nil
         guard step == .grab else { return }
         hint.stringValue = message
