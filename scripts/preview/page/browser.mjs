@@ -64,7 +64,7 @@ function answer(question, reply) {
     if (host === "member.example" && !/who=me/.test(question.headers.cookie || "")) return send("text/html", "Log in", {}, 403)
     if (host === "picky.example" && !question.headers.referer) return send("text/html", "No", {}, 403)
     const more = { "cache-control": "max-age=600", ...(host === "cdn.example" && { "access-control-allow-origin": "*" }) }
-    const [, width, height, name] = /^\/(\d+)x(\d+)\/(.+)$/.exec(pathname) || []
+    const [, width, height, name] = /^\/(\d+)by(\d+)\/(.+)$/.exec(pathname) || []
     if (/\.svg$/.test(name || pathname)) return send("image/svg+xml", svg(searchParams.get("shape") || 'viewBox="0 0 40 20"'), more)
     if (!width) return send("text/plain", "not here", {}, 404)
     const n = +(/\d+/.exec(name)?.[0] || 0), body = png(+width, +height, colourOf(n), /clear/.test(name))
@@ -78,13 +78,13 @@ function makePages() {
     const grid = "<style>body{margin:0}img{display:block;width:300px;height:200px;margin:10px}</style>"
     const img = (host, path, more = "") => `<img src="${at(host, path)}" ${more}>`
     pages["/kinds"] = { html: `<title>Kinds</title>${grid}
-        ${img("cdn", "/900x600/1.png")}${img("shop", "/600x900/2.png")}${img("closed", "/900x600/3.png")}${img("member", "/900x600/4.png")}
-        ${img("cdn", "/800x400/clear5.png")}${img("shop", "/6.svg")}${img("closed", "/7.svg")}${img("closed", "/8.svg?shape=" + encodeURIComponent('width="24" height="24"'))}
-        ${img("cdn", "/404/9.png")}${img("closed", "/200x100/10.png")}
-        <img src="${at("cdn", "/400x300/11.png")}" srcset="${at("cdn", "/400x300/11.png")} 400w, ${at("cdn", "/900x675/11large.png")} 3840w" sizes="10px">
-        <img src="${at("cdn", "/700x500/12.png")}" srcset="${at("cdn", "/700x500/12.png")} 2000w" sizes="300px">
-        <div style="width:300px;height:200px;background-image:url(${at("member", "/900x600/13.png")})"></div>
-        <img data-src="${at("closed", "/900x600/14.png")}" style="width:300px;height:200px">
+        ${img("cdn", "/900by600/1.png")}${img("shop", "/600by900/2.png")}${img("closed", "/900by600/3.png")}${img("member", "/900by600/4.png")}
+        ${img("cdn", "/800by400/clear5.png")}${img("shop", "/6.svg")}${img("closed", "/7.svg")}${img("closed", "/8.svg?shape=" + encodeURIComponent('width="24" height="24"'))}
+        ${img("cdn", "/404/9.png")}${img("closed", "/200by100/10.png")}
+        <img src="${at("cdn", "/400by300/11.png")}" srcset="${at("cdn", "/400by300/11.png")} 400w, ${at("cdn", "/900by675/11large.png")} 3840w" sizes="10px">
+        <img src="${at("cdn", "/700by500/12.png")}" srcset="${at("cdn", "/700by500/12.png")} 2000w" sizes="300px">
+        <div style="width:300px;height:200px;background-image:url(${at("member", "/900by600/13.png")})"></div>
+        <img data-src="${at("closed", "/900by600/14.png")}" style="width:300px;height:200px">
         <img data-src="https://192.168.1.77/secret15.png"><img data-src="https://printer.local/secret16.png">` }
     // The same under the strictest rules a page can have.
     pages["/strict"] = { html: pages["/kinds"].html, headers: { "content-security-policy": "default-src 'none'; img-src https:; style-src 'unsafe-inline'; connect-src 'none'; script-src 'none'" } }
@@ -93,18 +93,18 @@ function makePages() {
         let n = 0; const all = document.getElementById("all"), most = ${most}
         const add = () => { for (let i = 0; i < 8 && n < most; i++, n++) { const box = document.createElement("div"); box.style.height = "210px"; box.dataset.n = n; all.append(box) } show() }
         const show = () => { for (const box of all.children) { const r = box.getBoundingClientRect(), near = r.bottom > -400 && r.top < innerHeight + 400
-            if (near && !box.firstChild) { const img = new Image(); img.loading = "lazy"; img.src = "${at("cdn", "/900x600/n")}" + box.dataset.n + ".png"; box.append(img) } else if (!near) box.replaceChildren() } }
+            if (near && !box.firstChild) { const img = new Image(); img.loading = "lazy"; img.src = "${at("cdn", "/900by600/n")}" + box.dataset.n + ".png"; box.append(img) } else if (!near) box.replaceChildren() } }
         addEventListener("scroll", () => { show(); if (scrollY + innerHeight > document.documentElement.scrollHeight - 100) setTimeout(add, 700); ${more} })
         add()</script>` 
     pages["/endless"] = { html: endless(40, `history.replaceState(null, "", "/endless?at=" + Math.round(scrollY))`) }
     pages["/forever"] = { html: endless(100000) }
-    const list = (from, to) => Array.from({ length: to - from }, (_, i) => img("cdn", `/900x600/n${from + i}.png`, "loading=lazy")).join("")
+    const list = (from, to) => Array.from({ length: to - from }, (_, i) => img("cdn", `/900by600/n${from + i}.png`, "loading=lazy")).join("")
     pages["/inside"] = { html: `<title>Inside</title><style>html,body{height:100%;overflow:hidden}main{height:100%;overflow-y:auto}nav{position:fixed;right:0;width:100px;height:100%;overflow:auto}</style>${grid}<nav><p style="height:90000px"></nav><main id=main>${list(0, 20)}</main>
         <script>const main = document.getElementById("main"); let more = 0; main.addEventListener("scroll", () => { if (!more && main.scrollTop > 2000) { more = 1; main.insertAdjacentHTML("beforeend", ${JSON.stringify(list(20, 24))}) } })</script>` }
-    pages["/snap"] = { html: `<title>Snap</title><style>html{scroll-snap-type:y mandatory;scroll-behavior:smooth}section{height:100vh;scroll-snap-align:start}</style>${grid}${Array.from({ length: 5 }, (_, i) => `<section>${img("cdn", `/900x600/n${i}.png`, "loading=lazy")}</section>`).join("")}` }
-    pages["/short"] = { html: `<title>Short</title>${grid}${img("cdn", "/900x600/1.png")}` }
-    pages["/many"] = { html: `<title>Many</title>${grid}${list(0, 500).replaceAll("900x600", "450x300")}` }
-    pages["/thumbs"] = { html: `<title>Thumbs</title>${grid}${[[1, "/1600x1067/n1.png"], [2, "/1600x1067/n2.png"], [3, "/gone/n3.png"]].map(([n, large]) => `<a href="${at("cdn", large)}">${img("cdn", `/300x200/n${n}.png`)}</a>`).join("")}` }
+    pages["/snap"] = { html: `<title>Snap</title><style>html{scroll-snap-type:y mandatory;scroll-behavior:smooth}section{height:100vh;scroll-snap-align:start}</style>${grid}${Array.from({ length: 5 }, (_, i) => `<section>${img("cdn", `/900by600/n${i}.png`, "loading=lazy")}</section>`).join("")}` }
+    pages["/short"] = { html: `<title>Short</title>${grid}${img("cdn", "/900by600/1.png")}` }
+    pages["/many"] = { html: `<title>Many</title>${grid}${list(0, 500).replaceAll("900by600", "450by300")}` }
+    pages["/thumbs"] = { html: `<title>Thumbs</title>${grid}${[[1, "/1600by1067/n1.png"], [2, "/1600by1067/n2.png"], [3, "/gone/n3.png"]].map(([n, large]) => `<a href="${at("cdn", large)}">${img("cdn", `/300by200/n${n}.png`)}</a>`).join("")}` }
     pages["/other"] = { html: `<title>Other</title>${grid}${list(50, 90)}` }
 }
 
@@ -319,7 +319,7 @@ async function withWindow(tab, list, endings) {
     check(!now.open && same(now.answer.map(entry => +/n(\d+)/.exec(entry)[1]), [0, 1, 3, last]), "saved are those that were picked, in the order of the page", now.answer)
     const page = at("shop", "/forever"), files = await saved({ page, title: "Endless", links: now.answer })
     check(files.right([0, 1, 3, last]) && /^Saved 4 pictures from shop\.example to Grabbit\/.+_Endless$/.test(files.message), "and those are the files", files)
-    const again = await saved({ page, title: "Endless", links: [...now.answer, at("cdn", "/900x600/n77.png")] })
+    const again = await saved({ page, title: "Endless", links: [...now.answer, at("cdn", "/900by600/n77.png")] })
     check(again.right([0, 1, 3, last, 77]) && /^Saved 1 more picture /.test(again.message), "the same page again the same day: only the new one, after the others", again)
     await sleep(300)
     check(await browser.run(tab, "scrollY") === 0 && await browser.run(tab, "typeof grabbitShelf") === "undefined", "and the page is as it was")

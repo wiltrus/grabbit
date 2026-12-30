@@ -2295,6 +2295,9 @@ const pick = asked => {
             copy.onerror = failed
             copy.src = src
         })
+        // An address that says it's a smaller copy. save.py often finds the large one behind it (see larger() there), so how
+        // large the copy is says nothing about what will be saved.
+        const COPY = /\.(?:staticflickr|googleusercontent)\.com\/|\/dynamic\/|[?&,_\/](?:w|h|s|c|q|width|height|wid|size|resize|fit|quality|imwidth)[-_=:]?\d{2,4}(?=\W|_|$)|[?&](?:resize|crop|fit)=|[-_\/=]\d{2,4}x(?:\d{2,4})?(?=\W|_)|thumb|[-_\/](?:x?small|medium)[-_.\/]/i
         const sizeOf = async ({ bare, own: shown, element, size }) => {
             const img = element?.deref(), link = /\/wiki\/[^/]+:/.test(bare) ? shown : bare  // Not the page about a file.
             if (size) return size
@@ -2302,7 +2305,7 @@ const pick = asked => {
             // Wikimedia makes them in the width that is in the name, and says what shape the original has.
             const { fileWidth, fileHeight } = img.dataset, wide = /\.wikimedia\.org\/.+\/(\d+)px-[^/]+$/.exec(link.split("?")[0])?.[1]
             if (wide && fileWidth && fileHeight) return [+wide, Math.round(wide * fileHeight / fileWidth)]
-            if (!(img.naturalWidth > 16) || img.currentSrc.split("#")[0] !== link) return null
+            if (!(img.naturalWidth > 16) || img.currentSrc.split("#")[0] !== link || COPY.test(link)) return null
             return img.srcset || img.closest("picture") ? measured(img.currentSrc) : [img.naturalWidth, img.naturalHeight]
         }
         const look = async () => {

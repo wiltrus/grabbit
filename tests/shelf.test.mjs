@@ -64,6 +64,17 @@ test("the size of a picture: only of the very file that the browser has", async 
         "one.jpg": [1080, 720], "drawing.svg": [0, 0], "asks.jpg": [0, 0] })
 })
 
+test("the size of a picture: not of a smaller copy, since save.py finds the large one", async () => {
+    const copies = ["https://live.staticflickr.com/65535/55733558629_4db4428d41_w.jpg", "https://images.finncdn.no/dynamic/default/item/1/ab-cd", "https://lh3.googleusercontent.com/Wes_062=w315",
+        "/wp-content/uploads/2026/12/shoe-300x200.jpg", "/474x/ab/lamp.jpg", "/image/upload/w_400,c_fill/chair.jpg",
+        "/table.jpg?w=400&q=75", "/thumb/bowl.jpg", "/files/small/cup.jpg", "/a.jpg?resize=300%2C200"]
+    const whole = ["/icons/s3/badge.png", "/2026/12/h2-logo.png", "/IMG_2041.jpg", "/spoon.jpg?v=3"]
+    const page = open([...copies, ...whole].map(src => `<img src="${src}" width=300 height=200>`).join(""))
+    for (const img of page.window.document.images) loaded(img, 400, 267)
+    const { sizes } = await page.ask()
+    assert.deepEqual(plain(sizes), [...copies.map(() => [0, 0]), ...whole.map(() => [400, 267])])
+})
+
 test("the size of a picture: what Wikimedia says itself", async () => {
     const page = open(`<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Hare.jpg/500px-Hare.jpg" data-file-width="4000" data-file-height="3000" width=250 height=188>`, "https://en.wikipedia.org/wiki/Hare")
     const { links, sizes } = await page.ask()
