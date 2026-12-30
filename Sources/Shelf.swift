@@ -163,6 +163,7 @@ final class ShelfWindow: NSObject, NSWindowDelegate {
         lookButton.toolTip = "Goes down the whole page, for those that load more pictures on the way."
         smallButton.toolTip = "Less than \(Int(ShelfPicture.least)) pixels on the longest side."
         told.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        told.allowsExpansionToolTips = true  // In a small window there isn’t room for all of it.
         let edge = NSBox(), space = NSView(), root = ShelfRoot()
         edge.boxType = .separator
         space.setContentHuggingPriority(.init(1), for: .horizontal)
