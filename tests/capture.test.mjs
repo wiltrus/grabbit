@@ -379,6 +379,15 @@ test("Any site: a button stretched over a card is like a link that is", () => {
     assert.equal(page.at("heart"), "")
 })
 
+test("Any site: a background below a layer that is much taller than what shows of it", () => {
+    // Brand New has lines across some of its cards, 8000 pixels tall and cut off by the card.
+    const page = placed(`<div id=card style="overflow-x: hidden; position: relative"><div id=lead style="background: url(/lead.jpg) center / cover"></div><div id=lines style="position: absolute"><div id=line></div></div></div>`,
+        { card: [0, 0, 323, 182], lead: [0, 0, 323, 182], lines: [0, 0, 323, 8016], line: [108, 0, 109, 8016] })
+    const { document } = page.dom.window
+    document.elementsFromPoint = () => ["line", "lines", "lead", "card"].map(id => document.getElementById(id))
+    assert.equal(page.at("line"), "https://example.com/lead.jpg" + FROM)
+})
+
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
     const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
         <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,

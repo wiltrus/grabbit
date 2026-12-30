@@ -1150,6 +1150,10 @@ const pick = asked => {
             }
             return box
         }
+        function shownOf(e) {
+            const { left, top, right, bottom } = seen(e)
+            return { left, top, right, bottom, width: Math.max(right - left, 0), height: Math.max(bottom - top, 0) }
+        }
         function isCutOff(e) {
             const { left, top, right, bottom } = seen(e)
             return right - left < 2 || bottom - top < 2
@@ -1308,7 +1312,7 @@ const pick = asked => {
             if (!document.defaultView?.getComputedStyle || !element.getBoundingClientRect) return ""
             const all = covers(element)
             // The picture can be the smaller half of a card, with the link's own words on it.
-            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(element.getBoundingClientRect(), element, most)
+            return isStretched(element, all) && backdropIn(all, element, most) || backdropIn(shownOf(element), element, most)
         }
         function backdropIn(box, element, most) {
             const view = document.defaultView
