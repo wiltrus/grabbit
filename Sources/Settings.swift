@@ -174,7 +174,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 row("Shortcut", shortcutNote, [resetButton, shortcutButton]),
                 row(momentName, nil, [momentSwitch]),
                 row(soundName, nil, [soundSwitch]),
-                row(copyName, SettingsWindow.note("Everything since ten minutes without a grab. Paste it with ⌘V.", width: 330), [copySwitch]),
+                row(copyName, SettingsWindow.note("Everything since your last ten-minute break. Paste it with ⌘V.", width: 330), [copySwitch]),
                 row("Save to", folderLabel, [choose]),
                 row("Sort into folders", sortNote, [sortButton, sortSwitch]),
             ]),
