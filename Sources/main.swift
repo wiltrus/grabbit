@@ -868,13 +868,18 @@ settings.onUpdateTools = { done in
 // ffmpeg and the browser helper from running even after the user chose Open Anyway for Grabbit.
 // The user has trusted the app by opening it, so clear the mark from its own files.
 if getxattr(Bundle.main.bundlePath, "com.apple.quarantine", nil, 0, 0, 0) >= 0 {
-    DispatchQueue.global(qos: .utility).async {
+    updater.async {
         let clear = Process()
         clear.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
         clear.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundlePath]
         try? clear.run()
         clear.waitUntilExit()
     }
+}
+// macOS looks through Python and the download tools the first time they run, and the first grab waited many seconds for that.
+// So they run once now, in each new version. Asked before the updater writes down which version this is.
+if Runtime.bundled, UserDefaults.standard.string(forKey: "lastRunVersion") != UpdateFiles.current {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { runEngine("doctor", timeout: 60, on: updater) { _ in } }
 }
 DispatchQueue.main.async {
     updateItem.target = Updater.shared

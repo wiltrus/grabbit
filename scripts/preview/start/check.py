@@ -33,7 +33,7 @@ def case(name, make=lambda c: None, **more):
 
 
 class Case:
-    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="123", kept=(), before="", deny="", says=()):
+    def __init__(self, name, make, welcome=False, asks=None, folder=None, home="home", defaults=None, env=None, keys="123", kept=(), before="", deny="", says=(), warms=False):
         self.name, self.make, self.welcome, self.asks, self.keys, self.kept = name, make, welcome, asks, keys, kept
         self.place = W / "cases" / (folder or name.replace(" ", "-").replace(".", "-"))
         self.home = Path(home) if home.startswith("/") else self.place / home
@@ -42,7 +42,7 @@ class Case:
         self.log = self.place / "log.txt"
         self.id = "no.wiltrus.grabbit.start." + "".join(c if c.isalnum() else "-" for c in name)
         self.defaults, self.env, self.before, self.deny = defaults or {}, env or {}, before, deny
-        self.says = says
+        self.says, self.warms = says, warms
         self.wrong = []
 
     def put(self, file, content=b"", mode=None):
@@ -123,6 +123,12 @@ class Case:
         after = said[said.index("a message is gone"):] if "a message is gone" in said else None
         if after is None or not any(line.startswith("in front: ") for line in after):
             self.wrong.append("no message" if after is None else "no other program is in front after a message")
+        # Python has got as far as save.py. The first time, macOS looks through it first.
+        if self.warms and (self.app / CONTENTS / "python").exists():
+            while time.time() < end and not (self.support / "vendor.lock").exists():
+                time.sleep(0.2)
+            if not (self.support / "vendor.lock").exists():
+                self.wrong.append("the download tools haven't run, so the first grab waits for macOS to look through them")
         # What can't be read is somebody's settings all the same.
         for name, content in kept:
             if not any(f.is_file() and f.read_bytes() == content for f in self.support.glob(name + "*")):
@@ -176,7 +182,7 @@ def left(version):
 
 for version in SINCE:
     case(f"from {version}", left(version), defaults={"lastRunVersion": version, "notifiedVersion": version, "pulls": 2, "offeredSetup.com.google.Chrome": True})
-case("first time", welcome=True)
+case("first time", welcome=True, warms=True, env={"GRABBIT_START_NO_SETTINGS": 1})
 case("welcome not finished", lambda c: c.put("config.json", {**NOW, "setupDone": False}), welcome=True)
 case("from a later version", lambda c: (settled(c), c.put("config.json", {**NOW, "new": {"a": [1, None]}, "naming": "by-colour", "quality": "8k"})),
      defaults={"lastRunVersion": "99.0", "updateAttempts": {"version": "99.0", "count": 3}, "updateFolder": "/none/.grabbit-1"})

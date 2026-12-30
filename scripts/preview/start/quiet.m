@@ -106,6 +106,8 @@ static void look(void) {
         [NSApp sendAction:item.action to:item.target from:item];
     }
     for (NSString *name in @[@"showHistory", @"openSettings", @"showNews"]) {
+        // It runs the download tools too.
+        if (getenv("GRABBIT_START_NO_SETTINGS") && [name isEqual:@"openSettings"]) continue;
         SEL action = NSSelectorFromString(name);
         // Earlier versions don't have them all.
         if ([actions respondsToSelector:action]) ((void (*)(id, SEL))[actions methodForSelector:action])(actions, action);
