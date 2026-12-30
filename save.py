@@ -5369,18 +5369,13 @@ def save_image(data):
     existing = [p for place in places() for p in place.glob(SHOWN + "_Image_" + key + ".png")]
     if existing:
         return result(True, f"Already in {folder_name(existing)}", existing)
-    folder = place_for("pictures")
-    dest = folder / f"{day()}_Image_{key}.png"
-    # Not NamedTemporaryFile: publish() may move the file away, and Python 3.9 then fails to delete it.
-    handle, name = tempfile.mkstemp(dir=folder, prefix=".image-")
-    try:
-        with os.fdopen(handle, "wb") as f:
-            f.write(data)
-        os.chmod(name, 0o644)  # mkstemp makes it readable only by you, unlike other downloads.
-        publish(name, dest)
-    finally:
-        if os.path.lexists(name):
-            os.unlink(name)
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".grabbit-") as tmp:
+        copied = Path(tmp, "copied.png")
+        copied.write_bytes(data)
+        with on_their_drives([copied]) as there:
+            path, folder = there[copied]
+            dest = folder / f"{day()}_Image_{key}.png"
+            publish(path, dest)
     return result(True, f"Saved image to {folder_name([dest])}", [dest])
 
 

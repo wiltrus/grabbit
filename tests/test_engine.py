@@ -1351,6 +1351,14 @@ class SortedIntoFolders(unittest.TestCase):
         self.addCleanup(run, "detach", "-force", str(at))
         return at
 
+    def fill(self, disk, left=0):
+        """Leaves this many bytes, or none."""
+        with contextlib.suppress(OSError), open(disk / "large", "wb", buffering=0) as file:
+            for size in (1 << 20, 512):
+                with contextlib.suppress(OSError):
+                    while not left or shutil.disk_usage(disk).free > left:
+                        file.write(bytes(size))
+
     def test_two_names_for_the_same_folder(self):
         """Each file was found twice there, and a post with one left to fetch was said to be all here."""
         (self.root / "Videos").mkdir()
@@ -1414,6 +1422,14 @@ class SortedIntoFolders(unittest.TestCase):
             return real(source, target, **more)
         with mock.patch.object(save.shutil, "copyfile", full):
             self.assertEqual(self.grab("1.mp4", key="big")["message"], "Saved 1 from Instagram to Grabs")
+
+    def test_a_copied_picture_that_does_not_fit(self):
+        disk = self.disk(kind="ExFAT")
+        self.config["sortFolders"] = {"pictures": str(disk)}
+        self.fill(disk, left=200_000)
+        self.assertEqual(save.save_image(b"\x89PNG" + bytes(900_000))["message"], "Saved image to Grabs/Pictures")
+        self.assertEqual(save.save_image(b"\x89PNG" + bytes(900))["message"], "Saved image to disk")
+        self.assertEqual([p for folder in (self.root, disk) for p in folder.rglob(".[!_]*") if p.name[:2] in (".g", ".i")], [])
 
     def test_a_copied_picture(self):
         out = save.save_image(b"\x89PNG data")
