@@ -3,6 +3,7 @@
   "key": "Threads",
   "several": true,
   "download": { "methods": ["page"], "page": "threads" },
+  "short": [{ "host": "threads\\.(?:com|net)", "url": "/t/[\\w-]+/?" }],
   "many": [{ "host": "threads\\.(?:com|net)", "url": "/?|/@[\\w.]+/?|/(?:search|for_you|following)/?" }],
   "rules": [
     {

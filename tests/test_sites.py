@@ -44,6 +44,12 @@ class Sites(unittest.TestCase):
                 self.assertEqual(again["key"], case["key"])
                 self.assertEqual(again["source"], case["canonical"])
 
+    def test_short_links_are_followed_first(self):
+        for url in ("https://www.threads.net/t/Dg6dD0wkdD8", "https://www.threads.com/t/Dg6dD0wkdD8/", "https://www.tiktok.com/t/ZT8abc/",
+                    "https://nb-no.facebook.com/share/p/1AbC/"):
+            with self.subTest(url=url):
+                self.assertTrue(save.is_short(url))
+
     def test_site_files(self):
         files = sorted((ROOT / "sites").glob("*.json"))
         self.assertTrue(files)
