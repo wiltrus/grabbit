@@ -446,6 +446,16 @@ pass(0.5)
 for n in 1...5 { sack.add([ten[n]]); Fake.time += 0.2 }
 check(press(sack.panel.convertPoint(toScreen: place(.one(ten[5])))) == [ten[4]], "with one after the other, it's the one that lay there a moment ago")
 
+// Two screens. macOS shows a window on only one of them.
+fresh()
+let next = NSRect(x: 1512, y: -300, width: 1920, height: 1080)
+FakeScreen.screens.append(FakeScreen(next))
+sack.add(Array(ten.prefix(4)))
+pass(0.5)
+rabbit = NSRect(x: 3000, y: 756, width: 30, height: 24)
+pass(0.05)
+check(next.contains(sack.panel.frame), "it's all on the other screen as soon as the rabbit is: \(sack.panel.frame)")
+
 // VoiceOver.
 fresh()
 sack.add(Array(ten.prefix(3)))

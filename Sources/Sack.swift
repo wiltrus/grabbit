@@ -98,10 +98,10 @@ final class Sack: NSObject, NSDraggingSource, QLPreviewPanelDataSource, QLPrevie
         view.scale = screen.backingScaleFactor
         // The tag hangs out on the right.
         let neck = min(area.maxX - SackView.tagged - SackView.margin, max(area.minX + SackView.rest / 2 + SackView.margin, at.x))
-        hangs = at
         view.lay(pile.count, room: (neck - area.minX - SackView.margin, area.maxX - neck - SackView.margin), rope: at.x - neck)
-        // Larger at once, and smaller when it has stopped moving.
-        let snug = view.reach, was = panel.isVisible ? view.reach(of: panel.frame, neck, at.y) : snug
+        // Larger at once, and smaller when it has stopped moving. In another place, it's a new one.
+        let snug = view.reach, was = panel.isVisible && at == hangs ? view.reach(of: panel.frame, neck, at.y) : snug
+        hangs = at
         fit(snug.union(was), neck, at.y)
         view.show(pile, added: added)
         fitting += 1
