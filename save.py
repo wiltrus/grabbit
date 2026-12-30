@@ -135,16 +135,37 @@ def as_folder(path):
     return Path(os.path.expanduser(path)) if isinstance(path, str) and path.startswith(("/", "~")) else None
 
 
+DRIVE_SECONDS = 20  # A hard disk that sleeps needs up to ten to start.
+
+
+@functools.cache
+def answers(drive):
+    """Whether a drive says anything at all, also that it isn't there. One on the network that went away can keep whoever
+    asks about it waiting for as long as it likes, and can't be told to stop. So another program asks, and is left behind."""
+    quiet = subprocess.DEVNULL
+    asking = subprocess.Popen(["/bin/test", "-d", drive], stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    try:
+        asking.wait(DRIVE_SECONDS)
+    except subprocess.TimeoutExpired:
+        asking.kill()
+        return False
+    return True
+
+
+def reachable(folder):
+    return folder.parts[:2] != ("/", "Volumes") or answers(str(Path(*folder.parts[:3])))
+
+
 def chosen_folders():
-    """The folders someone chose for a kind: {kind: folder}."""
+    """The folders someone chose for a kind: {kind: folder}. Not one on a drive that doesn't answer."""
     own = load_config().get("sortFolders")
-    return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path))} if isinstance(own, dict) else {}
+    return {kind: folder for kind, path in own.items() if kind in KINDS and (folder := as_folder(path)) and reachable(folder)} if isinstance(own, dict) else {}
 
 
 def own_folders():
     """All the folders someone chose for a kind, now and before. They can be shared with other save folders."""
     before = load_config().get("sortedBefore")
-    return [*chosen_folders().values(), *filter(None, map(as_folder, before if isinstance(before, list) else []))]
+    return [*chosen_folders().values(), *(folder for path in (before if isinstance(before, list) else []) if (folder := as_folder(path)) and reachable(folder))]
 
 
 def places():
@@ -5713,6 +5734,8 @@ def main(mode, data=b""):
         return doctor()
     if mode == "update":
         return update()
+    if not reachable(ROOT):
+        return result(False, NO_FOLDER, reason="folder")
     ROOT.mkdir(parents=True, exist_ok=True)
     if mode == "png":
         return save_image(data)

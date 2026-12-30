@@ -1693,6 +1693,29 @@ class SortedIntoFolders(Drives, unittest.TestCase):
         self.config["sort"] = False
         self.assertEqual(save.save_image(b"\x89PNG data")["message"], "Already in Grabs/Pictures")
 
+    def test_a_drive_on_the_network_that_stopped_answering(self):
+        """It would keep every grab waiting, also those that go somewhere else."""
+        start, asked = subprocess.Popen, []
+
+        def silent(cmd, **more):
+            asked.append(cmd)
+            return start(["/bin/sleep", "9"], **more)
+
+        gone = "/Volumes/A drive that went away"
+        self.config.update(sortFolders={"pictures": gone + "/Pictures", "videos": str(self.top)}, sortedBefore=[gone + "/Old"])
+        self.addCleanup(save.answers.cache_clear)
+        with mock.patch.object(save, "DRIVE_SECONDS", .2), mock.patch.object(save.subprocess, "Popen", silent):
+            began = time.monotonic()
+            self.assertEqual((save.place_for("pictures"), save.place_for("videos")), (self.root / "Pictures", self.top))
+            self.assertNotIn(gone, " ".join(map(str, [*save.places(), *save.own_folders()])))
+            with mock.patch.object(save, "ROOT", Path(gone, "Grabs")):
+                self.assertEqual(save.main("png", b"x")["reason"], "folder")
+            self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(asked, [["/bin/test", "-d", gone]])  # Asked once.
+        # One that has been taken out answers at once, and the folder is as it was.
+        save.answers.cache_clear()
+        self.assertEqual(save.own_folders(), [Path(gone, "Pictures"), self.top, Path(gone, "Old")])
+
     def test_what_a_crash_left(self):
         own = self.top / "Films"
         self.config["sortFolders"] = {"videos": str(own)}
