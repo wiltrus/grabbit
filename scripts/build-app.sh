@@ -111,6 +111,9 @@ find "$RES" -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) -print0 
             "${sign[@]}" "$file" 2>/dev/null
         fi
     done
+# No other program gets to load its code into Grabbit, and do what Grabbit may. The tools are left out: they load what
+# "Update download tools" fetches.
+[[ -n ${GRABBIT_CERTIFICATE:-} ]] && sign+=(--options runtime)
 "${sign[@]}" "$APP/Contents/MacOS/grabbit-host"
 "${sign[@]}" --entitlements scripts/entitlements.plist "$APP"
 codesign --verify --strict "$APP"

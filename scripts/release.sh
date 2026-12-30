@@ -24,6 +24,7 @@ for arch in arm64 x86_64; do
     scripts/build-app.sh --arch $arch --dmg
     codesign --verify -R="identifier \"no.wiltrus.grabbit\" and certificate leaf = H\"$(<scripts/certificate.txt)\"" build/Grabbit.app \
         || { echo "This isn't signed with the certificate in scripts/certificate.txt."; exit 1; }
+    [[ $(codesign -dv build/Grabbit.app 2>&1) == *"(runtime)"* ]] || { echo "Other programs can load their code into this one."; exit 1; }
 done
 if [[ -n ${GRABBIT_SIGN_IDENTITY:-} ]]; then
     for dmg in build/Grabbit-$version-*.dmg; do scripts/notarize.sh "$dmg"; done
