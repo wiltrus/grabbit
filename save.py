@@ -70,6 +70,11 @@ MEDIA = {".jpg", ".jpeg", ".webp", ".png", ".gif", ".avif", ".heic", ".heif", ".
          ".mp4", ".webm", ".mov", ".mkv", ".m4v", *OLD_FILMS.values()}
 # Only where sound is what was asked for. TikTok gives the music of a picture post, and that is no picture.
 SOUND = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
+# What someone works in: pictures from Photoshop, cameras and 3D, and drawings from Illustrator. Kept exactly as they come, and
+# only when the file itself is what was asked for.
+WORK_PICTURES = {".psd", ".psb", ".jp2", ".tga", ".exr", ".dng"}
+DOCUMENTS = {".pdf", ".ai", ".eps"}
+WORK_FILES = WORK_PICTURES | DOCUMENTS
 IDLE_SECONDS = 15
 # A downloader that has a page to read first. A connection now and then goes silent, and then there is time for one more.
 ANSWER_SECONDS = 12
@@ -131,7 +136,7 @@ KINDS = {"pictures": "Pictures", "videos": "Videos", "sounds": "Sounds", "graphi
 
 def kind_of(path):
     kind = Path(path).suffix.lower()
-    return "graphics" if kind == ".svg" else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
+    return "graphics" if kind == ".svg" or kind in DOCUMENTS else "sounds" if kind in SOUND else "pictures" if kind in GENERIC_IMAGE else "videos"
 
 
 def as_folder(path):
@@ -329,7 +334,7 @@ def on_tumblr(url):
 
 # ---------------------------------------------------------------- any other site
 
-GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl"}
+GENERIC_IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".heif", ".tif", ".tiff", ".svg", ".bmp", ".ico", ".jxl", *WORK_PICTURES}
 GENERIC_VIDEO = {".mp4", ".mov", ".webm", ".m4v", ".mpeg", *OLD_FILMS.values()} - {".rm"}
 FROM_PAGE = "#grabbit-from="
 SHOWN_PICTURE = "&grabbit-image="
@@ -361,6 +366,8 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", 
               "video/webm": ".webm", "video/x-m4v": ".m4v", "video/x-matroska": ".mkv",
               "image/heic": ".heic", "image/heif": ".heic", "image/tiff": ".tif", "image/svg+xml": ".svg",
               "image/bmp": ".bmp", "image/x-ms-bmp": ".bmp", "image/vnd.microsoft.icon": ".ico", "image/x-icon": ".ico", "image/jxl": ".jxl",
+              "image/vnd.adobe.photoshop": ".psd", "image/jp2": ".jp2", "image/x-tga": ".tga", "image/x-exr": ".exr",
+              "image/x-adobe-dng": ".dng", "application/pdf": ".pdf", "application/x-eps": ".eps", "image/x-psb": ".psb",
               "audio/mpeg": ".mp3", "audio/x-m4a": ".m4a", "audio/mp4": ".m4a", "audio/x-hx-aac-adts": ".aac",
               "audio/x-wav": ".wav", "audio/x-aiff": ".aif", "audio/flac": ".flac", "audio/x-flac": ".flac",
               "audio/ogg": ".ogg", **OLD_FILMS}
@@ -455,7 +462,7 @@ def file_behind(link):
     Returns the link to the file itself, or the same link for anything else."""
     u = urlsplit(link)
     host = (u.hostname or "").lower()
-    if not media_kind(u.path):
+    if not media_kind(u.path) and not document(u.path):
         return link
     path = u.path
     if host in ("github.com", "www.github.com"):
@@ -467,6 +474,16 @@ def file_behind(link):
     return link if path == u.path else f"https://{u.netloc}{path}"
 
 
+def work_file(link):
+    """Whether a link is to something to work in. The small picture it can have on the page is no other version of it."""
+    return os.path.splitext(urlsplit(link).path.lower())[1] in WORK_FILES
+
+
+def document(path):
+    """Whether a link is named like a PDF or a drawing. A page can be too: /companies/character.ai"""
+    return os.path.splitext(path.lower())[1] in DOCUMENTS
+
+
 def media_kind(path, content_type=None):
     """"image", "video", "audio" or None, from the file name, or else from what the server said it is."""
     extension = os.path.splitext(path.lower())[1]
@@ -476,6 +493,8 @@ def media_kind(path, content_type=None):
         return "video"
     if extension in SOUND:
         return "audio"
+    if content_type == "application/pdf" or content_type is not None and document(path) and content_type != "text/html":
+        return "image"
     kind = (content_type or "").split("/")[0]
     return kind if kind in ("image", "video", "audio") else None
 
@@ -520,7 +539,7 @@ def generic(url, content_type=None):
         "media": link,
         "kind": kind,
         "larger": larger(link),
-        "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith(".svg")
+        "perhaps": (perhaps_larger(link) if kind == "image" and not u.path.lower().endswith((".svg", *WORK_FILES))
                     else other_files(url) + perhaps_larger_video(link) if kind == "video" else []),
         "shown": shown,
         "shows": shows and link != page,  # capture.js gives the page itself for a picture in pieces. The page names all of it.
@@ -1045,6 +1064,51 @@ def in_boxes(path):
             f.seek(at)
 
 
+def is_dng(path):
+    """Whether a TIFF is a raw picture (DNG): then it says which version of that in its list of facts."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+        order = "<" if head[:2] == b"II" else ">"
+        if len(head) < 8 or head[2:4] not in (b"*\0", b"\0*"):
+            return False
+        f.seek(struct.unpack(order + "I", head[4:])[0])
+        facts = f.read(2 + 12 * 200)
+    count = struct.unpack(order + "H", facts[:2])[0] if len(facts) > 1 else 0
+    return any(struct.unpack_from(order + "H", facts, at)[0] == 50706 for at in range(2, min(2 + 12 * count, len(facts) - 1), 12))
+
+
+def is_tga(path):
+    """Whether this can be a TGA. Nothing at the start of one says so, and `file` takes many other things for one."""
+    with open(path, "rb") as f:
+        head, size = f.read(18), f.seek(0, 2)
+        f.seek(max(0, size - 18))
+        if f.read() == b"TRUEVISION-XFILE.\0":
+            return True
+    if len(head) < 18:
+        return False
+    colours, wide, high, bits = head[1], *struct.unpack_from("<HHB", head, 12)
+    least = 1 if head[2] > 8 else wide * high * bits // 8  # Packed, or as it is.
+    return (head[2], colours) in {(1, 1), (2, 0), (3, 0), (9, 1), (10, 0), (11, 0)} and bits in (8, 15, 16, 24, 32) and 0 < wide * high and size - 18 >= least
+
+
+LOOK_CLOSER = {"image/tiff", "image/vnd.adobe.photoshop", "image/x-tga", "application/postscript", "image/x-eps"}
+
+
+def look_closer(path, kind):
+    """What a file is, when `file` says one of a few things that several kinds are called."""
+    with open(path, "rb") as f:
+        start = f.read(1 << 16)
+    if kind == "image/tiff" and is_dng(path):
+        return "image/x-adobe-dng"
+    if kind == "image/x-tga" and not is_tga(path):
+        return "application/octet-stream"
+    if start[:6] == b"8BPS\0\2":  # For what is too large for a PSD.
+        return "image/x-psb"
+    if start.startswith(b"\xc5\xd0\xd3\xc6") or re.match(rb"%!PS-Adobe-[\d.]+ EPSF", start):  # The first can have a preview in it.
+        return "application/x-eps"
+    return kind
+
+
 def mime_type(path):
     with open(path, "rb") as f:
         start = f.read(16)
@@ -1061,7 +1125,7 @@ def mime_type(path):
         with open(path, "rb") as f:
             if is_svg(f.read(20_000)):
                 return "image/svg+xml"
-    return kind
+    return look_closer(path, kind) if kind in LOOK_CLOSER else kind
 
 
 # What a downloader left in a folder. On exFAT and FAT drives macOS keeps what it knows about a file in one of its own
@@ -1069,13 +1133,20 @@ def mime_type(path):
 SHOWN = "[!.]*"
 
 
-def name_by_type(folder):
+def name_by_type(folder, link=None):
     """Gives downloaded files the extension of what they really are. Removes anything that is
-    not a picture or video, like the web page a server sends instead of the file."""
+    not a picture or video, like the web page a server sends instead of the file. link: what was asked for, when
+    that is the file itself. Other links are guesses, or what a picture was made from: a page of a PDF, or a PSD."""
+    named = os.path.splitext(urlsplit(link or "").path.lower())[1]
     for path in list(folder.glob(SHOWN)):
         kind = mime_type(path)
-        if kind in EXTENSIONS:
-            path.rename(path.with_suffix(EXTENSIONS[kind]))
+        extension = EXTENSIONS.get(kind)
+        if link and named == ".ai" and kind in ("application/pdf", "application/postscript", "application/x-eps"):
+            extension = ".ai"  # Illustrator writes both, and only the name says that it's meant for Illustrator.
+        elif link and named == ".eps" and kind == "application/postscript":
+            extension = ".eps"
+        if extension and (link or extension not in WORK_FILES):
+            path.rename(path.with_suffix(extension))
         else:
             path.unlink()
 
@@ -1744,7 +1815,7 @@ def already_saved(folder, key, titled=False):
     # Before 0.9.1, a page that came instead of a film was saved as one. The film itself isn't here then.
     page = lambda p: p.suffix.lower() in GENERIC_VIDEO and NO_FILM.fullmatch(mime_type(p))
     return sorted(p for p in folder.glob("*_" + key + "_*.*")
-                  if p.suffix.lower() in MEDIA | SOUND and p.is_file() and p.stat().st_size and matches(p) and not page(p))
+                  if p.suffix.lower() in MEDIA | SOUND | WORK_FILES and p.is_file() and p.stat().st_size and matches(p) and not page(p))
 
 
 def here_already(key, titled=False):
@@ -3322,7 +3393,8 @@ def largest(files):
     file itself can be a little smaller than what a server blows it up to."""
     shown = files[-1]
     kinds = {p: mime_type(p) for p in files if p.is_file() and p.stat().st_size}
-    came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS]
+    came = [p for p in files if kinds.get(p, "").startswith("image/") and kinds[p] in EXTENSIONS
+            and (p == shown or EXTENSIONS[kinds[p]] not in WORK_FILES)]
     if shown not in came or kinds[shown] == "image/svg+xml":
         return came[0] if came else None
     if drawing := next((p for p in came if kinds[p] == "image/svg+xml"), None):
@@ -4460,7 +4532,7 @@ def build_commands(post, tmp, config):
             elif maybe := maybe[:3]:
                 (Path(tmp) / "s").mkdir(exist_ok=True)
                 commands.append((versions_command(maybe + links[-2:], post.get("referer"), Path(tmp) / "s"), "s"))
-            if post.get("shown") and post.get("kind") != "video":  # If the link led to a page and not to a file.
+            if post.get("shown") and post.get("kind") != "video" and not work_file(post["media"]):  # If the link led to a page and not to a file.
                 links += [x for x in larger(post["shown"]) + [post["shown"]] if x not in links]
             for link in links:
                 commands.append((file_command(link, post.get("referer"), target), "f"))
@@ -4872,9 +4944,10 @@ def download(post):
                 picture = (cmd[-1] == post.get("media") and not post.get("shows") and found.exists()
                            and mime_type(found) not in EXTENSIONS and page_picture(found, cmd[-1]))
                 kind = mime_type(found) if found.exists() else ""
-                if kind and kind not in EXTENSIONS and not kind.startswith("text/"):
+                itself = post.get("media") if cmd[-1] in (post.get("media"), str(found)) else None  # Or handed over by the browser.
+                name_by_type(Path(tmp) / sub, itself)
+                if kind and not kind.startswith("text/") and not any((Path(tmp) / sub).glob(SHOWN)):
                     errors.append("Found another kind of file")
-                name_by_type(Path(tmp) / sub)
                 # A page that came instead of the file, like one that asks for a login, has a picture of its own.
                 named = post.get("shown") or media_kind(urlsplit(cmd[-1]).path)
                 if picture and (post.get("kind") in ("video", "audio") or named and not same_picture(picture, cmd[-1])):
@@ -4894,7 +4967,7 @@ def download(post):
                         if any(found.parent.glob(SHOWN)):
                             break
             files = sorted((p for p in (Path(tmp) / sub).glob(SHOWN) if p.is_file() and p.stat().st_size > 0
-                            and (p.suffix.lower() in wanted or only_sound and sub == "v")), key=place_in_post(Path(tmp) / sub))
+                            and (p.suffix.lower() in wanted or only_sound and sub == "v" or sub == "f" and p.suffix in WORK_FILES)), key=place_in_post(Path(tmp) / sub))
             if sub == "v" and (pages := [p for p in files if NO_FILM.fullmatch(mime_type(p))]):
                 # yt-dlp takes what a server answers for the film, also when that is a page that says it's gone.
                 files = [p for p in files if p not in pages]
@@ -5146,7 +5219,7 @@ def for_browser(post, url):
         return []
     if re.search(r"&grabbit-(?:frame|length|locked)", url):
         return []
-    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") and not ONLY_SOUND else [])
+    links = post.get("larger", [])[:2] + [post["media"]] + ([post["shown"]] if post.get("shown") and not ONLY_SOUND and not work_file(post["media"]) else [])
     return list(dict.fromkeys(links))
 
 
@@ -5269,7 +5342,7 @@ def page_links(entries):
     for entry in entries[:PAGE_PICTURES]:
         links = []
         tries = [link for link in str(entry).split("#")[:2] if re.fullmatch(r"https://\S+", link) and full_link(link, link)]
-        if len(tries) == 2 and WIKI_PAGE.search(tries[0]):
+        if len(tries) == 2 and (WIKI_PAGE.search(tries[0]) or work_file(tries[0])):
             tries = tries[1:]
         for link in tries:
             for candidate in [*page_versions(link), link]:
@@ -5478,7 +5551,7 @@ def save_page(data, drive=None):
             for name in came:
                 path = Path(tmp) / name
                 kind = mime_type(path) if path.exists() and path.stat().st_size else ""
-                if kind.startswith("image/") and kind in EXTENSIONS:
+                if kind.startswith("image/") and kind in EXTENSIONS and EXTENSIONS[kind] not in WORK_FILES:
                     arrived[int(name)] = path.rename(path.with_suffix(EXTENSIONS[kind]))
                 elif kind and not kind.startswith("text/"):
                     errors.append("Found another kind of file")

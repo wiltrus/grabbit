@@ -16,6 +16,7 @@ import shlex
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -4186,6 +4187,108 @@ class InternetArchive(unittest.TestCase):
 FETCH = save.fetch_pictures
 
 
+class Fetched:
+    """Grabs from a web of these files, where curl is a stand-in: {link: bytes, or a list of what comes each time}."""
+
+    def grab(self, link, files, mode="url", config=AS_IT_CAME, kind="", length=True):
+        """kind: what the server says that it is, when Grabbit asks. length: whether it says how long the file is."""
+        self.asked = []
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+        def run(cmd, tmp, deadline):
+            links = [a for before, a in zip([""] + cmd, cmd) if a.startswith("https://") and before != "-e"]
+            self.asked += links
+            for x, target in zip(links, [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-o"]):
+                data = files.get(x)
+                if data := data.pop(0) if isinstance(data, list) else data:
+                    target.write_bytes(data)
+                    Path(tmp, "answer").write_text("HTTP/2 200\n" + f"content-length: {len(data)}\n" * length)
+            return 0 if all(x in files for x in links) else 22, deadline, "" if links and links[-1] in files else "curl: (22) error: 404"
+
+        with mock.patch.multiple(save, ROOT=self.root, load_config=config, run_download=run, is_local=lambda host: False, ONLY_SOUND=False,
+                                 content_type=lambda *a: kind, ytdlp_command=lambda: ["yt-dlp"]):
+            return save.main(mode, (link + "#grabbit-from=https%3A%2F%2Fexample.com%2Fp").encode())
+
+    def names(self, answer):
+        """The endings of what was saved, and that nothing else was left."""
+        saved = [Path(f) for f in answer["files"]]
+        self.assertEqual(sorted(p for p in self.root.rglob("*") if p.is_file()), sorted(saved))
+        return [p.suffix for p in saved]
+
+
+def a_tiff(*facts):
+    """A TIFF of one grey dot. facts: more of what it says about itself, by number."""
+    said = sorted([(256, 1), (257, 1), (258, 8), (259, 1), (262, 1), (273, 0), (279, 1), *((fact, 1) for fact in facts)])
+    return b"II*\0\x08\0\0\0" + struct.pack("<H", len(said)) + b"".join(struct.pack("<HHII", fact, 4, 1, value) for fact, value in said) + bytes(5)
+
+
+class ToWorkIn(Fetched, unittest.TestCase):
+    """PSD, raw pictures, PDF and the like: kept exactly as they come, when the file itself is what someone points at."""
+    PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\n" + b"2 0 obj<<>>endobj\n" * 30 + b"startxref\n0\n%%EOF\n"
+    FILES = {"psd": b"8BPS\0\1" + bytes(6) + b"\0\3\0\0\0\1\0\0\0\1\0\x08\0\3" + bytes(40), "psb": b"8BPS\0\2" + bytes(6) + b"\0\3\0\0\0\1\0\0\0\1\0\x08\0\3" + bytes(40),
+             "jp2": b"\0\0\0\x0cjP  \r\n\x87\n\0\0\0\x14ftypjp2 \0\0\0\0jp2 " + bytes(40), "exr": b"v/1\1\2\0\0\0channels\0chlist\0" + bytes(40),
+             "tga": bytes([0, 0, 2]) + bytes(9) + b"\4\0\4\0\x18\0" + bytes(48), "dng": a_tiff(50706), "pdf": PDF, "ai": PDF,
+             "eps": b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 9 9\nshowpage\n%%EOF\n"}
+
+    def test_the_file_itself(self):
+        for config in (AS_IT_CAME, lambda: {}):  # Also when pictures are converted, and what is known about them is written in them.
+            for kind, data in self.FILES.items():
+                with self.subTest(kind):
+                    answer = self.grab(f"https://example.com/work.{kind}", {f"https://example.com/work.{kind}": data}, config=config, kind="application/octet-stream")
+                    self.assertEqual((answer["message"].partition(" to ")[0], self.names(answer)), ("Saved 1 from example.com", ["." + kind]))
+                    self.assertEqual(Path(answer["files"][0]).read_bytes(), data)
+
+    def test_an_ordinary_tiff_is_no_raw_picture(self):
+        answer = self.grab("https://example.com/a.tif", {"https://example.com/a.tif": a_tiff()})
+        self.assertEqual(self.names(answer), [".tif"])
+        with tempfile.TemporaryDirectory() as tmp:  # Hardly begun, or with its facts nowhere.
+            for data in (b"II*\0", b"MM\0*\0\0", b"II*\0\xff\xff\xff\xff", b"II*\0\x08\0\0\0\xff\xff"):
+                Path(tmp, "a").write_bytes(data)
+                self.assertFalse(save.is_dng(Path(tmp, "a")), data)
+
+    def test_which_folder(self):
+        for name, folder in (("a.psd", "pictures"), ("a.DNG", "pictures"), ("a.exr", "pictures"), ("a.pdf", "graphics"), ("a.ai", "graphics"), ("a.eps", "graphics"), ("a.svg", "graphics")):
+            self.assertEqual(save.kind_of(name), folder, name)
+
+    def test_a_page_with_such_a_name(self):
+        """character.ai is a company, and a site can show a PDF on a page of its own."""
+        page = b"<!doctype html><title>Log in</title><p>Not without a login"
+        for name in ("ai", "pdf", "eps", "psd"):
+            link = f"https://example.com/character.{name}"
+            for kind in ("text/html", "application/pdf"):  # Honest or not.
+                with self.subTest(name=name, kind=kind):
+                    answer = self.grab(link, {link: page}, kind=kind)
+                    self.assertEqual((answer["ok"], self.names(answer)), (False, []))
+
+    def test_what_is_not_what_it_says(self):
+        """`file` takes nearly anything for a TGA."""
+        for data in (bytes([0, 0, 2]) + bytes(9) + b"\0\x04\0\x04\x18\0" + bytes(99), bytes(200), b"\0\0\2\0" + bytes(range(60)), b"PK\3\4" + bytes(60)):
+            link = "https://example.com/a.tga"
+            answer = self.grab(link, {link: data})
+            self.assertEqual((answer["ok"], answer["reason"], self.names(answer)), (False, "filetype", []), data[:20])
+
+    def test_the_small_picture_on_the_page_is_not_the_file(self):
+        """It's what someone gets who doesn't look twice: a JPEG, and "Saved"."""
+        link, shown = "https://example.com/work.psd", "https://example.com/small.jpg"
+        for kind in ("psd", "pdf"):
+            link = f"https://example.com/work.{kind}"
+            answer = self.grab(link, {shown: drawing(240, 160)}, kind="application/pdf")
+            self.assertFalse(answer["ok"])
+        post = save.generic(link + "#grabbit-from=https%3A%2F%2Fexample.com%2Fp&grabbit-image=" + urllib.parse.quote(shown, safe=""), "application/pdf")
+        self.assertNotIn(shown, save.for_browser(post, link))
+
+    def test_a_guess_that_gives_what_a_picture_was_made_from(self):
+        """A page of a PDF as a picture: the guess for a larger one can lead to all of the PDF."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, data in self.FILES.items():
+            (Path(folder.name) / "download").write_bytes(data)
+            save.name_by_type(Path(folder.name))
+            self.assertEqual(list(Path(folder.name).iterdir()), [], name)
+
+
 class WholePage(Drives, unittest.TestCase):
     """Save All Pictures, with a stand-in for curl's part."""
 
@@ -4458,6 +4561,15 @@ class WholePage(Drives, unittest.TestCase):
         for data in (b"", b"[]", b"https://example.com/a.png", b'{"page": "x"}'):
             self.assertEqual(save.main("page", data)["reason"], "invalid")
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_file_to_work_in_is_no_picture_of_the_page(self):
+        """The small picture that leads to it is. A page can have a PDF behind every drawing."""
+        small, other = "https://example.com/small.png", "https://example.com/other.png"
+        self.files = {small: self.picture(b"a"), "https://example.com/work.psd": ToWorkIn.FILES["psd"], other: ToWorkIn.FILES["pdf"],
+                      "https://example.com/psd.png": ToWorkIn.FILES["psd"], "https://example.com/work.pdf": ToWorkIn.FILES["pdf"]}
+        with mock.patch.object(save, "load_config", AS_IT_CAME):
+            out = self.grab("https://example.com/work.psd#" + small, "https://example.com/work.pdf#" + small, other, "https://example.com/psd.png")
+        self.assertEqual(([Path(f).read_bytes() for f in out["files"]], out["reason"]), ([self.files[small]], "partial"), out)
 
     def test_a_link_never_becomes_a_whole_page(self):
         asked = json.dumps({"page": "https://example.com", "title": "", "links": ["https://example.com/a.png"] * 2})
