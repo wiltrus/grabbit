@@ -591,6 +591,9 @@ test("Any site: the page's own video, before anyone has pressed play", () => {
         const html = about({ ...video, thumbnailUrl: still }) + `<img id=x src="${still}?w=900">` + film, x = [0, 0, 900, 500]
         assert.equal(placed(html, { x, film: [0, 1200, 900, 500] }).at("x"), picture, film)
         for (const box of [[10, 10, 880, 480], [0, 1200, 0, 0]]) assert.equal(placed(html, { x, film: box }).at("x"), found, film)
+        // Nor does one that waits in a box over the page until someone presses play, or that has gone down in the corner.
+        const over = about({ ...video, thumbnailUrl: still }) + `<img id=x src="${still}?w=900"><div style="position: fixed"><div>${film}</div></div>`
+        assert.equal(placed(over, { x, film: [900, 500, 400, 225] }).at("x"), found, film)
     }
     // A video that plays is the one that was pointed at, whatever the page says.
     assert.equal(run(PAGE, one + `<div class=player><video id=x src="/playing.mp4"></video></div>`, "#x"), "https://example.com/playing.mp4" + FROM)
