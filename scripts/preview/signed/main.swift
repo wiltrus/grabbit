@@ -69,7 +69,8 @@ func say(_ body: Data) {
 try! host.run()
 defer { host.terminate() }
 say(["type": "hello", "code": "1"])
-wait(1)
+// macOS looks through a program the first time it runs, and takes a second or more when the Mac is busy.
+for _ in 0..<200 where !asked.contains(where: { $0["type"] as? String == "hello" }) { wait(0.05) }
 check(asked.contains { $0["type"] as? String == "hello" }, "the helper runs")
 
 func question(_ id: String?) -> [String: Any] {

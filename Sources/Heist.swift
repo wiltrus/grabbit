@@ -124,7 +124,7 @@ final class Heist {
     func tip(_ text: String?, icon: CGPoint? = nil, bar: CGFloat? = nil) {
         hint.on = text != nil
         guard let text else { return }
-        (hint.text, tipped) = (text, Stage.low(text))
+        (hint.text, tipped, still) = (text, Stage.low(text), false)
         if act == .home { (self.icon, self.bar) = (icon ?? self.icon, bar ?? self.bar) }
         done = false
     }
