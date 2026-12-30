@@ -660,6 +660,9 @@ final class Pull: NSObject, NSDraggingSource {
     /// A few words by the icon, about how it went. Long enough to read them.
     func say(_ text: String) { hint(text, for: max(2.4, Double(text.count) / 14)) }
 
+    /// How far below the menu bar they go, as long as they are there. "Pull me down" comes and goes with the pointer, and doesn't count.
+    var said: CGFloat { hintUntil > 0 && hintUntil < .infinity ? heist.tipped : 0 }
+
     /// Before Grabbit quits.
     func stop() {
         lookout?.end()

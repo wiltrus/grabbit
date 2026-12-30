@@ -918,6 +918,7 @@ pull.lost = actions.droppedOutside
 // What was just taken, under the rabbit it was handed to.
 let sack = Sack(under: { pull.frame.isEmpty ? nil : pull.frame }, waits: { pull.isAway || submenus.isOpen })
 pull.pressed = { sack.hide() }
+sack.saying = { pull.said }
 // The question sounds like more than it is, and is about nothing else.
 BrowserBridge.question = { show("Your Mac asks if Grabbit may control \($0). Say yes. It only reads the address of the page.", .busy(nil)) }
 // The welcome window says it itself while it's open.

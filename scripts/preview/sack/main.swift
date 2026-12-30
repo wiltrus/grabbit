@@ -748,7 +748,7 @@ sack.putAway()
 let page = arguments.count > 4 ? NSImage(contentsOfFile: arguments[4])?.representations.first?.cgImage(forProposedRect: nil, context: nil, hints: nil) : nil
 let logo = NSImage(contentsOfFile: "assets/menubar@2x.png")!.representations[0].cgImage(forProposedRect: nil, context: nil, hints: nil)!
 let device = MTLCreateSystemDefaultDevice()
-let cell = CGSize(width: 292, height: 320)
+var cell = CGSize(width: 292, height: 320)
 
 /// Draws a layer as the screen would, this long into its movement.
 func render(_ layer: CALayer, _ size: CGSize, at moments: [Double]) -> [CGImage?] {
@@ -782,7 +782,7 @@ func render(_ layer: CALayer, _ size: CGSize, at moments: [Double]) -> [CGImage?
     }
 }
 /// The sack as it is, on a piece of a screen with a menu bar. ground: 0 light, 1 dark, 2 a web page.
-func scene(_ ground: Int, _ column: Int, at moments: [Double] = [0]) -> [CGImage?] {
+func scene(_ ground: Int, _ column: Int, over: CALayer? = nil, at moments: [Double] = [0]) -> [CGImage?] {
     let screen = CALayer(), bar: CGFloat = 24
     screen.isGeometryFlipped = true
     screen.bounds = CGRect(origin: .zero, size: cell)
@@ -805,11 +805,11 @@ func scene(_ ground: Int, _ column: Int, at moments: [Double] = [0]) -> [CGImage
     top.backgroundColor = CGColor(gray: ground == 1 ? 0.12 : 0.95, alpha: 1)
     icon.contents = logo
     icon.frame = CGRect(x: cell.width / 2 - 8.5, y: 2, width: 17, height: 20)
-    for layer in [below, top, icon] { screen.addSublayer(layer) }
+    for layer in [below, top, icon, over].compactMap({ $0 }) { screen.addSublayer(layer) }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     below.addSublayer(root)
-    root.position = CGPoint(x: cell.width / 2, y: 0)
+    root.position.x = cell.width / 2
     CATransaction.commit()
     defer {
         CATransaction.begin()
@@ -895,6 +895,29 @@ if device == nil { print("No Metal here, so no pictures.") } else {
     film.append(scene(0, 0, at: frames))
     sheet("movement.png", film)
 }
+// What the rabbit says, in front of the sack.
+let told = ["Saved 3 of 5 from Instagram to Grabbit. Grab it again to try the rest.", "Been there, grabbed that. Already in Grabbit.",
+            "This post has a video that only plays in the app. Grabbit saved its picture instead. Open it on the web and try again if you want the video too, or copy the link."]
+cell.width = 420
+var words: [[CGImage?]] = [[], []]
+for (n, text) in told.enumerated() {
+    let stage = Stage(area: CGRect(origin: .zero, size: cell), bar: 24, scale: 2, rabbit: nil), heist = Heist()
+    heist.stages = [stage]
+    stage.root.isGeometryFlipped = false  // The scene is that already.
+    heist.tip(text, icon: CGPoint(x: cell.width / 2, y: 12), bar: 24)
+    for _ in 0..<10 { heist.step(0.05) }
+    heist.draw()
+    fresh()
+    sack.add(Array(ten.prefix(n + 1)))
+    bubble = heist.tipped
+    pass(0.05)
+    check(bubble > 30 && clothTop() > bubble && clothTop() < bubble + 10, "the sack is right below “\(text.prefix(20))…”: \(bubble), \(clothTop())")
+    ready()
+    wait(0.05)
+    still_()
+    for ground in 0..<2 { words[ground] += scene(ground, n, over: stage.root) }
+}
+if device != nil { sheet("words.png", words) }
 sack.putAway()
 Fake.clipboard.releaseGlobally()
 NSPasteboard(name: .init("GrabbitSackDrag\(getpid())")).releaseGlobally()
