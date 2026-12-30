@@ -5417,7 +5417,13 @@ def save_image(data):
         with on_their_drives([copied]) as there:
             path, folder = there[copied]
             dest = folder / f"{day()}_Image_{key}.png"
-            publish(path, dest)
+            try:
+                publish(path, dest)
+            except OSError:
+                if path == copied:
+                    raise
+                dest = close_by(copied) / dest.name  # A full drive can take the picture, and not its name.
+                publish(copied, dest)
     return result(True, f"Saved image to {folder_name([dest])}", [dest])
 
 

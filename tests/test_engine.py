@@ -1580,6 +1580,14 @@ class SortedIntoFolders(Drives, unittest.TestCase):
         self.fill(disk, left=200_000)
         self.assertEqual(save.save_image(b"\x89PNG" + bytes(900_000))["message"], "Saved image to Grabs/Pictures")
         self.assertEqual(save.save_image(b"\x89PNG" + bytes(900))["message"], "Saved image to disk")
+        # There can be room for the picture, but not for its name.
+        real = os.rename
+        def rename(source, target):
+            if Path(target).parent == disk:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            real(source, target)
+        with mock.patch.object(save.os, "rename", rename):
+            self.assertEqual(save.save_image(b"\x89PNG" + bytes(800))["message"], "Saved image to Grabs/Pictures")
         self.assertEqual([p for folder in (self.root, disk) for p in folder.rglob(".[!_]*") if p.name[:2] in (".g", ".i")], [])
 
     def test_a_copied_picture(self):
