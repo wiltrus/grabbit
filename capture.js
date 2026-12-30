@@ -1270,15 +1270,17 @@ const pick = asked => {
                 && r.left > box.left - 1 && r.top > box.top - 1 && r.right < box.right + 1 && r.bottom < box.bottom + 1 ? e : null
         }
 
+        const overCard = element => element.closest("a[href]") || element.closest("button, [role=button]")
+
         // The picture of a card with a link stretched over all of it, text and price included: the only
         // large one in there. Several about as large are for the pointer to choose between, and it can't
         // through the link.
         function ofCard(element) {
             const view = document.defaultView
-            const link = element.closest?.("a[href]")
+            const link = element.closest && overCard(element)
             if (!link || !link.getBoundingClientRect || !view?.getComputedStyle) return null
             const empty = stretchedIn(link, element), box = empty || covers(link)
-            if (!(empty || isStretched(link, box)) && (link.textContent.trim() || link.querySelector("img, video, picture"))) return null
+            if (!(empty || isStretched(link, box)) && (!link.matches("a[href]") || link.textContent.trim() || link.querySelector("img, video, picture"))) return null
             // A small one, like the face of whoever wrote it, only when the card has no large one.
             for (const least of [LEAST, 64]) for (const parent of around(link, 12).slice(1)) {
                 const inside = [...parent.querySelectorAll("img, video")].map(e => ({ e, r: e.getBoundingClientRect() })).filter(({ e, r }) => {
@@ -1508,7 +1510,7 @@ const pick = asked => {
             const near = pageAllowed ? soundAt(element) : ""
             if (near) return near
             // 7. The picture of a card with a link over all of it, or a background further down or out.
-            const card = ofCard(element), only = card ? null : alone(element), all = card && (stretchedIn(anchor, element) || covers(anchor)), own = card?.getBoundingClientRect()
+            const card = ofCard(element), only = card ? null : alone(element), over = overCard(element), all = card && (stretchedIn(over, element) || covers(over)), own = card?.getBoundingClientRect()
             // A name or a logo on top of a large background isn't what that link is about.
             const most = card ? all.width * all.height * 1.3 : 0
             const wide = card && own.width * own.height * 4 < all.width * all.height ? backdrop(element, most) : ""

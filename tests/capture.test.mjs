@@ -366,6 +366,19 @@ test("Any site: a card with a large drawing and a small picture gives nothing, a
     assert.equal(page.at("link"), "https://example.com/small.jpg" + FROM)
 })
 
+test("Any site: a button stretched over a card is like a link that is", () => {
+    // Designboom has one without a size of its own over a playlist that waits, and its cover is what one points at.
+    const page = placed(`<div id=card style="position: relative"><img id=cover src="/cover.jpg"><p>Songs</p><button id=go aria-label="Play"></button></div>
+        <div id=shop style="position: relative"><img id=shoe src="/shoe.jpg"><p>Shoe</p><button id=heart aria-label="Save"></button></div>`,
+        { card: [0, 0, 685, 436], cover: [24, 24, 143, 143], go: [0, 436, 0, 0], shop: [0, 500, 685, 436], shoe: [24, 524, 143, 143], heart: [600, 510, 40, 40] })
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "go" ? { position: "absolute", content: '""', width: "685px", height: "436px" }
+        : pseudo === "::after" && e.id === "heart" ? { position: "absolute", content: '""', width: "20px", height: "20px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("go"), "https://example.com/cover.jpg" + FROM)
+    assert.equal(page.at("heart"), "")
+})
+
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
     const page = placed(`<div id=card style="position: relative"><div id=photo style="background: url(/photo.jpg) center / cover"></div><h2><a id=link href="/story/2">Title</a></h2></div>
         <div id=wide style="position: relative"><div id=large style="background: url(/large.jpg) center / cover"></div><a id=more href="/more">More</a></div>`,
