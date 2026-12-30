@@ -1109,7 +1109,7 @@ const pick = asked => {
         // A picture of a sound: how loud it is from start to end, or which tones it has. Or its wave, on top of a picture.
         function isWave(element, file) {
             const named = /^https:/.test(file) ? new URL(file).pathname.split("/").pop() : ""
-            return [named, ...[...around(element, 6), ...around(taken, 2)].map(e => e.getAttribute("class"))]
+            return [named, ...[...around(element, 6), ...around(taken, 2)].flatMap(e => [e.getAttribute("class"), e.id])]
                 .some(text => /wave(?![a-z])|waveform|spectr(?:al|ogram|um)|_spec_/i.test(text || ""))
         }
 
@@ -1198,6 +1198,8 @@ const pick = asked => {
         // tells search engines. The name goes along, since such files are often only called 1489.mp3.
         const SOUND_LINK = /^(?:https?:)?\/[^\s"'<>{}]+\.(?:mp3|m4a|aac|wav|aiff?|flac|ogg|opus)(?:\?[^\s"'<>]*)?$/i
         function soundAt(element) {
+            const track = trackAt(element)
+            if (track) return track
             const known = knownSounds()
             let found = null
             for (const e of around(element, 12)) {
@@ -1216,6 +1218,33 @@ const pick = asked => {
             const about = found && !found.name && [...document.querySelectorAll("meta[content]")].some(e => e.content.endsWith(path))
             const name = found && (found.name || (about ? document.querySelector("meta[property='og:audio:title'], meta[property='og:title']")?.content : ""))
             return found ? take(found.box, found.link + from + (name ? "&grabbit-name=" + encodeURIComponent(name) : "")) : ""
+        }
+
+        // One of the tracks the page lists for search engines among its own elements, each with its name and files, like the
+        // Internet Archive. It's the one in the row under the pointer, or else the one that is in the player around it.
+        function trackAt(element) {
+            const plain = text => (text || "").replace(/\s+/g, " ").trim()
+            const tracks = [...document.querySelectorAll("[itemtype$='/AudioObject']")].filter(e => !e.querySelector("[itemscope]")).map(e => ({
+                name: plain(e.querySelector("[itemprop=name]")?.content),
+                links: [...e.querySelectorAll("[itemprop=associatedMedia], [itemprop=contentUrl]")].map(e => withPage(e.href || e.content).split("#")[0]).filter(link => SOUND_LINK.test(link))
+            })).filter(track => track.links.length)
+            if (!tracks.length) return ""
+            let track = null
+            for (const e of around(element, 4)) {
+                const texts = new Set([e, ...[...e.querySelectorAll("*")].slice(0, 200)].map(e => plain(e.textContent)))
+                const named = tracks.filter(({ name }) => name && texts.has(name))
+                if (named.length === 1) track = named[0]
+                if (named.length) break
+            }
+            const root = element.getRootNode(), file = link => link.split("/").pop()
+            if (!track && root.host) {
+                const heard = [...root.querySelectorAll("audio, video")].map(e => file(e.currentSrc || e.src || "")).filter(Boolean)
+                track = tracks.find(({ links }) => links.some(link => heard.includes(file(link)))) || (tracks.length === 1 ? tracks[0] : null)
+            }
+            if (!track) return ""
+            // The same track in several sizes: the plainest name is the largest one. Not every program opens ogg.
+            const [link] = track.links.sort((a, b) => /\.(?:ogg|opus)$/i.test(a) - /\.(?:ogg|opus)$/i.test(b) || a.length - b.length)
+            return take(element, link + from + (track.name ? "&grabbit-name=" + encodeURIComponent(track.name.slice(0, 80)) : ""))
         }
 
         // The same sound can be there in several formats. Not every program opens ogg.
@@ -1691,7 +1720,7 @@ const pick = asked => {
             for (const e of around(element, 5)) {
                 const videos = e.querySelectorAll("video")
                 if (videos.length === 1 && (barOver(videos[0], element) || !isNear(videos[0], element, e))) break
-                if (videos.length === 1 && isShowing(videos[0])) return fromVideo(videos[0], pageAllowed, true)
+                if (videos.length === 1 && isShowing(videos[0])) return pageAllowed && trackAt(element) || fromVideo(videos[0], pageAllowed, true)
                 if (videos.length === 1) unseen ||= videos[0]
                 if (videos.length > 1) break
                 const frames = videos.length ? [] : [...e.querySelectorAll("iframe")].filter(fromFrame)

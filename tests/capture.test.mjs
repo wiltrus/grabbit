@@ -68,6 +68,18 @@ test("YouTube: a video card in a list", () => {
         "https://www.youtube.com/watch?v=aaaaaaaaaaa")
 })
 
+test("SoundCloud and Apple Podcasts: the sound under the pointer, on its cover and its play button too", () => {
+    const track = (name, x) => `<li class=trackItem><a class=sc-button-play href=""><svg id=${x}></svg></a><a class=trackItem__trackTitle href='/forss/${name}'>t</a></li>`
+    const album = `<li class=soundList__item><a class="sc-button-play" id=all></a><a class=soundTitle__title href='/forss/sets/ecclesia'>Ecclesia</a><ul>${track("one", "a")}${track("two", "b")}</ul></li>`
+    assert.equal(run("https://soundcloud.com/forss", album, "#b"), "https://soundcloud.com/forss/two")
+    assert.equal(run("https://soundcloud.com/forss", album, "#all"), "")  // An album is not its first track.
+    assert.equal(run("https://soundcloud.com/forss/flickermood", "<a class=sc-button-play id=x></a>", "#x"), "https://soundcloud.com/forss/flickermood")
+    const show = "https://podcasts.apple.com/us/podcast/a-show/id12"
+    const list = "<li><div class=episode><a href='/us/podcast/an-episode/id12?i=345'><button id=x></button></a></div></li><img id=y>"
+    assert.equal(run(show, list, "#x"), "https://podcasts.apple.com/us/podcast/id12?i=345")
+    assert.equal(run(show, list, "#y"), "")
+})
+
 test("Pinterest and Behance: a link or a card", () => {
     const pin = "<div data-test-id='pin'><div id=x></div><a href='/pin/12345/'>p</a></div>"
     assert.equal(run("https://www.pinterest.com/", pin, "#x"), "https://www.pinterest.com/pin/12345/")
@@ -1054,6 +1066,26 @@ test("Any site: links to files that hardly any browser plays, and a sound in the
     for (const tag of ["object data", "embed src"]) assert.equal(run(page, `<${tag}="/f/scan.bmp" id=x>`, "#x"), "https://example.com/f/scan.bmp" + from)
     for (const name of ["song.mid", "sound.caf", "text.pdf"]) assert.equal(run(page, `<a id=x href="/f/${name}">Here</a>`, "#x"), "")
     assert.match(run(page, `<audio id=x controls src="data:audio/wav;base64,UklGRg=="></audio>`, "#x"), /^data:audio\/wav;base64,UklGRg==#/)
+})
+
+test("Any site: the tracks a page lists among its own elements, by the row, the player or the wave under the pointer", () => {
+    const at = "https://archive.org/details/album", files = "https://archive.org/download/album/"
+    const track = (name, file) => `<div itemprop="hasPart" itemscope itemtype="http://schema.org/AudioObject"><meta itemprop="name" content="${name}">
+        ${[".ogg", "_64kb.mp3", ".mp3"].map(end => `<link itemprop="associatedMedia" href="${files}${file}${end}">`).join("")}</div>`
+    const row = (name, id) => `<button class="track"><span id="${id}">${name}</span> <span>08:26</span></button>`
+    const find = (tracks, id) => {
+        const dom = new JSDOM(`<div itemscope itemtype="http://schema.org/AudioObject"><meta itemprop="name" content="The album">${tracks}<play-av></play-av></div>`, { url: at })
+        const { document, location } = dom.window, root = document.querySelector("play-av").attachShadow({ mode: "open" })
+        root.innerHTML = `<div class="pill"><h2>Keyboard shortcuts</h2><div class="bar"><b id="play"></b></div><audio src="${files}two_64kb.mp3"></audio><div id="waveformer"><img id="wave" src="${files}two.png" width="400" height="60"></div></div>
+            <div class="list">${row("First", "a")}${row("Second", "b")}</div>`
+        return resolve(sites, location, document, root.getElementById(id))
+    }
+    const both = track("First", "one") + track("Second", "two"), says = (file, name) => files + file + ".mp3#grabbit-from=" + encodeURIComponent(at) + "&grabbit-name=" + name
+    assert.equal(find(both, "a"), says("one", "First"))
+    assert.equal(find(both, "b"), says("two", "Second"))
+    assert.equal(find(both, "play"), says("two", "Second"))  // What the player has loaded.
+    assert.equal(find(both, "wave"), says("two", "Second"))
+    assert.equal(find(track("Other", "nine") + track("More", "ten"), "a"), "")  // The page's list is about something else.
 })
 
 test("Any site: drawings come after pictures, and icons on known sites are left alone", () => {
