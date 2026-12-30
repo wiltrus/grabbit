@@ -1011,8 +1011,10 @@ class MoreSites(unittest.TestCase):
             self.assertEqual(save.larger(type_ + size + "a%20b.jpeg"), [type_ + "full-1000x1000/69b5d770/a%20b.jpeg"])
         self.assertEqual(save.larger(type_ + "full-1000x1000/69b5d770/a.jpeg"), [])
         figure = "springer-static/image/art%3A10.1038%2Fs41586-021-03819-2/MediaObjects/41586_2021_3819_Fig1_HTML.png"
-        self.assertEqual(save.larger("https://media.springernature.com/lw685/" + figure + "?as=webp"), ["https://media.springernature.com/full/" + figure])
-        self.assertEqual(save.larger("https://media.springernature.com/full/" + figure), [])
+        for path in (figure, "nature-cms/uploads/cms/pages/2913/a.jpg", "magazine-assets/d41586-026-03321-7/a.jpg"):
+            self.assertEqual(save.larger(f"https://media.springernature.com/w735h400/{path}?as=webp"),
+                             [f"https://media.springernature.com/{size}/{path}" for size in ("original", "full")])
+        self.assertEqual(save.larger("https://media.springernature.com/original/" + figure), [])
         # It's Nice That stops at 1600 when it isn't asked for a size, and at 1920 when it is.
         for asked in ("?class=w828", "?class=w1920", ""):
             self.assertEqual(save.larger("https://m.itsnicethat.com/original_images/a.jpg" + asked), ["https://m.itsnicethat.com/original_images/a.jpg?class=w1920"])
@@ -1100,8 +1102,6 @@ class MoreSites(unittest.TestCase):
             "https://ae-pic-a1.aliexpress-media.com/kf/S47.jpg_480x480q75.jpg_.avif": "https://ae-pic-a1.aliexpress-media.com/kf/S47.jpg",
             "https://image.civitai.com/xG1/13175e0b-8796-45c7-b6f7-a21d8602af79/anim=false,width=800/1.jpeg":
                 "https://image.civitai.com/xG1/13175e0b-8796-45c7-b6f7-a21d8602af79/original=true/1.jpeg",
-            "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/newsletter/a.jpg?1798":
-                "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/original/a.jpg",
             "https://d13mryl9xv19vu.cloudfront.net/e8d0_sm_motion.webp": "https://d13mryl9xv19vu.cloudfront.net/e8d0_md_motion.webp",
             "https://dm.savee-cdn.com/asset-video/w420/6b2b.mp4": "https://dm.savee-cdn.com/asset-video/original/6b2b.mp4",
             "https://i-p.rmcdn.net/5f2b/1/image-a.png?w=827&e=webp&nll=true": "https://i-p.rmcdn.net/5f2b/1/image-a.png",
@@ -1168,7 +1168,15 @@ class MoreSites(unittest.TestCase):
             "https://yt3.ggpht.com/abc-D_e=s88-c-k-c0x00ffffff-no-rj": "https://yt3.ggpht.com/abc-D_e=s0",
             "https://lh3.googleusercontent.com/ci/AC-_w=w1184-c-h720-fcrop64=1,13450000f7a6ffff-rw-v1":
                 "https://lh3.googleusercontent.com/ci/AC-_w=s0",
+            # Without a size at the end, Google sends 512 pixels.
+            "https://lh3.googleusercontent.com/ci/AC-_w": "https://lh3.googleusercontent.com/ci/AC-_w=s0",
+            "https://play-lh.googleusercontent.com/0_G5=w1052-h592-rw": "https://play-lh.googleusercontent.com/0_G5=s0",
             "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/hqdefault.webp": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            "https://a0.muscache.com/im/pictures/hosting/Hosting-1/original/b697.png?im_w=1920":
+                "https://a0.muscache.com/pictures/hosting/Hosting-1/original/b697.png",
+            "https://sm.ign.com/t/ign_nordic/news/c/call-of-du/call-of-duty_1jgg.320.jpg": "https://sm.ign.com/ign_nordic/news/c/call-of-du/call-of-duty_1jgg.jpg",
+            "https://sm.mashable.com/t/mashable_in/article/m/a/a_2vc1.640.jpg": "https://sm.mashable.com/mashable_in/article/m/a/a_2vc1.jpg",
+            "https://www.svtstatic.se/image/wide/480/27379161/1686136607?format=auto": "https://www.svtstatic.se/image/original/default/27379161/1686136607",
         }
         for link, best in cases.items():
             with self.subTest(link=link):
@@ -1187,6 +1195,8 @@ class MoreSites(unittest.TestCase):
             "https://i.scdn.co/image/ab67616d00001e020017d5726d9b61484d120d8a": [
                 "https://i.scdn.co/image/ab67616d000082c10017d5726d9b61484d120d8a",
                 "https://i.scdn.co/image/ab67616d0000b2730017d5726d9b61484d120d8a"],
+            "https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/newsletter/a.jpg?1798": [
+                f"https://images.adsttc.com/media/images/6b2c/746f/70ad/ec25/a404/6743/{size}/a.jpg" for size in ("original", "large_jpg")],
             "https://i1.sndcdn.com/artworks-gN-Fr7-t500x500.jpg": [
                 "https://i1.sndcdn.com/artworks-gN-Fr7-original.jpg", "https://i1.sndcdn.com/artworks-gN-Fr7-original.png",
                 "https://i1.sndcdn.com/artworks-gN-Fr7-t1080x1080.jpg"],
@@ -1287,6 +1297,8 @@ class MoreSites(unittest.TestCase):
             "https://example.com/media/a-800x600-crop.jpg": ["https://example.com/media/a.jpg"],
             "https://example.com/files/a_1920x1080.png": ["https://example.com/files/a.png"],
             "https://cms.example.com/medium_a_photo_0f3a5c7e9b.jpg": ["https://cms.example.com/a_photo_0f3a5c7e9b.jpg"],
+            "https://static.boredpanda.com/blog/wp-content/uploads/2026/12/a-b-6b34a02__700.jpg": [
+                "https://static.boredpanda.com/blog/wp-content/uploads/2026/12/a-b-6b34a02.jpg"],
             "https://ucarecdn.example.com/13175e0b-8796-45c7-b6f7-a21d8602af79/-/preview/600x600/-/quality/smart/a.jpg": [
                 "https://ucarecdn.example.com/13175e0b-8796-45c7-b6f7-a21d8602af79/"],
             "https://ik.example.com/site/tr:w-400,h-300/a.jpg": ["https://ik.example.com/site/a.jpg"],

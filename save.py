@@ -576,7 +576,7 @@ ARTSTATION_SIZES = ["micro_square", "smaller_square", "small_square", "small", "
 
 # Picture hosts that make sizes from the original with the query (?w=400&q=60), and send the original
 # without it. Only hosts that were tried: others need the query, or send a smaller picture without it.
-SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so", "a0.muscache.com",
+SIZED_BY_QUERY = {"images.unsplash.com", "images.pexels.com", "cdn.cosmos.so",
                   "i0.wp.com", "i1.wp.com", "i2.wp.com", "i3.wp.com", "cdn.sanity.io",
                   "images.ctfassets.net", "framerusercontent.com", "i-p.rmcdn.net",  # The last is Readymag.
                   "dynamic-media-cdn.tripadvisor.com"}
@@ -620,13 +620,13 @@ SIZED_BY_PATH = [
     (r"photos\.smugmug\.com", r"/([0-9A-Z]\w?)/([^/]+)-\1(\.\w+)$", r"/O/\2-O\3"),  # Sends on to the largest the photographer allows.
     (r"freight\.cargo\.site", r"^/(?:[whq]/\d+/)+(?=i/)", "/t/original/"),
     (r"media\.creativeboom\.com", r"^(/[0-9a-f-]{36})/conversions/(\w+)-\w+\.\w+$", r"\1/\2.jpg", r"\1/\2.png", r"\1/conversions/\2-large.webp"),
-    (r"media\.springernature\.com", r"^/(?!full/)\w+/(?=springer-static/)", "/full/"),  # Also Nature and BMC.
+    (r"media\.springernature\.com", r"^/(?!original/)\w+/(?=(?:springer-static|nature-cms|magazine-assets)/)", "/original/", "/full/"),  # Also Nature and BMC.
     (r"static\.nike\.com", r"^/a/images/.+/([0-9a-f-]{36}/[^/]+)$", r"/a/images/\1"),
     (r"assets\.adidas\.com", r"^/images/[^/]*_[^/]*/([0-9a-f]+_\d+/[^/]+)$", r"/images/\1"),
     (r"[\w-]+\.(?:aliexpress-media|alicdn)\.com", r"^(/.+?\.(?:jpe?g|png|webp))_.+$", r"\1"),
     (r"cdn\.midjourney\.com", r"^(/[0-9a-f-]{36}/\d+_\d+)(?:_\d+_\w+)?\.webp$", r"\1.png", r"\1.jpeg"),
     (r"image\.civitai\.com", r"^(/[^/]+/[0-9a-f-]{36})/[^/]*=[^/]*/", r"\1/original=true/"),
-    (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/"),  # ArchDaily.
+    (r"images\.adsttc\.com", r"^(/media/images/(?:[0-9a-f]{4}/){6})\w+/", r"\1original/", r"\1large_jpg/"),  # ArchDaily.
     (r"d13mryl9xv19vu\.cloudfront\.net", r"_sm(?=(?:_motion)?\.\w+$)", "_md"),  # Frameset.
     (r"dm\.savee-cdn\.com", r"^/asset-image/w\d+/([0-9a-f]+)\.\w+$", r"/asset-image/original/\1.jpg", r"/asset-image/original/\1.avif"),
     (r"dm\.savee-cdn\.com", r"^/asset-video/w\d+/", "/asset-video/original/"),
@@ -660,7 +660,7 @@ SIZED_BY_PATH = [
      r"//www.pexels.com/download/video/\1/?h=1080&w=1920", r"//www.pexels.com/download/video/\1/?h=1920&w=1080"),
     (r"i\.imgur\.com", r"^(/\w+)_lq\.mp4$", r"\1.mp4"),
     (r"video\.wixstatic\.com", r"^(/video/[^/]+)/\d+p/", r"\1/1080p/", r"\1/720p/"),
-    (r"\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"=[\w-]+(?:=[\w,-]+)?$", "=s0"),
+    (r"(?:play-)?\w+\.googleusercontent\.com|\w+\.ggpht\.com", r"(?:=[\w-]+(?:=[\w,-]+)?)?$", "=s0"),
     (r"i\.ytimg\.com|img\.youtube\.com", r"^/vi(?:_webp)?/([\w-]{11})/\w+\.\w+$", r"/vi/\1/maxresdefault.jpg"),
     (r"images\.metmuseum\.org", r"^(/CRDImages/\w+)/[\w-]+/", r"\1/original/"),
     (r"uploads\d*\.wikiart\.org", r"^(/.+\.\w+)!\w+\.\w+$", r"\1"),
@@ -671,6 +671,9 @@ SIZED_BY_PATH = [
     (r"images\.matprat\.no", r"__w=\d+/([^/]+)\.\w+$", r"__w=1920/\1.jpg"),  # Makes them when asked. A larger one takes 10 s.
     (r"images\.criterion\.com", r"_\w+(\.\w+)$", r"_original\1"),
     (r"cdn\.getyourguide\.com", r"^/image/[^/]+/", "/"),
+    (r"a0\.muscache\.com", r"^/im/(?=pictures/)", "/"),  # Airbnb.
+    (r"sm\.(?:ign|mashable|pcmag)\.com", r"^/t(/.+)\.\d+(\.\w+)$", r"\1\2"),  # Outside the US.
+    (r"www\.svtstatic\.se", r"^/image/\w+/\w+/(\d+/\d+)$", r"/image/original/default/\1"),  # Swedish television.
     (r"static01\.nyt\.com", r"^(/images/.+)-\w+(\.\w+)$", r"\1-superJumbo\2"),
 ]
 
@@ -698,6 +701,7 @@ SMALLER_COPIES = [
     (r"/_[^/]*_(?:crop|fit|stretch|letterbox)_[^/]*/", "/"),  # Craft.
     (r"(/content/images)/size/w\d+(?:h\d+)?(?:/format/\w+)?/", r"\1/"),  # Ghost.
     (r"-p-\d{3,4}(\.\w+)$", r"\1"),  # Webflow.
+    (r"__\d{3,4}(\.\w+)$", r"\1"),  # Bored Panda.
     (r"^(/.+?\.(?:jpe?g|png|gif|webp|avif|tiff?))/.+$", r"\1"),  # Storyblok, Adobe, Optimizely.
     (r"-scaled(\.\w+)$", r"\1"),  # WordPress, of a picture wider than 2560.
     (r"/image/cache/(.+)-\d+x\d+(\.\w+)$", r"/image/\1\2"),  # OpenCart.
