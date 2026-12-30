@@ -4573,7 +4573,9 @@ def sweep():
         try:
             if (re.fullmatch(r"\.(?:grabbit|image)-[a-z0-9_]{8}", path.name) and not path.is_symlink()
                     and time.time() - path.stat().st_mtime > 24 * 3600):
-                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                # On exFAT and FAT, the notes about a file are in one of their own (._name), which goes with it. Then that one
+                # can't be found, and the rest must go all the same.
+                shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink()
         except OSError:
             pass  # A drive that doesn't let us. The grab goes on.
 

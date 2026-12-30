@@ -418,6 +418,24 @@ class Results(unittest.TestCase):
             self.assertEqual({p.name for p in root.iterdir()}, set(keep) | {".grabbit-link1234"})
             self.assertTrue((root / ".git/file").exists())
 
+    def test_sweep_on_a_drive_that_takes_the_notes_with_the_file(self):
+        """exFAT and FAT: ._1.jpg goes when 1.jpg does, and Python up to 3.12 then stops halfway."""
+        unlink = os.unlink
+
+        def like_fat(name, **more):
+            unlink(name, **more)
+            with contextlib.suppress(OSError):  # Whichever of the two is listed first here.
+                unlink(name[2:] if name.startswith("._") else "._" + name, **more)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)):
+            (left := Path(tmp, ".grabbit-abcd1234")).mkdir()
+            for name in ("0.jpg", "._0.jpg", "1.jpg", "._1.jpg"):
+                (left / name).write_text("x")
+            os.utime(left, (0, 0))
+            with mock.patch.object(save.os, "unlink", like_fat):
+                save.sweep()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_sound_is_saved_where_it_was_asked_for(self):
         import wave
         tiktok = save.parse("https://www.tiktok.com/@nasa/video/7720719284049022221")
