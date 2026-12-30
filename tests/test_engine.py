@@ -2917,6 +2917,13 @@ for player in eval(sys.argv[1]):
             self.assertEqual({save.mime_type(q) for q in made.values()}, {"image/jpeg"})
             self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), sorted(["source.png", *(p.name for p in [*pictures, *made.values()])]))
 
+    def test_an_old_film_without_a_picture_is_a_sound(self):
+        """WMA comes in the same box as WMV, and was kept as a film that nothing opens."""
+        for told, becomes in (("Stream #0:0: Audio: wmav2 (a[1][0][0] / 0x0161), 48000 Hz, stereo, fltp, 128 kb/s", ".m4a"),
+                              ("Stream #0:0: Audio: wmav2, 48000 Hz, stereo\nStream #0:1: Video: wmv2 (WMV2 / 0x32564D57), yuv420p, 640x360", None)):
+            with self.subTest(becomes), mock.patch.object(save, "probe", return_value=told):
+                self.assertEqual(save.other_sound(Path("a.wmv")), becomes)
+
     @unittest.skipUnless(Path("/usr/bin/sips").exists(), "needs macOS")
     def test_every_picture_a_browser_shows_is_one(self):
         """Browsers show BMP and ICO too, and some of them JPEG XL. Grabbit said that there was nothing there."""

@@ -2289,7 +2289,7 @@ OTHER_SOUNDS = {".ogg": ".m4a", ".opus": ".m4a", ".flac": ".wav"}
 
 def other_sound(path):
     """What a sound that QuickTime or Premiere can't open becomes, or None. A film without a picture is a sound too."""
-    if path.suffix.lower() in (".webm", ".mkv"):
+    if path.suffix.lower() in (".webm", ".mkv", *OLD_FILMS.values()):
         try:
             return ".m4a" if not video_codec(path) and sound_in(path) else None
         except FileNotFoundError:
