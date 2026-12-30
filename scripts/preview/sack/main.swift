@@ -9,7 +9,7 @@ import QuartzCore
 
 let arguments = CommandLine.arguments
 let out = URL(fileURLWithPath: arguments[1]), work = URL(fileURLWithPath: arguments[2]), saved = work.appendingPathComponent("saved")
-guard FileManager.default.homeDirectoryForCurrentUser.path.hasPrefix(work.path) else { print("FAIL needs a home folder of its own"); exit(1) }
+guard FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path.hasPrefix(work.resolvingSymlinksInPath().path) else { print("FAIL needs a home folder of its own"); exit(1) }
 NSApplication.shared.setActivationPolicy(.prohibited)
 try! FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
 

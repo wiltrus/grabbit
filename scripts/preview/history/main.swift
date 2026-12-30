@@ -19,7 +19,7 @@ let out = URL(fileURLWithPath: arguments[1])
 let samples = URL(fileURLWithPath: arguments[2])
 let video = arguments.count > 3 ? URL(fileURLWithPath: arguments[3]) : nil
 let home = FileManager.default.homeDirectoryForCurrentUser
-guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"].map({ home.path == URL(fileURLWithPath: $0).path }) == true else {
+guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"].map({ home.resolvingSymlinksInPath() == URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath() }) == true else {
     FileHandle.standardError.write("Set CFFIXED_USER_HOME to an empty folder first.\n".data(using: .utf8)!)
     exit(2)
 }
