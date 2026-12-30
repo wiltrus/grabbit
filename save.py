@@ -675,7 +675,7 @@ SIZED_BY_PATH = [
     (r"www\.japanphoto\.no", r"/imageserver/\d+/\d+/scale/", "/imageserver/1200/1200/scale/"),  # Blown up when larger.
     (r"images\.cdn\.[\w-]+\.\w+\.commercetools\.com", r"-(?:thumb|small|medium|large|zoom)(\.\w+)$", r"\1"),
     (r"media\.crystallize\.com", r"^(/.+)/@\d+(/.+)\.\w+$", r"\1\2.jpg", r"\1\2.png"),
-    (r"preview\.redd\.it", r"^/(?:.+-v0-)?(\w+\.\w+)$", r"//i.redd.it/\1"),
+    (r"(?:cf\.)?preview\.redd\.it", r"^/(?:.+-v0-)?(\w+\.\w+)$", r"//i.redd.it/\1"),
     (r"files\.slack\.com", r"^/files-tmb/(T\w+-F\w+)-\w+/(.+)_\d+(\.\w+)$", r"/files-pri/\1/\2\3"),
     (r"th\.wallhaven\.cc", r"^/\w+/(\w\w)/(\w+)\.\w+$", r"//w.wallhaven.cc/full/\1/wallhaven-\2.jpg", r"//w.wallhaven.cc/full/\1/wallhaven-\2.png"),
     (r"cdn\.pixabay\.com", r"^(/photo/.+)_\d+(\.\w+)$", r"\1_1280\2"),
@@ -3800,9 +3800,60 @@ def dribbble_media(text, url):
     return found
 
 
+def reddit_shown(text):
+    """What the page Reddit makes for showing a post on other sites says it is: {"type": "image", "url": …}."""
+    m = re.search(r'<shreddit-screenview-data data="([^"]+)"', text)
+    with contextlib.suppress(ValueError, LookupError, TypeError):
+        return json.loads(html.unescape(m[1]))["post"] if m else {}
+    return {}
+
+
+def reddit_embedded(text):
+    """The pictures or the video of a post, from that page. Anyone can see it, also where Reddit asks for a login. The video
+    is there in several sizes, with its sound. {} for a post it doesn't show: those are for grown-ups, private or gone."""
+    post = reddit_shown(text)
+    kind, link = post.get("type"), str(post.get("url") or "")
+    if not kind or post.get("nsfw"):
+        raise CantRead("You've been blocked by network security")  # Those who are logged in may see it.
+    if m := re.search(r'packaged-media-json="([^"]+)"', text):
+        with contextlib.suppress(ValueError, LookupError, TypeError, AttributeError):
+            sizes = [{**x["source"], **x["source"]["dimensions"]} for x in json.loads(html.unescape(m[1]))["playbackMp4s"]["permutations"]]
+            if links := by_size(sizes):
+                return [links]
+    if m := re.search(r'<shreddit-player[^<>]*\ssrc="(https://v\.redd\.it/[^"]+)"', text):
+        raise Elsewhere(html.unescape(m[1]))
+    if urlsplit(link).hostname == "i.redd.it":
+        return [[link]]
+    # A gallery shows each picture twice, the second time blurred behind it.
+    shown = {}
+    for m in re.finditer(r'https://(?:cf\.)?preview\.redd\.it/[^"\s<>]+', text):
+        copy = html.unescape(m[0])
+        for original in larger(copy)[:1]:
+            shown.setdefault(original, [original, copy])
+    if shown:
+        return list(shown.values())
+    if parse(link) and parse(link)["site"]["key"] != "Reddit":
+        raise Elsewhere(link)
+    if kind == "gallery":
+        raise CantRead("You've been blocked by network security")
+    return []
+
+
+def reddit_words(text, url):
+    """Who posted it, and what it is called."""
+    if not (post := reddit_shown(text)):
+        return {}
+    who, title = re.search(r'/user/([\w-]+)', text), re.search(r"<h1\b[^<>]*>(.*?)</h1>", text, re.S)
+    return {"uploader": who and who[1], "title": title and " ".join(html.unescape(re.sub(r"<[^<>]+>", "", title[1])).split()),
+            "upload_date": day_of((post.get("created_timestamp") or 0) / 1000 or None)}
+
+
 def reddit_media(text, url):
     """What Reddit's own .json address says about a post: its picture, or the pictures of a gallery in
-    order. Videos have their sound in a separate file, so they are left to yt-dlp."""
+    order. Videos have their sound in a separate file, so they are left to yt-dlp. Only for those who are logged in: the
+    others get reddit_embedded()."""
+    if "<shreddit-" in text:
+        return reddit_embedded(text)
     try:
         post = json.loads(text)[0]["data"]["children"][0]["data"]
     except (ValueError, LookupError, TypeError):
@@ -4095,10 +4146,17 @@ class Elsewhere(Exception):
     """What the post shows is a video on another site, at this link."""
 
 
-def page_address(reader, url):
+def page_address(reader, url, login=False):
     """Where a reader finds the post: its page, or the site's own address for the same as JSON."""
-    if reader == "reddit":
+    if reader == "reddit" and login:
         return url + ".json?raw_json=1"
+    if reader == "reddit":
+        # It leaves things out unless it's asked with the right place, and says what that is when asked with the wrong one.
+        number = urlsplit(url).path.strip("/").split("/")[-1]
+        first = f"https://embed.reddit.com/r/all/comments/{number}/"
+        text = read_page(first, ["-A", "Grabbit"])
+        where = re.search(r'"canonical-url-updater" value="https://www\.reddit\.com(/(?:r|user)/[\w-]+/comments/\w+/)', text)
+        return f"https://embed.reddit.com{where[1]}" if where else first
     if reader == "bluesky":
         name, post = BLUESKY_POST.fullmatch(urlsplit(url).path).groups()
         return ("https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?depth=0&parentHeight=0&uri="
@@ -4117,10 +4175,10 @@ def page_address(reader, url):
 # its firewall makes browsers pass. The others give everything without, and read a page made for
 # visitors who aren't logged in. "later" is for those that show most posts to anyone, and some only with a login.
 PAGES = {"linkedin": (linkedin_media, False), "threads": (threads_media, False), "dribbble": (dribbble_media, True),
-         "reddit": (reddit_media, True), "mastodon": (mastodon_media, False),
+         "reddit": (reddit_media, "later"), "mastodon": (mastodon_media, False),
          "bluesky": (bluesky_media, False), "instagram": (instagram_media, False), "flickr": (flickr_media, "later"), "tumblr": (tumblr_media, "later")}
 # What some pages say about the post, in the words of yt-dlp.
-PAGE_WORDS = {"linkedin": linkedin_words, "flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
+PAGE_WORDS = {"reddit": reddit_words, "linkedin": linkedin_words, "flickr": flickr_words, "tumblr": tumblr_words, "mastodon": mastodon_words, "threads": threads_words,
               "instagram": instagram_words}
 WORDS_FILE = "words.json"
 ELSEWHERE_FILE = "elsewhere"
@@ -4162,7 +4220,7 @@ def page_main(args):
             return done
     folder.mkdir(parents=True, exist_ok=True)
     page = folder.parent / (folder.name + "-page.html")
-    address = page_address(reader, url)
+    address = page_address(reader, url, bool(jar))
     # Mastodon's address is made for programs, and some servers (infosec.exchange) turn away one that says it's Chrome.
     # LinkedIn answers now and then with another version of the page, without the post's pictures.
     for attempt in range(3):
@@ -4170,7 +4228,7 @@ def page_main(args):
             time.sleep(1)
         items, text, failed, errors = page_as_it_comes(
             ["/usr/bin/curl", "-q", "-sSL", "--compressed", "--connect-timeout", "8", "--speed-limit", "1", "--speed-time",
-             str(ANSWER_SECONDS), "--max-time", "30", "-A", "Grabbit" if reader == "mastodon" else PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
+             str(ANSWER_SECONDS), "--max-time", "30", "-A", "Grabbit" if reader == "mastodon" or reader == "reddit" and not jar else PAGE_AGENT] + WEB_ONLY + PAGE_HEADERS + (["-b", *jar] if jar else [])
             + ["-w", "\n%{http_code} %{url_effective}", address], (lambda text: read(text, url)) if reader == "threads" else lambda _: None)
         if items:
             break

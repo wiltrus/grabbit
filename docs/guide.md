@@ -124,7 +124,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Some websites turn every downloader away. Your browser usually gets the picture anyway. If not, copy it there and choose **Save from Clipboard**.
 - Pictures and videos for sale, as on Getty Images and Shutterstock, are saved as you see them, with the watermark.
 - Live streams can be saved when the broadcast is over.
-- Reddit needs **Use login**, for pictures and videos.
+- On Reddit, posts for grown-ups and in private communities need **Use login**.
 - DRM-protected video and some streamed video can't be saved.
 - Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
