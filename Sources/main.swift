@@ -700,8 +700,7 @@ class Actions: NSObject {
         let reason = answer["reason"] as? String ?? (message.hasPrefix("Already in") ? "already" : nil)
         let joke = (ok && reason != "already") ? nil : Quips.line(ok ? reason : reason ?? "failed")
         // The answer about a page also has what was saved from it earlier, for the history. In the sack is what came now.
-        let known = mode == "page" ? Set(History.shared.grabs.flatMap(\.files)) : [], new = files.filter { !known.contains($0) }
-        let loot = (new.isEmpty ? files : new).map { URL(fileURLWithPath: $0) }
+        let loot = (answer["new"] as? [String] ?? files).map { URL(fileURLWithPath: $0) }
         // The sack says that it went well, when there's nothing more to tell.
         let plain = ok && Config.shared.sack && sack.add(loot) && reason == nil
         show([joke, message].compactMap { $0 }.joined(separator: " "),

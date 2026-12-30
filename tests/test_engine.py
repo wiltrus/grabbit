@@ -3480,6 +3480,7 @@ class WholePage(unittest.TestCase):
         out = self.grab(a, b, c)
         self.assertIn("Saved 1 more picture from", out["message"])
         self.assertEqual([Path(f).name for f in out["files"]], ["001_a.png", "002_b.png", "003_c.png"])
+        self.assertEqual(out["new"], out["files"][2:])  # That is what the sack gets.
         d = "https://example.com/d.svg"
         self.files[d] = b'<svg xmlns="http://www.w3.org/2000/svg" width="90" height="90"><path d="M0 0h90v90z"/></svg>'
         self.assertEqual(Path(self.grab(a, b, c, d)["files"][-1]).name, "004_d.svg")

@@ -5029,7 +5029,8 @@ def save_page(data):
     if not saved:
         return result(True, f"Already in {where}.{lost}", existing, reason="partial" if missed else "already", **about)
     text = f"Saved {len(saved)}{' more' if existing else ''} picture{'' if len(saved) == 1 else 's'} from {host} to {where}"
-    return result(True, text + ("." + lost if lost else ""), existing + saved, reason="partial" if missed else None, **about)
+    return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason="partial" if missed else None, **about),
+            "new": [str(p) for p in saved]}  # For the sack.
 
 
 def save_handed(link):

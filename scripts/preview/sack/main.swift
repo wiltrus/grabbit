@@ -174,8 +174,9 @@ func done(_ answer: [String: Any]?, _ mode: String = "url", after seconds: Doubl
     Desk().finish(job, answer, mode: mode, link: "https://example.com/post")
     return (sack.isOut ? sack.pile.count : 0, !Fake.notifier.told.isEmpty, shown?.seen == false)
 }
-func answer(_ files: [URL], _ message: String = "Saved 1 from Instagram to Grabbit", ok: Bool = true, reason: String? = nil) -> [String: Any] {
-    ["ok": ok, "message": message, "files": files.map(\.path), "reason": reason ?? NSNull(), "page": "https://example.com/post"]
+func answer(_ files: [URL], _ message: String = "Saved 1 from Instagram to Grabbit", ok: Bool = true, reason: String? = nil, new: [URL]? = nil) -> [String: Any] {
+    let answer: [String: Any] = ["ok": ok, "message": message, "files": files.map(\.path), "reason": reason ?? NSNull(), "page": "https://example.com/post"]
+    return new.map { answer.merging(["new": $0.map(\.path)]) { $1 } } ?? answer
 }
 
 // MARK: Checks
@@ -717,11 +718,9 @@ Config.shared.sack = true
 away = false
 pass(0.5)
 check(!Fake.shown && !sack.isInUse, "one that waits for the rabbit doesn't come then")
-// A page that was saved from earlier today. The history has all of it.
+// A page that was saved from earlier today. The history gets all of it, also when what it had is cleared.
 fresh()
-_ = done(answer(Array(ten.prefix(6)), "Saved 6 pictures"), "page")
-fresh()
-_ = done(answer(Array(ten.prefix(8)), "Saved 2 more pictures"), "page")
+_ = done(answer(Array(ten.prefix(8)), "Saved 2 more pictures", new: [ten[6], ten[7]]), "page")
 check(sack.files == [ten[6], ten[7]], "with more pictures from the same page, only the new ones are in the sack: \(sack.files.count)")
 check(History.shared.grabs.first?.files.count == 8, "and all of them in the history")
 fresh()
