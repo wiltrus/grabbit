@@ -2414,6 +2414,39 @@ def main():
         self.assertEqual((len(came), told, told[-1]), (4, sorted(set(told)), 100), run.stderr)
         self.assertTrue(25 < told[0] < 100, told)
 
+    def test_a_long_post_on_x_that_mentions_someone(self):
+        reader = """
+class TwitterExtractor:
+    def _transform_tweet(self, tweet):
+        note = tweet.get("note_tweet")
+        return [u["name"] for u in note["note_tweet_results"]["result"]["entity_set"]["user_mentions"]] if note else "short"
+"""
+        main = """
+def main():
+    from gallery_dl.extractor.twitter import TwitterExtractor
+    long = {"note_tweet": {"note_tweet_results": {"result": {"entity_set": {"user_mentions": [{"screen_name": "nasa"}, {"screen_name": "a", "name": "A"}]}}}}}
+    print([TwitterExtractor()._transform_tweet(x) for x in (long, {})])
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (package := Path(tmp, "gallery_dl", "extractor")).mkdir(parents=True)
+            (package / "twitter.py").write_text(reader), (package / "__init__.py").write_text("modules = []\n")
+            (package.parent / "__init__.py").write_text(main), (package.parent / "config.py").write_text("")
+            (package.parent / "job.py").write_text("class DownloadJob: pass\n")
+            for code in (save.package_in(Path(tmp), "gallery_dl")[3], save.guarded(save.TOGETHER)):
+                run = subprocess.run([sys.executable, "-IB", "-c", code, tmp, "https://x.com/a/status/1"], capture_output=True, text=True)
+                self.assertEqual(run.stdout, "[['nasa', 'A'], 'short']\n", run.stderr)
+
+    def test_a_known_post_with_nothing_in_it(self):
+        """The video tool follows the link in a post and finds no video there. That says nothing when the other one stumbled."""
+        nothing = "echo 'ERROR: Unsupported URL: https://example.com/' >&2; exit 1"
+        for first, reason, message in (("exit 0", "nomedia", "This post has no pictures or videos to save."),
+                                       ("echo \"An unexpected error occurred: KeyError - 'name'\" >&2; exit 1", "failed", save.FAILED + " Try again." + save.NEWER_TOOLS)):
+            commands = [(["/bin/sh", "-c", first], "g"), (["/bin/sh", "-c", nothing], "v")]
+            with self.subTest(reason), tempfile.TemporaryDirectory() as tmp, mock.patch.object(save, "ROOT", Path(tmp)), \
+                    mock.patch.object(save, "build_commands", return_value=(commands, [])), mock.patch.object(save, "with_extras", lambda cmd, sub: cmd):
+                answer = save.download(save.parse("https://x.com/a/status/1"))
+            self.assertEqual((answer["reason"], answer["message"]), (reason, message))
+
     def test_the_same_song_in_every_part_of_a_story_comes_once(self):
         files = [("https://example.com/song", {"name": "song.mp3"}), ("https://example.com/1", {"name": "1.jpg", "wait": 0}),
                  ("https://example.com/song", {"name": "song.mp3"})]

@@ -1227,8 +1227,29 @@ if sys.argv[-1].startswith("https://www.youtube.com/"):
 """
 
 
+# A long post on X doesn't say what those it mentions are called. gallery-dl looks for that, and then gives up on the
+# post, pictures and all.
+MENTIONED = """
+if "//x.com/" in sys.argv[-1]:
+    try:
+        from gallery_dl.extractor.twitter import TwitterExtractor
+        read_post = TwitterExtractor._transform_tweet
+    except (ImportError, AttributeError):
+        pass  # A later gallery-dl, which does it in another way.
+    else:
+        def with_names(self, post):
+            try:
+                for one in post["note_tweet"]["note_tweet_results"]["result"]["entity_set"]["user_mentions"]:
+                    one.setdefault("name", one.get("screen_name"))
+            except (LookupError, TypeError, AttributeError):
+                pass  # Most posts aren't long.
+            return read_post(self, post)
+        TwitterExtractor._transform_tweet = with_names
+"""
+
+
 def package_in(folder, package):
-    more = UNLOCK + UNMARK + CHARSET + GO_ON + READ_ONCE if package == "yt_dlp" else ""
+    more = UNLOCK + UNMARK + CHARSET + GO_ON + READ_ONCE if package == "yt_dlp" else MENTIONED
     return [sys.executable, "-IB", "-c", guarded(f"{more}from {package} import main\nsys.exit(main())"), str(folder)]
 
 
@@ -1248,7 +1269,7 @@ def package_command(package, program):
 # that everything gallery-dl knows about a site still counts. It also looks for the site by its name first: gallery-dl
 # otherwise reads through its hundreds of sites in alphabetical order.
 AT_ONCE = 8
-TOGETHER = f"""
+TOGETHER = MENTIONED + f"""
 import copy, os, time
 from concurrent.futures import ThreadPoolExecutor
 from gallery_dl import config, extractor, job, main
@@ -4854,6 +4875,10 @@ def download(post):
     # A tool that doesn't know the site finds nothing there, and that isn't why. Other sites can cut off all but browsers.
     if reason in ("failed", "unsupported") and post["site"].get("key") != "Web" and re.search(CUT_OFF, "\n".join(errors), re.I):
         reason, message = "network", UNREACHABLE
+    if reason == "unsupported" and post["site"].get("key") != "Web":
+        # The post is known, so there is nothing to point better at. When a tool stumbled, nobody knows what is in it.
+        reason, message = ("failed", FAILED) if re.search(OTHER_CODE + "|An unexpected error", "\n".join(errors)) else (
+            "nomedia", "This post has no pictures or videos to save.")
     if post.get("only_sound") and reason in ("unsupported", "nomedia"):
         message = NO_SOUND
     # On a site Grabbit doesn't know, 401 can also be the answer to anything that isn't a browser.
