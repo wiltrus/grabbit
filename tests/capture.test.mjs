@@ -327,6 +327,20 @@ test("Any site: the picture of a card that is mostly text, through the link over
     assert.equal(page.at("menu"), "")
 })
 
+test("Any site: the picture beside a title that is most of the card, through the link over all of it", () => {
+    // Le Monde: the words are a link of 236 dots in a card of 291, and its ::after is over all of the card.
+    const page = placed(`<div id=card style="position: relative"><h2><a id=link href="/story/2">Title</a></h2><img id=photo src="/photo.jpg"></div>
+        <div id=line style="position: relative"><a id=menu href="/menu">Menu</a><img id=logo src="/logo.jpg"></div>`,
+        { card: [0, 0, 291, 126], link: [0, 0, 236, 126], photo: [180, 0, 111, 74], line: [0, 200, 291, 126], menu: [0, 200, 236, 126], logo: [180, 200, 111, 74] })
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "link" ? { position: "absolute", content: '""', width: "291px", height: "126px" }
+        : pseudo === "::after" && e.id === "menu" ? { position: "absolute", content: '""', width: "236px", height: "80px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("link"), "https://example.com/photo.jpg" + FROM)
+    // Over most of the words, and not of the card.
+    assert.equal(page.at("menu"), "")
+})
+
 test("Any site: the small picture of a card, through the link over all of it, when it has no large one", () => {
     // A column with the face of whoever wrote it, as on The Guardian. An icon is still none, and a large picture goes first.
     const page = placed(`<div id=card><div><h3>Title</h3><img id=face src="/face.jpg"></div><a id=over href="/column/1"></a></div>
@@ -337,6 +351,52 @@ test("Any site: the small picture of a card, through the link over all of it, wh
     assert.equal(page.at("over"), "https://example.com/face.jpg" + FROM)
     assert.equal(page.at("line"), "")
     assert.equal(page.at("all"), "https://example.com/photo.jpg" + FROM)
+})
+
+test("Any site: a card with a large drawing and a small picture gives nothing, and not the face", () => {
+    // The chart is what the card is about, and can't be reached through the link. A logo in a line of text is no such thing.
+    const page = placed(`<div id=card><div><svg id=chart><path d="M0 0h9"/></svg>Name<img id=face src="/face.jpg"></div><a id=over href="/story/1"></a></div>
+        <div id=map><div><canvas id=drawn></canvas>Name<img id=who src="/who.jpg"></div><a id=all href="/story/2"></a></div>
+        <div id=teaser><div><svg id=logo><path d="M0 0h9"/></svg>Title<img id=small src="/small.jpg"></div><a id=link href="/story/3"></a></div>`,
+        { card: [0, 0, 300, 300], chart: [0, 0, 300, 200], face: [10, 210, 64, 64], over: [0, 0, 300, 300],
+          map: [0, 310, 300, 300], drawn: [0, 310, 300, 200], who: [10, 520, 64, 64], all: [0, 310, 300, 300],
+          teaser: [0, 620, 300, 100], logo: [10, 630, 120, 20], small: [200, 630, 80, 80], link: [0, 620, 300, 100] })
+    assert.equal(page.at("over"), "")
+    assert.equal(page.at("all"), "")
+    assert.equal(page.at("link"), "https://example.com/small.jpg" + FROM)
+})
+
+test("Any site: a button stretched over a card is like a link that is", () => {
+    // Designboom has one without a size of its own over a playlist that waits, and its cover is what one points at.
+    const page = placed(`<div id=card style="position: relative"><img id=cover src="/cover.jpg"><p>Songs</p><button id=go aria-label="Play"></button></div>
+        <div id=shop style="position: relative"><img id=shoe src="/shoe.jpg"><p>Shoe</p><button id=heart aria-label="Save"></button></div>`,
+        { card: [0, 0, 685, 436], cover: [24, 24, 143, 143], go: [0, 436, 0, 0], shop: [0, 500, 685, 436], shoe: [24, 524, 143, 143], heart: [600, 510, 40, 40] })
+    const view = page.dom.window, plain = view.getComputedStyle.bind(view)
+    view.getComputedStyle = (e, pseudo) => pseudo === "::after" && e.id === "go" ? { position: "absolute", content: '""', width: "685px", height: "436px" }
+        : pseudo === "::after" && e.id === "heart" ? { position: "absolute", content: '""', width: "20px", height: "20px" }
+        : pseudo ? { position: "static", content: "none" } : plain(e)
+    assert.equal(page.at("go"), "https://example.com/cover.jpg" + FROM)
+    assert.equal(page.at("heart"), "")
+})
+
+test("Any site: a background below a layer that is much taller than what shows of it", () => {
+    // Brand New has lines across some of its cards, 8000 pixels tall and cut off by the card.
+    const page = placed(`<div id=card style="overflow-x: hidden; position: relative"><div id=lead style="background: url(/lead.jpg) center / cover"></div><div id=lines style="position: absolute"><div id=line></div></div></div>`,
+        { card: [0, 0, 323, 182], lead: [0, 0, 323, 182], lines: [0, 0, 323, 8016], line: [108, 0, 109, 8016] })
+    const { document } = page.dom.window
+    document.elementsFromPoint = () => ["line", "lines", "lead", "card"].map(id => document.getElementById(id))
+    assert.equal(page.at("line"), "https://example.com/lead.jpg" + FROM)
+})
+
+test("Any site: a logo that doesn't react to the pointer, on a card with only that", () => {
+    const page = placed(`<div id=card><img id=dark style="display: none" src="/dark.svg"><img id=logo style="pointer-events: none" src="/logo.svg"><p id=name>Name</p><button id=copy><svg id=icon style="pointer-events: none"><path d="M0 0h9"></path></svg></button></div>
+        <div id=choose>Norsk<img id=chevron style="pointer-events: none" src="/chevron.svg"></div>
+        <div id=two><img id=a style="pointer-events: none" src="/a.svg"><img id=b style="pointer-events: none" src="/b.svg"></div>
+        <div id=wide><img id=far style="pointer-events: none" src="/far.svg"></div>`,
+        { card: [0, 0, 192, 203], logo: [80, 20, 27, 40], name: [50, 80, 90, 20], copy: [60, 150, 48, 48], icon: [62, 152, 44, 44],
+            choose: [0, 300, 200, 40], chevron: [170, 308, 24, 24], two: [0, 400, 192, 203], a: [10, 420, 40, 40], b: [100, 420, 40, 40], wide: [0, 700, 1200, 300], far: [20, 720, 60, 60] })
+    assert.equal(page.at("card"), "https://example.com/logo.svg" + FROM)
+    for (const id of ["name", "choose", "two", "wide"]) assert.equal(page.at(id), "", id)
 })
 
 test("Any site: a card where the picture is a background, through the link over all of it", () => {
@@ -924,6 +984,16 @@ test("Any site: the sound of the small box around the pointer, and what it is ca
     assert.equal(page.at("cover"), "https://example.com/cover.jpg" + FROM)
     // Between them there is no telling which.
     assert.equal(page.at("list"), "")
+})
+
+test("Any site: a sound in what the page has written down for its player", () => {
+    // Free Music Archive.
+    const track = (id, file) => `<div id=${id} data-track-info='{"title":"Song ${id}","playbackUrl":"https:\\/\\/example.com\\/track\\/${id}\\/stream","fileUrl":"https:\\/\\/files.example.com\\/${file}"}'><button id=play-${id} title="Play"><svg id=arrow-${id}><path d="M0 0h9"></path></svg></button><a id=name-${id} href="/${id}">Song ${id}</a></div>`
+    const page = placed(track("one", "a1.mp3") + track("two", "b2.mp3") + track("film", "c3.mp4"),
+        { one: [0, 0, 800, 64], "play-one": [10, 10, 32, 32], "arrow-one": [10, 10, 32, 32], two: [0, 70, 800, 64], "play-two": [10, 80, 32, 32], film: [0, 140, 800, 64], "name-film": [60, 150, 90, 20] })
+    for (const id of ["one", "play-one", "arrow-one", "name-one"]) assert.equal(page.at(id), "https://files.example.com/a1.mp3" + FROM + "&grabbit-name=Song%20one", id)
+    assert.equal(page.at("play-two"), "https://files.example.com/b2.mp3" + FROM + "&grabbit-name=Song%20two")
+    assert.equal(page.at("name-film"), "")
 })
 
 test("Any site: the page about one sound, pointed at in its player", () => {
