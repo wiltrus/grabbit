@@ -1069,6 +1069,8 @@ test("Any site: a picture in a drawing goes along, also one that only the browse
     assert.equal(whole.split('href="data:image/png;base64,QUJD"').length, 3)
     assert.ok(whole.includes("https://192.168.1.1/a.png") && whole.includes("https://gone.example.net/a.png") && whole.includes('<circle'))
     assert.equal((await grabbitWhole(link, read)).split("#")[1], link.split("#")[1])
+    const kind = decodeURIComponent(await grabbitWhole(link, async () => `data:image/x"/><script>go()</script><image x=";base64,QUJD`))
+    assert.doesNotMatch(kind, /script/)
     for (const other of ["", "https://example.com/a.svg", "data:image/png;base64,QUJD"]) assert.equal(await grabbitWhole(other, read), other)
 })
 

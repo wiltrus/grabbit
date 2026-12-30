@@ -2896,7 +2896,8 @@ async function grabbitWhole(link, read) {
         const address = decodeURIComponent(src).replace(/&amp;/g, "&")
         if (!had.has(src)) had.set(src, grabbitMayFetch(address) ? read(address).catch(() => "") : "")
         const picture = await had.get(src)
-        if (/^data:image\//.test(picture || "")) parts[n] = part.replace(src, () => encodeURIComponent(picture))
+        // The site says what kind it is, and could say more than that.
+        if (/^data:image\/[\w.+-]+;base64,/.test(picture || "")) parts[n] = part.replace(src, () => encodeURIComponent(picture))
     }))
     return [parts.join(""), ...about].join("#")
 }
