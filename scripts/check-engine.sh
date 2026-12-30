@@ -26,6 +26,11 @@ swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) scripts/previe
 swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) build/obj/capture.swift scripts/preview/aside/main.swift -o build/obj/aside-check
 CFFIXED_USER_HOME=$SIGNED_HOME build/obj/aside-check "$PWD"
 
+# What the menu and the icon say while several things are on their way. Cut out of main.swift too.
+{ print 'import AppKit'; sed -n '/^func busyMark/p; /^var markHeldUntil/p; /^func show/,/^}/p; /^func moveOn/,/^}/p; /^func clearStatus/,/^}/p' Sources/main.swift } > build/obj/said.swift
+swiftc -target "$(uname -m)-apple-macos13" Sources/^main.swift(.) build/obj/said.swift scripts/preview/said/main.swift -o build/obj/said-check
+CFFIXED_USER_HOME=$SIGNED_HOME build/obj/said-check
+
 # The rabbit out of the menu bar. Mouse, screens, windows and the drag are made up, so nothing shows. The names of the
 # messages are others too: the browsers that are open on this Mac stay out of it.
 PULL=build/obj/pull
