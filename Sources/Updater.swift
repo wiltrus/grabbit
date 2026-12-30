@@ -473,7 +473,7 @@ final class Updater: NSObject {
                 try await Task.sleep(nanoseconds: pause)
             } else {
                 guard busy() else { return }
-                progress = "Updating after your downloads…"
+                progress = "Updating when Grabbit is done…"
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
         }
