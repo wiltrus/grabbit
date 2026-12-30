@@ -5566,7 +5566,8 @@ def save_handed(link):
         file = Path(folder, "file")
         file.write_bytes(data)
         if mime_type(file) not in EXTENSIONS:
-            return result(False, "Found nothing to save here. Point at a picture or a video.", reason="unsupported")
+            reason, message = explain(["Found another kind of file" if data else "Unsupported URL"], [])
+            return result(False, message, reason=reason)
         return download_alone({**post, "methods": ["handed"], "handed": str(file)})
 
 

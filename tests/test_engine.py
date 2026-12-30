@@ -3048,6 +3048,12 @@ class WhatCame(unittest.TestCase):
             with self.subTest(link), tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(self.grab(tmp, {"00001.mid": song}, link=link)["reason"], reason)
 
+    def test_a_file_from_the_browser_that_is_something_else(self):
+        """A song that only the page has. "Found nothing" wasn't true, when it can be heard."""
+        for data, reason in ((b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk\0\0\0\4\0\xff\x2f\0", "filetype"), (b"", "unsupported")):
+            with self.subTest(reason):
+                self.assertEqual(save.save_handed("data:audio/midi;base64," + base64.b64encode(data).decode())["reason"], reason)
+
     def test_a_page_saved_as_a_film_before_is_no_reason_to_stop(self):
         """0.9.0 did that. The film can still be had, next to it."""
         with tempfile.TemporaryDirectory() as tmp:
