@@ -52,8 +52,7 @@ function connect() {
 // Grabbit replaces the extension's folder when it is updated. When Chrome starts after that, it reads
 // the new manifest but goes on with the old code, which it keeps a copy of. Only a reload takes the
 // new code. Once per version, so it can never go round in circles.
-async function renew() {
-    const wanted = ext.runtime.getManifest().version
+async function renew(wanted = ext.runtime.getManifest().version) {
     if (wanted === GRABBIT_CODE) return
     try {
         const tried = await caches.open("grabbit"), mark = "https://grabbit.invalid/" + wanted
@@ -210,6 +209,8 @@ async function onHostMessage(message) {
     if (message.type === "hello") {
         state = { connected: true, error: "", app: message.version }
         retryDelay = 1000
+        // This slept while Grabbit was updated. It didn't hear that, and all of it is old.
+        if (message.version?.localeCompare(GRABBIT_CODE, "en", { numeric: true }) > 0) renew(message.version)
         return
     }
     // Grabbit was updated and has put a new extension in place of this one. Reads it from disk.

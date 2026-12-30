@@ -94,7 +94,7 @@ test("the extension reads itself again when the app asks", () => {
 })
 
 test("old code under a new manifest reloads itself, once", async () => {
-    const run = async (manifest, marks) => {
+    const run = async (manifest, marks, app) => {
         const chrome = fakeBrowser()
         chrome.api.runtime.getManifest = () => ({ version: manifest })
         const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout, Response, caches: {
@@ -103,6 +103,7 @@ test("old code under a new manifest reloads itself, once", async () => {
         for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
             vm.runInContext(readFileSync(join(out, file), "utf8"), context)
         }
+        if (app) chrome.hear[0]({ type: "hello", version: app })
         await new Promise((r) => setTimeout(r, 20))
         return { reloads: chrome.reloads.length, code: chrome.sent[0].code }
     }
@@ -110,6 +111,10 @@ test("old code under a new manifest reloads itself, once", async () => {
     assert.deepEqual(await run(version, marks), { reloads: 0, code: version })
     assert.equal((await run("99.0", marks)).reloads, 1)
     assert.equal((await run("99.0", marks)).reloads, 0)
+    // It slept while Grabbit was updated, so nobody told it. The browser still has the old manifest too.
+    assert.equal((await run(version, marks, "98.0")).reloads, 1)
+    assert.equal((await run(version, marks, "98.0")).reloads, 0)
+    assert.equal((await run(version, marks, "0")).reloads, 0)
 })
 
 test("background.js loads the page script only where nothing loaded it yet", () => {
