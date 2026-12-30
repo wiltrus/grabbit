@@ -2275,8 +2275,9 @@ def needs_conversion(path):
         codec = video_codec(path)
         if codec in CONVERTED or bool(codec) and path.suffix.lower() == ".mkv":  # QuickTime can't open any of those.
             return True
-        # Nor HEVC by the name hev1, and Premiere has no sound for these three.
-        return codec in ("h264", "hevc") and bool(re.search(r": Video: hevc\b[^\n]*\(hev1 /|: Audio: (?:opus|vorbis|flac)\b", probe(path)))
+        # Nor HEVC by the name hev1, Premiere has no sound for these three, and QuickTime none for MP3 by the name mp4a.
+        return codec in ("h264", "hevc") and bool(re.search(
+            r": Video: hevc\b[^\n]*\(hev1 /|: Audio: (?:(?:opus|vorbis|flac)\b|mp[23]\b[^\n]*\(mp4a /)", probe(path)))
     except FileNotFoundError:
         return False  # No ffmpeg. Keep the file as it came, rather than lose it.
 
@@ -2353,7 +2354,7 @@ def compatible_copy(path, target):
     if packed:
         audio_args = ["-c:a", "copy", "-strict", "unofficial"]  # Or it no longer says that it is Dolby Vision.
         for i, codec in enumerate(audio):
-            audio_args += [] if codec in ("aac", "alac", "ac3", "eac3", "mp3") else [f"-c:a:{i}", "aac", f"-b:a:{i}", "320k"]
+            audio_args += [] if codec in ("aac", "alac", "ac3", "eac3") else [f"-c:a:{i}", "aac", f"-b:a:{i}", "320k"]
     # An old film often has a picture or two that can't be read. The rest is fine.
     strict = [] if Path(path).suffix.lower() in OLD_FILMS.values() else ["-xerror"]
     # Only what it comes in has to be another. Not for AVI, WMV and MPG: they don't always say when each picture is shown,

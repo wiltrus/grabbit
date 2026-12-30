@@ -3077,6 +3077,8 @@ class WhatCame(unittest.TestCase):
         # An mp4 can have those inside as well: HEVC by a name only other players know, and sound Premiere has none of.
         hevc = picture + sound + ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hev1", "-c:a", "aac", "-pix_fmt"]
         for made, kept, codecs in ((film + ["-c:a", "libopus"], False, ("h264", "aac")), (film + ["-c:a", "aac"], True, ("h264", "aac")),
+                                   # QuickTime plays a film with MP3 in it without a sound.
+                                   (film + ["-c:a", "libmp3lame"], False, ("h264", "aac")),
                                    (hevc + ["yuv420p"], False, ("hevc", "aac")), (hevc + ["yuv420p10le"], False, ("hevc", "aac")),
                                    (hevc + ["yuv420p", "-tag:v", "hvc1"], True, ("hevc", "aac")),
                                    # Nothing else is made worse on the way: neither a picture with more in it, nor sound that is fine.
