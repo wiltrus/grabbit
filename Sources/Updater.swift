@@ -547,6 +547,9 @@ final class Updater: NSObject {
                     try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: permissions)
                     defaults.set(staging.path, forKey: "updateFolder")
                 } catch let error as CocoaError where !self.quietly && [.fileWriteNoPermission, .fileWriteVolumeReadOnly].contains(error.code) {
+                    // The same checks as when Grabbit does it. macOS doesn't look into what Grabbit has fetched.
+                    try await UpdateFiles.stage(dmg, version: release.version, in: temp)
+                    try? files.removeItem(at: temp.appendingPathComponent("Grabbit.app"))
                     keepImage = true
                     await alert("Grabbit can't write to its folder.", detail: "Quit Grabbit, then drag the new one from the disk image to a writable Applications folder.")
                     if !NSWorkspace.shared.open(dmg) { NSWorkspace.shared.activateFileViewerSelecting([dmg]) }
