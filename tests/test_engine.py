@@ -12,6 +12,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1319,13 +1320,7 @@ class SortedIntoFolders(unittest.TestCase):
         self.assertEqual((self.root / "Videos").read_text(), "mine")
 
     def test_a_folder_on_another_drive(self):
-        disk = self.top / "disk"
-        disk.mkdir()
-        run = lambda *command: subprocess.run(["/usr/bin/hdiutil", *command], capture_output=True)
-        run("create", "-size", "20m", "-fs", "MS-DOS", "-volname", "Grabbit check", str(self.top / "disk.dmg"))
-        if run("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(disk), str(self.top / "disk.dmg")).returncode:
-            self.skipTest("could not make a drive")
-        self.addCleanup(run, "detach", "-force", str(disk))
+        disk = self.disk()
         self.config["sortFolders"] = {"videos": str(disk)}
         out = self.grab("1.jpg", "2.mp4", count=3, code=4)
         self.assertEqual([Path(f).parent for f in out["files"]], [self.root / "Pictures", disk])
@@ -1344,6 +1339,45 @@ class SortedIntoFolders(unittest.TestCase):
         with mock.patch.object(save.shutil, "copyfile", full):
             self.assertEqual(self.grab("1.mp4", key="big")["message"], "Saved 1 from Instagram to Grabs/Videos")
         self.assertEqual([p.name for p in disk.iterdir() if p.name.startswith(".grabbit")], [])
+
+    def disk(self, name="disk", kind="MS-DOS"):
+        """A drive of its own, that nobody sees."""
+        at = self.top / name
+        at.mkdir()
+        run = lambda *command: subprocess.run(["/usr/bin/hdiutil", *command], capture_output=True)
+        run("create", "-size", "20m", "-fs", kind, "-volname", "GRABBIT", f"{at}.dmg")
+        if run("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(at), f"{at}.dmg").returncode:
+            self.skipTest("could not make a drive")
+        self.addCleanup(run, "detach", "-force", str(at))
+        return at
+
+    def test_two_names_for_the_same_folder(self):
+        """Each file was found twice there, and a post with one left to fetch was said to be all here."""
+        (self.root / "Videos").mkdir()
+        for name, leads_to in (("link", self.root / "Videos"), ("top", self.root), ("VIDEOS", None)):
+            own = self.top / name if leads_to else self.root / name
+            if leads_to:
+                own.symlink_to(leads_to)
+            elif not own.exists():
+                continue  # A drive that tells large letters from small ones.
+            with self.subTest(name):
+                self.config["sortFolders"] = {"videos": str(own)}
+                first = self.grab("1.mp4", "2.mp4", count=3, code=4, key=name)
+                again = self.grab("1.mp4", "2.mp4", count=3, code=4, key=name)
+                self.assertEqual((again["reason"], again["message"], again["files"]), ("partial", first["message"], first["files"]))
+                self.assertEqual(len(again["files"]), 2)
+
+    def test_a_folder_in_a_locked_one(self):
+        """It stopped every grab, also of pictures."""
+        locked = self.top / "Locked"
+        (locked / "Films").mkdir(parents=True)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.config["sortFolders"] = {"videos": str(locked / "Films")}
+        self.assertEqual(self.grab("1.jpg", "2.mp4")["message"], "Saved 2 from Instagram to Grabs")
+        # One of the four can be locked too.
+        (self.root / "Sounds").mkdir(mode=0o500)
+        self.assertEqual(save.place_for("sounds"), self.root)
 
     def test_a_copied_picture(self):
         out = save.save_image(b"\x89PNG data")

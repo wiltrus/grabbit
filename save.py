@@ -140,8 +140,15 @@ def chosen_folders():
 
 
 def places():
-    """Every folder a file can be in from before: also the ones for each kind when nothing is sorted any more."""
-    return [p for p in dict.fromkeys([ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values()]) if p.is_dir()]
+    """Every folder a file can be in from before: also the ones for each kind when nothing is sorted any more. Each of
+    them once: a link, or small letters for large ones, can lead to one that is there already."""
+    found = {}
+    for folder in [ROOT, *(ROOT / name for name in KINDS.values()), *chosen_folders().values()]:
+        with contextlib.suppress(OSError):  # Not there now, or in one that is locked.
+            if folder.is_dir():
+                at = folder.stat()
+                found.setdefault((at.st_dev, at.st_ino), folder)
+    return list(found.values())
 
 
 def place_for(kind):
@@ -151,15 +158,16 @@ def place_for(kind):
         return ROOT
     if own := chosen_folders().get(kind):
         with contextlib.suppress(OSError), tempfile.TemporaryDirectory(dir=own, prefix=".grabbit-"):
-            return own
+            return next((folder for folder in places() if folder.samefile(own)), own)
     return in_save_folder(kind)
 
 
 def in_save_folder(kind):
     folder = ROOT / KINDS[kind]
-    with contextlib.suppress(FileExistsError):
+    with contextlib.suppress(OSError):
         folder.mkdir()
-    return folder if folder.is_dir() else ROOT  # There can be a file with that name.
+    # There can be a file with that name, or a folder that is locked.
+    return folder if folder.is_dir() and os.access(folder, os.W_OK | os.X_OK) else ROOT
 
 
 def day():
