@@ -977,7 +977,7 @@ NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotif
 let registered = Hotkey.grab.register(Config.shared.shortcut)
 registerOthers()
 if registered != noErr {
-    show("\(Config.shared.shortcut.display) is taken. Open Settings to pick another.", .failed)
+    show("\(Config.shared.shortcut.display) is taken. Pick another in Settings → Shortcuts.", .failed)
 }
 
 // First launch: a short welcome that picks the folder and connects the browser.

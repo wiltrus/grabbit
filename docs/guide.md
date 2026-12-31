@@ -85,7 +85,7 @@ Grabbed five pictures in a row? Press **⌃⌥C**, and all of them are copied. P
 - Drag a thumbnail into Finder, Premiere or Photoshop. Right-click to show the file in Finder, open the post or copy a credit line (*Photo: @fjordfilm / Instagram*, or *Photo: Kari Nordmann / NTB* when the page says).
 - Grabbit writes the caption, the photographer and a link to the page in the file itself, as far as the page or the post says. Photoshop shows it under **File → File Info**. What the file says already stays. It goes in JPEG, PNG, WebP and MP4 files, and in the M4A from **Save Sound**.
 - **Save To** in the menu switches between folders, for example one per project.
-- **Sort into folders** in **Settings…** puts pictures, videos, sounds and graphics in a folder each: **Pictures**, **Videos**, **Sounds** and **Graphics**, which is for SVG, Illustrator, EPS and PDF files. You find them in the folder you save to, so with one folder per project, each project gets its own four. A post with both pictures and videos ends up in two of them, with the same name and numbers. All pictures from one page stay together, in their own folder inside **Pictures**.
+- **Sort into folders** in **Settings…** → **Files** puts pictures, videos, sounds and graphics in a folder each: **Pictures**, **Videos**, **Sounds** and **Graphics**, which is for SVG, Illustrator, EPS and PDF files. You find them in the folder you save to, so with one folder per project, each project gets its own four. A post with both pictures and videos ends up in two of them, with the same name and numbers. All pictures from one page stay together, in their own folder inside **Pictures**.
 - In History: arrows move, Return opens, Space shows Quick Look, Delete removes from the history (never the file, ⌘Z undoes it), ⌘F searches.
 
 ## Browsers
@@ -117,7 +117,7 @@ The buttons along the top show one part at a time. One with **!** has something 
 
 **Shortcuts**
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and [the one that copies](#copy-all-you-just-grabbed) has C instead of S. They follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off the one it is. The keys are free for other apps right away. The menu still has **Save Video Frame** and **Save Sound**.
+- **Save what you point at:** choose your own shortcut instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and [the one that copies](#copy-all-you-just-grabbed) has C instead of S. They follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off the one it is. The keys are free for other apps right away. The menu still has **Save Video Frame** and **Save Sound**.
 
 **Browser**
 

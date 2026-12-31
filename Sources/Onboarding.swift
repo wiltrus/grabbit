@@ -473,7 +473,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func connectedPage(_ browser: InstalledBrowser) -> NSStackView {
         let keys = Onboarding.spoken(Config.shared.shortcut)
-        let keep = browser.family == .firefox ? "Firefox forgets the extension when it quits. Set it up again from Settings."
+        let keep = browser.family == .firefox ? "Firefox forgets the extension when it quits. Set it up again in Settings → Browser."
             : "Leave \(Onboarding.chromeWords(browser).mode) on. Without it, \(browser.name) turns the extension off."
         // Each profile has its own extensions, and here it takes only one of them to be connected.
         let other = !onlySetup || browser.family == .firefox ? [] : [
