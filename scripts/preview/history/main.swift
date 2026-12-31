@@ -291,7 +291,11 @@ settings.refresh()
 settings.checkTools()
 settings.newsButton.isHidden = false  // The previews have no version, and so nothing new.
 wait(1)
-snap(settings.window!, "settings")
+for pane in SettingsWindow.Pane.allCases {
+    settings.open(pane)
+    snap(settings.window!, "settings-\(pane.rawValue.lowercased())")
+}
+settings.open(.files)
 func button(_ title: String, in view: NSView?) -> NSButton? {
     (view as? NSButton).flatMap { $0.title == title ? $0 : nil } ?? view?.subviews.lazy.compactMap { button(title, in: $0) }.first
 }
@@ -311,7 +315,13 @@ settings.notificationsBlocked = { $0(true) }
 settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()
 check(spoken("Open Page") == "Open the page with the browser’s extensions", "and when one of them does something else")
-snap(settings.window!, "settings-attention")
+let signs = { settings.window!.toolbar!.items.filter { $0.toolTip != nil }.map(\.label) }
+check(signs() == ["Browser", "General"], "and from the others, there's a sign on the button that leads there: \(signs())")
+for pane in [SettingsWindow.Pane.browser, .general] {
+    settings.open(pane)
+    snap(settings.window!, "settings-attention-\(pane.rawValue.lowercased())")
+}
+settings.open(.files)
 // macOS answers the same when someone said no and when they haven't answered yet.
 check(shows("Not allowed for Grabbit in System Settings.", in: settings.window!.contentView), "Settings says when macOS holds back notifications")
 check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView),
@@ -319,6 +329,7 @@ check(shows(Notifier.reloadAdvice(["Chrome"]), in: settings.window!.contentView)
 settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
+check(signs().isEmpty, "and none when it's put right")
 // Sorted into folders, with one on a drive that has been taken out.
 do {
     let config = Config.shared, picker = { (view: NSView?) -> NSPopUpButton? in
@@ -359,18 +370,30 @@ do {
     settings.refresh()
     check(settings.window!.contentView!.frame.height == low, "and nothing is left of it when it's off")
 }
-settings.room = 2000  // This Mac's own screen can be too small for all of it.
+// Each part of it is seen whole on the smallest screen a Mac has had: 1280 × 800 has 640 left in the window with a large Dock.
+let tallest = { settings.window!.contentLayoutRect.height }
+settings.room = 2000
+for pane in SettingsWindow.Pane.allCases {
+    settings.open(pane)
+    settings.refresh()
+    let paper = (settings.window!.contentView as? NSScrollView)?.documentView
+    check(tallest() < 480 && paper?.frame.height == tallest(), "\(pane.rawValue) is seen without scrolling: \(tallest())")
+}
+settings.open(.files)
+let whole = tallest()
+settings.room = 260
 settings.refresh()
-let whole = settings.window!.contentView!.frame.height
-settings.room = 560
-settings.refresh()
-check(whole > 700 && settings.window!.contentView!.frame.height == 560, "Settings is no taller than a small screen has room for")
+check(tallest() == 260, "Settings is no taller than a small screen has room for")
 let paper = (settings.window!.contentView as? NSScrollView)?.documentView
 check(paper?.visibleRect.minY == 0 && paper?.frame.height == whole, "begins at the top, and the rest can be scrolled to")
 snap(settings.window!, "settings-small")
 settings.room = 2000
 settings.refresh()
-check(settings.window!.contentView!.frame.height == whole, "and is all there again on a larger one")
+check(tallest() == whole, "and is all there again on a larger one")
+let top = settings.window!.frame.maxY
+settings.open(.browser)
+check(settings.window!.frame.maxY == top && tallest() < whole, "the top stays where it is when another part is shown")
+settings.open(.files)
 settings.room = nil
 settings.refresh()
 // Use login lists the browsers that are on this Mac, also those that came while Grabbit was open.
@@ -454,7 +477,7 @@ do {
     check(!config.copyShortcut && config.soundShortcut && Hotkey.copy.held == nil && Hotkey.sound.held == sound, "the one that copies can be turned off alone")
     check(News.all[0].text.hasPrefix("Turn on the shortcut"), "and then the news says so")
     last?.performClick(nil)
-    check(config.copyShortcut && Hotkey.copy.held == copy && shows("⌃⌥C copies all you just grabbed", in: settings.window!.contentView), "and on again")
+    check(config.copyShortcut && Hotkey.copy.held == copy && shows("⌃⌥C", in: settings.window!.contentView), "and on again")
     check(News.all.contains { $0.text.contains("press \(sound.display).") }, "the news names the keys this Mac has for the sound")
     check(Hotkey.grab.register(more) == OSStatus(eventHotKeyExistsErr), "and then the keys are taken")
     let first = toggle("Shortcut for the picture a video shows", in: settings.window!.contentView)
@@ -471,14 +494,14 @@ do {
     settings.onChange()
     settings.refresh()
     check(Hotkey.moment.held == config.shortcut.withOneMore && Hotkey.sound.held == nil && second?.state == .off, "they follow the main one, and stay off")
-    check(shows("⌃⇧⌘F19 saves the picture a video shows", in: settings.window!.contentView)
-          && shows("⌃⌥⌘F19 saves only the sound of a video", in: settings.window!.contentView), "Settings names their keys")
+    check(shows("⌃⇧⌘F19", in: settings.window!.contentView) && shows("⌃⌥⌘F19", in: settings.window!.contentView), "Settings names their keys")
     config.shortcut = Shortcut(keyCode: UInt32(kVK_F20), modifiers: UInt32(controlKey | optionKey | shiftKey | cmdKey), label: "F20")
     settings.refresh()
-    check(first?.isEnabled == false && shows("No keys left for the one that saves the picture a video shows", in: settings.window!.contentView), "and says when there are none left")
+    check(first?.isEnabled == false && shows("No keys left", in: settings.window!.contentView), "and says when there are none left")
     Hotkey.releaseOthers()
     config.shortcut = usual
     settings.refresh()
+    settings.open(.shortcuts)
     snap(settings.window!, "settings-shortcut-off")
     let entry = NSMenuItem()
     Menus.setKeys(entry, config.shortcut.forSound)
@@ -498,6 +521,10 @@ check(shows("Hold ⌃, ⌥ or ⌘ and press a key. Escape cancels.", in: setting
 check(spoken("Press Keys…") == "Press the new keys", "and VoiceOver says so")
 shortcutButton?.performClick(nil)
 check(shows("Click the keys to change them.", in: settings.window!.contentView), "another click cancels")
+shortcutButton?.performClick(nil)
+settings.open(.files)
+check(shows("Click the keys to change them.", in: settings.window!.contentView), "and so does leaving for another part of Settings")
+settings.open(.shortcuts)
 do {
     // While it waits, someone can go to another of Grabbit's windows and close it with ⌘W. Without the last monitor, it would beep.
     var passed = false
@@ -879,7 +906,7 @@ check(BrowserBridge.noWay(into: zen, among: [safari]) == nil && BrowserBridge.no
 // A new tab, where Grabbit only knows which page is open.
 if case .noPage = BrowserBridge.opened("favorites://"), case .page = BrowserBridge.opened("https://example.com/") { check(true, "a new tab is no page to save") } else { check(false, "a new tab is no page to save") }
 check(BrowserBridge.openFirst("com.apple.Safari") == "Open the post, picture or video first, then try again."
-      && BrowserBridge.openFirst("com.google.Chrome").hasSuffix("Or add the extension: Settings, Set Up next to Browser."), "and nobody is told to point better where the pointer isn't seen")
+      && BrowserBridge.openFirst("com.google.Chrome").hasSuffix("Or add the extension: Settings → Browser → Set Up."), "and nobody is told to point better where the pointer isn't seen")
 connect([])
 welcome.usual = { "app.zen-browser.zen" }
 welcome.prepare(history: first)
@@ -1250,7 +1277,7 @@ func describe(_ menu: NSMenu) -> String {
     }.joined(separator: "\n")
 }
 let long = NSMenuItem()
-Menus.setStatus(long, "The rabbit can't see in there yet. Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard.")
+Menus.setStatus(long, "The rabbit can't see in there yet. Open Grabbit Settings → Browser and click Set Up, or use Save from Clipboard.")
 let text = """
 A long message at the top of the menu
 \(((long.view?.subviews.first as? NSTextField)?.stringValue ?? long.title).split(separator: "\n").map { "    " + $0 }.joined(separator: "\n"))

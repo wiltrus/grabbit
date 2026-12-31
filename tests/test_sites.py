@@ -213,7 +213,7 @@ class Cookies(unittest.TestCase):
         advice = [message for _, _, message in save.FAILURES if "you're logged in" in message]
         self.assertEqual(len(advice), 3)
         for message in advice:
-            self.assertIn("under Use login in Grabbit's settings", message)
+            self.assertIn("under Browser → Use login in Grabbit's settings", message)
 
     def test_advice_when_a_browser_is_picked_already(self):
         ask = lambda config, reason="login": save.login_advice(reason, "Pick a browser.", config, "Instagram")

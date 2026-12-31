@@ -2132,7 +2132,7 @@ NO_FOLDER = "Grabbit couldn't save here. Choose another folder under Save To in 
 TURNED_AWAY = "The site turned Grabbit away. Try again in a few minutes."
 FAILED = "Could not download this post."
 # When it isn't known why, or is something a site does to all but the newest tools. The last one is for what goes wrong in Grabbit.
-NEWER_TOOLS = " If that doesn't help, click Update next to Download tools in Grabbit's settings."
+NEWER_TOOLS = " If that doesn't help, click Update next to Download tools in Grabbit's settings, under General."
 BROKEN = FAILED + " Try again. If it happens again, choose Report a Bug under Help in the rabbit's menu."
 NO_SOUND = "There is no sound here to save. Point at a video with sound."
 # Why a download failed, from what the downloader printed. The first match wins.
@@ -2148,27 +2148,27 @@ FAILURES = [
      REINSTALL),
     ("nosound", r"Found no sound", NO_SOUND),
     ("check", r"asked for a browser check|requiring a captcha",
-     "The site wants a browser check. Open it in your browser, choose that browser under Use login in Settings, and try again."),
+     "The site wants a browser check. Open it in your browser, choose that one under Browser → Use login in Grabbit's settings, and try again."),
     ("live", r"does not pass filter \(!is_live", "This is a live stream. Grab it when the broadcast is over."),
     ("wrongpost", r"Facebook sent another post",
-     "Facebook hides this post from visitors who aren't logged in. Pick the browser you're logged in with, under Use login in Grabbit's settings."),
+     "Facebook hides this post from visitors who aren't logged in. Pick the browser you're logged in with, under Browser → Use login in Grabbit's settings."),
     # Before "blocked": Reddit's own address for the post answered, and then gallery-dl was turned away.
     ("nomedia", r"Found no pictures or videos", "This post has no pictures or videos to save."),
     # YouTube calls the video unavailable at the same time.
     ("ratelimit", r"rate-limited by YouTube", "YouTube wants Grabbit to take a break. Try again in an hour."),
     ("blocked", r"blocked by network security",
-     "Reddit is turning Grabbit away. Pick the browser you're logged in to Reddit with, under Use login in Grabbit's settings."),
+     "Reddit is turning Grabbit away. Pick the browser you're logged in to Reddit with, under Browser → Use login in Grabbit's settings."),
     # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
     ("hidden", r"The site only answered with its login page", "The post is gone, or only for those who are logged in."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
      "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age|log into an account",
-     "This post needs a login. Pick the browser you're logged in with, under Use login in Grabbit's settings."),
+     "This post needs a login. Pick the browser you're logged in with, under Browser → Use login in Grabbit's settings."),
     # 451 is what many American papers answer in Europe.
     ("geo", r"geo.?restrict|(?:in|from) your (?:country|region|location)|VPN or a proxy|(?:error:? |')451\b",
      "The site doesn't show this in the country you are in."),
     ("private", r"private|members.only|protected by a password|only available to|not available in your",
-     "This post is private or not available to you. If you can see it in your browser, pick that one under Use login in Grabbit's settings."),
+     "This post is private or not available to you. If you can see it in your browser, pick that one under Browser → Use login in Grabbit's settings."),
     # Said about the post itself. What comes after it is from a tool that knew less.
     ("missing", r"Requested \w+ not available|Video not available, status code|^\[\w+\]\[error\] HttpError: '404 Not Found' for",
      "The post is gone or unavailable. Check that it still opens in your browser."),
@@ -2244,8 +2244,8 @@ def login_advice(reason, message, config, site):
     if not has_cookies(browser):
         if browser == "safari":
             return ("Your Mac doesn't let Grabbit read Safari's login. Turn on Grabbit in System Settings → Privacy & "
-                    "Security → Full Disk Access, or pick another browser under Use login in Grabbit's settings.")
-        return f"Grabbit found no login in {name}. Pick another browser under Use login in Grabbit's settings."
+                    "Security → Full Disk Access, or pick another browser under Browser → Use login in Grabbit's settings.")
+        return f"Grabbit found no login in {name}. Pick another browser under Browser → Use login in Grabbit's settings."
     if reason == "check":
         return f"The site wants a browser check. Open it in {name}, then try again."
     return f"{site} didn't show Grabbit this post, even with your login from {name}. Check that you can see it in {name}, then try again."
@@ -5597,7 +5597,7 @@ def save_link(url):
     if not out["ok"] and out["reason"] in ("unsupported", "failed", "nomedia") and not parse(url):
         out["reason"] = "page"
         out["message"] = ("Grabbit can only see which page is open here. Open the post, picture or video itself, then try again."
-                          + (" Or add the extension: Settings, Set Up next to Browser." if page[1] else
+                          + (" Or add the extension: Settings → Browser → Set Up." if page[1] else
                              " For one picture, right-click it, choose Copy Image Address, and then Save from Clipboard in the rabbit's menu."))
     return out
 

@@ -46,11 +46,11 @@ Press **⌃⌥⇧S** (your shortcut with one more key), or choose rabbit → **S
 
 It is as large as the video plays, so pick a higher quality in the player for a sharper one. It works on live broadcasts, but not on DRM-protected video. It needs Aside or the browser extension.
 
-Does another app use the same keys? Turn them off in **Settings…**. The choice in the menu is still there.
+Does another app use the same keys? Turn them off in **Settings…** → **Shortcuts**. The choice in the menu is still there.
 
 ## Only the sound of a video
 
-Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound** works too. These keys can also be turned off in **Settings…**.
+Point at the video and press **⌃⌥⌘S** (your shortcut with ⌘ as well). You get the sound without the picture, for an edit, an interview or a reference. When the video is open on a page of its own, rabbit → **Save Sound** works too. These keys can also be turned off in **Settings…** → **Shortcuts**.
 
 The sound is exactly as the site has it when that is AAC or MP3, which opens everywhere. Surround sound becomes stereo. Anything else becomes AAC, or WAV when nothing was compressed. The file name has the title, or the start of the caption when there is none, and ends in `_Sound_01`: `2026-12-28_Me_at_the_zoo_YT_jNQXAC9IVRw_Sound_01.m4a`. So you can save the video as well.
 
@@ -92,8 +92,8 @@ Grabbed five pictures in a row? Press **⌃⌥C**, and all of them are copied. P
 
 | Browser | What is saved | Setup |
 |---|---|---|
-| Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | What you point at | Once: rabbit → **Settings…** → **Set Up…** |
-| Firefox | What you point at | Rabbit → **Settings…** → **Set Up…** → **Firefox**. Again after each Firefox restart. |
+| Chrome, Arc, Brave, Edge, Vivaldi, Opera, Dia, Comet | What you point at | Once: rabbit → **Settings…** → **Browser** → **Set Up…** |
+| Firefox | What you point at | Rabbit → **Settings…** → **Browser** → **Set Up…** → **Firefox**. Again after each Firefox restart. |
 | Safari | The page that's open, so open the picture or video on its own first | None. Your Mac asks once if Grabbit may read Safari's address. |
 | Aside | What you point at | None. If it doesn't work, use **Save from Clipboard**. |
 | Any other app | A copied link or picture | Rabbit → **Save from Clipboard** |
@@ -104,17 +104,30 @@ What the browser extension finds goes to Grabbit and stays on your Mac, though a
 
 Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? Open Grabbit again from Applications.
 
-- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and [the one that copies](#copy-all-you-just-grabbed) has C instead of S. They follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off the one it is. The keys are free for other apps right away. The menu still has **Save Video Frame** and **Save Sound**.
+The buttons along the top show one part at a time. One with **!** has something for you to put right.
+
+**Files**
+
 - **Save to** and **File names:** where files go, and whether the name includes the account.
 - **Sort into folders:** see [Find your files](#find-your-files). Off by default, and only for what you grab from then on. Grabbit never moves a file you have. **Folders** gives a kind a folder of your own instead, like one for all your videos, whatever **Save To** says. If that folder isn't there, because the drive was taken out, the files go in the folder you save to.
 - **Video quality:** *Compatible* (H.264, up to 1080p) or *Best available* (up to 4K).
 - **Save every picture in a post:** on by default. Turn it off to save one picture or video at a time from a carousel: go to the one you want, and point at it. It keeps its number in the file name, so picture 8 ends in `_08`. Grab the post with this on later, and you get the ones you don't have.
 - **Save WebP as JPEG or PNG:** a lot of sites send WebP or AVIF, which many programs can't open. PNG for lossless pictures and those you can see through, JPEG for the rest. Animations stay as they are. On by default. Off keeps the file as it came.
 - **Save caption and credit in the file:** see [Find your files](#find-your-files). The link goes along when you send the file to someone. On by default. Finder shows where the file came from either way, as for other downloads.
+
+**Shortcuts**
+
+- **Shortcut:** choose your own instead of ⌃⌥S. **Save Video Frame** and **Save Sound** have the same one with one more key, and [the one that copies](#copy-all-you-just-grabbed) has C instead of S. They follow it. Your Mac doesn't say when two apps use the same keys, so if something else happens as well, turn off the one it is. The keys are free for other apps right away. The menu still has **Save Video Frame** and **Save Sound**.
+
+**Browser**
+
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
-- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
+
+**General**
+
 - **Start Grabbit when I log in:** the welcome asks about this too.
+- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
 - **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
 - **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. Rabbit → **Help** → **Check for Updates…** does it right away.
 - **Update Grabbit automatically:** a new version is put in place by itself, a day after it came out and while you’re away from your Mac. It never interrupts a download, doesn’t use a connection your Mac knows is your phone’s, and takes only a Grabbit signed by the same people. If the new one doesn’t start, or stops right away, you get the old one back. If you’re never away, you’re told about it after a few days. Turned off, or with Grabbit in Downloads, in Documents or on the desktop, you get a notification instead.
@@ -129,7 +142,7 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 - Answer a cookie box first. Grabbit can't see what is behind it, and says so when one is in the way.
 - In Safari, or without the extension, open the post itself before pressing the shortcut.
 - Private windows: allow Grabbit there first, under **Details** on Grabbit on the browser's extensions page. What you take there is listed in **History** like everything else, but **Use login** isn't used, so the site doesn't learn who you are from Grabbit. In Safari, or without the extension, Grabbit can't tell that a window is private, so turn off **Use login** first if that matters. In Aside, private windows are out of reach.
-- Each profile in Chrome has its own extensions. For another one, open `chrome://extensions` there, turn on **Developer mode** and drag in the folder from **Settings…** → **Set Up…**.
+- Each profile in Chrome has its own extensions. For another one, open `chrome://extensions` there, turn on **Developer mode** and drag in the folder from **Settings…** → **Browser** → **Set Up…**.
 - For Dribbble, point at the picture or video. A copied Dribbble link needs **Use login**. When Dribbble wants to check your browser first, Grabbit opens the post there, behind your other windows, and goes on by itself.
 - LinkedIn pictures come at the size shown to visitors who aren't logged in (up to 1280 px wide).
 

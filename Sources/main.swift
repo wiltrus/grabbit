@@ -432,7 +432,7 @@ class Actions: NSObject {
         case .noAnswer:
             let help = aside ? asideSilent : BrowserBridge.browser(bundleID)?.family == .safari
                 ? "Allow Grabbit to read Safari in System Settings → Privacy & Security → Automation, or use Save from Clipboard."
-                : "Open Grabbit Settings and click Set Up next to Browser, or use Save from Clipboard."
+                : "Open Grabbit Settings → Browser and click Set Up, or use Save from Clipboard."
             fail("no answer", Quips.say("noAnswer", help), tip: "\(name) didn't answer. Click me to read why.")
         case .busy(let page?):
             // save.py goes by the address if that is a post, and says that the page is busy if not.
@@ -474,7 +474,7 @@ class Actions: NSObject {
             case .page(let page): self.confirm(page, from: browser)
             case .unreadable: fail("unreadable", "\(name) doesn't let \(name == "Aside" ? "Grabbit" : "extensions") read this page. Try on another one.")
             case .hidden: fail("unreadable", BrowserBridge.hiddenWindow(aside: name == "Aside"))
-            case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings and click Set Up next to Browser.")
+            case .noAnswer: fail("noAnswer", name == "Aside" ? asideSilent : "Open Grabbit Settings → Browser and click Set Up.")
             case .busy: fail("timeout", "The page is busy. Give it a moment, and try again.")
             }
         }

@@ -74,7 +74,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 
 | Browser | Setup |
 |---|---|
-| Chrome, Brave, Edge, Vivaldi, Opera, Dia, Comet | Once, in the welcome or under **Settings…** → **Set Up…** |
+| Chrome, Brave, Edge, Vivaldi, Opera, Dia, Comet | Once, in the welcome or under **Settings…** → **Browser** → **Set Up…** |
 | Firefox | The same, again after each Firefox restart |
 | Aside | None |
 | Safari | None. Open the picture or video on its own first, then press ⌃⌥S |
@@ -84,7 +84,7 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 
 - DRM-protected video can't be saved, and live streams only when the broadcast is over.
 - Pictures and videos for sale are saved as you see them, with the watermark.
-- Some posts need you to be logged in, like those from private accounts on Instagram. Turn on **Use login** in Settings, and Grabbit borrows your browser's cookies while it downloads.
+- Some posts need you to be logged in, like those from private accounts on Instagram. Turn on **Use login** in Settings, under **Browser**, and Grabbit borrows your browser's cookies while it downloads.
 - In Safari you can't pull out one picture from a video or see all the pictures on a page. That needs one of the other browsers.
 - Grabbit updates itself, a day after a new version came out and while you're away from your Mac. Turn that off in Settings, and you get a notification instead.
 - The browser extension reads a page only when you ask it to take something, and what it finds stays on your Mac. When a site turns Grabbit away, your browser gets the file instead, logged in as you are there.

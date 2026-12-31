@@ -2,9 +2,19 @@ import AppKit
 import Carbon
 import ServiceManagement
 
-/// The settings window: shortcut, save folder, quality, notifications, login, and a tool check.
-final class SettingsWindow: NSObject, NSWindowDelegate {
+/// The settings window: a few settings at a time, behind buttons along the top like in other Mac apps.
+final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     static let shared = SettingsWindow()
+
+    /// What the buttons along the top show.
+    enum Pane: String, CaseIterable {
+        case files = "Files", shortcuts = "Shortcuts", browser = "Browser", general = "General"
+        var symbol: String { [.files: "folder", .shortcuts: "keyboard", .browser: "globe", .general: "gearshape"][self]! }
+        var item: NSToolbarItem.Identifier { .init(rawValue) }
+    }
+    private(set) var pane = Pane.files
+    /// Those with something to put right, which would otherwise not be seen from the others.
+    private var wrong: Set<Pane> = [] { didSet { if wrong != oldValue { showWrong() } } }
 
     /// Called after the shortcut, folder or other settings change.
     var onChange: () -> Void = {}
@@ -26,14 +36,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var connections: (@escaping ([String: String]) -> Void) -> Void = { BrowserBridge.connections(done: $0) }
 
     private(set) var window: NSWindow?
-    private var groups: NSView?
+    private var panes: [Pane: NSStackView] = [:]
+    private var page: NSView?
+    private lazy var tall = page!.heightAnchor.constraint(equalToConstant: 0)
     /// How tall it can be. Set by the previews, to try a small screen.
     var room: CGFloat?
     private let shortcutButton = NSButton()
     private lazy var resetButton = NSButton(title: "Reset", target: self, action: #selector(resetShortcut))
-    private let shortcutNote = SettingsWindow.note()
-    private let momentName = NSTextField.label("", .systemFont(ofSize: 13)), soundName = NSTextField.label("", .systemFont(ofSize: 13))
-    private let copyName = NSTextField.label("", .systemFont(ofSize: 13))
+    private let shortcutNote = SettingsWindow.note(width: 330)
+    private let momentKeys = SettingsWindow.keys(), soundKeys = SettingsWindow.keys(), copyKeys = SettingsWindow.keys()
     private let momentSwitch = NSSwitch(), soundSwitch = NSSwitch(), copySwitch = NSSwitch()
     private let folderLabel = SettingsWindow.note()
     private let sortSwitch = NSSwitch(), sortButton = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -169,41 +180,58 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         newsButton.action = #selector(showNews)
         newsButton.isHidden = News.since(nil).isEmpty
 
-        let groups = NSStackView(.vertical, spacing: 12, alignment: .leading, [
-            group([
-                row("Shortcut", shortcutNote, [resetButton, shortcutButton]),
-                row(momentName, nil, [momentSwitch]),
-                row(soundName, nil, [soundSwitch]),
-                row(copyName, SettingsWindow.note("Everything since your last ten-minute break. Paste it with ⌘V.", width: 330), [copySwitch]),
-                row("Save to", folderLabel, [choose]),
-                row("Sort into folders", sortNote, [sortButton, sortSwitch]),
-            ]),
-            group([
-                row("File names", namingExample, [namingPopup]),
-                row("Video quality", qualityNote, [qualityPopup]),
-                row("Save every picture in a post", SettingsWindow.note("Off: only the one you point at.", width: 330), [postsSwitch]),
-                row("Save WebP as JPEG or PNG", SettingsWindow.note("Many programs can’t open WebP.", width: 330), [picturesSwitch]),
-                row("Save caption and credit in the file", SettingsWindow.note("With a link to where it’s from.", width: 330), [detailsSwitch]),
-            ]),
-            group([
-                row("Browser", browsersLabel, [browserButton]),
-                row("Use login", SettingsWindow.note(
-                    "For posts that ask you to sign in. Uses that browser’s cookies. Your Mac may ask for Keychain access.", width: 330), [cookiesPopup]),
-            ]),
-            group([
-                row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
-                row("Start Grabbit when I log in", nil, [loginSwitch]),
-                row("Count this Mac", SettingsWindow.note(
-                    "Once a week, to see how many use Grabbit. Sends no name, no ID and nothing about what you grab.", width: 330), [countSwitch]),
-            ]),
-            group([
-                row("Grabbit", version, [newsButton, appUpdateButton]),
-                row("Update Grabbit automatically", SettingsWindow.note("While you’re away from your Mac.", width: 330), [autoUpdateSwitch]),
-                row("Download tools", toolsNote, [updateButton]),
-            ]),
-        ])
-        groups.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
-        groups.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
+        let groups: [Pane: [NSView]] = [
+            .files: [
+                group([
+                    row("Save to", folderLabel, [choose]),
+                    row("Sort into folders", sortNote, [sortButton, sortSwitch]),
+                    row("File names", namingExample, [namingPopup]),
+                ]),
+                group([
+                    row("Video quality", qualityNote, [qualityPopup]),
+                    row("Save every picture in a post", SettingsWindow.note("Off: only the one you point at.", width: 330), [postsSwitch]),
+                    row("Save WebP as JPEG or PNG", SettingsWindow.note("Many programs can’t open WebP.", width: 330), [picturesSwitch]),
+                    row("Save caption and credit in the file", SettingsWindow.note("With a link to where it’s from.", width: 330), [detailsSwitch]),
+                ]),
+            ],
+            .shortcuts: [
+                group([
+                    row("Save what you point at", shortcutNote, [resetButton, shortcutButton]),
+                ]),
+                group([
+                    row("Save the picture a video shows", nil, [momentKeys, momentSwitch]),
+                    row("Save only the sound of a video", nil, [soundKeys, soundSwitch]),
+                    row("Copy all you just grabbed", SettingsWindow.note("Everything since your last ten-minute break. Paste it with ⌘V.", width: 330), [copyKeys, copySwitch]),
+                ]),
+            ],
+            .browser: [
+                group([
+                    row("Browser", browsersLabel, [browserButton]),
+                    row("Use login", SettingsWindow.note(
+                        "For posts that ask you to sign in. Uses that browser’s cookies. Your Mac may ask for Keychain access.", width: 330), [cookiesPopup]),
+                ]),
+            ],
+            .general: [
+                group([
+                    row("Start Grabbit when I log in", nil, [loginSwitch]),
+                    row("Notify me when a grab finishes or fails", notifyNote, [notifyButton, notifySwitch]),
+                    row("Count this Mac", SettingsWindow.note(
+                        "Once a week, to see how many use Grabbit. Sends no name, no ID and nothing about what you grab.", width: 330), [countSwitch]),
+                ]),
+                group([
+                    row("Grabbit", version, [newsButton, appUpdateButton]),
+                    row("Update Grabbit automatically", SettingsWindow.note("While you’re away from your Mac.", width: 330), [autoUpdateSwitch]),
+                    row("Download tools", toolsNote, [updateButton]),
+                ]),
+            ],
+        ]
+        for (pane, groups) in groups {
+            let stack = NSStackView(.vertical, spacing: 12, alignment: .leading, groups)
+            stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
+            stack.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
+            stack.isHidden = pane != self.pane
+            panes[pane] = stack
+        }
         choose.setAccessibilityLabel("Choose the folder to save to")
         resetButton.setAccessibilityLabel("Reset the shortcut")
         notifyButton.setAccessibilityLabel("Open notification settings")
@@ -225,27 +253,37 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         // On a small screen the window is only as tall as there's room for, and the rest scrolls.
         let page = PageView(), scroll = NSScrollView()
-        for view in [page, groups] { view.translatesAutoresizingMaskIntoConstraints = false }
-        page.addSubview(groups)
+        page.translatesAutoresizingMaskIntoConstraints = false
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay  // Always beside the switches otherwise, for those who use a mouse.
         scroll.documentView = page
-        // As short as it can be, which is what fittingSize measures.
-        let short = page.heightAnchor.constraint(equalToConstant: 0)
-        short.priority = .fittingSizeCompression
-        NSLayoutConstraint.activate([
-            short,
-            groups.topAnchor.constraint(equalTo: page.topAnchor),
-            groups.bottomAnchor.constraint(equalTo: page.bottomAnchor),
-            groups.leadingAnchor.constraint(equalTo: page.leadingAnchor),
-            groups.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-        ])
-        self.groups = groups
+        for view in Pane.allCases.compactMap({ panes[$0] }) {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview(view)
+            NSLayoutConstraint.activate([view.topAnchor.constraint(equalTo: page.topAnchor), view.leadingAnchor.constraint(equalTo: page.leadingAnchor)])
+        }
+        page.widthAnchor.constraint(equalToConstant: SettingsWindow.width).isActive = true
+        self.page = page
+        tall.isActive = true
+        let toolbar = NSToolbar(identifier: "settings")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconAndLabel
+        toolbar.allowsUserCustomization = false
+        toolbar.selectedItemIdentifier = pane.item
+        window.toolbar = toolbar
+        window.toolbarStyle = .preference
         window.contentView = scroll
         self.window = window
         fit()
         window.center()
+    }
+
+    /// The keys for one of the other shortcuts, beside its switch.
+    private static func keys() -> NSTextField {
+        let keys = NSTextField.label("", .systemFont(ofSize: 13))
+        keys.textColor = .secondaryLabelColor
+        return keys
     }
 
     private static func note(_ text: String = "", width: CGFloat = 250) -> NSTextField {
@@ -300,13 +338,60 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         return plate
     }
 
-    /// A note can take another line, so the window follows, as far as the screen goes.
-    private func fit() {
-        guard let window, let groups, let content = window.contentView else { return }
+    /// A note can take another line, so the window follows, as far as the screen goes. Its top stays where it is.
+    private func fit(animate: Bool = false) {
+        guard let window, let groups = panes[pane], let content = window.contentView else { return }
         groups.layoutSubtreeIfNeeded()
-        let screen = room ?? (window.screen ?? NSScreen.main).map { window.contentRect(forFrameRect: $0.visibleFrame).height }
-        let size = NSSize(width: SettingsWindow.width, height: min(groups.fittingSize.height, screen ?? .infinity))
-        if abs(size.height - content.frame.height) > 0.5 { window.setContentSize(size) }
+        tall.constant = groups.fittingSize.height
+        let screen = window.screen ?? NSScreen.main, bars = window.frame.height - window.contentLayoutRect.height
+        let most = room ?? screen.map { $0.visibleFrame.height - bars } ?? .infinity, height = min(tall.constant, most)
+        guard abs(height - window.contentLayoutRect.height) > 0.5 || content.frame.width != SettingsWindow.width else { return }
+        var frame = window.frame
+        frame.size = NSSize(width: SettingsWindow.width, height: height + bars)
+        frame.origin.y = window.frame.maxY - frame.height
+        // A taller one can reach below the screen.
+        if let least = screen?.visibleFrame.minY, frame.minY < least, room == nil { frame.origin.y = least }
+        window.setFrame(frame, display: true, animate: animate && window.isVisible && !Motion.reduced)
+    }
+
+    // MARK: Buttons along the top
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { Pane.allCases.map(\.item) }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { Pane.allCases.map(\.item) }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { Pane.allCases.map(\.item) }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
+        guard let pane = Pane(rawValue: id.rawValue) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = pane.rawValue
+        item.target = self
+        item.action = #selector(pick)
+        draw(item, pane)
+        return item
+    }
+
+    /// With "!" when there is something to put right there.
+    private func draw(_ item: NSToolbarItem, _ pane: Pane) {
+        let off = wrong.contains(pane)
+        item.image = NSImage(systemSymbolName: off ? "exclamationmark.circle" : pane.symbol, accessibilityDescription: off ? "Needs attention" : nil)
+        item.toolTip = off ? "Something here needs attention" : nil
+    }
+
+    private func showWrong() {
+        for item in window?.toolbar?.items ?? [] { if let pane = Pane(rawValue: item.itemIdentifier.rawValue) { draw(item, pane) } }
+    }
+
+    @objc private func pick(_ item: NSToolbarItem) { Pane(rawValue: item.itemIdentifier.rawValue).map(open) }
+
+    func open(_ pane: Pane) {
+        guard window != nil, pane != self.pane else { return }
+        if recording { refresh() }  // Nobody sees that it waits for keys any more.
+        self.pane = pane
+        window?.toolbar?.selectedItemIdentifier = pane.item
+        window?.makeFirstResponder(nil)
+        for (one, view) in panes { view.isHidden = one != pane }
+        page?.scroll(.zero)
+        fit(animate: true)
     }
 
     // MARK: State
@@ -316,14 +401,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let config = Config.shared
         stopRecording()
         shortcutButton.title = config.shortcut.display
-        shortcutNote.stringValue = "Click the keys to change them. The three below follow. Turn one off if another app needs it."
+        shortcutNote.stringValue = "Click the keys to change them. The three below follow."
         // The first two have a key more, and there is none left when all four are in use.
-        for (name, control, keys, does, on) in [
-            (momentName, momentSwitch, config.shortcut.withOneMore, "saves the picture a video shows", config.momentShortcut),
-            (soundName, soundSwitch, config.shortcut.forSound, "saves only the sound of a video", config.soundShortcut),
-            (copyName, copySwitch, config.shortcut.forCopy, "copies all you just grabbed", config.copyShortcut),
+        for (label, control, keys, on) in [
+            (momentKeys, momentSwitch, config.shortcut.withOneMore, config.momentShortcut), (soundKeys, soundSwitch, config.shortcut.forSound, config.soundShortcut),
+            (copyKeys, copySwitch, config.shortcut.forCopy, config.copyShortcut),
         ] {
-            name.stringValue = keys.map { "\($0.display) \(does)" } ?? "No keys left for the one that \(does)"
+            label.stringValue = keys?.display ?? "No keys left"
             control.state = on && keys != nil ? .on : .off
             control.isEnabled = keys != nil
         }
@@ -352,10 +436,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private func showBrowsers() {
         connections { [weak self] found in
             let old = BrowserBridge.outdated(found, UpdateFiles.current)
-            self?.browsersLabel.stringValue = found.isEmpty ? "Not connected. Safari needs no extension."
+            self?.browsersLabel.stringValue = found.isEmpty ? "Not connected. " + (self?.cookieChoices.contains { $0.value == "aside" } == true ? "Aside and Safari need" : "Safari needs") + " no extension."
                 : old.isEmpty ? "Connected in " + found.keys.sorted().listed
                 : Notifier.reloadAdvice(old)
             self?.oldBrowser = old.first
+            self?.mark(.browser, !old.isEmpty)
             self?.browserButton.title = old.isEmpty ? "Set Up…" : "Open Page"
             self?.browserButton.setAccessibilityLabel(old.isEmpty ? "Set up a browser" : "Open the page with the browser’s extensions")
             self?.fit()
@@ -375,9 +460,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             self.notifyNote.stringValue = show ? "Not allowed for Grabbit in System Settings." : ""
             self.notifyNote.isHidden = self.notifyNote.stringValue.isEmpty
             self.notifyButton.isHidden = !show
+            self.blocked = show
             self.fit()
         }
     }
+
+    private func mark(_ pane: Pane, _ off: Bool) { if off { wrong.insert(pane) } else { wrong.remove(pane) } }
+    /// Notifications that macOS holds back, and download tools that don't run.
+    private var blocked = false { didSet { mark(.general, blocked || broken) } }
+    private var broken = false { didSet { mark(.general, blocked || broken) } }
 
     @objc private func openNotificationSettings() {
         let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=no.wiltrus.grabbit"
@@ -479,7 +570,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let state = config.state(of: own), instead = "\(own.lastPathComponent). \(kind.folder) go to \(config.saveFolder.lastPathComponent) until "
             return state == .gone ? "Can’t find \(instead)it’s back." : state == .locked ? "Can’t save in \(instead)that’s allowed." : nil
         }.first : nil
-        sortNote.stringValue = wrong ?? "Pictures, videos, sounds and graphics (SVG, AI, EPS, PDF). From the next grab on."
+        sortNote.stringValue = wrong ?? "Pictures, videos, sounds and graphics."
+        sortNote.toolTip = "Graphics are SVG, AI, EPS and PDF files. Only what you grab from now on is sorted."
+        mark(.files, wrong != nil)
     }
 
     @objc private func sortChanged() {
@@ -625,6 +718,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let ready = !checks.isEmpty && checks.allSatisfy { $0["ok"] as? Bool == true }
             self.toolsNote.stringValue = ready ? "Ready to save pictures and videos." : Runtime.reinstall
             self.toolsNote.textColor = ready ? .secondaryLabelColor : .systemRed
+            self.broken = !ready
             self.fit()
         }
     }

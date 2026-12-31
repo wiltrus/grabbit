@@ -572,7 +572,7 @@ class Results(unittest.TestCase):
         link, page = "https://example.com/a", "#grabbit-from=https%3A%2F%2Fexample.com%2Fpage"
         strange = ("echo 'curl: (22) The requested URL returned error: 418' >&2; exit 22", "f")
         for ending, advice in ((".jpg", "Copy the picture in your browser and choose Save from Clipboard."),
-                               (".mp4", "Try again. If that doesn't help, click Update next to Download tools in Grabbit's settings.")):
+                               (".mp4", "Try again. If that doesn't help, click Update next to Download tools in Grabbit's settings, under General.")):
             with self.subTest(ending):
                 answer = self.shell(strange, link=link + ending + page)[0]
                 self.assertEqual((answer["reason"], answer["message"]), ("failed", "Could not download this post. " + advice))

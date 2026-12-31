@@ -122,7 +122,7 @@ enum BrowserBridge {
     static func hiddenWindow(aside: Bool) -> String {
         "Grabbit can't see this window. " + (aside ? "Private windows in Aside are out of its reach."
             : "If it’s private, allow Grabbit there: the browser’s extensions page, Details on Grabbit. "
-                + "If it’s another profile, add the extension there too: Settings, Set Up next to Browser.")
+                + "If it’s another profile, add the extension there too: Settings → Browser → Set Up.")
     }
 
     // MARK: Asking the extension
@@ -498,7 +498,7 @@ enum BrowserBridge {
     /// Nobody saw the pointer there, so pointing better is no help. save.py says about the same of a page on the web.
     static func openFirst(_ bundleID: String) -> String {
         "Open the post, picture or video first, then try again."
-            + (browsers[bundleID]?.family == .safari ? "" : " Or add the extension: Settings, Set Up next to Browser.")
+            + (browsers[bundleID]?.family == .safari ? "" : " Or add the extension: Settings → Browser → Set Up.")
     }
 
     /// The names of the browsers where the extension is connected right now.
