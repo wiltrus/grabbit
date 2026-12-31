@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **All pictures on a page**, or just the ones you pick. Choose **Save All Pictures…** in the menu, and you see them first.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
 
-Want it tidy? Turn on **Sort into folders** in Settings, and pictures, videos, sounds and graphics get a folder each.
+Want it tidy? Turn on **Sort into folders** in Settings, under **Files**, and pictures, videos, sounds and graphics get a folder each.
 
 <p align="center"><img src="docs/images/shelf.gif" width="640" alt="The pictures of a web page stand on two shelves with their sizes. Three of them are clicked, the button says Save 3, and the rabbit runs off with them"></p>
 

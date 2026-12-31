@@ -6,13 +6,13 @@ import ServiceManagement
 final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
     static let shared = SettingsWindow()
 
-    /// What the buttons along the top show.
+    /// What the buttons along the top show, the most important first.
     enum Pane: String, CaseIterable {
-        case files = "Files", shortcuts = "Shortcuts", browser = "Browser", general = "General"
+        case general = "General", files = "Files", shortcuts = "Shortcuts", browser = "Browser"
         var symbol: String { [.files: "folder", .shortcuts: "keyboard", .browser: "globe", .general: "gearshape"][self]! }
         var item: NSToolbarItem.Identifier { .init(rawValue) }
     }
-    private(set) var pane = Pane.files
+    private(set) var pane = Pane.general
     /// Those with something to put right, which would otherwise not be seen from the others.
     private var wrong: Set<Pane> = [] { didSet { if wrong != oldValue { showWrong() } } }
 
