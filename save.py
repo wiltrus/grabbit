@@ -2161,7 +2161,7 @@ FAILURES = [
     # Threads and LinkedIn, whose pages are read without a login: picking a browser in Settings doesn't help.
     ("hidden", r"The site only answered with its login page", "The post is gone, or only for those who are logged in."),
     ("cookies", r"cookies database|failed to decrypt|keyring|could not copy .*cookie",
-     "Grabbit couldn't read your login from the browser. Choose another browser in Settings or turn off Use login."),
+     "Grabbit couldn't read your login from the browser. Pick another one under Browser → Use login in Grabbit's settings, or turn it off."),
     ("login", r"\b401\b|unauthorized|\blog ?in\b|logged.in|sign in|authentication|cookies|age.restricted|confirm your age|log into an account",
      "This post needs a login. Pick the browser you're logged in with, under Browser → Use login in Grabbit's settings."),
     # 451 is what many American papers answer in Europe.
