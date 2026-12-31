@@ -404,6 +404,7 @@ for pane in SettingsWindow.Pane.allCases {
     settings.refresh()
     let paper = (settings.window!.contentView as? NSScrollView)?.documentView
     check(tallest() < 480 && paper?.frame.height == tallest(), "\(pane.rawValue) is seen without scrolling: \(tallest())")
+    check(paper?.enclosingScrollView?.hasVerticalScroller == false, "and no scroll bar blinks when the window grows")
 }
 // Also with everything there is to say in them.
 do {
@@ -430,6 +431,7 @@ let whole = tallest()
 settings.room = 260
 settings.refresh()
 check(tallest() == 260, "Settings is no taller than a small screen has room for")
+check((settings.window!.contentView as? NSScrollView)?.hasVerticalScroller == true, "with a scroll bar then")
 let paper = (settings.window!.contentView as? NSScrollView)?.documentView
 check(paper?.visibleRect.minY == 0 && paper?.frame.height == whole, "begins at the top, and the rest can be scrolled to")
 snap(settings.window!, "settings-small")

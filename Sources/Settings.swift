@@ -256,7 +256,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         let page = PageView(), scroll = NSScrollView()
         page.translatesAutoresizingMaskIntoConstraints = false
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay  // Always beside the switches otherwise, for those who use a mouse.
         scroll.documentView = page
         for view in Pane.allCases.compactMap({ panes[$0] }) {
@@ -347,6 +346,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         tall.constant = groups.fittingSize.height
         let screen = window.screen ?? NSScreen.main, bars = window.frame.height - window.contentLayoutRect.height
         let most = room ?? screen.map { $0.visibleFrame.height - bars } ?? .infinity, height = min(tall.constant, most)
+        // Only then: it would blink beside the settings each time the window grows.
+        (content as? NSScrollView)?.hasVerticalScroller = tall.constant > height
         guard abs(height - window.contentLayoutRect.height) > 0.5 || content.frame.width != SettingsWindow.width else { return }
         var frame = window.frame
         frame.size = NSSize(width: SettingsWindow.width, height: height + bars)
