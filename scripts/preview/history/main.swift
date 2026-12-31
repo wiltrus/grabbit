@@ -330,6 +330,32 @@ settings.notificationsBlocked = { $0(false) }
 settings.connections = { $0([:]) }
 settings.refresh()
 check(signs().isEmpty, "and none when it's put right")
+do {
+    let doctor = settings.runDoctor
+    var answers: [([[String: Any]]) -> Void] = []
+    settings.runDoctor = { answers.append($0) }
+    settings.checkTools()
+    answers[0]([["ok": false]])
+    check(signs() == ["General"], "there's a sign when the download tools don't run")
+    settings.checkTools()
+    settings.checkTools()
+    answers[2]([["ok": true]])
+    answers[1]([])
+    check(signs().isEmpty, "and none when they do, also when an older answer comes last")
+    settings.runDoctor = doctor
+    settings.checkTools()
+    // Plugged in again while Settings is open.
+    let config = Config.shared, drive = samples.appendingPathComponent("Drive", isDirectory: true)
+    try? FileManager.default.removeItem(at: drive)
+    (config.sort, config.sortFolders) = (true, ["videos": drive])
+    settings.refresh()
+    check(signs() == ["Files"], "there's a sign when a folder is gone")
+    try! FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+    settings.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+    check(signs().isEmpty && !shows("Can’t find", in: settings.window!.contentView), "and none when it's back, without opening Settings again")
+    (config.sort, config.sortFolders) = (false, [:])
+    settings.refresh()
+}
 // Sorted into folders, with one on a drive that has been taken out.
 do {
     let config = Config.shared, picker = { (view: NSView?) -> NSPopUpButton? in
@@ -378,6 +404,26 @@ for pane in SettingsWindow.Pane.allCases {
     settings.refresh()
     let paper = (settings.window!.contentView as? NSScrollView)?.documentView
     check(tallest() < 480 && paper?.frame.height == tallest(), "\(pane.rawValue) is seen without scrolling: \(tallest())")
+}
+// Also with everything there is to say in them.
+do {
+    let config = Config.shared, doctor = settings.runDoctor
+    (config.sort, config.sortFolders) = (true, ["graphics": URL(fileURLWithPath: "/Volumes/Not here/Everything I have drawn", isDirectory: true)])
+    settings.notificationsBlocked = { $0(true) }
+    settings.connections = { $0(["Brave": "", "Chrome": "", "Edge": "", "Vivaldi": ""]) }
+    settings.runDoctor = { $0([]) }
+    settings.checkTools()
+    for pane in SettingsWindow.Pane.allCases {
+        settings.open(pane)
+        settings.refresh()
+        check(tallest() < 480, "\(pane.rawValue) also when something is wrong: \(tallest())")
+    }
+    settings.notificationsBlocked = { $0(false) }
+    settings.connections = { $0([:]) }
+    settings.runDoctor = doctor
+    settings.checkTools()
+    (config.sort, config.sortFolders) = (false, [:])
+    settings.refresh()
 }
 settings.open(.files)
 let whole = tallest()
@@ -906,7 +952,7 @@ check(BrowserBridge.noWay(into: zen, among: [safari]) == nil && BrowserBridge.no
 // A new tab, where Grabbit only knows which page is open.
 if case .noPage = BrowserBridge.opened("favorites://"), case .page = BrowserBridge.opened("https://example.com/") { check(true, "a new tab is no page to save") } else { check(false, "a new tab is no page to save") }
 check(BrowserBridge.openFirst("com.apple.Safari") == "Open the post, picture or video first, then try again."
-      && BrowserBridge.openFirst("com.google.Chrome").hasSuffix("Or add the extension: Settings → Browser → Set Up."), "and nobody is told to point better where the pointer isn't seen")
+      && BrowserBridge.openFirst("com.google.Chrome").hasSuffix("Or add the extension: Grabbit Settings → Browser → Set Up."), "and nobody is told to point better where the pointer isn't seen")
 connect([])
 welcome.usual = { "app.zen-browser.zen" }
 welcome.prepare(history: first)

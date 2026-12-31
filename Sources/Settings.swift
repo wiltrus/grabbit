@@ -166,6 +166,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         for control in [momentSwitch, soundSwitch, copySwitch] {
             control.target = self
             control.action = #selector(othersChanged)
+            control.toolTip = "Turn it off if another app needs the keys"
         }
         postsSwitch.target = self
         postsSwitch.action = #selector(postsChanged)
@@ -270,6 +271,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel
         toolbar.allowsUserCustomization = false
+        if #available(macOS 15, *) { toolbar.allowsDisplayModeCustomization = false }  // A right-click could take the names away.
         toolbar.selectedItemIdentifier = pane.item
         window.toolbar = toolbar
         window.toolbarStyle = .preference
@@ -447,8 +449,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
     }
 
-    /// Back from System Settings, maybe with notifications turned on, or from Set Up, with a browser connected.
+    /// Back from System Settings, maybe with notifications turned on, from Set Up, with a browser connected, or from Finder, with
+    /// the drive back in.
     func windowDidBecomeKey(_ notification: Notification) {
+        showSorting()
         showNotifyNote()
         showBrowsers()
     }
@@ -710,11 +714,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
     }
 
+    private var toolChecks = 0
     @objc func checkTools() {
+        toolChecks += 1
+        let this = toolChecks  // An answer from before the tools were updated can come after the new one.
         toolsNote.stringValue = "Checking…"
         toolsNote.textColor = .secondaryLabelColor
         runDoctor { [weak self] checks in
-            guard let self else { return }
+            guard let self, this == self.toolChecks else { return }
             let ready = !checks.isEmpty && checks.allSatisfy { $0["ok"] as? Bool == true }
             self.toolsNote.stringValue = ready ? "Ready to save pictures and videos." : Runtime.reinstall
             self.toolsNote.textColor = ready ? .secondaryLabelColor : .systemRed
