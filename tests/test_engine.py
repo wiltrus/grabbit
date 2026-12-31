@@ -2984,6 +2984,30 @@ for player in eval(sys.argv[1]):
                 self.assertEqual(answer["message"].endswith(". It's the picture as the page shows it."), says, answer["message"])
                 self.assertNotIn("It's the picture", save.save_handed(link + more)["message"])  # Already there.
 
+    @unittest.skipUnless(save.tool("ffmpeg") and Path("/usr/bin/sips").exists(), "needs ffmpeg and macOS")
+    def test_only_the_part_asked_for_is_left_of_a_picture_of_the_page(self):
+        """Aside gives a picture of the whole page. What else it shows can be private."""
+        def page(other):  # 200 × 100: what is asked for is red, and lies 40 from the left and 30 down.
+            rows = b"".join(b"\0" + b"".join(b"\xff\0\0" if 40 <= x < 140 and 30 <= y < 90 else other for x in range(200)) for y in range(100))
+            chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 200, 100, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+        link = lambda other, part: ("data:image/png;base64," + base64.b64encode(page(other)).decode()
+                                    + "#grabbit-from=https%3A%2F%2Fexample.com%2Fmap&grabbit-shown&grabbit-cut=" + part)
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(save, "ROOT", Path(root)), mock.patch.object(save, "load_config", AS_IT_CAME):
+            answer = save.save_handed(link(b"\0\0\xff", "0.20000,0.15000,0.50000,0.30000"))
+            self.assertTrue(answer["ok"], answer["message"])
+            file = Path(answer["files"][0])
+            self.assertEqual(save.picture_sizes([file])[file], [100, 60])
+            seen = subprocess.run([save.tool("ffmpeg"), "-v", "error", "-i", str(file), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            self.assertEqual(set(zip(seen[::3], seen[1::3], seen[2::3])), {(255, 0, 0)})
+            self.assertTrue(save.save_handed(link(b"\0\xff\0", "0.20000,0.15000,0.50000,0.30000"))["message"].startswith("Already in"))
+            for part in ("0.9,0.45,0.5,0.3", "2,2,1,1", "0,0,0.01,0.01", "0.1.1,0,1,1"):
+                with self.subTest(part):
+                    self.assertFalse(save.save_handed(link(b"\0\0\xff", part))["ok"])
+            with mock.patch.object(save, "tool", lambda name: None):
+                self.assertFalse(save.save_handed(link(b"\xff\xff\0", "0.2,0.15,0.5,0.3"))["ok"])
+            self.assertEqual(len([p for p in Path(root).rglob("*") if p.is_file() and not p.name.startswith(".")]), 1)
+
     @unittest.skipUnless(Path("/usr/bin/xattr").exists(), "needs macOS")
     def test_what_is_written_about_a_file_can_be_read_again(self):
         with tempfile.TemporaryDirectory() as folder:

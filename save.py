@@ -345,6 +345,7 @@ IN_FRAME = "&grabbit-frame"  # What the pointer was on is in a frame, and this i
 EXTRA = "&grabbit-"  # Everything capture.js adds after the page starts like this.
 HANDED = "grabbit-link="  # The app adds this to a file the browser fetched: the link Grabbit was turned away from.
 AS_SHOWN = "&grabbit-shown"  # Not a file from the site: what the screen showed.
+CUT = re.compile(r"&grabbit-cut=(-?\d[\d.]*),(-?\d[\d.]*),(\d[\d.]*),(\d[\d.]*)(?=&|$)")  # Which part of it, from Aside.
 # Save Video Frame: how far into the video it is. For a broadcast, the time of the day.
 MOMENT = re.compile(r"&grabbit-at=(\d{1,7}(?:\.\d+)?)((?:&grabbit-(?:live|locked|auto|late=\d+\.\d))*)")
 # Some servers refuse downloads that don't look like they come from a browser.
@@ -6064,6 +6065,24 @@ def save_page(data, drive=None):
     return {**result(True, text + ("." + lost if lost else ""), existing + saved, reason=reason, **about), **picked}
 
 
+def cut_out(file, part):
+    """Leaves only this part of a picture of a page. part: left, top, width and height, in widths of the picture. False
+    when that can't be done: what else the page shows is never saved."""
+    wide, high = picture_sizes([file]).get(file, (0, 0))
+    with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
+        left, top, width, height = (round(float(n) * wide) for n in part)
+        right, bottom, left, top = min(left + width, wide), min(top + height, high), max(left, 0), max(top, 0)
+        if right - left < 24 or bottom - top < 24 or not tool("ffmpeg"):
+            return False
+        out = file.with_name("cut.png")
+        subprocess.run([tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(file), "-vf", f"crop={right - left}:{bottom - top}:{left}:{top}:exact=1",
+                        "-frames:v", "1", "-update", "1", str(out)], capture_output=True, timeout=30, check=True)
+        if picture_sizes([out]).get(out) == [right - left, bottom - top]:
+            out.replace(file)
+            return True
+    return False
+
+
 def save_handed(link):
     """What the browser hands over itself, as a data: link: a drawing that is part of the page, a picture only that
     page has, or a file the site gives to the browser and not to Grabbit. For that, #grabbit-link= says which."""
@@ -6088,6 +6107,10 @@ def save_handed(link):
         if mime_type(file) not in EXTENSIONS:
             reason, message = explain(["Found another kind of file" if data else "Unsupported URL"], [])
             return result(False, message, reason=reason)
+        if (part := CUT.search(after)) and not cut_out(file, part.groups()):
+            return result(False, "Could not cut out what the page shows there.", reason="failed")
+        if part:  # The rest of the page can have changed since the last time.
+            post["key"] = "Web_" + hashlib.sha256(file.read_bytes()).hexdigest()[:16]
         out = download_alone({**post, "methods": ["handed"], "handed": str(file)})
     # A map, a 3D view or a canvas that nobody can read: cut out of a picture of the page. See asShown() in capture.js.
     if AS_SHOWN in after and out["ok"] and not out["message"].startswith("Already in"):

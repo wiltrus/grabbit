@@ -3344,16 +3344,20 @@ const find = async (tab, at) => grabbitWhole(await shot(tab, await point(tab, at
     const answer = await fetch(src, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000) }), type = answer.headers.get("content-type") || ""
     return answer.ok && (/^(?:font|css)$/.test(kind) || /^image\//.test(type)) && !(answer.headers.get("content-length") > 1e7) && "data:" + type.split(";")[0] + ";base64," + Buffer.from(await answer.arrayBuffer()).toString("base64")
 })
-// What can only be taken as it shows. Aside cuts out the part itself, and moves the page a moment for it.
+// What can only be taken as it shows. Asked for just a part, Aside gives the top left corner of the page in that size, wherever
+// the part is. So this is a picture of all of it, and &grabbit-cut= says which part Grabbit cuts out, as parts of its width.
 const shot = async (tab, link) => {
     if (typeof link !== "string" || !link.startsWith("data:image/png,#")) return link
     const frames = [tab, ...tab.frames().slice(1, 60)], ask = (act, one) => Promise.all(frames.map(f => Promise.race([f.evaluate(act, one), sleep(800)]).catch(() => null)))
     try {
         const ready = (await ask(grabbitReady)).filter(Boolean).sort((a, b) => b.depth - a.depth)[0], pages = ready ? await ask(grabbitWhere, ready.depth ? String(Math.random()) : "") : []
-        const part = ready && grabbitPlaced(ready, pages, ready.depth ? await ask(grabbitReady, true) : [])
-        const [x, y, width, height] = part ? part.map(n => n * pages[0].view[0]) : []
-        const picture = part && await Promise.race([tab.screenshot({ type: "png", clip: { x, y, width, height } }), sleep(3000)])
-        return picture ? "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") : ""
+        const around = ready?.depth ? await ask(grabbitReady, true) : [], part = ready && grabbitPlaced(ready, pages, around)
+        const picture = part && await Promise.race([tab.screenshot({ type: "png" }), sleep(3000)])
+        if (!picture) return ""
+        // Someone can have scrolled meanwhile. Then there is something else in that place.
+        const now = await ask(grabbitDone), was = [ready, ...around].filter(Boolean).map(one => one.box)
+        if (!was.every(box => now.some(other => other?.every((n, i) => Math.abs(n - box[i]) < 1.5)))) return ""
+        return "data:image/png;base64," + Buffer.from(picture).toString("base64") + "#" + link.split("#")[1].replace("&grabbit-shot", "&grabbit-shown") + "&grabbit-cut=" + part.map(n => n.toFixed(5)).join()
     } catch (e) { return "" } finally { await ask(grabbitDone) }
 }
 const point = async (tab, at) => {

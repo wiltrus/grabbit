@@ -2145,6 +2145,17 @@ test("what is taken as it shows: what lies on it, and all from other pages, is o
     assert.deepEqual([sight(), by("zoom").getAttribute("style"), by("cookies").getAttribute("style"), scope.grabbitBack], [["", "", "", "", "0.8", "", "", ""], "opacity: 0.8;", null, undefined])
 })
 
+test("what is taken as it shows in Aside: a picture of the page and where in it that is, and nothing when it has moved", async () => {
+    const code = /^const shot = async [\s\S]*?^}$/m.exec(script)[0], link = "data:image/png,#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-shot"
+    for (const moves of [0, 40]) {
+        const asked = [], says = { ready: { box: [0, 50, 1000, 400], depth: 0 }, where: { depth: 0, view: [1000, 0, 0, 1] }, done: [0, 50 + moves, 1000, 400] }
+        const tab = { frames: () => [null], evaluate: async act => says[act], screenshot: async about => { asked.push(about); return Buffer.from("all") } }
+        const shot = new Function("sleep", "grabbitPlaced", "grabbitReady", "grabbitWhere", "grabbitDone", code + "; return shot")(ms => new Promise(done => setTimeout(done, ms).unref()), new Function(shotCode)().grabbitPlaced, "ready", "where", "done")
+        assert.equal(await shot(tab, link), moves ? "" : "data:image/png;base64,YWxs#grabbit-from=https%3A%2F%2Fexample.com%2F&grabbit-shown&grabbit-cut=0.00000,0.05000,1.00000,0.40000")
+        assert.deepEqual(asked, [{ type: "png" }])  // Aside puts a part in the wrong place.
+    }
+})
+
 test("what is taken as it shows: one inside a web component doesn't take the page out of sight", async () => {
     const { window } = new JSDOM("<div id=host></div><div id=cookies>OK</div>"), { document } = window, by = id => document.getElementById(id)
     by("host").attachShadow({ mode: "open" }).innerHTML = "<canvas></canvas>"
