@@ -316,7 +316,7 @@ settings.connections = { $0(["Chrome": "", "Arc": UpdateFiles.current]) }
 settings.refresh()
 check(spoken("Open Page") == "Open the page with the browser’s extensions", "and when one of them does something else")
 let signs = { settings.window!.toolbar!.items.filter { $0.toolTip != nil }.map(\.label) }
-check(signs() == ["Browser", "General"], "and from the others, there's a sign on the button that leads there: \(signs())")
+check(signs() == ["General", "Browser"], "and from the others, there's a sign on the button that leads there: \(signs())")
 for pane in [SettingsWindow.Pane.browser, .general] {
     settings.open(pane)
     snap(settings.window!, "settings-attention-\(pane.rawValue.lowercased())")

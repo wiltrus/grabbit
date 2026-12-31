@@ -106,6 +106,14 @@ Rabbit → **Settings…**. Can't see the rabbit because the menu bar is full? O
 
 The buttons along the top show one part at a time. One with **!** has something for you to put right.
 
+**General**
+
+- **Start Grabbit when I log in:** the welcome asks about this too.
+- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
+- **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
+- **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. Rabbit → **Help** → **Check for Updates…** does it right away.
+- **Update Grabbit automatically:** a new version is put in place by itself, a day after it came out and while you’re away from your Mac. It never interrupts a download, doesn’t use a connection your Mac knows is your phone’s, and takes only a Grabbit signed by the same people. If the new one doesn’t start, or stops right away, you get the old one back. If you’re never away, you’re told about it after a few days. Turned off, or with Grabbit in Downloads, in Documents or on the desktop, you get a notification instead.
+
 **Files**
 
 - **Save to** and **File names:** where files go, and whether the name includes the account.
@@ -123,14 +131,6 @@ The buttons along the top show one part at a time. One with **!** has something 
 
 - **Browser:** connect yours with **Set Up…**, see [Browsers](#browsers).
 - **Use login:** for posts that need you to be logged in, like private Instagram accounts. Pick your browser (Aside, Chrome, Safari, Firefox, Brave, Edge, Vivaldi, Opera, Arc, Dia or Comet) and Grabbit borrows its cookies while downloading. Off by default. Your Mac may ask for Keychain access. For Safari, turn on Grabbit under System Settings → Privacy & Security → Full Disk Access.
-
-**General**
-
-- **Start Grabbit when I log in:** the welcome asks about this too.
-- **Notify me when a grab finishes or fails:** on by default. With it off, the rabbit still shows how it went.
-- **Count this Mac:** once a week Grabbit fetches a tiny file from GitHub, and the number of downloads shows how many use it. It sends no name, no ID and nothing about what you grab. GitHub sees your internet address, as it does when Grabbit checks for updates. Turn it off whenever you like.
-- **Updates:** Grabbit looks for a new version on GitHub when it starts and once a day, and for download fixes on PyPI once a week. Rabbit → **Help** → **Check for Updates…** does it right away.
-- **Update Grabbit automatically:** a new version is put in place by itself, a day after it came out and while you’re away from your Mac. It never interrupts a download, doesn’t use a connection your Mac knows is your phone’s, and takes only a Grabbit signed by the same people. If the new one doesn’t start, or stops right away, you get the old one back. If you’re never away, you’re told about it after a few days. Turned off, or with Grabbit in Downloads, in Documents or on the desktop, you get a notification instead.
 
 ## Limits
 
