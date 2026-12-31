@@ -1,13 +1,13 @@
 {
   "name": "BBC Sounds",
   "key": "BBCSounds",
-  "part": "/sounds(?:/.*)?",
+  "part": "/(?:sounds|audio)(?:/.*)?",
   "download": { "methods": ["video"], "sound": true, "videoArgs": ["-f", "ba[ext=m4a]/ba/b"] },
   "many": [{ "host": "bbc\\.co\\.uk", "url": "/sounds(?:/(?!play/).*)?" }],
   "rules": [
     {
       "host": "bbc\\.(?:co\\.uk|com)",
-      "url": "/sounds/play/([a-z]\\w{7,14})/?",
+      "url": "/(?:sounds|audio)/play/([a-z]\\w{7,14})/?",
       "id": "$1",
       "canonical": "https://www.bbc.co.uk/sounds/play/$1",
       "videoUrl": "https://www.bbc.co.uk/programmes/$1"
@@ -15,7 +15,7 @@
   ],
   "capture": {
     "cards": ["li", "article"],
-    "links": ["a[href*='/sounds/play/']"],
+    "links": ["a[href*='/sounds/play/'], a[href*='/audio/play/']"],
     "singleLinkInCard": true
   }
 }
