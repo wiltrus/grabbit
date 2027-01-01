@@ -11,6 +11,8 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 <p align="center">The crew does it in 86 seconds, with sound. <a href="https://wiltrus.github.io/grabbit/"><b>Try a grab yourself on the website.</b></a></p>
 
+<p align="center"><b>New: Grabbit 1.0.</b> Paste a whole haul at once, pick from a shelf of pictures, and let the rabbit update itself. <a href="https://github.com/wiltrus/grabbit/releases/tag/v1.0.0"><b>See what's new</b></a></p>
+
 ## Two ways to grab
 
 **Point and press ⌃⌥S.** The file lands in your Grabbit folder, and the rabbit gets a green check mark.
@@ -69,7 +71,10 @@ Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://code
 
 1. [Download Grabbit](https://github.com/wiltrus/grabbit/releases/latest). Pick **Apple silicon** if Apple menu → About This Mac shows an Apple chip, otherwise **Intel**.
 2. Open the file, drag Grabbit onto **Applications**, then open Grabbit from Applications.
-3. Your Mac stops it the first time, because Apple hasn’t checked Grabbit. If you trust the download, click **Done**, even if **Move to Trash** is the blue one. Double-click **Privacy & Security** in the window you dragged Grabbit from, and click **Open** if your Mac asks. Under **Security**, click **Open Anyway**. Click it once more and type your Mac password, or an administrator’s if the Mac isn’t yours. On some Macs, the first button is called **OK** and the last one **Open**. The window shows the three steps.
+3. Your Mac stops it the first time, because Apple hasn't checked Grabbit. If you trust the download, this is how you get past it. The window you dragged Grabbit from shows the same three steps.
+   - Click **Done** (or **OK**), even if **Move to Trash** is the blue one.
+   - Double-click **Privacy & Security** in the window you dragged Grabbit from, and click **Open** if your Mac asks. Under **Security**, click **Open Anyway**.
+   - Click **Open Anyway** (or **Open**) once more, and type your Mac password, or an administrator's if the Mac isn't yours.
 4. Follow the short welcome: choose a folder and connect your browser.
 
 | Browser | Setup |
