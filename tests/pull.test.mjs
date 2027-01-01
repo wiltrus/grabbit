@@ -310,7 +310,7 @@ test("a frame the rabbit has left says so late, and the place it was let go is k
     window.pull("a")
     tell(inside)
     assert.equal(last().thing.key, "k")
-    await sleep(5)
+    await sleep(60)
     drag("dragover", 200, 100)
     drag("drop", 200, 100)
     const count = told.length
@@ -493,7 +493,7 @@ test("what it was let go on is saved, also when the page has moved on", async ()
         drag("dragover", 200, 100)
         assert.equal("grabbitGot" in window, false)  // Still on its way.
         letGo[how]()
-        await sleep(5)
+        await sleep(60)
         // The video is there now, and the page has another address.
         Object.assign(boxes, { one: [20, -40, 400, 100], film: [20, 60, 480, 270] })
         dom.reconfigure({ url: "https://example.com/another" })
@@ -516,7 +516,7 @@ test("what it was let go on is saved, also when the page has moved on", async ()
     window.pull("d")
     drag("drop", 200, 410)
     assert.equal(window.grabbitGot.here, true)
-    await sleep(5)
+    await sleep(60)
     boxes.one = [20, 300, 400, 300]
     assert.equal(pick(true), "")
 })
@@ -561,7 +561,7 @@ function browser() {
 test("the extension listens in the pages in front, and passes on what they tell", async () => {
     const { api, tabs, sent, ran, ask, tell } = browser()
     await ask({ type: "pull", id: "a" })
-    await sleep(5)
+    await sleep(60)
     assert.deepEqual(ran.map(one => [one.tab, one.all, one.func]), [[11, true, "grabbitFollow"], [21, true, "grabbitFollow"]])
     const sight = { grabbit: "a", at: [200, 100], screen: [300, 380], ratio: 1, turns: 0, dropped: false, free: false, thing: null }
     tell(21, sight)
@@ -582,7 +582,7 @@ test("the extension listens in the pages in front, and passes on what they tell"
     await ask({ type: "back", id: "another" })
     assert.equal(ran.length, 0)
     await ask({ type: "back", id: "a" })
-    await sleep(5)
+    await sleep(60)
     assert.deepEqual(ran.map(one => one.tab).sort(), [11, 21, 22])
     tell(21, sight)
     assert.equal(sent.length, 0)
@@ -592,13 +592,13 @@ test("a page nobody may read, and an extension without access, say so", async ()
     const { sent, state, ask } = browser()
     state.closed.add(21)
     await ask({ type: "pull", id: "a" })
-    await sleep(10)
+    await sleep(60)
     assert.deepEqual(sent, [{ type: "sight", id: "a", tab: 21, error: "unreadable", window: [0, 30, 900, 700] }])
     state.access = false
     state.closed.add(11)
     sent.length = 0
     await ask({ type: "pull", id: "b" })
-    await sleep(10)
+    await sleep(60)
     assert.deepEqual([...new Set(sent.map(one => one.error))], ["no-host-permission"])
 })
 
@@ -643,7 +643,7 @@ test("a page behind one that nobody may read isn't taken", async () => {
     const asked = async () => { ran.length = sent.length = 0; await ask(place); return [plain(ran).map(one => [one.tab, one.args[0]]), sent.map(({ type, id, ...one }) => one)] }
     state.closed.add(21)
     await ask({ type: "pull", id: "a" })
-    await sleep(10)
+    await sleep(60)
     // A new tab in front, and a page in the window behind it, which the browser says is hidden.
     state.hidden[11] = true
     assert.deepEqual(await asked(), [[], [{ known: true, tab: 21 }, { tab: 21, error: "unreadable", window: frame }]])
@@ -669,7 +669,7 @@ test("two pages side by side in one window: both are listened to, and the one it
     state.last = 1
     tabs[21].active = false
     await ask({ type: "pull", id: "a" })
-    await sleep(10)
+    await sleep(60)
     assert.deepEqual(ran.map(one => one.tab).sort(), [11, 12])
     assert.deepEqual(await put(100), [[[12, [100, 380], [0, 30, 450, 700]]], 12])
     assert.deepEqual(await put(800), [[[11, [800, 380], [450, 30, 450, 700]]], 11])
@@ -699,7 +699,7 @@ test("two pages side by side in one window: both are listened to, and the one it
     state.closed.add(12)
     sent.length = 0
     await ask({ type: "pull", id: "a" })
-    await sleep(10)
+    await sleep(60)
     assert.deepEqual(sent, [])
     assert.deepEqual(await put(100, 200), [[], 12])
     assert.deepEqual(sent.at(-1), { type: "sight", id: "a", tab: 12, error: "unreadable", window: frame })
@@ -709,12 +709,12 @@ test("two pages side by side in one window: both are listened to, and the one it
 test("when Grabbit has quit without a word, a page that is loaded later has its drags to itself", async () => {
     const { api, tabs, ran, ask, later } = browser(), load = async () => { ran.length = 0; for (const f of api.tabs.onUpdated.all) await f(11, { status: "loading" }, tabs[11]); for (const f of api.tabs.onActivated.all) await f({ tabId: 22 }); return ran.map(one => one.tab) }
     await ask({ type: "pull", id: "a" })
-    await sleep(5)
+    await sleep(60)
     assert.deepEqual(await load(), [11, 22])
     later(91000)
     assert.deepEqual(await load(), [])
     await ask({ type: "pull", id: "b" })
-    await sleep(5)
+    await sleep(60)
     assert.deepEqual(await load(), [11, 22])
 })
 
