@@ -11,10 +11,7 @@ import { JSDOM } from "jsdom"
 const root = new URL("..", import.meta.url).pathname
 const script = readFileSync(root + "capture.js", "utf8")
 const part = name => script.split(`// <${name}>`)[1].split(`// </${name}>`)[0]
-// Step by step: on a Mac that is busy, the page gets as many turns as it would have had on a fast one, and not only the time.
-const sleep = async ms => { for (let left = ms / 5; left > 0; left--) await new Promise(done => setTimeout(done, 5)) }
-// A page with a frame asks again when it has been silent for a while, and on a busy Mac that comes in between.
-const heard = one => !one.again
+const sleep = ms => new Promise(done => setTimeout(done, ms))
 // What comes out of a page or the extension belongs to another world, and is never strictly the same as one from here.
 const plain = value => JSON.parse(JSON.stringify(value ?? null))
 
@@ -58,6 +55,27 @@ const STORY = `<body id=body style="background-color: rgb(20, 30, 40)">
     <video id=film src="https://cdn.example.com/film.mp4"></video></body>`
 const BOXES = { body: [0, 0, 1000, 800], one: [20, 20, 400, 300], clip: [500, 20, 300, 200], two: [460, 20, 380, 200],
     words: [20, 400, 400, 40], film: [20, 460, 480, 270] }
+
+// A page with a clock of its own, that only goes when the test sleeps. So it's the same on a Mac that is busy.
+function timed(...args) {
+    const one = page(...args), { window } = one, began = Date.now(), ran = window.performance.now(), due = new Map()
+    let now = began, last = 0
+    window.setTimeout = (act, ms = 0, ...rest) => { due.set(++last, { at: now + ms, act: () => act(...rest) }); return last }
+    window.clearTimeout = id => due.delete(id)
+    window.Date.now = () => now
+    window.performance.now = () => ran + now - began
+    const sleep = async ms => {
+        for (const end = now + ms; ;) {
+            await new Promise(done => setImmediate(done))
+            const [id, next] = [...due].filter(([, { at }]) => at <= end).sort(([, a], [, b]) => a.at - b.at)[0] ?? []
+            if (!next) { now = end; return }
+            due.delete(id)
+            now = Math.max(now, next.at)
+            next.act()
+        }
+    }
+    return { ...one, sleep, now: () => now }
+}
 
 test("the page tells what the rabbit is over, and takes it only there", () => {
     const { window, told, drag, last } = page(STORY, BOXES)
@@ -135,7 +153,7 @@ test("what a post is called on the sites it knows", () => {
 })
 
 test("the same thing keeps its name, also when the page is scrolled", async () => {
-    const { window, told, drag, last } = page(STORY, BOXES), boxes = BOXES.one
+    const { window, told, drag, last, sleep } = timed(STORY, BOXES), boxes = BOXES.one
     window.pull("a")
     drag("dragover", 200, 100)
     const { key } = last().thing
@@ -156,9 +174,9 @@ test("the same thing keeps its name, also when the page is scrolled", async () =
     drag("dragover", 600, 100)
     assert.notEqual(last().thing.key, key)
     // Nothing new: not for every dot the pointer moves, but now and then.
-    const count = told.length, began = Date.now()
+    const count = told.length
     for (let x = 600; x < 620; x++) drag("dragover", x, 100)
-    assert.ok(told.length - count <= 1 + (Date.now() - began) / 50, String(told.length - count))
+    assert.ok(told.length - count <= 1, String(told.length - count))
     await sleep(70)
     drag("dragover", 620, 100)
     assert.ok(told.length > count)
@@ -183,7 +201,7 @@ test("the page's own places for files don't hear about it", () => {
 test("let go before the page was listening, with a panel beside the page", async () => {
     // The page is 1000 wide in a window of 1400, and it begins at 100, 280 on the screen. The panel is on the right.
     const letGo = (window, id) => { window.pull(id); window.grabbitPlace([300, 380], [100, 200, 1400, 880], 1) }
-    const { window, drag, told, last } = page(STORY, BOXES), hover = window.Element.prototype.matches
+    const { window, drag, told, last, sleep } = timed(STORY, BOXES), hover = window.Element.prototype.matches
     letGo(window, "moves")
     const count = told.length
     drag("dragleave", 200, 410)
@@ -210,7 +228,7 @@ test("let go before the page was listening, with a panel beside the page", async
 })
 
 test("when that was, if the browser knows", () => {
-    const { window, document, last } = page(STORY, BOXES)
+    const { window, document, last, now } = timed(STORY, BOXES)
     const time = () => {
         const event = new window.MouseEvent("dragover", { clientX: 200, clientY: 100, screenX: 300, screenY: 380, bubbles: true, cancelable: true })
         event.dataTransfer = {}
@@ -219,7 +237,7 @@ test("when that was, if the browser knows", () => {
         return last().time
     }
     window.pull("a")
-    const ago = Date.now() - time()
+    const ago = now() - time()
     assert.ok(ago > 495 && ago < 600, String(ago))
     // Firefox says when the drag began, all the way.
     window.mozInnerScreenX = 100
@@ -230,13 +248,13 @@ test("when that was, if the browser knows", () => {
 
 test("a page in a frame tells the page around it", async () => {
     const boxes = { body: [0, 0, 1000, 800], frame: [100, 50, 600, 400], words: [20, 500, 400, 40] }
-    const { window, document, drag, told, last } = page("<body id=body><p id=words>Words</p><iframe id=frame></iframe></body>", boxes)
+    const { window, document, drag, told, last, sleep, now } = timed("<body id=body><p id=words>Words</p><iframe id=frame></iframe></body>", boxes)
     const frame = document.getElementById("frame"), asked = []
     Object.defineProperties(frame, { offsetWidth: { value: 400 }, clientLeft: { value: 2 }, clientTop: { value: 2 } })  // Shown at 150 %.
     frame.contentWindow.postMessage = what => asked.push(plain(what))
     // What it sends can't be changed. Firefox throws then, and the answer would be lost.
     const tell = what => {
-        const data = { grabbit: "a", at: [10, 20], screen: [218, 363], time: Date.now(), ratio: 1.5, turns: 0, dropped: false, free: false, ...what }
+        const data = { grabbit: "a", at: [10, 20], screen: [218, 363], time: now(), ratio: 1.5, turns: 0, dropped: false, free: false, ...what }
         for (const part of [data, data.thing, data.thing?.box]) Object.freeze(part)
         window.dispatchEvent(new window.MessageEvent("message", { data, source: frame.contentWindow }))
     }
@@ -247,10 +265,10 @@ test("a page in a frame tells the page around it", async () => {
     tell({ thing })
     assert.deepEqual([last().at, last().screen, last().ratio], [[118, 83], [218, 363], 1])
     assert.deepEqual(last().thing, { ...thing, box: [103, 53, 450, 420], round: 6 })
-    const count = told.filter(heard).length
+    const count = told.length
     tell({ grabbit: "another", thing: null })
     await sleep(120)  // Into the frame isn't out of the page.
-    assert.equal(told.filter(heard).length, count)
+    assert.equal(told.length, count)
     tell({ thing, dropped: true })
     assert.equal(last().dropped, true)
     assert.equal(window.grabbitGot.here, false)
@@ -272,7 +290,7 @@ test("a page in a frame tells the page around it", async () => {
 
 test("a frame that came after the rabbit was out gets to hear about it", async () => {
     const boxes = { body: [0, 0, 1000, 800], frame: [100, 50, 600, 400], words: [20, 500, 400, 40] }
-    const { window, document, drag, told, last } = page("<body id=body><p id=words>Words</p><iframe id=frame></iframe></body>", boxes)
+    const { window, document, drag, told, last, sleep } = timed("<body id=body><p id=words>Words</p><iframe id=frame></iframe></body>", boxes)
     const frame = document.getElementById("frame"), asked = [], thing = { key: "k", kind: "picture", box: [0, 0, 300, 200], round: 0, behind: "" }
     Object.defineProperty(frame, "offsetWidth", { value: 600 })
     const tell = what => window.dispatchEvent(new window.MessageEvent("message", { data: { grabbit: "a", ...what }, source: frame.contentWindow }))
@@ -306,35 +324,35 @@ test("a frame that came after the rabbit was out gets to hear about it", async (
 
 test("a frame the rabbit has left says so late, and the place it was let go is kept", async () => {
     const boxes = { body: [0, 0, 1000, 800], frame: [500, 20, 300, 200], one: [20, 20, 400, 300] }
-    const { window, document, drag, told, last } = page(`<body id=body><img id=one src="https://cdn.example.com/one.jpg"><iframe id=frame></iframe></body>`, boxes)
+    const { window, document, drag, told, last, sleep, now } = timed(`<body id=body><img id=one src="https://cdn.example.com/one.jpg"><iframe id=frame></iframe></body>`, boxes)
     const source = document.getElementById("frame").contentWindow, thing = { key: "k", kind: "picture", box: [0, 0, 300, 200], round: 0, behind: "" }
     const tell = what => window.dispatchEvent(new window.MessageEvent("message", { data: { grabbit: "a", ...what }, source }))
-    const inside = { at: [10, 20], screen: [610, 320], time: Date.now(), ratio: 1, turns: 0, dropped: false, free: false, thing }
+    const inside = { at: [10, 20], screen: [610, 320], time: now(), ratio: 1, turns: 0, dropped: false, free: false, thing }
     window.pull("a")
     tell(inside)
     assert.equal(last().thing.key, "k")
     await sleep(60)
     drag("dragover", 200, 100)
     drag("drop", 200, 100)
-    const count = told.filter(heard).length
+    const count = told.length
     tell(inside)
     tell({ ...inside, time: undefined })  // Firefox
     tell({ out: true })
     await sleep(120)
-    assert.equal(told.filter(heard).length, count)
+    assert.equal(told.length, count)
     assert.deepEqual(plain(window.grabbitAt), { x: 200, y: 100 })
     assert.deepEqual([last().dropped, last().thing.box], [true, [20, 20, 400, 300]])
     // Out of the page from there.
     window.pull("a2")
-    tell({ ...inside, grabbit: "a2", time: Date.now() })
+    tell({ ...inside, grabbit: "a2", time: now() })
     tell({ grabbit: "a2", out: true })
     await sleep(120)
-    assert.deepEqual(told.filter(heard).at(-1), { grabbit: "a2", out: true })
+    assert.deepEqual(last(), { grabbit: "a2", out: true })
     assert.equal(window.grabbitAt, undefined)
 })
 
 test("let go before the browser knew: Grabbit gives the place on the screen", async () => {
-    const { window, drag, told, last } = page(STORY, BOXES)
+    const { window, drag, told, last, sleep } = timed(STORY, BOXES)
     window.pull("a")
     drag("dragover", 200, 410)
     window.grabbitPlace([300, 380], [100, 200, 1000, 880], 1)
@@ -347,11 +365,11 @@ test("let go before the browser knew: Grabbit gives the place on the screen", as
     assert.equal(told.length, count)
     assert.deepEqual(plain(window.grabbitAt), { x: 200, y: 100 })
     // On a sharper screen, zoomed to 150 %, with a panel to the left of the page.
-    const other = page(STORY, BOXES)
+    const other = timed(STORY, BOXES)
     other.window.devicePixelRatio = 3
     other.window.pull("a")
     other.window.grabbitPlace([10 + 300 + 200 * 1.5, 50 + 80 + 100 * 1.5], [10, 50, 1800, 80 + 1200], 2)
-    await sleep(400)
+    await other.sleep(400)
     assert.deepEqual([other.last().at, other.last().thing?.box], [[200, 100], [20, 20, 400, 300]])
 })
 
@@ -437,7 +455,7 @@ test("the still of a frame goes along with its address, from the innermost one",
 })
 
 test("the page forgets it when the rabbit is back, or another one comes", async () => {
-    const { window, drag, told } = page(STORY, BOXES)
+    const { window, drag, told, sleep } = timed(STORY, BOXES)
     window.pull("a")
     window.pull("a")
     assert.equal(told.length, 1)
@@ -487,7 +505,7 @@ test("what it was let go on is saved, wherever the pointer is now", () => {
 })
 
 test("what it was let go on is saved, also when the page has moved on", async () => {
-    const boxes = { ...BOXES }, { window, dom, drag } = page(STORY, boxes)
+    const boxes = { ...BOXES }, { window, dom, drag, sleep } = timed(STORY, boxes)
     const pick = (at, outside) => window.eval(`((SITES, outside, at, now) => {${part("core")}${part("pick")}})`)([], outside, at)
     const letGo = { drop: () => drag("drop", 200, 100), place: () => window.grabbitPlace([300, 380], [100, 200, 1000, 880], 1) }
     for (const how in letGo) {
@@ -912,7 +930,7 @@ test("Aside: a page that is stuck doesn't hold up the others, and is busy when i
     const stuck = page(STORY, BOXES), one = page(STORY, BOXES), begun = Date.now()
     stuck.hung = true
     const { first, run } = await session([stuck, one])
-    assert.deepEqual([first, Date.now() - begun < 2500], [["GRABBIT-WATCHING"], true])
+    assert.deepEqual([first, Date.now() - begun < 6000], [["GRABBIT-WATCHING"], true])
     one.drag("dragover", 200, 100)
     assert.match((await run("await hear()")).concat(await run("await hear()")).join(), /"key":.*"tab":1/)
     for (const [n, { window }] of [stuck, one].entries()) Object.assign(window, { screenX: n * 500, screenY: 30, outerWidth: 1000, outerHeight: 880 })

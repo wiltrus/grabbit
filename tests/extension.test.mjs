@@ -257,7 +257,7 @@ test("a player in a frame, and a player that has to be asked", async () => {
 
 test("a frame that hangs doesn't keep the others quiet", async () => {
     const chrome = fakeBrowser(), waits = []
-    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 100, ...rest) } })
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 10, ...rest) } })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(out, file), "utf8"), context)
     }
@@ -290,7 +290,7 @@ test("a frame that hangs doesn't keep the others quiet", async () => {
 
 test("a page that is still loading answers too", async () => {
     const chrome = fakeBrowser(), waits = []
-    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 100, ...rest) }, document: { querySelector: () => ({}) } })
+    const context = vm.createContext({ chrome: chrome.api, clearTimeout, setTimeout: (f, ms, ...rest) => { waits.push(ms); return setTimeout(f, ms / 10, ...rest) }, document: { querySelector: () => ({}) } })
     for (const file of ["generated/core.js", "generated/sites.js", "background.js"]) {
         vm.runInContext(readFileSync(join(out, file), "utf8"), context)
     }
