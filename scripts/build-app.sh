@@ -4,6 +4,7 @@
 #   scripts/build-app.sh                   app for this Mac with all tools inside → build/Grabbit.app
 #   scripts/build-app.sh --dmg             … and build/Grabbit-<version>-<arch>.dmg
 #   scripts/build-app.sh --no-tools        app only, uses Python and tools already on this Mac (fast)
+#   scripts/build-app.sh --quick           compiles in a fraction of the time, for a slower app. For checks only
 #   scripts/build-app.sh --arch x86_64     for Intel Macs (or arm64 for Apple silicon)
 #   scripts/build-app.sh --arch universal  both in one app (about twice the size)
 #
@@ -19,15 +20,18 @@ VERSION=$(<VERSION)
 ARCHES=($(uname -m))
 TOOLS=1
 DMG=0
+SPEED=(-O -whole-module-optimization)
 while (( $# )); do
     case $1 in
         --dmg) DMG=1 ;;
         --no-tools) TOOLS=0 ;;
+        --quick) SPEED=(-Onone) ;;
         --arch) shift; [[ $1 == universal ]] && ARCHES=(arm64 x86_64) || ARCHES=($1) ;;
         *) echo "Unknown option $1"; exit 2 ;;
     esac
     shift
 done
+(( DMG )) && [[ $SPEED == -Onone ]] && { echo "--quick is not for a DMG"; exit 2; }
 
 command -v swiftc >/dev/null || { echo "Missing swiftc. Run: xcode-select --install"; exit 1; }
 BUILD=$ROOT/build
@@ -39,7 +43,7 @@ echo "▸ Compiling for ${ARCHES[*]}"
 app_parts=() host_parts=() compiling=()
 # All at once: each of them uses one core.
 for arch in $ARCHES; do
-    swiftc -O -whole-module-optimization -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch" &
+    swiftc $SPEED -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch" &
     compiling+=($!)
     swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch" &
     compiling+=($!)

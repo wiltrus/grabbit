@@ -3,43 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request:
+    # What only the front page shows, and no test reads.
+    paths-ignore: [README.md, docs/images/**, docs/development.md, docs/adding-a-site.md, scripts/demo/**, scripts/readme-images.sh]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   check:
     name: Tests and app build
-    # The tests and the build use macOS tools such as xattr and sips, so this needs a Mac.
-    # One job on Intel, because GitHub often has no free Apple silicon Macs (macos-latest).
-    # Every step runs even if an earlier one fails.
-    runs-on: macos-26-intel
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-      - name: Python tests (link rules, site files, error messages, extension build)
-        run: python3 -I -m unittest discover -s tests -v
-      - name: JavaScript tests (pointer logic)
-        if: ${{ !cancelled() }}
-        working-directory: tests
-        run: npm install --no-audit --no-fund && npm test
-      - name: Build the app (without bundled tools, to keep CI fast)
-        id: build
-        if: ${{ !cancelled() }}
-        run: scripts/build-app.sh --no-tools --arch universal
-      - name: Check the bundle
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          app=build/Grabbit.app
-          lipo -archs "$app/Contents/MacOS/Grabbit" | grep -q "x86_64 arm64"
-          lipo -archs "$app/Contents/MacOS/grabbit-host" | grep -q "x86_64 arm64"
-          test -f "$app/Contents/Resources/extension/generated/core.js"
-          test -f "$app/Contents/Resources/AppIcon.icns"
-          codesign --verify --strict "$app"
+      - name: On two Macs, and on new ones if one of them freezes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci.py
