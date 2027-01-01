@@ -1,0 +1,68 @@
+name: On a Mac
+# Started by ci.yml, which watches it, and gets another Mac if this one freezes.
+run-name: ${{ inputs.ticket && format('{0} ({1})', inputs.part, inputs.ticket) || github.event.pull_request.title }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: What to do
+        type: choice
+        options: [tests, app]
+        required: true
+      commit:
+        description: Which commit
+        required: true
+      ticket:
+        description: How ci.yml finds it again
+        required: true
+  # Here it goes by itself: what others send may not start anything.
+  pull_request:
+    paths-ignore: [README.md, docs/images/**, docs/development.md, docs/adding-a-site.md, scripts/demo/**, scripts/readme-images.sh]
+
+permissions:
+  contents: read
+
+# These use macOS tools such as xattr and sips, so they need a Mac. Intel, because GitHub often has no free Apple silicon Macs: they
+# can take ten minutes to come, and the Intel ones are there at once.
+jobs:
+  tests:
+    if: ${{ inputs.part != 'app' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Python tests (link rules, site files, error messages, extension build)
+        run: python3 -I tests/run.py
+      # Also when a test above failed, to hear about everything at once.
+      - name: JavaScript tests (pointer logic)
+        if: ${{ !cancelled() }}
+        working-directory: tests
+        run: npm install --no-audit --no-fund && npm test
+
+  app:
+    if: ${{ inputs.part != 'tests' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - name: Build the app (without bundled tools, to keep CI fast)
+        run: scripts/build-app.sh --no-tools --arch universal
+      - name: Check the bundle
+        run: |
+          app=build/Grabbit.app
+          lipo -archs "$app/Contents/MacOS/Grabbit" | grep -q "x86_64 arm64"
+          lipo -archs "$app/Contents/MacOS/grabbit-host" | grep -q "x86_64 arm64"
+          test -f "$app/Contents/Resources/extension/generated/core.js"
+          test -f "$app/Contents/Resources/AppIcon.icns"
+          codesign --verify --strict "$app"

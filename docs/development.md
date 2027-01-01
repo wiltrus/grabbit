@@ -13,7 +13,7 @@ This builds Grabbit with Python, yt-dlp, gallery-dl and ffmpeg inside and puts i
 ## Tests and builds
 
 ```
-python3 -I -m unittest discover -s tests     # link rules, downloads with stand-ins, updates, extension build
+python3 -I tests/run.py                       # link rules, downloads with stand-ins, updates, extension build (needs Python 3.11+)
 python3 -I scripts/live-check.py --no-login  # real downloads into a temporary folder (needs Python 3.11+)
 cd tests && npm install && npm test          # the pointer logic, on small fake pages
 scripts/build-app.sh --no-tools              # quick build into build/Grabbit.app

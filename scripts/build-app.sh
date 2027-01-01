@@ -36,12 +36,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD/obj"
 
 echo "▸ Compiling for ${ARCHES[*]}"
-app_parts=() host_parts=()
+app_parts=() host_parts=() compiling=()
+# All at once: each of them uses one core.
 for arch in $ARCHES; do
-    swiftc -O -whole-module-optimization -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch"
-    swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch"
+    swiftc -O -whole-module-optimization -target "$arch-apple-macos13" Sources/*.swift -o "$BUILD/obj/Grabbit-$arch" &
+    compiling+=($!)
+    swiftc -O -target "$arch-apple-macos13" Host/main.swift Sources/SignedCenter.swift -o "$BUILD/obj/grabbit-host-$arch" &
+    compiling+=($!)
     app_parts+=("$BUILD/obj/Grabbit-$arch") host_parts+=("$BUILD/obj/grabbit-host-$arch")
 done
+for one in $compiling; do wait $one; done  # Stops here if one of them didn't work.
 lipo -create -output "$APP/Contents/MacOS/Grabbit" $app_parts
 lipo -create -output "$APP/Contents/MacOS/grabbit-host" $host_parts
 
