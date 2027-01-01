@@ -11,7 +11,7 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 
 <p align="center">The crew does it in 86 seconds, with sound. <a href="https://wiltrus.github.io/grabbit/"><b>Try a grab yourself on the website.</b></a></p>
 
-<p align="center"><b>New: Grabbit 1.0.</b> Paste a whole haul at once, pick from a shelf of pictures, and let the rabbit update itself. <a href="https://github.com/wiltrus/grabbit/releases/tag/v1.0.0"><b>See what's new</b></a></p>
+<p align="center"><b>New: Grabbit 1.0.</b> Paste a whole haul at once, pick the pictures you want from a page, and let the rabbit update itself. <a href="https://github.com/wiltrus/grabbit/releases/tag/v1.0.0"><b>See what's new</b></a></p>
 
 ## Two ways to grab
 
@@ -35,12 +35,14 @@ https://github.com/user-attachments/assets/532b2388-da6c-4c20-9a81-769d2b383025
 - **Whole posts**, with every picture of a carousel: Instagram, X/Twitter, Reddit, YouTube, Vimeo, Pinterest, Behance, TikTok, Facebook, LinkedIn, Threads, Bluesky, Mastodon, Flickr, Tumblr, Dribbble and ArtStation. Or only the picture you point at, if you choose that in Settings.
 - **One picture from a video**, the one it shows when you press ⌃⌥⇧S.
 - **Only the sound of a video**, when you press ⌃⌥⌘S. The title is in the file name.
-- **All pictures on a page**, or just the ones you pick. Choose **Save All Pictures…** in the menu, and you see them first.
+- **All pictures on a page**, or just the ones you pick. See below.
 - **The credit.** The photographer, the caption and a link to the page are written in the file, when the page has them. Both this and JPEG for WebP can be turned off in Settings.
 
-Want it tidy? Turn on **Sort into folders** in Settings, under **Files**, and pictures, videos, sounds and graphics get a folder each.
+**Want several pictures from one page?** Click the rabbit in the menu bar and choose **All Pictures…**. Click the ones you want, and only those are saved.
 
-<p align="center"><img src="docs/images/shelf.gif" width="640" alt="The pictures of a web page stand on two shelves with their sizes. Three of them are clicked, the button says Save 3, and the rabbit runs off with them"></p>
+<p align="center"><img src="docs/images/all-pictures.gif" width="640" alt="A web page with six pictures. All Pictures… is chosen in the rabbit's menu, a window shows the six, three of them are clicked, and those three land in the Grabbit folder"></p>
+
+Want it tidy? Turn on **Sort into folders** in Settings, under **Files**, and pictures, videos, sounds and graphics get a folder each.
 
 Inside are [yt-dlp](https://github.com/yt-dlp/yt-dlp), [gallery-dl](https://codeberg.org/mikf/gallery-dl) and FFmpeg, so it also works as a yt-dlp GUI for Mac. No Terminal and no Homebrew, and download fixes arrive by themselves every week.
 

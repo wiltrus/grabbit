@@ -27,4 +27,9 @@ build/obj/demo scripts/demo/demo.html "$FRAMES" 20
 ffmpeg -nostdin -v error -y -framerate 20 -i "$FRAMES/%04d.png" -vf \
     "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
     "$OUT/demo.gif"
+# All Pictures: scripts/demo/pictures, with six photos from NASA, which are in the public domain.
+swiftc -O scripts/news/Film.swift scripts/demo/pictures/main.swift -o build/obj/pictures
+PHOTOS=scripts/demo/pictures build/obj/pictures 20 2 | ffmpeg -nostdin -v error -y -f rawvideo -pix_fmt bgra -s 960x540 -r 20 -i pipe:0 -vf \
+    "split[a][b];[a]palettegen=max_colors=220:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+    "$OUT/all-pictures.gif"
 ls -l "$OUT"
