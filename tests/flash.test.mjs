@@ -8,7 +8,8 @@ const root = new URL("..", import.meta.url).pathname
 const script = readFileSync(root + "capture.js", "utf8")
 const core = script.split("// <core>")[1].split("// </core>")[0]
 const resolve = new Function(core + "; return resolve")()
-const sleep = ms => new Promise(done => setTimeout(done, ms))
+// Step by step: on a Mac that is busy, the page gets as many turns as it would have had on a fast one, and not only the time.
+const sleep = async ms => { for (let left = ms / 5; left > 0; left--) await new Promise(done => setTimeout(done, 5)) }
 
 // jsdom has no layout, so boxes are given by hand: [left, top, width, height] per element id.
 function page(url, html, boxes, visual = true) {

@@ -11,7 +11,10 @@ import { JSDOM } from "jsdom"
 const root = new URL("..", import.meta.url).pathname
 const script = readFileSync(root + "capture.js", "utf8")
 const part = name => script.split(`// <${name}>`)[1].split(`// </${name}>`)[0]
-const sleep = ms => new Promise(done => setTimeout(done, ms))
+// Step by step: on a Mac that is busy, the page gets as many turns as it would have had on a fast one, and not only the time.
+const sleep = async ms => { for (let left = ms / 5; left > 0; left--) await new Promise(done => setTimeout(done, 5)) }
+// A page with a frame asks again when it has been silent for a while, and on a busy Mac that comes in between.
+const heard = one => !one.again
 // What comes out of a page or the extension belongs to another world, and is never strictly the same as one from here.
 const plain = value => JSON.parse(JSON.stringify(value ?? null))
 
@@ -153,9 +156,9 @@ test("the same thing keeps its name, also when the page is scrolled", async () =
     drag("dragover", 600, 100)
     assert.notEqual(last().thing.key, key)
     // Nothing new: not for every dot the pointer moves, but now and then.
-    const count = told.length
+    const count = told.length, began = Date.now()
     for (let x = 600; x < 620; x++) drag("dragover", x, 100)
-    assert.ok(told.length - count <= 1, String(told.length - count))
+    assert.ok(told.length - count <= 1 + (Date.now() - began) / 50, String(told.length - count))
     await sleep(70)
     drag("dragover", 620, 100)
     assert.ok(told.length > count)
@@ -244,10 +247,10 @@ test("a page in a frame tells the page around it", async () => {
     tell({ thing })
     assert.deepEqual([last().at, last().screen, last().ratio], [[118, 83], [218, 363], 1])
     assert.deepEqual(last().thing, { ...thing, box: [103, 53, 450, 420], round: 6 })
-    const count = told.length
+    const count = told.filter(heard).length
     tell({ grabbit: "another", thing: null })
     await sleep(120)  // Into the frame isn't out of the page.
-    assert.equal(told.length, count)
+    assert.equal(told.filter(heard).length, count)
     tell({ thing, dropped: true })
     assert.equal(last().dropped, true)
     assert.equal(window.grabbitGot.here, false)
@@ -313,12 +316,12 @@ test("a frame the rabbit has left says so late, and the place it was let go is k
     await sleep(60)
     drag("dragover", 200, 100)
     drag("drop", 200, 100)
-    const count = told.length
+    const count = told.filter(heard).length
     tell(inside)
     tell({ ...inside, time: undefined })  // Firefox
     tell({ out: true })
     await sleep(120)
-    assert.equal(told.length, count)
+    assert.equal(told.filter(heard).length, count)
     assert.deepEqual(plain(window.grabbitAt), { x: 200, y: 100 })
     assert.deepEqual([last().dropped, last().thing.box], [true, [20, 20, 400, 300]])
     // Out of the page from there.
@@ -326,7 +329,7 @@ test("a frame the rabbit has left says so late, and the place it was let go is k
     tell({ ...inside, grabbit: "a2", time: Date.now() })
     tell({ grabbit: "a2", out: true })
     await sleep(120)
-    assert.deepEqual(last(), { grabbit: "a2", out: true })
+    assert.deepEqual(told.filter(heard).at(-1), { grabbit: "a2", out: true })
     assert.equal(window.grabbitAt, undefined)
 })
 

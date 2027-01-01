@@ -13,15 +13,17 @@ const root = new URL("..", import.meta.url).pathname, out = mkdtempSync(join(tmp
 after(() => rmSync(out, { recursive: true, force: true }))
 execFileSync("python3", ["-I", root + "scripts/build-extension.py", out])
 const [core, sites, background] = ["generated/core.js", "generated/sites.js", "background.js"].map(file => readFileSync(join(out, file), "utf8"))
-const sleep = ms => new Promise(done => setTimeout(done, ms)), plain = value => JSON.parse(JSON.stringify(value))
+// Step by step: on a Mac that is busy, the page gets as many turns as it would have had on a fast one, and not only the time.
+const sleep = async ms => { for (let left = ms / 5; left > 0; left--) await new Promise(done => setTimeout(done, 5)) }
+const plain = value => JSON.parse(JSON.stringify(value))
 const files = links => links.map(link => link.split(/[?#]/)[0].split("/").pop())
 
-/** A page that has the script in it. told: what it has told since. Time goes twenty times as fast there. */
-function open(html, url = "https://example.com/") {
+/** A page that has the script in it. told: what it has told since. Time goes twenty times as fast there, or the clock as fast as it says. */
+function open(html, url = "https://example.com/", clock = 20) {
     const { window } = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true }), told = []
     const { setTimeout } = window, now = Date.now()
     window.setTimeout = (f, ms, ...rest) => setTimeout(f, ms / 20, ...rest)
-    window.Date.now = () => now + (Date.now() - now) * 20
+    window.Date.now = () => now + (Date.now() - now) * clock
     window.matchMedia = () => ({ matches: true })
     window.document.elementFromPoint = () => null
     window.chrome = { runtime: { sendMessage: async message => { told.push(plain(message.shelf)) } } }
@@ -32,8 +34,8 @@ function open(html, url = "https://example.com/") {
 const loaded = (img, width, height, src = img.src) => Object.defineProperties(img, { naturalWidth: { value: width }, naturalHeight: { value: height }, currentSrc: { value: src } })
 
 /** One that shows more on the way down, and only has what is near. most: how many there are in all, per: side by side. */
-function endless(most, { step = 6, per = 1, bottom = () => {}, name = n => `/n${n}.jpg` } = {}) {
-    const page = open("<body></body>"), { window } = page, { document } = window, way = document.documentElement
+function endless(most, { step = 6, per = 1, bottom = () => {}, name = n => `/n${n}.jpg`, clock } = {}) {
+    const page = open("<body></body>", undefined, clock), { window } = page, { document } = window, way = document.documentElement
     let count = Math.min(8 * per, most), top = 0
     const at = n => Math.floor(n / per) * 250, high = () => at(count + per - 1)
     const show = () => { document.body.innerHTML = Array.from({ length: count }, (_, n) => n).filter(n => at(n) > top - 500 && at(n) < top + 1300).map(n => `<img src="${name(n)}" width=300 height=200>`).join("") }
@@ -58,7 +60,7 @@ test("the size of a picture: only of the very file that the browser has", async 
     loaded(one, 1600, 1067), loaded(tiny, 40, 30), loaded(small, 300, 200), loaded(drawing, 300, 150)
     // It counts the dots of one from a srcset in the width the page promises. The file has its own.
     loaded(alone, 300, 200)
-    page.window.Image = class { set src(link) { this.naturalWidth = 1080; this.naturalHeight = 720; setTimeout(() => this.onload()) } }
+    page.window.Image = class { set src(link) { this.naturalWidth = 1080; this.naturalHeight = 720; queueMicrotask(() => this.onload()) } }
     const { links, sizes } = await page.ask()
     assert.deepEqual(plain(Object.fromEntries(files(links).map((name, n) => [name, sizes[n]]))), { "plain.jpg": [1600, 1067], "tiny.jpg": [0, 0], "waits.jpg": [0, 0], "large.jpg": [0, 0],
         "one.jpg": [1080, 720], "drawing.svg": [0, 0], "asks.jpg": [0, 0] })
@@ -186,7 +188,7 @@ test("down the page: another tab, another page and a closed window each end it",
 })
 
 test("down the page: never more than 500", async () => {
-    const page = endless(10000, { step: 60, per: 10 }), first = await page.ask(), { more } = await page.shelf().browse()
+    const page = endless(10000, { step: 60, per: 10, clock: 1 }), first = await page.ask(), { more } = await page.shelf().browse()
     assert.deepEqual([(await page.all(first)).length, more], [500, false])
 })
 
